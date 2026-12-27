@@ -5,6 +5,7 @@ import {
   lastMergeInto,
   mergeIntoBase,
   planBranchMergeInto,
+  NOTHING_RECEIVED,
   settingsAt,
   stateAt,
   withUpgradePolicy,
@@ -21,10 +22,11 @@ import {
   type UpgradePolicy,
 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { netConnectionChanges } from "@permitzip/bim-kernel/lineages";
+import { connectionChangesSinceFork, netConnectionChanges } from "@permitzip/bim-kernel/lineages";
 import { thisServerReads } from "../upgrade-policy";
 import type { LineageRow } from "../lineages/rights";
 import type { HistoryReader } from "./history";
+import { receivedByTarget, type CarryingBranch, type ReceivingSides } from "./received";
 
 /**
  * Host-independent branch-to-branch merge (#1339). Reads only the
@@ -75,6 +77,8 @@ export interface ComputeBranchMergeIntoInput {
   readonly includeIds?: readonly ElementId[];
   /** What the target's peers can store: a selection tries its landing under it. Absent: what this server reads. */
   readonly upgradePolicy?: UpgradePolicy | undefined;
+  /** A branch named by a landing on the target's line, by model id. Null: it is gone or can't be read. Asked once for each, and only when a record needs it. Absent: a branch these two started from may have been renumbered since, so nothing on their lines is taken as proof. */
+  readonly carrying?: (modelId: string) => Promise<CarryingBranch | null>;
 }
 
 export interface ComputedBranchMergeInto {
@@ -82,6 +86,8 @@ export interface ComputedBranchMergeInto {
   readonly sourceHead: number;
   readonly targetHead: number;
   readonly plan: BranchMergeIntoPlan;
+  /** Following where the target's records came from stopped at `MAX_CARRYING_BRANCHES`. */
+  readonly cutShort: boolean;
 }
 
 function touched(changes: readonly Changeset[]): ElementId[] {
@@ -128,10 +134,18 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
   const all = [...new Set<ElementId>([...onSource, ...onTarget])];
   const atBase = await readAt(sourceModel, input.sourceLine.history, base.sourceRevision, sourceChanges, all);
   const baseSettings = await settingsOn(sourceModel, input.sourceLine.history, base.sourceRevision, sourceChanges);
+  const from = base.sourceRevision;
+  const sides: ReceivingSides = {
+    source: { modelId: input.source.modelId, start: input.source, head: sourceHead, from, base: (id) => atBase[id] ?? null, changes: sourceChanges, now: (id) => sourceModel.elements[id] ?? null },
+    target: { sharedRevision: ancestor, changes: targetSince, after: base.targetFrom, now: (id) => targetModel.elements[id] ?? null },
+  };
+  const { received, cutShort } = input.carrying ? await receivedByTarget(sides, input.carrying) : { received: NOTHING_RECEIVED, cutShort: false };
+  const { records } = received;
   const reviewReverts = last !== null && base.kind === "fork";
   // The model's own add-ons say what its catalog records are named by.
   const plan = withUpgradePolicy(input.upgradePolicy ?? thisServerReads, () => withModelStatePacks(targetModel, () => planBranchMergeInto({
-    base: (id) => atBase[id] ?? null,
+    base: (id) => (records.has(id) ? records.get(id) : atBase[id]) ?? null,
+    settled: received.settled,
     target: (id) => targetModel.elements[id] ?? null,
     source: (id) => sourceModel.elements[id] ?? null,
     changedOnSource: onSource,
@@ -142,8 +156,8 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
       cs.settings ? changedSettingsKeys(baseSettings, cs.settings) : [],
     )) } : {}),
     connections: {
-      source: netConnectionChanges(sourceChanges, base.sourceRevision, sourceHead),
-      target: netConnectionChanges(targetChanges, base.targetFrom, targetHead),
+      source: connectionChangesSinceFork(netConnectionChanges(sourceChanges, from, sourceHead), received.connections),
+      target: connectionChangesSinceFork(netConnectionChanges(targetChanges, base.targetFrom, targetHead), received.connections),
     },
     targetDocuments: elementsOfKind(targetModel.elements, "view", "viewport", "drawing_item"),
     ...(input.resolutions && input.resolutions.length > 0 ? { resolutions: input.resolutions } : {}),
@@ -153,5 +167,5 @@ export async function computeBranchMergeInto(input: ComputeBranchMergeIntoInput)
     // Conflict words name both branches, never Main (a branch-to-branch merge never touches Main).
     sides: { receiving: `"${input.target.name}"`, incoming: `"${input.source.name}"` },
   })));
-  return { base, sourceHead, targetHead, plan };
+  return { base, sourceHead, targetHead, plan, cutShort };
 }

@@ -4,11 +4,12 @@ import { FOOTING_JOINED_KEY, FOOTING_OUTLINE_KEY, FOOTING_STEPS_KEY, OUTLINE_MAX
 import { ANCHOR_ASSEMBLY_CLASS, PATTERN_MAX_LENGTH, RODS_MAX_LENGTH } from "./anchorage";
 import { BLOCKOUTS_MAX_LENGTH } from "./blockouts";
 import { WIDE_FLANGE_SECTIONS } from "./sections";
-import { WOOD_TRUSS_CLASS } from "./wood-truss";
-import { WOOD_TRUSS_DATA_PARAM } from "./wood-truss-part";
+import { CFS_TRUSS_CLASS, WOOD_TRUSS_CLASS } from "./wood-truss";
+import { CFS_TRUSS_DATA_PARAM, WOOD_TRUSS_DATA_PARAM } from "./wood-truss-part";
 import { PRECAST_SECTIONS } from "./sections-precast";
 import { SECTION_DEFINITION_KEY, SECTION_DEFINITION_MAX_LENGTH } from "./sections-stated";
 import { framingPartParameters, WALL_FRAMING_CLASS, wallFramingParameters } from "./wood-framing/wall-framing-settings";
+import { holeRuleParameters } from "./framing-cuts/hole-rules";
 import { FLOOR_FRAMING_CLASS, floorFramingParameters, floorPartParameters } from "./wood-floor/floor-framing-settings";
 import { ROOF_FRAMING_CLASS, roofFramingParameters, roofPartParameters } from "./wood-roof/roof-framing-settings";
 import { GRAVITY_TRANSFER_CLASS, gravityTransferParameters } from "./gravity-transfer/transfer-settings";
@@ -18,6 +19,10 @@ import { WALL_BRACING_CLASS, wallBracingParameters } from "./wall-bracing/wall-b
 import { FIRE_BLOCKING_CLASS, fireBlockingParameters } from "./fire-blocking/fire-blocking-settings";
 import { CFS_FLOOR_CLASS, CFS_ROOF_CLASS, cfsDeckParameters } from "./cfs/cfs-deck-settings";
 import { cfsMemberClasses } from "./cfs/cfs-member-classes";
+import { LUMBER_ORDER_CLASS, lumberOrderParameters } from "./lumber-order/lumber-order-settings";
+import { WOOD_PANELS_CLASS, woodPanelsParameters } from "./wood-panels/panel-settings";
+import { WOOD_ENGINEERING_CLASS, woodEngineeringParameters } from "./wood-engineering/engineering-record";
+import { WOOD_PURCHASE_CLASS, woodPurchaseParameters } from "./wood-purchase/purchase-settings";
 import { CFS_WALL_CLASS, cfsWallParameters } from "./cfs/cfs-wall-settings";
 import { foundationParameters } from "./foundation-layout/foundation-parameters";
 import { FOUNDATION_DEPTH_CLASS, foundationDepthParameters } from "./foundation-depth/foundation-depth-settings";
@@ -67,6 +72,10 @@ export const STRUCT_CLASSES: readonly PackClass[] = [
   { id: MEMBER_CATALOG_CLASS, label: "Wood member catalog", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "Design values from one document as the engineer enters them or loads them from a file the project may use: lumber, LVL, PSL, LSL, glulam or I-joists, which document and revision, on what terms, when they were compared with it, the product's limitations and the maker's hole table. A design copies the record it uses, and reads as stale when the record changes. No values come with the program." },
   { id: FIRE_BLOCKING_CLASS, label: "Fire blocking", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "Fireblocking of a house's concealed stud spaces by IRC 2021 R302.11, worked out from its wall and floor framing on every read: which places the plates close, the blocks a wall running past a floor needs, and the places the engineer has to decide. Structural blocking, draftstopping and rated penetration firestops are told apart; no fire-resistance rating is stated." },
   { id: WALL_BRACING_CLASS, label: "Wall bracing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "A house's prescriptive wall bracing by IRC 2021 R602.10: the braced wall lines the engineer names, each with the length its table gives, checked against the panels, spacing and ends of the walls as they are drawn. An alternative to a designed lateral system, for buildings the section covers." },
+  { id: LUMBER_ORDER_CLASS, label: "Lumber order", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "What an engineer states to buy lumber for wood framing and fire blocking: the sets, the species, grade and treatment of each size, the lengths sold and the saw cut. The lengths to buy and a cutting plan for each stick are worked out from the framing on every read. It draws nothing and changes no framing." },
+  { id: WOOD_PANELS_CLASS, label: "Panel layout", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "How sheathing is laid on wood framing: the panel, its strength axis, stagger and fasteners, as stated with their sources. Every panel, its cuts, the fasteners in it and the panels to buy are worked out from the framing on every read. It judges no strength." },
+  { id: WOOD_PURCHASE_CLASS, label: "Wood purchase list", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "What to buy for wood framing, and what suppliers say it costs: the lumber orders, panel layouts and connector sets it reads, the fastening schedule between members as the engineer states it, and prices with their supplier, date and source. Quantities are worked out on every read. No price is built in." },
+  { id: WOOD_ENGINEERING_CLASS, label: "Wood engineering check", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "One check an engineer keeps in the model: a sawn member at the holes and notches its services make, a group of fasteners loaded off its centre, or a truss analysis. It is run again on every read, and says when it no longer matches what it was saved for. It has no body of its own and is never bought." },
   { id: CFS_WALL_CLASS, label: "Steel wall framing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The cold-formed steel framing of one straight wall: tracks, studs, kings, jacks, headers, sills, cripples and bridging, worked out from the wall and its openings on every read. Every section, spacing and load is stated by the engineer, and bearing is stated, never assumed. Members are checked to AISI S100-16 where the project records that edition." },
   { id: CFS_FLOOR_CLASS, label: "Steel floor framing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The cold-formed steel framing of a floor: joists, rim track, headers, trimmers, tails, girders, posts, blocking and bridging, worked out from the floor, its openings and its supports." },
   { id: CFS_ROOF_CLASS, label: "Steel roof framing", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The cold-formed steel framing of a roof: rafters, jacks, hips, a ridge that carries them, headers, trimmers, posts, blocking and bridging, worked out from the roof, its openings and its supports." },
@@ -74,6 +83,7 @@ export const STRUCT_CLASSES: readonly PackClass[] = [
   { id: MASONRY_WALL_CLASS, label: "Masonry wall", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "The concrete masonry of one straight wall: units in running or stack bond with cut, half and half-high units, movement joints, joint reinforcement, a veneer, lintels, bond beams, grouted cells, bars, dowels and anchor bolts, worked out from the wall and its openings on every read. Units, bars, support and loads are stated by the engineer, and bearing is stated, never assumed. Strength is checked to the edition of TMS 402 the project records." },
   { id: FOUNDATION_DEPTH_CLASS, label: "Foundation depth review", discipline: "structure", parent: "arch.component", ifc: { entity: "IfcElementAssembly", predefinedType: "USERDEFINED", typeEntity: "IfcElementAssemblyType", exportOnly: true }, drawsUnder: "structure", description: "How deep the listed footings bear below the ground beside them, against the frost depth and least depth an engineer states with a source, and the anchor bolts through the sill plates of listed framed walls. Depths and bolts are worked out from the model on every read. A frost depth marked informational checks nothing, and an exception is stated, never assumed." },
   { id: WOOD_TRUSS_CLASS, label: "Wood trusses", discipline: "structure", parent: FRAMING_PART_CLASS_ID, ifc: { entity: "IfcElementAssembly", predefinedType: "TRUSS", typeEntity: "IfcElementAssemblyType", exportOnly: true }, recognize: { elementKinds: ["part"], where: [{ path: `type.param.${WOOD_TRUSS_DATA_PARAM}`, op: "present" }] }, drawsUnder: "structure", drawsJoints: true, description: "A prefabricated wood truss with metal connector plates, made from its shop drawing with building.woodTruss: its chords, webs, plates and bearings, and the reactions and loads its supplier states." },
+  { id: CFS_TRUSS_CLASS, label: "Steel trusses", discipline: "structure", parent: FRAMING_PART_CLASS_ID, ifc: { entity: "IfcElementAssembly", predefinedType: "TRUSS", typeEntity: "IfcElementAssemblyType", exportOnly: true }, recognize: { elementKinds: ["part"], where: [{ path: `type.param.${CFS_TRUSS_DATA_PARAM}`, op: "present" }] }, drawsUnder: "structure", drawsJoints: true, description: "A prefabricated cold-formed steel truss, made from its shop drawing with building.steelTruss: its chords, webs and bearings, and the reactions and loads its supplier states." },
 ];
 
 const MEMBERS = ["struct.beam_steel", "struct.column_steel"];
@@ -197,6 +207,7 @@ export const STRUCT_PARAMETER_SET: PackParameterSet = {
     ...framingPartParameters(FRAMING_PART_CLASS_ID),
     ...floorFramingParameters(),
     ...floorPartParameters(FRAMING_PART_CLASS_ID),
+    ...holeRuleParameters(),
     ...roofFramingParameters(),
     ...roofPartParameters(FRAMING_PART_CLASS_ID),
     ...gravityTransferParameters(),
@@ -205,6 +216,10 @@ export const STRUCT_PARAMETER_SET: PackParameterSet = {
     ...memberCatalogParameters(),
     ...fireBlockingParameters(),
     ...wallBracingParameters(),
+    ...lumberOrderParameters(),
+    ...woodPanelsParameters(),
+    ...woodPurchaseParameters(),
+    ...woodEngineeringParameters(),
     ...cfsWallParameters(),
     ...cfsDeckParameters(FRAMING_PART_CLASS_ID),
     ...masonryWallParameters(),

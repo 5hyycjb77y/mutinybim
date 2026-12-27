@@ -1,4 +1,4 @@
-import { MAX_PROTOCOL_FEATURES, PROJECT_PUBLICATION_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SAVED_SLIDER_FEATURE } from "@permitzip/bim-kernel";
+import { INSTALL_STATUS_FEATURE, MAX_PROTOCOL_FEATURES, PROJECT_PUBLICATION_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SAVED_SLIDER_FEATURE } from "@permitzip/bim-kernel";
 import { DISCIPLINES_REGISTRY_FEATURE, ORGANIZATION_SETUP_FEATURE, ELEMENT_TYPES_FEATURE, ELEMENTS_CORE_FEATURE, LINKS_DESIGN_FEATURE, PARTITION_DISCIPLINES_FEATURE, PARTS_LINE_HOST_FEATURE, PARTS_PART_HOST_FEATURE, PARTS_POINT_COMPONENT_HOST_FEATURE, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_EXTENDED_CONNECTORS_FEATURE, PARTS_EXTENDED_GEOMETRY_FEATURE, PARTS_PACK_VALUES_FEATURE, PARTS_UNIT_CODES_FEATURE, PARTS_LINKED_WALL_FACE_FEATURE, PARTS_WALL_FACE_HOST_FEATURE, SPACES_BUILTIN_USE_FEATURE, SPACES_OCCUPANTS_BASIS_FEATURE, SPACES_PARAMETER_RATES_FEATURE, PARTS_CONNECTOR_VALUES_FEATURE, SERVICES_REGISTRY_FEATURE, gatedRecordFeatures } from "@permitzip/bim-kernel";
 import { PACKS_PINS_FEATURE } from "@permitzip/bim-kernel/packs";
 import { QUESTION_ANSWERS_FEATURE, QUESTION_CUSTODY_FEATURE, QUESTION_DOCUMENT_REFS_FEATURE, QUESTION_FORWARD_PERSON_FEATURE, QUESTION_THREADS_FEATURE, SUBMITTAL_DIVERGENCE_FEATURE, SUBMITTAL_RECORDS_FEATURE, VALIDITY_RELIANCE_FEATURE } from "@permitzip/bim-kernel";
@@ -8,9 +8,9 @@ import { FINDINGS_LEDGER_FEATURE } from "@permitzip/bim-kernel/findings";
 import { GATES_RECORDS_FEATURE } from "@permitzip/bim-kernel/lifecycle";
 import { LINEAGES_ACCEPT_BACK_FEATURE, LINEAGES_REVIEW_FEATURE, LINEAGES_ROLES_FEATURE } from "@permitzip/bim-kernel/lineages";
 import { VALUES_BASIS_FEATURE } from "@permitzip/bim-kernel/basis";
-import { ANALYSIS_RESULTS_FEATURE, BLOCKS_CALC_FEATURE, DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE, GRAPH_DETERMINATIONS_FEATURE, MODEL_PERFORMANCE_DATA_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, SHEET_MARKUPS_FEATURE, SITE_LOCATION_FEATURE, TYPICALS_MIRROR_FEATURE, VIEWPORT_NORTH_ARROW_OFFSET_FEATURE, VIEWPORT_TITLE_FEATURE, VIEW_3D_ANNOTATIONS_FEATURE, VIEW_ANALYSIS_OVERLAY_FEATURE, VIEW_COMPONENT_FOOTPRINTS_FEATURE, VIEW_CUT_FILL_FEATURE, VIEW_FLOOR_UNDERLAY_FEATURE, VIEW_GRID_HEADS_FEATURE, VIEW_HASH_MARKS_FEATURE, VIEW_HIDDEN_ELEMENTS_FEATURE, VIEW_LINK_ROUTING_FEATURE, VIEW_RANGE_AND_BROWSER_FEATURE, VIEW_SCHEMATIC_DETAIL_FEATURE, VIEW_SITE_IMAGERY_FEATURE, VIEW_SURFACE_COLORS_FEATURE, VIEW_SYMBOL_SCALE_FEATURE, VIEW_TEMPLATES_FEATURE, VIEW_TYP_LABELS_FEATURE } from "@permitzip/bim-kernel";
+import { ANALYSIS_RESULTS_FEATURE, BLOCKS_CALC_FEATURE, DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_PIPING_HINTS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE, GRAPH_DETERMINATIONS_FEATURE, MODEL_PERFORMANCE_DATA_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, SHEET_MARKUPS_FEATURE, SITE_LOCATION_FEATURE, TYPICALS_MIRROR_FEATURE, VIEWPORT_NORTH_ARROW_OFFSET_FEATURE, VIEWPORT_TITLE_FEATURE, VIEW_3D_ANNOTATIONS_FEATURE, VIEW_ANALYSIS_OVERLAY_FEATURE, VIEW_COMPONENT_FOOTPRINTS_FEATURE, VIEW_CUT_FILL_FEATURE, VIEW_FLOOR_UNDERLAY_FEATURE, VIEW_GRID_HEADS_FEATURE, VIEW_MARKER_LEVEL_FEATURE, VIEW_HASH_MARKS_FEATURE, VIEW_HIDDEN_ELEMENTS_FEATURE, VIEW_LINK_ROUTING_FEATURE, VIEW_RANGE_AND_BROWSER_FEATURE, VIEW_SCHEMATIC_DETAIL_FEATURE, VIEW_SITE_IMAGERY_FEATURE, VIEW_SURFACE_COLORS_FEATURE, VIEW_SYMBOL_SCALE_FEATURE, VIEW_TEMPLATES_FEATURE, VIEW_TYP_LABELS_FEATURE } from "@permitzip/bim-kernel";
 import { PACKS_OUTSIDE_PINS_FEATURE } from "@permitzip/bim-kernel/packs";
-import { PARTS_FORMULA_INVERSE_TRIG_FEATURE, PARTS_SUPPORT_SOLIDS_FEATURE } from "@permitzip/bim-kernel";
+import { PARTS_FORMULA_INVERSE_TRIG_FEATURE, PARTS_HUNG_HOSTING_FEATURE, PARTS_SUPPORT_SOLIDS_FEATURE } from "@permitzip/bim-kernel";
 import { FITTING_FINISH_FEATURE, DIAGRAM_OPEN_KINDS_FEATURE, LIBRARY_ADDON_ROWS_FEATURE, ROUTING_INSERT_PART_FEATURE, ROUTING_TAP_OFFSET_FEATURE } from "@permitzip/bim-kernel";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE, DOCUMENTS_SHEET_SETS_FEATURE, ELEMENTS_LINKED_COPY_FEATURE, GEOMETRY_PART_MECHANISM_1_FEATURE, GEOMETRY_PART_SKIN_1_FEATURE,
   GEOMETRY_PART_SKIN_2_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, MATERIALS_PAINT_2_FEATURE, MATERIALS_PAINT_FEATURE, PARTS_BEHAVIORS_FEATURE, PARTS_CLASS_SOLIDS_FEATURE, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_3_FEATURE, PARTS_INTERACTIONS_FEATURE, PARTS_INTERACTION_GRIPS_FEATURE, PARTS_MATERIALS_FEATURE, PARTS_POSITION_VALUES_FEATURE, PARTS_SCHEMATIC_FEATURE, PARTS_SECTIONS_FEATURE, PROJECT_PARAMETERS_FEATURE, ROUTING_CONNECT_INTO_FEATURE, ROUTING_CONNECT_INTO_POINTS_FEATURE, ROUTING_PLUS_EVERY_RUN_FEATURE, ROUTING_TEE_RUN_ON_FEATURE, SCHEDULES_EDIT_STEPS_FEATURE, SLABS_EDGE_THICKENING_FEATURE, WALLS_END_ATTACHMENT_FEATURE, WALLS_SURFACE_BINDING_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE } from "@permitzip/bim-kernel";
@@ -306,6 +306,8 @@ export const PROTOCOL_FEATURES = {
   schedulesListFilters: SCHEDULES_LIST_FILTERS_FEATURE,
   /** Dec 2026 (#1334): `edit_schedule`'s `set_footer_notes`, `patch_footer_note`, and `remove_footer_note` steps. */
   schedulesFooterNotes: SCHEDULES_FOOTER_NOTES_FEATURE,
+  /** Dec 2026 (#2291): an element's recorded installed and inspected days (`installStatus`, `set_install_status`). A writer refuses unless every peer advertises it, so an older peer is never sent the field. Advertised by both peers. */
+  constructionInstallStatus: INSTALL_STATUS_FEATURE,
   /** Nov 2026 batch 16-C: the "+" on every run kind, an elbow right at a continued end, and a route finished with flex. No new records; advertised by both peers. */
   routingPlusEveryRun: ROUTING_PLUS_EVERY_RUN_FEATURE,
   /** Dec 2026: `elbow_to_tee`'s `runOn: "shortest"` (a riser's top elbow made a tee with the vent continuing just above it). No new records; advertised by both peers. */
@@ -334,6 +336,8 @@ export const PROTOCOL_FEATURES = {
   partsLinkedWallFace: PARTS_LINKED_WALL_FACE_FEATURE,
   partsWallFaceHost: PARTS_WALL_FACE_HOST_FEATURE,
   partsDatumFrames: PARTS_DATUM_FRAMES_FEATURE,
+  /** A part type's mounting may be `suspended` or `ceiling_space`. An older peer reads it as blank but refuses to save it, so writers refuse first. Advertised by both peers. */
+  partsHungHosting: PARTS_HUNG_HOSTING_FEATURE,
   /** A part's solid may be marked `support` (a hanger wire or rod its clearance zones aren't measured from). An older peer would drop the mark, so writers refuse first. Advertised by both peers. */
   partsSupportSolids: PARTS_SUPPORT_SOLIDS_FEATURE,
   partsSavedSlider: PARTS_SAVED_SLIDER_FEATURE,
@@ -390,6 +394,7 @@ export const PROTOCOL_FEATURES = {
   viewsSurfaceColors: VIEW_SURFACE_COLORS_FEATURE,
   /** Plans jog overlapping grid heads and keep hand-placed heads (`ViewProps.gridHeads`). */
   viewsGridHeads: VIEW_GRID_HEADS_FEATURE,
+  viewsMarkerLevel: VIEW_MARKER_LEVEL_FEATURE,
   /** Sections fill cut walls, slabs and roofs by material (`ViewProps.cutFill`). */
   viewsCutFill: VIEW_CUT_FILL_FEATURE,
   /** Floor plans draw furniture and casework footprints (`ViewProps.componentFootprints`). */
@@ -541,6 +546,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.scheduleAutoCount,
   PROTOCOL_FEATURES.schedulesListFilters,
   PROTOCOL_FEATURES.schedulesFooterNotes,
+  PROTOCOL_FEATURES.constructionInstallStatus,
   PROTOCOL_FEATURES.projectParameters,
   PROTOCOL_FEATURES.routingPlusEveryRun,
   PROTOCOL_FEATURES.routingTeeRunOn,
@@ -558,6 +564,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.documentsAlignmentGuides,
   PROTOCOL_FEATURES.partsWallFaceHost,
   PROTOCOL_FEATURES.partsDatumFrames,
+  PROTOCOL_FEATURES.partsHungHosting,
   PROTOCOL_FEATURES.partsSupportSolids,
   PROTOCOL_FEATURES.partsSavedSlider,
   PROTOCOL_FEATURES.partsLinkedWallFace,
@@ -583,6 +590,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.viewsFloorUnderlay,
   PROTOCOL_FEATURES.viewsSiteImagery,
   PROTOCOL_FEATURES.viewsGridHeads,
+  PROTOCOL_FEATURES.viewsMarkerLevel,
   PROTOCOL_FEATURES.viewsCutFill,
   PROTOCOL_FEATURES.viewsSurfaceColors,
   PROTOCOL_FEATURES.viewsComponentFootprints,
@@ -702,6 +710,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.scheduleAutoCount,
   PROTOCOL_FEATURES.schedulesListFilters,
   PROTOCOL_FEATURES.schedulesFooterNotes,
+  PROTOCOL_FEATURES.constructionInstallStatus,
   PROTOCOL_FEATURES.projectParameters,
   PROTOCOL_FEATURES.routingPlusEveryRun,
   PROTOCOL_FEATURES.routingTeeRunOn,
@@ -719,6 +728,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.documentsAlignmentGuides,
   PROTOCOL_FEATURES.partsWallFaceHost,
   PROTOCOL_FEATURES.partsDatumFrames,
+  PROTOCOL_FEATURES.partsHungHosting,
   PROTOCOL_FEATURES.partsSupportSolids,
   PROTOCOL_FEATURES.partsSavedSlider,
   PROTOCOL_FEATURES.partsLinkedWallFace,
@@ -744,6 +754,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.viewsFloorUnderlay,
   PROTOCOL_FEATURES.viewsSiteImagery,
   PROTOCOL_FEATURES.viewsGridHeads,
+  PROTOCOL_FEATURES.viewsMarkerLevel,
   PROTOCOL_FEATURES.viewsCutFill,
   PROTOCOL_FEATURES.viewsSurfaceColors,
   PROTOCOL_FEATURES.viewsComponentFootprints,
@@ -798,6 +809,22 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.partsPointComponentHost,
   PROTOCOL_FEATURES.dimensionText,
 ];
+
+/** A feature an earlier release's model server advertised and this release no longer does. */
+export interface RetiredFeature {
+  readonly feature: string;
+  /** Why it was withdrawn, for the person reading the release notes. */
+  readonly reason: string;
+  /** The feature that took its place, if one did. */
+  readonly replacedBy?: string;
+}
+
+/**
+ * Features withdrawn from `serverProtocol()` or `PROTOCOL_FEATURES`, oldest
+ * first. A served feature leaves only by being listed here in the same change:
+ * `__tests__/protocol-shape.test.ts` fails otherwise. See docs/COMPATIBILITY.md.
+ */
+export const RETIRED_SERVER_FEATURES: readonly RetiredFeature[] = [];
 
 /** This client's protocol: the release's features plus every gated record shape its kernel registered (it reads them). */
 export function clientProtocol(extra: readonly string[] = []): Protocol {

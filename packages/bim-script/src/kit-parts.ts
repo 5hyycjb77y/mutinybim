@@ -1,5 +1,6 @@
 import {
   builtinPartType,
+  elementsOfKind,
   withLeadTime,
   type LeadTimeInput,
   ASSET_CARE_KEYS,
@@ -64,6 +65,7 @@ import {
   type PartConnector,
   AVATAR_BEHAVIOR,
   DRIVE_BEHAVIOR,
+  LEAN_BEHAVIOR,
   STATIONARY_DRIVE_BEHAVIOR,
   LOAD_BEHAVIOR,
   RIDES_BEHAVIOR,
@@ -459,7 +461,10 @@ export interface PartStart {
   /** One of the kernel's part categories. */
   readonly category: (typeof PART_CATEGORIES)[number];
   readonly description?: string;
-  /** Optional placement hosting rule: `"wall_face"` snaps flush onto wall finish faces (+Y into room) and auto-rotates on hover/drag. */
+  /**
+   * What it mounts on: `"wall_face"` snaps flush onto wall finish faces (+Y into room) and auto-rotates on hover/drag.
+   * `"suspended"` hangs on rods or cables at any height; `"ceiling_space"` goes above the ceiling.
+   */
   readonly hosting?: PartHostingMode;
   /** What a tag shows, in order: parameter names, or "mark" / "type_name". */
   readonly tagFields?: readonly string[];
@@ -1666,6 +1671,21 @@ export class PartBuilder {
   }
 
   /**
+   * People can stand the part against a wall or an edge and climb it, once
+   * they carry it there as an item of a game. Draw it standing straight up on
+   * its base, as long as `length`, to be climbed facing its +y. It then leans
+   * by itself: `tiltDeg` from the floor (75.5, a quarter as far out as up). It
+   * should reach `past` an edge (0.9 m), so there is something to hold.
+   */
+  leans(spec: { readonly length: Length; readonly tiltDeg?: number; readonly past?: Length }): this {
+    const { length, tiltDeg, past } = spec;
+    return this.behavior({
+      kind: LEAN_BEHAVIOR.kind, lengthMm: fixedMm(length, "How long it leans"),
+      ...(tiltDeg !== undefined ? { tiltDeg } : {}), ...(past !== undefined ? { pastMm: fixedMm(past, "How far past the edge it goes") } : {}),
+    });
+  }
+
+  /**
    * A person can get on and drive the part while walking through the model:
    * E gets on and off, W A S D drives, Space brakes, and `controls` move its
    * joints with other keys. It needs a `mechanism`. Each body meets the
@@ -1860,7 +1880,11 @@ export class PartBuilder {
     if (!(HVAC_HEATING_TYPES as readonly string[]).includes(ratings.heating)) {
       throw new PartBuildError(`hvacRatings: heating is one of ${HVAC_HEATING_TYPES.join(", ")} (got ${describeInvalidValue(ratings.heating)}).`);
     }
-    const def = (name: string) => HVAC_RATING_PARAM_DEFS.find((d) => d.name === name)!;
+    const def = (name: string) => {
+      const found = HVAC_RATING_PARAM_DEFS.find((d) => d.name === name);
+      if (!found) throw new PartBuildError(`hvacRatings: there is no rating named ${name}.`);
+      return found;
+    };
     const heating = def(HVAC_RATING_PARAMS.heatingType);
     this.param(heating.name, { kind: "choice", label: heating.label, choices: heating.choices, value: ratings.heating });
     if (ratings.economizer !== undefined) {
@@ -3146,7 +3170,7 @@ export const parts = {
       const terms = wordsIn(key).map((word) => [word, word.length > 3 ? word.replace(/(ch|sh|ss|x|z)es$|s$/, "$1") : word] as const);
       if (!terms.length) return [];
       return entries.filter((entry) => {
-        const { hosting, typeValues } = entry.definition;
+        const { hosting = entry.hosting, typeValues } = entry.definition;
         const text = Object.values(typeValues).filter((v) => typeof v === "string").join(" ");
         const tokens = new Set(wordsIn(`${label(entry)} ${hosting ?? ""} ${text}`));
         return terms.every(([word, singular]) => tokens.has(word) || tokens.has(singular));
@@ -3232,8 +3256,11 @@ export const parts = {
    */
   setWarrantyStart(ctx: ScriptContext, partRef: string, date: string | null): { readonly partId: string } {
     const partId = onWorking(ctx, "parts.setWarrantyStart", (model) => {
+      const exact = model.elements[partRef];
       const low = partRef.trim().toLowerCase();
-      const part = Object.values(model.elements).find((e): e is Extract<typeof e, { kind: "part" }> => e.kind === "part" && (e.id === partRef || e.mark.trim().toLowerCase() === low));
+      const matches = exact?.kind === "part" ? [exact] : low ? elementsOfKind(model.elements, "part").filter((e) => e.mark.trim().toLowerCase() === low) : [];
+      if (matches.length > 1) throw new ScriptRunError(`parts.setWarrantyStart: more than one placed part has mark "${partRef}". Pass the part ID instead.`);
+      const part = matches[0];
       if (!part) throw new ScriptRunError(`parts.setWarrantyStart: no placed part "${partRef}" (by id or mark).`);
       const type = model.elements[part.typeId];
       if (type?.kind !== "part_type" || !type.definition.instanceParams.some((p) => p.name === WARRANTY_START_PARAM)) {

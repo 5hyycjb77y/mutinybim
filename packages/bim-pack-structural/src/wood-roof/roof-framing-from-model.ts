@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { areaRingsProblem, derivedId, hostVoidsOf, lengthText, levelOf, planHostHoles, signedPolygonArea, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
-import type { PartTypeDefinition } from "@permitzip/bim-kernel";
 import { otherHostMaterial } from "../host-material";
 import { isComplete, type FramingFinding } from "../wood-framing/wall-framing-members";
 import { wallCornerReach } from "../wood-framing/wall-corner";
-import type { WoodTrussData } from "../wood-truss";
-import { readWoodTruss } from "../wood-truss-part";
+import { fitTrusses, type RoofTrussFit } from "../truss-fit";
 import { frameRoof, isConvex, planeZ, type RoofFacetInput, type RoofFramingInput, type RoofMember, type RoofOpeningInput, type RoofPlane, type RoofSupportInput } from "./roof-framing-members";
 import { matchCorners, visibleFacets } from "./joined-roofs";
 import { sawnStock } from "../wood-floor/floor-framing-settings";
@@ -39,18 +37,6 @@ export interface PlacedRoofMember extends RoofMember {
   readonly zMax: number;
 }
 
-export interface RoofTrussFit {
-  readonly partId: string;
-  readonly mark: string;
-  readonly supplier: string | null;
-  readonly spanMm: number;
-  readonly plies: number;
-  /** Each bearing: the wall it sits on, or null. */
-  readonly bearings: readonly { readonly id: string; readonly on: string | null; readonly at: Vec2; readonly zMm: number }[];
-  /** What its shop drawing says, as entered. */
-  readonly data: WoodTrussData;
-}
-
 export interface RoofLoadedArea { readonly facetId: string; readonly loaded: readonly (readonly Vec2[])[]; readonly covered: readonly (readonly Vec2[])[] }
 
 export interface RoofFramingRead {
@@ -72,13 +58,14 @@ export interface RoofFramingRead {
   readonly facets: readonly { readonly id: string; readonly slope: number; readonly uphillDeg: number }[];
   /** Roofs framed together: where each plane carries the roof's load, and where another roof is built over it. */
   readonly areas?: readonly RoofLoadedArea[];
+  /** Each whole plane the deck lies on, with the openings cut in it: what is sheathed. Absent when the planes can't be read. */
+  readonly deck?: readonly { readonly facet: RoofFacetInput; readonly holes: readonly (readonly Vec2[])[] }[];
   readonly signature: string;
 }
 
 /** Within this, a wall's top meets the rafters, a ridge beam's supports meet its underside, and a truss seat meets its wall. */
 export const ROOF_BEARING_TOLERANCE_MM = 13;
 /** Within this, a truss's peak is at the roof's underside. */
-const TRUSS_FIT_MM = 25;
 
 export function roofMemberId(framingId: string, key: string): string {
   return derivedId(`${framingId}~${key}`);
@@ -162,63 +149,6 @@ function uncutRoof(roof: BimElement): BimElement {
 /** Whether a roof falls to its drains in slope zones, which meet in valleys. */
 const hasSlopeZones = (roof: BimElement): boolean => Array.isArray((roof as { readonly zones?: unknown }).zones);
 
-/** A roof as framing reads it: its whole planes, its openings, and which of ridge and hips it has. Shared with steel roof framing. */
-export interface RoofHost {
-  readonly footprint: readonly Vec2[];
-  readonly facets: readonly RoofFacetInput[];
-  readonly facetInfo: RoofFramingRead["facets"];
-  /** Its drawn holes and the voids of what it hosts (a skylight add-on's), in plan: each is framed around. */
-  readonly holes: readonly (readonly Vec2[])[];
-  readonly hosted: readonly string[];
-  /** The openings overlap or leave the roof, in words. */
-  readonly openingsProblem: string | null;
-  readonly faceUnder: (p: Vec2) => number | null;
-  readonly needsRidge: boolean;
-  readonly needsHips: boolean;
-}
-
-export function readRoofHost(elements: Elements, roof: BimElement): RoofHost | { readonly problem: string } {
-  const row = surfaceFaceRow(roof.kind);
-  if (hasSlopeZones(roof)) return { problem: `Roof ${roof.id} falls to its drains in slope zones: they meet in valleys, which this release does not frame. Frame it by hand.` };
-  const whole = uncutRoof(roof);
-  const footprint = row?.footprint(roof, elements);
-  const facetRings = row?.planarFacets?.(whole, elements) ?? null;
-  if (!row || !footprint || !facetRings || facetRings.length === 0) return { problem: `Roof ${roof.id}'s planes can't be read: frame it by hand.` };
-  // Facets may run past the outline (a hip over a bounding box): framing needs them to fill it exactly.
-  const facetArea = facetRings.reduce((sum, f) => sum + Math.abs(signedPolygonArea(f)), 0);
-  const roofArea = Math.abs(signedPolygonArea(footprint));
-  if (Math.abs(facetArea - roofArea) > 0.005 * roofArea || !isConvex(footprint)) {
-    return { problem: `Roof ${roof.id}'s outline is not one its planes fill (an L-shaped or other non-convex roof): that needs valleys, which this release does not frame. Frame it by hand.` };
-  }
-  const faceUnder = (p: Vec2) => row.faceAt(whole, elements, p)?.underside ?? null;
-  const facets: RoofFacetInput[] = [];
-  for (const [i, ring] of facetRings.entries()) {
-    const plane = planeOf(ring, faceUnder);
-    if (!plane) return { problem: `Roof ${roof.id}'s underside can't be read: is its level in the model?` };
-    facets.push({ id: `f${i}`, outline: ring, plane });
-  }
-  const facetInfo = facets.map((f) => ({ id: f.id, slope: Math.round(Math.hypot(f.plane.rise.x, f.plane.rise.y) * 10000) / 10000, uphillDeg: Math.round((Math.atan2(f.plane.rise.y, f.plane.rise.x) * 180) / Math.PI * 10) / 10 }));
-  const holes = planHostHoles(elements, roof);
-  const hosted = hostVoidsOf(elements, roof.id).map((v) => v.elementId as string);
-  // A hosted void may overlap a drawn hole or another void, or leave the roof: framing round both would frame the overlap twice.
-  const ringsProblem = hosted.length > 0 ? areaRingsProblem(footprint, holes) : null;
-  const openingsProblem = ringsProblem ? `Roof ${roof.id}'s openings can't be framed as drawn (its holes and the voids of ${hosted.join(", ")}): ${ringsProblem}. Move or resize the openings so each is separate and inside the roof.` : null;
-  // What the roof needs stated: a ridge where facets meet level, hips where they meet sloped.
-  let needsRidge = false;
-  let needsHips = false;
-  for (let i = 0; i < facets.length; i++) for (let j = i + 1; j < facets.length; j++) {
-    const a = facets[i] as RoofFacetInput; const b = facets[j] as RoofFacetInput;
-    const kinds = a.outline.map((p, k) => {
-      const q = a.outline[(k + 1) % a.outline.length] as Vec2;
-      const hit = b.outline.some((r, m) => { const t = b.outline[(m + 1) % b.outline.length] as Vec2; const n = (u: Vec2, v: Vec2) => Math.abs(u.x - v.x) < 2 && Math.abs(u.y - v.y) < 2; return (n(p, r) && n(q, t)) || (n(p, t) && n(q, r)); });
-      return hit ? (Math.abs(planeZ(a.plane, p) - planeZ(a.plane, q)) < 2 ? "ridge" : "hip") : null;
-    });
-    if (kinds.includes("ridge")) needsRidge = true;
-    if (kinds.includes("hip")) needsHips = true;
-  }
-  return { footprint, facets, facetInfo, holes, hosted, openingsProblem, faceUnder, needsRidge, needsHips };
-}
-
 const memo = new WeakMap<BimElement, { readonly elements: Elements; readonly units: UnitSystem | undefined; readonly read: RoofFramingRead }>();
 
 /** The framing a roof framing set describes in this model, or null when `el` is not one. Never throws. */
@@ -253,7 +183,7 @@ function readPlanes(elements: Elements, roof: BimElement, row: NonNullable<Retur
   const facetArea = rings.reduce((sum, f) => sum + Math.abs(signedPolygonArea(f)), 0);
   const roofArea = Math.abs(signedPolygonArea(footprint));
   if (Math.abs(facetArea - roofArea) > 0.005 * roofArea || !isConvex(footprint)) {
-    return `Roof ${roof.id}'s outline is not one its planes fill (an L-shaped or other non-convex roof), so its valleys can't be read. Draw it as one roof per ridge and frame them together (struct.roof_joined), or frame it by hand.`;
+    return `Roof ${roof.id}'s outline is not one its planes fill (an L-shaped or other non-convex roof), so its valleys can't be read. Draw it as one roof per ridge and frame them together, or frame it by hand.`;
   }
   const facets: RoofFacetInput[] = [];
   for (const [i, ring] of rings.entries()) {
@@ -265,32 +195,39 @@ function readPlanes(elements: Elements, roof: BimElement, row: NonNullable<Retur
   return { roof, whole, footprint, facets };
 }
 
-function compute(elements: Elements, el: BimElement, units: UnitSystem | undefined): RoofFramingRead {
-  const say = (mm: number) => lengthText(Math.abs(mm), units);
-  const settings = readRoofSettings(el);
-  const s = settings.settings;
-  const base = { framingId: el.id, roofId: settings.roofId, settings, system: s.system, saved: settings.saved !== null, openings: [] as RoofFramingRead["openings"], trusses: [] as RoofTrussFit[], facets: [] as RoofFramingRead["facets"] };
-  const fail = (code: string, message: string, dependsOn: readonly string[] = settings.roofId ? [settings.roofId] : [], duplicateOf: string | null = null): RoofFramingRead => {
-    const signature = digest(`${code}|${message}`);
-    return { ...base, members: [], findings: [{ code, severity: "error", message, incomplete: true }], complete: false, duplicateOf, stale: settings.saved !== null && settings.saved.signature !== signature, dependsOn, signature };
-  };
-  if (!settings.roofId) return fail("no-roof", "This roof framing names no roof (struct.roof_framing_roof_id).");
+/** A roof as framing reads it, or several framed together: the planes that show, the openings, and which of ridge, hips and valleys it has. Shared with steel roof framing. */
+export interface RoofHost {
+  readonly deck: NonNullable<RoofFramingRead["deck"]>;
+  readonly footprint: readonly Vec2[];
+  readonly facets: readonly RoofFacetInput[];
+  readonly facetInfo: RoofFramingRead["facets"];
+  /** Its drawn holes and the voids of what it hosts (a skylight add-on's), in plan: each is framed around. */
+  readonly holes: readonly (readonly Vec2[])[];
+  readonly hosted: readonly string[];
+  /** The planes of the roof the nth hole is in. */
+  readonly facetsOfHole: (n: number) => readonly string[];
+  /** The openings overlap or leave the roof, in words. */
+  readonly openingsProblem: string | null;
+  /** The first roof's underside at a place. */
+  readonly faceUnder: (p: Vec2) => number | null;
+  /** Roofs framed together: the part of each plane the deck lies on, and the part another roof is built over. */
+  readonly areas: readonly RoofLoadedArea[];
+  readonly joined: boolean;
+  readonly needsRidge: boolean;
+  readonly needsHips: boolean;
+  readonly needsValleys: boolean;
+}
+
+/** `ids`: the roof, then those framed together with it. */
+export function readRoofHost(elements: Elements, ids: readonly string[], valley: "rafters" | "overbuilt" | null = null): RoofHost | { readonly problem: string; readonly missing?: true } {
   const roofs: ReadRoof[] = [];
-  const twins: BimElement[] = [];
-  for (const id of [settings.roofId, ...s.joined]) {
-    const what = id === settings.roofId ? "" : "joined ";
+  for (const id of ids) {
+    const what = id === ids[0] ? "" : "joined ";
     const roof = elements[id];
     const row = roof ? surfaceFaceRow(roof.kind) : null;
-    if (!roof || !row || row.role !== "roof") return fail("roof-missing", `The ${what}roof ${id} this framing frames is not a roof in the model.`);
-    if (roofs.some((r) => r.roof.id === id)) return fail("bad-setting", `Roof ${id} is listed twice.`);
-    const on = setsOf(elements).get(id) ?? [];
-    const first = on[0];
-    if (first && first.id !== el.id) return fail("duplicate-set", `Roof ${id} is already framed by ${first.id}. This set (${el.id}) frames nothing: delete it, or move its settings onto ${first.id}.`, [id, first.id], first.id);
-    const inSteel = otherHostMaterial(elements, roof.id, "wood");
-    if (inSteel) return fail("framed-in-steel", `Not framed: ${inSteel.words}.`, [roof.id, ...inSteel.setIds]);
-    twins.push(...on);
+    if (!roof || !row || row.role !== "roof") return { problem: `The ${what}roof ${id} this framing frames is not a roof in the model.`, missing: true };
     const read = readPlanes(elements, roof, row, facetPrefix(roofs.length));
-    if (typeof read === "string") return fail("unsupported-geometry", read);
+    if (typeof read === "string") return { problem: read };
     roofs.push(read);
   }
   const main = roofs[0] as ReadRoof;
@@ -300,8 +237,8 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
   // Roofs framed together: what shows of each plane. Built over the main roof, that roof stays whole underneath.
   const joined = roofs.length > 1;
   const seen = joined ? visibleFacets(roofs.map((r) => ({ id: r.roof.id, facets: r.facets }))) : null;
-  if (joined && !seen) return fail("unsupported-geometry", `The planes of ${roofs.map((r) => r.roof.id).join(" and ")} can't be followed where they cross: move or resize one, or frame them by hand.`);
-  const overbuilt = joined && s.valley === "overbuilt";
+  if (joined && !seen) return { problem: `The planes of ${roofs.map((r) => r.roof.id).join(" and ")} can't be followed where they cross: move or resize one, or frame them by hand.` };
+  const overbuilt = joined && valley === "overbuilt";
   const areas: RoofLoadedArea[] = [];
   const cut: RoofFacetInput[] = [];
   const kept: RoofFacetInput[] = [];
@@ -311,15 +248,14 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
   }
   const matched = matchCorners(cut.map((f) => f.outline));
   const facets: RoofFacetInput[] = joined ? [...kept, ...cut.map((f, i) => ({ ...f, outline: matched[i] ?? f.outline }))] : [...main.facets];
-  const facetInfo = facets.map((f) => ({ id: f.id, slope: Math.round(Math.hypot(f.plane.rise.x, f.plane.rise.y) * 10000) / 10000, uphillDeg: Math.round((Math.atan2(f.plane.rise.y, f.plane.rise.x) * 180) / Math.PI * 10) / 10 }));
+  const facetInfo = facets.map((f) => ({ id: f.id, slope: Math.hypot(f.plane.rise.x, f.plane.rise.y), uphillDeg: Math.round((Math.atan2(f.plane.rise.y, f.plane.rise.x) * 180) / Math.PI * 10) / 10 }));
   // Its drawn holes and the voids of what it hosts (a skylight add-on's), in plan: each is framed around.
   const holesBy = roofs.map((r) => planHostHoles(elements, r.roof));
   const holes = holesBy.flat();
   const hosted = roofs.flatMap((r) => hostVoidsOf(elements, r.roof.id).map((v) => v.elementId as string));
-  const findings: FramingFinding[] = settings.problems.map((p) => ({ code: "bad-setting", severity: "error" as const, message: `A stored roof framing setting can't be read: ${p}.`, incomplete: true }));
   // A hosted void may overlap a drawn hole or another void, or leave the roof: framing round both would frame the overlap twice.
   const ringsProblem = hosted.length > 0 ? roofs.map((r, i) => areaRingsProblem(r.footprint, holesBy[i] ?? [])).find((x) => x) ?? null : null;
-  if (ringsProblem) findings.push({ code: "openings-overlap", severity: "error", message: `Roof ${roof.id}'s openings can't be framed as drawn (its holes and the voids of ${hosted.join(", ")}): ${ringsProblem}. Move or resize the openings so each is separate and inside the roof.`, incomplete: true });
+  const openingsProblem = ringsProblem ? `Roof ${roof.id}'s openings can't be framed as drawn (its holes and the voids of ${hosted.join(", ")}): ${ringsProblem}. Move or resize the openings so each is separate and inside the roof.` : null;
   // What the roof needs stated: a ridge where facets meet level, hips where they meet sloped.
   let needsRidge = false;
   let needsHips = false;
@@ -335,6 +271,46 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
     if (kinds.includes("hip")) needsHips = true;
     if (kinds.includes("valley")) needsValleys = true;
   }
+  const facetsOfHole = (n: number): readonly string[] => {
+    const prefix = facetPrefix(holesBy.findIndex((list) => list.includes(holes[n] ?? [])));
+    return facets.filter((f) => f.id.startsWith(prefix)).map((f) => f.id);
+  };
+  const deck = facets.map((facet) => ({ facet, holes: holesBy[Math.max(0, roofs.findIndex((_, i) => facet.id.startsWith(facetPrefix(i))))] ?? [] }));
+  return { footprint, facets, deck, facetInfo, holes, hosted, facetsOfHole, openingsProblem, faceUnder, areas, joined, needsRidge, needsHips, needsValleys };
+}
+
+function compute(elements: Elements, el: BimElement, units: UnitSystem | undefined): RoofFramingRead {
+  const say = (mm: number) => lengthText(Math.abs(mm), units);
+  const settings = readRoofSettings(el);
+  const s = settings.settings;
+  const base = { framingId: el.id, roofId: settings.roofId, settings, system: s.system, saved: settings.saved !== null, openings: [] as RoofFramingRead["openings"], trusses: [] as RoofTrussFit[], facets: [] as RoofFramingRead["facets"] };
+  const fail = (code: string, message: string, dependsOn: readonly string[] = settings.roofId ? [settings.roofId] : [], duplicateOf: string | null = null): RoofFramingRead => {
+    const signature = digest(`${code}|${message}`);
+    return { ...base, members: [], findings: [{ code, severity: "error", message, incomplete: true }], complete: false, duplicateOf, stale: settings.saved !== null && settings.saved.signature !== signature, dependsOn, signature };
+  };
+  if (!settings.roofId) return fail("no-roof", "This roof framing names no roof (struct.roof_framing_roof_id).");
+  const ids: string[] = [];
+  const twins: BimElement[] = [];
+  for (const id of [settings.roofId, ...s.joined]) {
+    const what = id === settings.roofId ? "" : "joined ";
+    const roof = elements[id];
+    const row = roof ? surfaceFaceRow(roof.kind) : null;
+    if (!roof || !row || row.role !== "roof") return fail("roof-missing", `The ${what}roof ${id} this framing frames is not a roof in the model.`);
+    if (ids.includes(id)) return fail("bad-setting", `Roof ${id} is listed twice.`);
+    const on = setsOf(elements).get(id) ?? [];
+    const first = on[0];
+    if (first && first.id !== el.id) return fail("duplicate-set", `Roof ${id} is already framed by ${first.id}. This set (${el.id}) frames nothing: delete it, or move its settings onto ${first.id}.`, [id, first.id], first.id);
+    twins.push(...on);
+    const inSteel = otherHostMaterial(elements, id, "wood");
+    if (inSteel) return fail("framed-in-steel", `Not framed: ${inSteel.words}.`, [id, ...inSteel.setIds]);
+    ids.push(id);
+  }
+  const roof = elements[settings.roofId] as BimElement;
+  const host = readRoofHost(elements, ids, s.valley);
+  if ("problem" in host) return fail("unsupported-geometry", host.problem);
+  const { footprint, facets, facetInfo, holes, hosted, faceUnder, areas, joined, needsRidge, needsHips, needsValleys } = host;
+  const findings: FramingFinding[] = settings.problems.map((p) => ({ code: "bad-setting", severity: "error" as const, message: `A stored roof framing setting can't be read: ${p}.`, incomplete: true }));
+  if (host.openingsProblem) findings.push({ code: "openings-overlap", severity: "error", message: host.openingsProblem, incomplete: true });
   const missing = missingRoofSettings(s, { openings: holes.length > 0, ridge: needsRidge, hips: needsHips, valleys: needsValleys });
   if (missing.length) findings.push({ code: "missing-settings", severity: "error", message: `State ${missing.join("; ")}. Nothing is assumed.`, incomplete: true });
   const supports: RoofSupportInput[] = [];
@@ -354,65 +330,15 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
     else if (stale) all.push({ code: "saved-stale", severity: "warning", message: "The roof framing was saved as parts, and the roof, its openings, its supports or the settings have changed since. Save the framing again to replace the parts." });
     const others = [...new Set(twins)].filter((t) => t.id !== el.id);
     if (others.length) all.push({ code: "framed-twice", severity: "warning", message: `Roof ${roof.id} also has roof framing set(s) ${others.map((t) => t.id).join(", ")}, which frame nothing. Delete them.` });
-    const dependsOn = [...new Set([...roofs.map((r) => r.roof.id), ...hosted, ...s.supports, ...corners, ...s.trusses, ...others.map((t) => t.id)])].filter((id) => id !== el.id && !!elements[id]);
-    return { ...base, facets: facetInfo, ...(joined ? { areas } : {}), members, findings: all, complete: isComplete(all), duplicateOf: null, stale, dependsOn, signature, ...extra };
+    const dependsOn = [...new Set([...ids, ...hosted, ...s.supports, ...corners, ...s.trusses, ...others.map((t) => t.id)])].filter((id) => id !== el.id && !!elements[id]);
+    return { ...base, facets: facetInfo, deck: host.deck, ...(joined ? { areas } : {}), members, findings: all, complete: isComplete(all), duplicateOf: null, stale, dependsOn, signature, ...extra };
   };
 
   if (s.system === "trusses") {
     if (findings.length) return finish([], findings, {}, []);
-    const fits: RoofTrussFit[] = [];
-    const placed: { id: string; at: Vec2; dir: Vec2; spacing: number | null }[] = [];
-    for (const id of s.trusses) {
-      const part = elements[id];
-      if (!part || part.kind !== "part") { findings.push({ code: "bad-truss", severity: "error", message: `Truss ${id} is not a placed part in the model.`, incomplete: true }); continue; }
-      const type = elements[part.typeId];
-      const def = type && type.kind === "part_type" ? (type as { definition?: PartTypeDefinition }).definition : undefined;
-      const truss = def ? readWoodTruss(def) : { ok: false as const, problem: `${id}'s type is not in the model` };
-      if (!truss.ok) { findings.push({ code: "bad-truss", severity: "error", message: `Truss ${id}: ${truss.problem}`, incomplete: true }); continue; }
-      const d = truss.data;
-      const rad = (part.rotationDeg * Math.PI) / 180;
-      const dir = { x: Math.cos(rad), y: Math.sin(rad) };
-      const zSeat = levelMm(elements, part) + part.offsetMm;
-      const planAt = (x: number): Vec2 => ({ x: part.position.x + dir.x * x, y: part.position.y + dir.y * x });
-      const bearings = d.bearings.map((b) => {
-        const c = planAt(b.fromMm + b.widthMm / 2);
-        const z = zSeat + b.elevationMm;
-        const wall = supports.find((w) => inside(w.footprint, c));
-        if (!wall) { findings.push({ code: "truss-bearing", severity: "error", message: `Truss ${id} (${d.mark}) bearing ${b.id} is over no listed wall.`, incomplete: true }); return { id: b.id, on: null, at: c, zMm: z }; }
-        const top = wall.topAt(c);
-        if (top === null || Math.abs(top - z) > ROOF_BEARING_TOLERANCE_MM) {
-          findings.push({ code: "truss-bearing", severity: "error", message: `Truss ${id} (${d.mark}) bearing ${b.id}: the top of ${wall.id} is ${top === null ? "unreadable" : `${say(top - z)} ${top > z ? "above" : "below"} the truss's seat`}.`, incomplete: true });
-          return { id: b.id, on: null, at: c, zMm: z };
-        }
-        return { id: b.id, on: wall.id, at: c, zMm: z };
-      });
-      const withSlope = facets.some((f) => { const l = Math.hypot(f.plane.rise.x, f.plane.rise.y) || 1; return Math.abs((dir.x * f.plane.rise.y - dir.y * f.plane.rise.x) / l) < 0.02; });
-      if (!withSlope) findings.push({ code: "truss-direction", severity: "warning", message: `Truss ${id} (${d.mark}) does not span with the roof's slope: check it is the truss for this roof.` });
-      const ends = [planAt(0), planAt(d.spanMm)];
-      if (!ends.every((p) => inside(footprint, p, 2))) findings.push({ code: "truss-outside", severity: "warning", message: `Truss ${id} (${d.mark}) runs past the roof's outline.` });
-      // Its peak against the roof's underside above it.
-      const peak = Object.values(d.points).reduce((best, [x, z]) => (z > best[1] ? [x, z] : best), [0, -Infinity]);
-      const under = faceUnder(planAt(peak[0]));
-      if (under !== null && Number.isFinite(peak[1]) && Math.abs(zSeat + peak[1] - under) > TRUSS_FIT_MM) {
-        const off = zSeat + peak[1] - under;
-        findings.push({ code: "truss-height", severity: "warning", message: `Truss ${id} (${d.mark}): its peak is ${say(off)} ${off > 0 ? "above" : "below"} the roof's underside.` });
-      }
-      const supplier = [d.supplier?.name, d.supplier?.job, d.supplier?.drawing].filter(Boolean).join(", ") || null;
-      fits.push({ partId: id, mark: d.mark, supplier, spanMm: d.spanMm, plies: d.plies, bearings, data: d });
-      placed.push({ id, at: part.position, dir, spacing: d.spacingMm ?? null });
-    }
-    // Spacing: neighbours along the run, against what the supplier designed for.
-    const first0 = placed[0];
-    if (first0) {
-      const n = { x: -first0.dir.y, y: first0.dir.x };
-      const sorted = [...placed].sort((a, b) => (a.at.x * n.x + a.at.y * n.y) - (b.at.x * n.x + b.at.y * n.y));
-      for (let i = 1; i < sorted.length; i++) {
-        const a = sorted[i - 1] as (typeof placed)[number]; const b = sorted[i] as (typeof placed)[number];
-        const gap = (b.at.x - a.at.x) * n.x + (b.at.y - a.at.y) * n.y;
-        const limit = Math.min(a.spacing ?? Infinity, b.spacing ?? Infinity);
-        if (Number.isFinite(limit) && gap > limit + ROOF_BEARING_TOLERANCE_MM) findings.push({ code: "truss-spacing", severity: "warning", message: `Trusses ${a.id} and ${b.id} are ${say(gap)} apart, more than the ${say(limit)} the supplier designed them for.` });
-      }
-    }
+    const fitted = fitTrusses(elements, { ids: s.trusses, supports, footprint, rises: facets.map((f) => f.plane.rise), underAt: faceUnder, say });
+    findings.push(...fitted.findings);
+    const { fits } = fitted;
     findings.push({ code: "trusses-by-supplier", severity: "info", message: "The trusses are designed by their supplier: their members, plates, bracing and reactions are not checked here." });
     return finish([], findings, { trusses: fits }, [fits.map(({ data: _data, ...f }) => ({ ...f, bearings: f.bearings.map((b) => ({ id: b.id, on: b.on })) }))]);
   }
@@ -426,8 +352,7 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
     const ov = s.openings[id] ?? {};
     const headerPlies = ov.headerPlies ?? s.headerPlies ?? 2;
     const trimmerPlies = ov.trimmerPlies ?? s.trimmerPlies ?? 2;
-    const of = holesBy.findIndex((list) => list.includes(ring));
-    openings.push({ id, outline: ring, headerPlies, trimmerPlies, ...(joined ? { facetIds: facets.filter((f) => f.id.startsWith(facetPrefix(of))).map((f) => f.id) } : {}) });
+    openings.push({ id, outline: ring, headerPlies, trimmerPlies, ...(joined ? { facetIds: host.facetsOfHole(i) } : {}) });
     framed.push({ id, headerPlies, trimmerPlies });
   });
   for (const id of Object.keys(s.openings)) if (!/^hole(\d+)$/.test(id) || Number(id.slice(4)) > holes.length) findings.push({ code: "orphan-override", severity: "warning", openingId: id, message: `The override for ${id} names a hole roof ${roof.id} no longer has.` });
@@ -465,18 +390,4 @@ export function placed(framingId: string, m: RoofMember): PlacedRoofMember {
   const outline = rect(m.a, m.b, m.widthMm);
   const zs = outline.map((p) => planeZ(m.top, p));
   return { ...m, id: roofMemberId(framingId, m.key), outline, zMin: Math.min(...zs) - m.dropMm, zMax: Math.max(...zs) };
-}
-
-function inside(poly: readonly Vec2[], p: Vec2, margin = 0): boolean {
-  let sign = 0;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i] as Vec2; const b = poly[(i + 1) % poly.length] as Vec2;
-    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    const c = ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / l;
-    if (Math.abs(c) <= margin) continue;
-    const sg = Math.sign(c);
-    if (sign === 0) sign = sg;
-    else if (sg !== sign) return false;
-  }
-  return true;
 }

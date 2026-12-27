@@ -118,6 +118,7 @@ function tableInput(spec: FieldBlockSpec): BlockTableInput | null {
       ...(t.riseDropDetail !== undefined ? { riseDropDetail: t.riseDropDetail } : {}),
       ...(t.includeParts !== undefined ? { includeParts: t.includeParts } : {}),
       ...(t.includeCategories !== undefined ? { includeCategories: [...t.includeCategories] } : {}),
+      ...(t.excludeSystemIds !== undefined ? { excludeSystemIds: [...t.excludeSystemIds] } : {}),
       ...(t.excludeCategories !== undefined ? { excludeCategories: [...t.excludeCategories] } : {}),
       ...(t.showQuantities !== undefined ? { showQuantities: t.showQuantities } : {}),
       ...(t.groupBy !== undefined ? { groupBy: t.groupBy } : {}),
@@ -129,6 +130,7 @@ function tableInput(spec: FieldBlockSpec): BlockTableInput | null {
     };
   }
   if (t.kind === "spec_sheet") return null;
+  if (t.kind === "record_set") return { kind: "record_set", record: structuredClone(t.record), ...(t.signature !== undefined ? { signature: structuredClone(t.signature) } : {}) } as BlockTableInput;
   const scope = t.scope.kind === "model" ? { kind: "model" as const } : t.scope.kind === "level" ? { kind: "level" as const, levelId: t.scope.levelId } : { kind: "zone" as const, zoneId: t.scope.zoneId };
   if (t.kind === "mech.load_report_table") return { kind: t.kind, scope, section: t.section, ...(t.page !== undefined ? { page: t.page } : {}) };
   return { kind: t.kind, scope };
