@@ -36,7 +36,7 @@ import {
 } from "@permitzip/bim-pack-thermal";
 import { previewPart } from "@permitzip/bim-script-runner";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
-import { principalForAgentKey, readClientMessage, type ClientMessage, type HubConnection } from "@permitzip/bim-sync";
+import { presenceSender, principalForAgentKey, readClientMessage, type ClientMessage, type HubConnection } from "@permitzip/bim-sync";
 import { createEditorDemo, type EditorDemo } from "../../../packages/bim-editor/demo/server";
 import { PlanCutFailure } from "./ifc-plan-backgrounds";
 import { hostedEditorInputs } from "./editor-inputs";
@@ -2968,7 +2968,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         if (!admission) return rejectUpgrade(401, "Unauthorized", "This link ended. Ask the host for a new one.");
         if (socket.destroyed || closing) { socket.destroy(); return; }
         socket.off("error", onPreUpgradeError);
-        guestSockets.handleUpgrade(req, socket, head, (ws) => serveGuest(ws, admission));
+        guestSockets.handleUpgrade(req, socket, head, (ws) => serveGuest(ws, req.socket, admission));
         return;
       }
       const key = url.searchParams.get("key");
@@ -3007,7 +3007,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       socket.off("error", onPreUpgradeError);
       const resolvedPerson = person;
       const resolvedAuth = auth;
-      wss.handleUpgrade(req, socket, head, (ws) => serveSocket(ws, resolvedPerson, url.searchParams.get("model"), resolvedAuth));
+      wss.handleUpgrade(req, socket, head, (ws) => serveSocket(ws, req.socket, resolvedPerson, url.searchParams.get("model"), resolvedAuth));
     })().catch((err: unknown) => {
       console.error("[mutinybim-web] model socket upgrade failed", { err });
       socket.destroy();
@@ -3149,7 +3149,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     person: UserRow,
     actorId: string,
     modelFromUrl: string | null,
-    endpoint: ModelEndpoint,
+    endpoint: ModelEndpoint & Pick<HubConnection, "yieldAfterWalkJoin">,
     savedSnapshotReceipts: boolean | undefined,
     auth: ConnectionAuth,
     onJoined?: () => void,
@@ -3166,6 +3166,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         endpoint.send(timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, seesPrivateNotes())));
       },
       waitingBytes: () => endpoint.waitingBytes?.() ?? 0,
+      yieldAfterWalkJoin: endpoint.yieldAfterWalkJoin,
     };
     let joined: WebModelHub | null = null;
     async function authStillValid(binding: LiveModelConnection): Promise<boolean> {
@@ -3332,7 +3333,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     return connectPage(config, user, { models: ownModels, keys, assistants, newKey, linkedLabels }, flash);
   }
 
-  function serveSocket(socket: WebSocket, person: UserRow, modelFromUrl: string | null, auth: ConnectionAuth): void {
+  function serveSocket(socket: WebSocket, stream: IncomingMessage["socket"], person: UserRow, modelFromUrl: string | null, auth: ConnectionAuth): void {
     const tracked: TrackedSocket = { ws: socket, userId: person.id, auth };
     liveSockets.add(tracked);
     let helloTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
@@ -3351,7 +3352,12 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       person,
       person.id,
       modelFromUrl,
-      { send: (data) => socket.send(data), close: (code, reason) => socket.close(code, reason), waitingBytes: () => socket.bufferedAmount },
+      {
+        send: presenceSender(socket, stream),
+        close: (code, reason) => socket.close(code, reason),
+        waitingBytes: () => socket.bufferedAmount,
+        yieldAfterWalkJoin: true,
+      },
       viaAgentKey ? true : undefined,
       auth,
       clearHelloTimer,
@@ -3395,12 +3401,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   }
 
   /** One guest's line: no account, no model to name, and only the hub their link is on (guest-links.ts). */
-  function serveGuest(socket: WebSocket, admission: Admission): void {
+  function serveGuest(socket: WebSocket, stream: IncomingMessage["socket"], admission: Admission): void {
+    const send = presenceSender(socket, stream);
     const conn: HubConnection = {
       id: randomUUID(),
       send(data: string) {
         if (socket.bufferedAmount > GUEST_BEHIND_BYTES) return socket.terminate();
-        socket.send(data);
+        send(data);
       },
       waitingBytes: () => socket.bufferedAmount,
     };

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { WebSocketServer, type WebSocket } from "ws";
 import { DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
-import { InMemoryCommitStore, Sequencer, SyncHub } from "../src";
+import { InMemoryCommitStore, presenceSender, Sequencer, SyncHub } from "../src";
 import { checkOutcomeRevisions, countWrongAuthors, defaultPositionHz, digest, generator, names, now, percentiles, phase, schedule, tickMs, timeline, validateLoad, type Profile, type Shard } from "./soak-workload";
 import { checkSends, mixedGroups } from "./soak-light";
 import { controlLink, hubReady, message, mismatch, type Sample, type Snapshot } from "./soak-link";
@@ -33,8 +33,12 @@ async function serve(split?: { port: number; profile: Profile }) {
       return found(socket);
     }
     if (request.url !== "/sync") return socket.terminate();
-    const send = meter ? (data: string) => { meter.poses.sending(data); socket.send(data); } : (data: string) => socket.send(data);
-    const conn = { id: String(++next), send };
+    const send = presenceSender(socket, request.socket);
+    const conn = {
+      id: String(++next),
+      yieldAfterWalkJoin: true,
+      send: meter ? (data: string) => { meter.poses.sending(data); send(data); } : send,
+    };
     hub.join(conn);
     let queue = Promise.resolve();
     socket.on("message", bytes => {
