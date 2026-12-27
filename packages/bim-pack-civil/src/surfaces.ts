@@ -1,6 +1,6 @@
 import { qty, to, unitAllowed, type Quantity, type UnitFor } from "@permitzip/bim-units";
-import type { BimElement, ElementId, ElementKindItem, KindSolidShape, PlanGraphic, PlanGraphicsContext, SurfaceBoundsMm, SurfaceEvaluator, SurfaceProfilePiece, SurfaceSlope, Tilt, Vec2 } from "@permitzip/bim-kernel";
-import { organizationOf, phaseDemolishedOf } from "@permitzip/bim-kernel";
+import { categoryLook, isLiveElement, organizationOf, phaseDemolishedOf, recordsOfKinds } from "@permitzip/bim-kernel";
+import type { ViewProps, BimElement, ElementId, ElementKindItem, KindSolidShape, PlanGraphic, PlanGraphicsContext, SurfaceBoundsMm, SurfaceEvaluator, SurfaceProfilePiece, SurfaceSlope, Tilt, Vec2 } from "@permitzip/bim-kernel";
 import { CIVIL_CLASS } from "./ids";
 import { CIVIL_MATERIAL } from "./materials";
 import { extractGradingContours } from "./contours";
@@ -202,11 +202,14 @@ export interface GradingModel {
 
 /** Every grading surface in a model. A record of the kind that doesn't read is listed, not dropped silently. */
 export function readGradingSurfaces(elements: Readonly<Record<string, BimElement>>): GradingModel {
+  return gradingModel(elements, false);
+}
+
+function gradingModel(elements: Readonly<Record<string, BimElement>>, finished: boolean): GradingModel {
   const surfaces: GradingSurface[] = [];
   const problems: string[] = [];
-  for (const el of Object.values(elements)) {
-    // Compared as text: the kind is not one of `ElementKind` (see `gradingSurfaceRecord`).
-    if (String(el.kind) !== GRADING_SURFACE_KIND) continue;
+  for (const el of recordsOfKinds(elements, [GRADING_SURFACE_KIND])) {
+    if (!isLiveElement(el) || (finished && !remainsAtCompletion(elements, el))) continue;
     const decoded = decodeGradingRecord(el);
     if (decoded.ok) surfaces.push(decoded.surface);
     else problems.push(decoded.reason);
@@ -214,13 +217,15 @@ export function readGradingSurfaces(elements: Readonly<Record<string, BimElement
   return { surfaces, problems };
 }
 
-/** The surfaces left once the work is done, for checks of the finished design. One demolished
- * in some phase (an open cut, a stockpile) is temporary ground, whatever its role. */
+/** Keep the phase semantics of the kernel, including a reference to a phase since removed.
+ * Only models with phased records need to read project organization. */
+export function remainsAtCompletion(elements: Readonly<Record<string, BimElement>>, el: BimElement): boolean {
+  return el.phaseDemolished === undefined || phaseDemolishedOf(organizationOf({ elements, connections: [] }), el) === null;
+}
+
+/** Filter before decoding large meshes. Authoring and earthwork still read every phase. */
 export function finishedGradingSurfaces(elements: Readonly<Record<string, BimElement>>): readonly GradingSurface[] {
-  return readGradingSurfaces(elements).surfaces.filter((s) => {
-    const el = elements[s.id];
-    return el?.phaseDemolished === undefined || phaseDemolishedOf(organizationOf({ elements, connections: [] }), el) === null;
-  });
+  return gradingModel(elements, true).surfaces;
 }
 
 interface PointMm {
@@ -642,10 +647,13 @@ function gradingPlanGraphics(el: BimElement, ctx: PlanGraphicsContext): readonly
   if (!decoded.ok) return null;
   // Choose contour levels in the same frame used for the view's spot elevations.
   const frame = civilViewElevationFrame(ctx.elements, ctx.viewHints?.civilSite);
-  return extractGradingContours(decoded.surface, {
+  const graphics = extractGradingContours(decoded.surface, {
     ...(ctx.unitSystem !== undefined ? { units: ctx.unitSystem } : {}),
     ...(frame.offsetMm !== 0 ? { elevationOffsetMm: frame.offsetMm } : {}),
   });
+  // The view's category colour for grading surfaces inks the contour lines. Visibility and pens are the kernel's.
+  const colour = categoryLook({ props: ctx.viewHints as ViewProps | undefined }, CIVIL_CLASS.gradingSurface).colour;
+  return colour ? graphics.map((g) => (g.form === "line" || g.form === "polyline" ? { ...g, colour } : g)) : graphics;
 }
 
 function gradingBoundsOutline(el: BimElement): readonly Vec2[] | null {
@@ -681,6 +689,35 @@ export const GRADING_SURFACE_KIND_ROW: ElementKindItem = {
   kind: GRADING_SURFACE_KIND,
   label: "Grading surface",
   nature: "physical",
+  play: {
+    fields: [],
+    blank: { name: "Ground" },
+    // Keep the original point order and send only the coordinates and face indices that draw the mesh.
+    shape(surface) {
+      const stored: unknown = Reflect.get(surface, "points");
+      const triangles: unknown = Reflect.get(surface, "faces");
+      const role: unknown = Reflect.get(surface, "role");
+      const linearUnit: unknown = Reflect.get(surface, "linearUnit");
+      const levelId: unknown = Reflect.get(surface, "levelId");
+      const name: unknown = Reflect.get(surface, "name");
+      if (typeof name !== "string" || !name.trim() || !isRole(role) || !isLengthUnit(linearUnit)) return null;
+      if (!Array.isArray(stored) || stored.length < 3 || !Array.isArray(triangles) || !triangles.length) return null;
+      const points: StoredTinPoint[] = [];
+      for (const [i, value] of stored.entries()) {
+        const point = decodePoint(value, i);
+        if (typeof point === "string") return null;
+        // Its id can be the surveyor's own note.
+        points.push({ ...point, id: String(i + 1) });
+      }
+      const faces: StoredTinFace[] = [];
+      for (const [i, value] of triangles.entries()) {
+        const face = decodeFace(value, i, points.length);
+        if (typeof face === "string") return null;
+        faces.push(face);
+      }
+      return { ...(typeof levelId === "string" ? { levelId } : {}), role, linearUnit, points, faces };
+    },
+  },
   classId: CIVIL_CLASS.gradingSurface,
   upgrade: { newForOlderPeers: true },
   shape: {

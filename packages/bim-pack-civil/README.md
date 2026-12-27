@@ -50,7 +50,8 @@ until you do.
 **Temporary ground.** Save an open cut or a stockpile as a proposed surface, then set the phase
 it is dug in and the phase it is filled in (`building.setPhases` in a script, or the
 `set_element_phases` command). Plans of its own phase draw it. Checks of the finished design
-(pipe cover, storm rims, slopes, accessible stalls and pad drainage) leave it out.
+(pipe cover, storm rims, slopes, accessible stalls, pad drainage and ponding) leave it out.
+A demolished inlet or basin cannot drain or explain away a pocket in the finished ground.
 
 **Volume.** `civil.surface_cut_fill` (and `cutFillBetween`) reports cut, fill and net in cubic
 yards and cubic metres, plus the overlap area. Net is fill minus cut: positive is material to
@@ -91,10 +92,8 @@ is not measured as zero depth. Check the reported overlap area against the area 
 grade before you use the volume. The test `counts only the overlap, not either surface's full
 area` in `__tests__/c5v-landxml-cutfill.test.ts` holds these numbers.
 
-**Licensed review is pending.** This calculation is not for a permit set or a bid until a
-licensed civil engineer has reviewed it. Issue
-[#44](https://github.com/permitzip/mutinybim/issues/44) carries the `needs licensed review`
-label for that reason. The calc repeats the warning on every run.
+**Preliminary.** This calculation is not for a permit set or a bid. Check the surfaces, the
+overlap area and the volumes first. The calc repeats the warning on every run.
 
 **Not in this slice.** Spot elevations and slopes as their own objects, contours, corridors,
 mass haul, a shrink or swell factor, and drawing the TIN in plan or 3D. A 2D uniform grid and
@@ -137,5 +136,24 @@ still waits until every peer stores add-on shapes (`kinds:addon_shapes`).
   "Foundation gaps found".
 - Grading is TIN-to-TIN cut and fill over the overlap only. No corridors, mass haul, shrink or
   swell, spot-elevation objects, or a drawn surface. See "Grading surfaces and earthwork".
-- Earthwork volumes need a licensed civil engineer's review before they are used. Pending.
+- Earthwork volumes are preliminary.
 - Synthetic test data only (`demo-site`).
+
+### Trapped surface water (drafting check)
+
+`civil.water_trapped` warns at proposed grading TIN pockets deeper than the
+chosen `minPondingDepthMm` rule parameter (25 mm by default; a drafting choice,
+not a code limit), and when a surface/pocket cannot be proved. The
+`civil.grading_diagnostics` pack read and `civil.gradingDiagnostics` script helper
+return `ponding` per proposed surface with exact model-mm coordinates, spill,
+depth, area (mm²), volume (mm³), classification, and excluded checks. Use the
+read's `minPondingDepthMm` option to choose its analysis threshold; it defaults
+to 25 mm independently of lint session overrides. The existing
+`surfaceId` option filters the returned pocket reports, not the overlap check.
+
+A known inlet rim is an outlet elevation, not a hydraulic-capacity proof.
+Unknown rim, holes and ambiguous overlapping proposals do not silently
+become drains. A simple declared holed-free `civil.basin_base` footprint can
+record intended ponding; it does not approve that basin's design. Water
+leaving the surface has no verified downstream path. Curbs, walls and other
+non-terrain solids, rainfall, capacities and infiltration are excluded.

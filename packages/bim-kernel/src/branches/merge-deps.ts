@@ -16,8 +16,10 @@ import { networkOf } from "../network";
 import { linksOf } from "../routing/geometry";
 import { routingNeighbours } from "../routing/validate";
 import { isLiveElement } from "../store";
+import { storedSliderParentRef } from "../straight-slider";
 import type { BimElement, Connection, ElementId, ModelState } from "../types";
 import { asElementId } from "../types";
+import type { Viewport } from "../documents";
 import { MODEL_SETTINGS_DISCIPLINE, type LandingGroup, type LandingPlan, type MergeConflict, type MergePart, type PartVerdict, type PartWait } from "./merge-types";
 
 export interface DependencyContext {
@@ -72,14 +74,17 @@ function hostRefs(el: BimElement): ElementId[] {
 }
 
 /**
- * What a record stands on: its host, type, system and level, and the level
- * its placement, anchor or partition names. Paper references (a markup's
- * sheet, a tag's view) are left out: the kernel keeps such a record and
- * reports it as orphaned (#1180), so a merge does the same.
+ * What a record stands on: its host, type, system and level, the guide its
+ * saved slider travels on, and the level its placement, anchor or partition
+ * names. Paper references (a markup's sheet, a tag's view) are left out: the
+ * kernel keeps such a record and reports it as orphaned (#1180), so a merge
+ * does the same.
  */
 export function mergeReferencedIds(el: BimElement): ElementId[] {
   const out = new Set(hostRefs(el));
   if (el.kind === "part" && el.supportedRunId) out.add(el.supportedRunId);
+  const guide = el.kind === "part" ? idAt(storedSliderParentRef(el), "partId") : null;
+  if (guide) out.add(guide);
   for (const key of ["levelId", "typeId", "systemId"]) {
     const id = idAt(el, key);
     if (id) out.add(id);
@@ -222,7 +227,45 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
     for (const other of now) if (!was.has(other)) bind(other);
     if (target && record && was.size && now.size) changedPorts(target, record, bind);
   }
+  if (ctx.targetOf) placementDependencies(records, ctx.targetOf, add);
   return new Map([...deps].map(([id, on]) => [id, [...on]]));
+}
+
+/**
+ * A newly placed view waits for the changes that free its spot: the same view
+ * leaving a sheet, or another placement on its sheet leaving or moving. A view
+ * placed again under a new id lands together with the removal of the old one.
+ */
+function placementDependencies(
+  records: ReadonlyMap<ElementId, BimElement | null>,
+  targetOf: (id: ElementId) => BimElement | null,
+  add: (from: ElementId, to: ElementId) => void,
+): void {
+  const freedByView = new Map<ElementId, ElementId[]>();
+  const freedBySheet = new Map<ElementId, ElementId[]>();
+  const added: Viewport[] = [];
+  const push = (map: Map<ElementId, ElementId[]>, key: ElementId, id: ElementId) => {
+    const list = map.get(key);
+    if (list) list.push(id);
+    else map.set(key, [id]);
+  };
+  for (const [id, written] of records) {
+    const record = liveOrNull(written);
+    const target = liveOrNull(targetOf(id));
+    if (target?.kind === "viewport") {
+      if (!record) push(freedByView, target.viewId, id);
+      push(freedBySheet, target.sheetId, id);
+    } else if (record?.kind === "viewport") {
+      added.push(record);
+    }
+  }
+  for (const viewport of added) {
+    for (const old of freedByView.get(viewport.viewId) ?? []) {
+      add(viewport.id, old);
+      add(old, viewport.id);
+    }
+    for (const old of freedBySheet.get(viewport.sheetId) ?? []) add(viewport.id, old);
+  }
 }
 
 /**
