@@ -91,7 +91,8 @@ import { makeCameraControls, pinOrbitPoint, zoomFloorFor, type PointZoomControls
 import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
 import { WalkEffects } from "./walk-effects";
-import type { DriveCheck, DriveGuard } from "./walk-guard";
+import { metName, type DriveCheck, type DriveGuard } from "./walk-guard";
+import type { DrivePaint } from "./walk-paint";
 import { WalkPlay, type WalkPlayHost } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
@@ -611,7 +612,7 @@ export class ModelViewer3D {
       return this.driveChecked.check;
     },
     drawnNear: (x, z, reach) => [...this.drawnNear({ x, z, reach }), ...this.batchedNear(x, z, reach)],
-    nameOf: (id) => this.markOf(id) || id,
+    nameOf: (id) => metName(this.lastAuthored?.view.elements[id]),
   };
   /** Doors, breakers, buttons and trampolines while walking (walk-play.ts). Session only: it never edits the model. */
   private readonly walkPlay = new WalkPlay(this.walkPlayHost);
@@ -4161,6 +4162,11 @@ export class ModelViewer3D {
   setDriveGuard(guard: DriveGuard | null): void {
     this.driveGuard = guard;
     this.driveChecked = null;
+  }
+
+  /** Color what someone drives while walking, for as long as they drive it. Null: as the model has it. */
+  setDrivePaint(paint: DrivePaint | null): void {
+    this.walkPlay.paint.use(paint && ((id) => (this.lastAuthored ? paint(this.lastAuthored.view, id) : null)));
   }
 
   /** Hear what people use while walking: what it was, the state it is in now, and why. Returns an unsubscribe. */

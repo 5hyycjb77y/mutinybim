@@ -215,6 +215,7 @@ import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
 import { showcaseYardSheet } from "./showcase-yard";
+import { showcaseDiggerSheet } from "./showcase-digger";
 import { POWERED_ROOM, POWERED_ROOM_GROUP, showcasePoweredRoomSheet } from "./showcase-powered-room";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
@@ -8739,6 +8740,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseMovesSheet());
   // G-452: forklifts and dumpers to race round a yard whose short way goes under a low beam.
   m = runCmds(m, showcaseYardSheet());
+  // G-453: a digger to drive in a walk: boom, stick, bucket and slew on keys, rams that stay on their pins, and a test weight that hangs plumb.
+  m = runCmds(m, showcaseDiggerSheet());
   // G-456: crates to lift with a forklift, and a gate it passes empty and not with the long one on.
   m = runCmds(m, showcaseCarrySheet());
   // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.
