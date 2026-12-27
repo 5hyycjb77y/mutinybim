@@ -9249,9 +9249,11 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [{ type: "update_drawing_item", itemId: condenserTag.id, ...square }]);
   m = runCmds(m, showcaseSweptTerrain());
   // C-109: bucket bites cut into a pad's terrain surface, with the truck loads they fill.
-  m = runCmds(m, showcaseBucketGround());
-  m = runCmds(m, showcaseBucketCuts(m));
-  m = runCmds(m, showcaseBucketCutSheet(m));
+  {
+    const original = runCmds(m, showcaseBucketGround());
+    m = runCmds(original, showcaseBucketCuts(original));
+    m = runCmds(m, showcaseBucketCutSheet(m, original));
+  }
   m = runCmds(m, showcasePonding());
   m = runCmds(m, showcaseSweptSolids());
   // C-118: the site yield of Parcel B-1 from stated zoning controls; the unverified FAR leaves it not checked.

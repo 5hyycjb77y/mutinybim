@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { KernelError } from "@permitzip/bim-kernel";
+import { isLiveElement, KernelError, type ModelState } from "@permitzip/bim-kernel";
 import { UnitError } from "@permitzip/bim-units";
 import { excavate } from "./bucket-mesh";
 import { bucketReceipts, LEGACY_BUCKET_WARNING, type SavedBucketCut } from "./bucket-receipts";
 import { MAX_TIN_FACES } from "./landxml";
-import { decodeGradingRecord, type GradingSurface } from "./surfaces";
+import { decodeGradingRecord, GRADING_SURFACE_KIND, storedTinGeometry, type GradingSurface } from "./surfaces";
 
 export type BucketReplayResult =
   | { readonly ok: true; readonly surface: GradingSurface }
@@ -39,6 +39,10 @@ export function replayBucketCuts(uncut: object, rawRows: unknown): BucketReplayR
   }
   cuts.sort((a, b) => a.ordinal - b.ordinal);
 
+  const first = cuts[0];
+  if (first && (!("version" in uncut) || uncut.version !== first.expectedVersion)) {
+    return failed("Use the original surface version recorded by the first bucket cut.");
+  }
   let surface = base.surface;
   try {
     for (const cut of cuts) {
@@ -52,4 +56,19 @@ export function replayBucketCuts(uncut: object, rawRows: unknown): BucketReplayR
     throw error;
   }
   return { ok: true, surface };
+}
+
+/** Use the receipts on the live surface visible to this reader. No edits. */
+export function readSavedBucketCuts(model: ModelState, original: unknown) {
+  if (!original || typeof original !== "object" || !("id" in original) || typeof original.id !== "string") {
+    return { refused: "Supply the original proposed surface before any bucket cuts." };
+  }
+  const current = model.elements[original.id];
+  if (!isLiveElement(current) || String(current.kind) !== GRADING_SURFACE_KIND || !("bucketReceipts" in current)) {
+    return { refused: "Read the live grading surface with its saved bucket cuts." };
+  }
+  const result = replayBucketCuts(original, current.bucketReceipts);
+  if (!result.ok) return { refused: result.reason };
+  const { surface } = result;
+  return { surfaceId: surface.id, ...storedTinGeometry(surface) };
 }

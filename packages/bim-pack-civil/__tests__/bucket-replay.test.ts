@@ -4,7 +4,7 @@ import { WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { qty, to } from "@permitzip/bim-units";
 import {
   bucketHaulSummary, bucketReceipts, CIVIL_GRADING_SURFACES_READ, cutFillBetween, decodeGradingRecord,
-  gradingSurfaceQuery, gradingSurfaceRecord, replayBucketCuts,
+  gradingSurfaceQuery, gradingSurfaceRecord, readSavedBucketCuts, replayBucketCuts,
 } from "../src";
 import { commit, syntheticSiteModel } from "./fixtures/synthetic-site";
 
@@ -85,6 +85,17 @@ test("twelve saved cuts rebuild on a 10,000 point grid, including a reopened pre
   expect(JSON.stringify({ original, reopened })).toEqual(snapshot);
   compare(first, receipts.slice(0, 6), centres.slice(0, 6));
   compare(site, [], []);
+});
+
+test("reordered receipts require the original version and a visible saved surface", () => {
+  const saved = centres.slice(0, 2).reduce(dig, site);
+  const reversed = rows(saved).toReversed();
+  expect(replayBucketCuts(original, reversed).ok).toBe(true);
+  const different = { ...original, version: original.version + 1 };
+  expect(replayBucketCuts(different, reversed)).toMatchObject({ ok: false, reason: expect.stringContaining("version") });
+  expect(readSavedBucketCuts(saved, different)).toHaveProperty("refused");
+  expect(readSavedBucketCuts({ ...saved, elements: {} }, original)).toHaveProperty("refused");
+  expect(readSavedBucketCuts(saved, original)).toMatchObject({ surfaceId, linearUnit: "m" });
 });
 
 function orders(items: number[]): number[][] {
@@ -169,7 +180,7 @@ test("rejects incomplete, conflicting or misplaced histories without partial gro
   denied(ground(saved), [a]);
   const base = rebuilt(original, []);
   const small = gradingSurfaceRecord(surfaceId, { ...base, points: base.points.map(p => ({ ...p, easting: qty("length", to(p.easting, "m") / 2, "m") })) });
-  denied(small, [a, b, c]);
+  denied({ ...small, version: original.version }, [a, b, c]);
 });
 
 test("a missing or duplicate intermediate cut stops both the haul read and the next edit", () => {
@@ -190,7 +201,7 @@ test("a missing or duplicate intermediate cut stops both the haul read and the n
 test("a finite survey coordinate that overflows in millimetres refuses replay and editing", () => {
   const base = rebuilt(original, []);
   const points = base.points.map((p, i) => i ? p : { ...p, easting: qty("length", 1e306, "m") });
-  const huge = gradingSurfaceRecord(surfaceId, { ...base, points });
+  const huge = { ...gradingSurfaceRecord(surfaceId, { ...base, points }), version: original.version };
   const saved = rows(dig(site, centres[0]!));
   expect(replayBucketCuts(huge, saved)).toEqual({ ok: false, legacy: false, reason: expect.stringContaining("millimetres") });
   expect(() => dig(replace(site, huge), centres[0]!)).toThrow(/millimetres/);

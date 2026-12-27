@@ -8,6 +8,7 @@ import {
   type ModelState,
   type PackReadDef,
 } from "@permitzip/bim-pack/runtime";
+import { readSavedBucketCuts } from "./bucket-replay";
 import { readBucketHaul } from "./bucket-receipts";
 import { inletOverloadFindings, slopeFindings } from "./checks";
 import { unitSystemOf } from "@permitzip/bim-kernel";
@@ -172,6 +173,12 @@ export const CIVIL_STORM_NETWORK_READ: PackReadDef = {
       ...(focus ? { focus } : {}),
     };
   },
+};
+
+export const CIVIL_REPLAY_BUCKET_CUTS_READ: PackReadDef = {
+  id: "civil.replay_bucket_cuts",
+  label: "Rebuild proposed terrain from the original uncut surface and its saved cuts",
+  run: readSavedBucketCuts,
 };
 
 export const CIVIL_GRADING_SURFACES_READ: PackReadDef = {
@@ -574,6 +581,7 @@ export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_TERRAIN_WALL_FINDINGS_READ,
   CIVIL_STORM_NETWORK_READ,
   CIVIL_GRADING_SURFACES_READ,
+  CIVIL_REPLAY_BUCKET_CUTS_READ,
   CIVIL_SITE_DIAGNOSTICS_READ,
   CIVIL_SITE_CONSTRAINTS_READ,
   CIVIL_SITE_EVIDENCE_PINS_READ,

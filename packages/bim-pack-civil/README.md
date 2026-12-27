@@ -120,7 +120,13 @@ stores its centre, width, length and depth in model millimetres under `replay`. 
 id uses the surface id and version, cut number, resolved phase and geometry. Two passes in
 the same spot each remove their full depth, even in one batch.
 
-Call `replayBucketCuts(originalRecord, bucketReceipts(savedRecord))` from this package.
+In BIMScript, save `const original = ctx.model.get(surfaceId)` before the first cut.
+After digging, `civil.replayBucketCuts(ctx, original)` reads the live receipts and
+returns terrain points in `linearUnit` and zero-based triangles. The original has to
+match the first recorded surface version. C-109 checks this reconstruction against
+every point and triangle in the excavated pad.
+
+From this package, call `replayBucketCuts(originalRecord, bucketReceipts(savedRecord))`.
 It returns `{ ok: true, surface }` with a decoded grading surface. It applies a complete
 history or prefix in saved cut-number order, even when the rows were shuffled. The order
 matters because different triangle splits can reach the mesh limit at different times.
