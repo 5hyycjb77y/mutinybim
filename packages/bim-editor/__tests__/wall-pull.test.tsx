@@ -309,3 +309,18 @@ it('knows someone who may only look, on a host that never asked for a grant firs
   chrome.notify()
   expect(chrome.getSnapshot()).toMatchObject({ viewOnly: true, editPaused: 'View only on this copy' })
 })
+
+it('does not overwrite a new bare wall thickness while a proposal waits for paint', () => {
+  const { edit, Page, editor, sent, now, said, settle } = page()
+  render(<Page edit={edit} />)
+  const done = jest.fn()
+  act(() => editor().edit('w', 134, done))
+  // Both proposals produce the same absolute 134 mm command even though the starting size changed.
+  now(160)
+  act(() => { jest.advanceTimersByTime(PAINT_MS) })
+  expect(sent).toHaveLength(0)
+  expect(done).toHaveBeenCalledTimes(1)
+  expect(said()).toMatch(/^Not saved\. This wall changed/)
+  settle(170)
+  expect(sent[0]?.[0]).toMatchObject({ commands: [{ thicknessMm: 170 }] })
+})

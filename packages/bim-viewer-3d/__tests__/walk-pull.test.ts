@@ -291,3 +291,15 @@ it("drops a pull when a game starts", () => {
   expect(me.edits).toEqual([]);
   expect(me.tried()).toBeNull();
 });
+
+it("lets go when another walker changes the thickness during a pull", () => {
+  const me = editing([0, 0], [0, 5000], "metric", AHEAD);
+  me.hold();
+  me.drag(0, 60);
+  expect(me.pulls.length).toBeGreaterThan(0);
+  me.edit(thick("w", 160));
+  me.letGo();
+  expect(me.edits).toEqual([]);
+  expect(me.drops.at(-1)).toMatch(/wall changed/i);
+  expect(me.text()?.main).toBe("160 mm");
+});

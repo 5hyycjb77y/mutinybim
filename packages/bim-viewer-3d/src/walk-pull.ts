@@ -81,7 +81,9 @@ export class WallPull {
   step(): void {
     const { pull, host } = this;
     if (!pull) return;
-    if (host.touched()?.wallId !== pull.wallId || host.camera.position.distanceTo(pull.eye) > LET_GO_M) return this.drop("You let go of the wall. Nothing was changed.");
+    const touch = host.touched();
+    if (touch?.wallId !== pull.wallId || host.camera.position.distanceTo(pull.eye) > LET_GO_M) return this.drop("You let go of the wall. Nothing was changed.");
+    if (touch.thicknessMm !== pull.fromMm) return this.drop("This wall changed. Take hold again to try the new size.");
     const pulled = pull.fromMm + Math.round((pull.gone * MM_PER_PIXEL) / PULL_STEP_MM) * PULL_STEP_MM;
     const sizeMm = THREE.MathUtils.clamp(pulled, THINNEST_MM, THICKEST_MM);
     if (sizeMm === pull.sizeMm) return;

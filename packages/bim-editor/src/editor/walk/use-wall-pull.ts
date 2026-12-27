@@ -109,7 +109,8 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
           cancelQueued = undefined
           // Someone may have set a frame in this wall since. This edit would change the wall and leave their frame as it was.
           const still = edit.wall(wallId, thicknessMm)
-          if (!still.ok || canonicalJson(still.command) !== canonicalJson(change.command)) {
+          // A bare wall command holds only the destination. Check its starting size as well.
+          if (!same(edit.thickness(wallId), was) || !still.ok || canonicalJson(still.command) !== canonicalJson(change.command)) {
             done()
             return ended('Not saved. This wall changed just before. Try again.', REFUSED_MS)
           }
