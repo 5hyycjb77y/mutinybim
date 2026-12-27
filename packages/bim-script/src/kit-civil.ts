@@ -801,6 +801,7 @@ export const civil = {
     // A partial read cannot promise that the preview saw the same breaklines.
     const slice = sliceOf(ctx);
     if (spec.featureLineIds === undefined && slice && !sliceHoldsAll(slice, "civil.feature_line")) {
+      if (slice.areaOnly) throw new ScriptRunError("To grade from all feature lines, run without a level or zone filter. Otherwise supply featureLineIds, or [] for none.");
       throw new ScriptRunError('To grade from all feature lines, add "civil.feature_line" to reads.kinds. Otherwise supply featureLineIds, or [] for none.');
     }
     const id = spec.id ?? slugId("gs", spec.name);
