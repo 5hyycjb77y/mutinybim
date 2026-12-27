@@ -82,6 +82,11 @@ function candidateRecords(
   return opts?.filter ? records.filter(opts.filter) : records;
 }
 
+/** Bound the broad-phase allowance to floating-point roundoff, not a geometric tolerance. */
+function boundaryRoundoffMm(a: number, b: number): number {
+  return Math.min(1e-6, 2 * Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b)));
+}
+
 function sampleFromCandidates(
   elements: Elements,
   records: readonly BimElement[],
@@ -99,7 +104,12 @@ function sampleFromCandidates(
     const evaluator = getEvaluator(elements, el, face);
     if (!evaluator) continue;
     const b = evaluator.boundsMm();
-    if (xMm < b.minX || xMm > b.maxX || yMm < b.minY || yMm > b.maxY) continue;
+    if (xMm < b.minX || xMm > b.maxX || yMm < b.minY || yMm > b.maxY) {
+      // Equivalent unit conversions can differ by a few floating-point bits.
+      // Admit only roundoff to the evaluator without moving the query point.
+      if (xMm < b.minX - boundaryRoundoffMm(xMm, b.minX) || xMm > b.maxX + boundaryRoundoffMm(xMm, b.maxX) ||
+          yMm < b.minY - boundaryRoundoffMm(yMm, b.minY) || yMm > b.maxY + boundaryRoundoffMm(yMm, b.maxY)) continue;
+    }
     const z = evaluator.elevationAt(xMm, yMm);
     if (z === null || !Number.isFinite(z)) continue;
     if (pick === "highest" && best !== null && z <= best.elevationMm) continue;
