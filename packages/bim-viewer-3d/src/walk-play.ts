@@ -846,7 +846,6 @@ export class WalkPlay implements SharedDriving {
       const known = this.peers.get(id);
       const theirs = known?.by?.connection === from.connection;
       const later = this.isLater(id, said);
-      this.turns.set(id, Math.max(this.turns.get(id) ?? 0, said.turn ?? 0));
       if (!aboard && !theirs && (known || this.driven.has(id)) && (!later || known?.by || this.ride?.driven.id === id)) {
         if (said.loads && this.loads.hear(id, said.loads, false)) this.loadsHeard = true;
         continue;
@@ -860,6 +859,8 @@ export class WalkPlay implements SharedDriving {
       // Someone may have worked the forks here before hearing where it was left. Once it was seen driven, the later word has them too.
       const all = aboard || theirs || (later && this.driven.has(id));
       const first = known?.first ?? !this.driven.has(id);
+      // Count only reports we accepted for a real drive. A rejected greeting must not advance its clock.
+      this.turns.set(id, Math.max(this.turns.get(id) ?? 0, said.turn ?? 0));
       this.driven.set(id, driven);
       const controls = readDriveControls(definition, drive, said.controls ?? {});
       this.peers.set(id, {
@@ -872,6 +873,14 @@ export class WalkPlay implements SharedDriving {
       if (aboard && !theirs && this.ride?.driven.id === id && this.loads.lostSeat(id)) this.loadsHeard = true;
       if (this.loads.hear(id, said.loads, aboard || theirs)) this.loadsHeard = true;
     }
+  }
+
+  /** A removed or undrawable drive has no seat or position left to share. */
+  private forgetDrive(id: string): void {
+    this.driven.delete(id);
+    this.peers.delete(id);
+    this.turns.delete(id);
+    if (this.lastSaid?.id === id) this.lastSaid = undefined;
   }
 
   private gotOnOrOff(id: string): void {
@@ -921,14 +930,13 @@ export class WalkPlay implements SharedDriving {
       const driven = this.driven.get(id);
       const rig = this.rig(id);
       if (!driven || !rig) {
-        this.peers.delete(id);
+        this.forgetDrive(id);
         continue;
       }
       if (!rig.shown()) {
         // Its still drawing is solid until now, and the one that moves is from the end of this step: nobody falls through in between.
         if (!rig.show(this.root)) {
-          this.peers.delete(id);
-          this.driven.delete(id);
+          this.forgetDrive(id);
           continue;
         }
         // Whatever goes along with it is drawn now, and is as tall as it is.
@@ -1487,11 +1495,11 @@ export class WalkPlay implements SharedDriving {
         if (this.ride?.driven === was) this.ride = { ...this.ride, driven, controls: driveControls(drive), rolling: false, redrawn: true };
         continue;
       }
-      this.driven.delete(id);
-      this.peers.delete(id);
-      if (this.ride?.driven !== was) continue;
-      walker.stepOff(was.middle(this.middle));
-      this.endRide(walker);
+      if (this.ride?.driven === was) {
+        walker.stepOff(was.middle(this.middle));
+        this.endRide(walker);
+      }
+      this.forgetDrive(id);
     }
     this.loads.redraw();
     // A truck may have lost its load.

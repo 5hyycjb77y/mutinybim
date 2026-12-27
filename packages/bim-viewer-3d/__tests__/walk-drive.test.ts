@@ -146,8 +146,10 @@ function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: P
     return box;
   };
   tick(0.1);
+  const initial = model;
   return { play, walk, camera, still, settled, reads: () => reads, tick, where, use: () => play.use(walk, camera), model: () => model, redraw: () => { still.clear(); draw(); walk.invalidateColliders(); play.redraw(walk); },
     build: (mesh: THREE.Mesh) => { world.push(mesh); },
+    restore: () => { model = initial; },
     remove: () => { model = { ...model, elements: Object.fromEntries(Object.entries(model.elements).filter(([id]) => id !== "truck")) }; } };
 }
 
@@ -510,6 +512,7 @@ describe("driving a part while walking", () => {
     remove();
     redraw();
     expect(play.driving()).toBeNull();
+    expect(play.said()).toBeUndefined();
     tick(1);
     expect(walk.isRiding()).toBe(false);
     expect(camera.position.y).toBeCloseTo(1.65);
@@ -862,6 +865,29 @@ describe("a part someone else in the walk drives", () => {
         expect(joiner.where().min.distanceTo(box.min)).toBeLessThan(0.01);
       }
     }
+  });
+
+  it("forgets a removed truck and ignores turns reported while it is absent", () => {
+    const { play, remove, restore, redraw } = yard();
+    const parked = (turn: number): WalkState => ({ id: "truck", use: DRIVE_USE_ID, value: 0, drive: { turn, pose: { xMm: 1000, yMm: 0, headingDeg: 0 }, floor: { backMm: 0, frontMm: 0 } } });
+    play.hear([parked(6)], BEN);
+    expect(play.driveStates()[0]?.drive?.turn).toBe(6);
+    remove();
+    redraw();
+    play.hear([parked(1000)], BEN);
+    restore();
+    redraw();
+    play.hear([parked(2)], BEN);
+    expect(play.driveStates()[0]?.drive?.turn).toBe(2);
+  });
+
+  it("ignores a parked report about a truck someone here is driving", () => {
+    const { play, use } = yard();
+    use();
+    const aboard = play.said();
+    if (!aboard?.drive) throw new Error("expected the truck to be driven");
+    play.hear([{ ...aboard, value: 0, drive: { ...aboard.drive, turn: 1000 } }], BEN);
+    expect(play.said()).toEqual(aboard);
   });
 
   it("moves only what its type says can be driven, and only its own controls within their limits", () => {

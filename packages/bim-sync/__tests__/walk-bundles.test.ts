@@ -114,6 +114,28 @@ it("tells where everything stands to whoever just came, and not to everyone agai
   for (const p of people) p.client.dispose();
 });
 
+it("keeps ordered greetings, requests and a released grip before the next plain pose", () => {
+  const got: number[] = [];
+  const bundles = new WalkBundles((_, data) => {
+    const { people } = JSON.parse(data) as { people: { presence: Presence }[] };
+    got.push(...walks(people.map(({ presence }) => presence.activity)).map(({ x }) => x));
+  });
+  bundles.reader("a");
+  const send = (x: number, extra: object = {}) => {
+    const presence: Presence = { actor: { id: "b", name: "B", kind: "human" }, activity: at(x, { orderedWalk: true, ...extra }) };
+    bundles.add("b", presence, JSON.stringify({ type: "presence", presence, connectionId: "b" }));
+  };
+  send(1, { historyRequest: true });
+  send(2, { history: [{ id: "door", use: "door", value: 1, seq: 1, order: { at: 10, origin: "b", seq: 1 } }] });
+  send(3, { history: [], historyPage: { serial: 2, index: 0, count: 1 } });
+  send(4, { climb: null });
+  send(5);
+  send(6);
+  bundles.flush();
+  bundles.close();
+  expect(got).toEqual([1, 2, 3, 4, 6]);
+});
+
 it("tells of someone far off less often, and always ends with where they are", () => {
   let now = 0;
   const got: number[] = [];

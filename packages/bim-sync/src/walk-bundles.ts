@@ -22,7 +22,9 @@ interface Pose {
 /** Whether nothing in it is said only once: a door used, a spot pointed at, a word of a round, where something was left. */
 function plain({ activity }: Presence): boolean {
   if (activity.kind !== "idle" || !activity.walk) return false;
-  const { action, point, round, states } = activity.walk;
+  const { action, point, round, states, history, historyPage, historyRequest, climb } = activity.walk;
+  // History is paged. A later pose cannot replace a page or a request, or the one null that lets go of a grip.
+  if (history || historyPage || historyRequest || climb !== undefined) return false;
   return !action && !point && !round && (states ?? []).every((state) => state.drive !== undefined && state.value === 1);
 }
 
