@@ -291,6 +291,7 @@ import { showcaseSightlines } from "./showcase-sightlines";
 import { showcaseThermalShell, showcaseThermalShellSheet } from "./showcase-thermal-shell";
 import { showcaseKeptIfcDataSheet, showcaseKeptIfcWall } from "./showcase-kept-ifc-data";
 import { showcaseIfcHoles, showcaseIfcHolesSheet } from "./showcase-ifc-holes";
+import { showcaseIfcRecordEvidenceSheet } from "./showcase-ifc-record-evidence";
 import { showcaseQuantityAllowanceSheet } from "./showcase-quantity-allowance";
 import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
 import { showcaseScanToWallsSheet } from "./showcase-scan";
@@ -10106,6 +10107,9 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-921: site objects shaped by a free-form mesh in their IFC file, each kept exactly as a mesh file.
   m = showcaseIfcMeshParts(m);
   m = runCmds(m, showcaseIfcMeshSheet(m));
+  // Sheet G-930: which of four chosen records an IFC export writes as its own object, as a read-only script asks
+  // with documents.exportModel({ format: "ifc", recordEvidenceIds }).
+  m = runCmds(m, showcaseIfcRecordEvidenceSheet());
   // Sheet A-1099: path of travel from each Level 1 room to its exterior doors, past every wall, desk and table placed above.
   m = runCmds(m, showcaseStudioBase(m));
   m = runCmds(m, showcasePathOfTravel(m));
