@@ -174,6 +174,34 @@ const SAMPLE_COST_BOOK = `const ownerParty = { kind: "owner", id: "owner-1", lab
 
 const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   {
+    name: "schedule.assetRegister",
+    summary: "Asset register for handover: one row per placed part the filter takes (categories, families, spaces; omitted takes all, an empty list none) with its stable id, type, level, the space found by location, the systems of joined runs, manufacturer, model, warranty end, expected life and maintenance tasks. Each value has a basis: type, instance, inferred or missing. missing counts each field; summary says what share of rows lacks it; problems lists stored values it can't read and parts whose type is gone. Nothing is guessed. Reads part, part_type, level, space, room, run_segment, run_fitting and mep_system.",
+    signature: "assetRegister(ctx: ScriptContext, options?: AssetRegisterReadOptions): AssetRegister",
+    topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "basis", "missing"],
+    example: kitExampleSource("asset-register"),
+  },
+  {
+    name: "parts.setAssetCare",
+    summary: "Store handover care on a part type in the model: warrantyStart (YYYY-MM-DD), warrantyYears (whole months), expectedLifeYears and maintenance tasks ({ task, intervalMonths, reference }). Fields left out keep what is stored; an empty task list clears them. warrantyStartPerUnit: true keeps the start on each unit (parts.setWarrantyStart). Plain type values; geometry and every other value are kept.",
+    signature: "setAssetCare(ctx: ScriptContext, partTypeRef: string, input: AssetCareInput): { readonly typeId: string }",
+    topics: ["warranty", "maintenance", "expected life", "asset register", "handover", "part type"],
+    example: kitExampleSource("asset-register"),
+  },
+  {
+    name: "parts.setWarrantyStart",
+    summary: "Set one placed unit's own warranty start (YYYY-MM-DD), by part id or mark. Its type must keep the start per unit (parts.setAssetCare with warrantyStartPerUnit: true); the register reads it as an instance value. null clears it.",
+    signature: "setWarrantyStart(ctx: ScriptContext, partRef: string, date: string | null): { readonly partId: string }",
+    topics: ["warranty", "warranty start", "asset register", "handover", "instance value"],
+    example: kitExampleSource("asset-register"),
+  },
+  {
+    name: "documents.assetRegisterSchedule",
+    summary: "Create a live asset register schedule view: one row per placed part the filter takes, with mark, equipment, level, space by location, system, manufacturer, model, warranty end, life, maintenance and what each row lacks. A value the model doesn't hold prints MISSING; the grand total counts the gaps. Prints the same rows as schedule.assetRegister and reads back with documents.scheduleRows. Returns the view id.",
+    signature: "assetRegisterSchedule(ctx: ScriptContext, input?: AssetRegisterReadOptions & { name?: string; id?: string }): string",
+    topics: ["asset register", "schedule", "handover", "cobie", "warranty", "maintenance", "equipment list"],
+    example: kitExampleSource("asset-register"),
+  },
+  {
     name: "schedule.billOfMaterials",
     summary: "Bill of materials by product type: one row per part type with placed parts, with its count, product (or \"Generic, not selected\"), cut sheet, selection basis, linked submittals and the lead time stored with parts.setLeadTime. longLeadOver flags a type whose stored lead time, with its source, is over it. Nothing is guessed; reads part, part_type and submittal.",
     signature: "billOfMaterials(ctx: ScriptContext, options?: BillOfMaterialsReadOptions): BillOfMaterials",
@@ -3799,6 +3827,13 @@ export default defineScript({
     signature: "luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { refused: string }",
     example: layout(`    const evidence = electrical.luminaireSourceEvidence(ctx, { fixtureIds: ["placed-fixture-id"] });\n    ctx.report("Luminaire evidence", evidence);`, '{ ids: ["placed-fixture-id"], kinds: ["part_type", "service_catalog"] }'),
     topics: ["lighting", "IES", "LM-63", "fixture", "source", "aiming", "evidence"],
+  },
+  {
+    name: "electrical.deviceLoadVa",
+    summary: "Read a device's effective circuit load as a power_apparent Measure, including its connection type. Convert with units.in_ to VA or kVA. Uses the first power connector as Properties does, falling back to connector VA when uncircuited. Returns null when no load is known. For motor table loads under a specific code edition, use the electrical.loads read. Read part, part_type, service_link and service_catalog.",
+    signature: "deviceLoadVa(ctx: ScriptContext, partId: string): Measure | null",
+    example: kitExampleSource("effective-device-load"),
+    topics: ["device load", "circuit load", "effective load", "power connector load", "connection type", "receptacle", "VA", "Needs"],
   },
   {
     name: "electrical.setLuminaireIes",
