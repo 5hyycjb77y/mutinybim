@@ -58,3 +58,26 @@ it.each(orientations)("keeps unsupported terrain unknown at $name", ({ swap, sig
   expect(samples[2]?.elevationMm).toBeCloseTo(5 * FT, 8);
   for (const p of points.slice(0, 2)) expect(querySurfaceElevation(elements, p.x, p.y, { elementId: id })).toBeNull();
 }));
+
+it("keeps the roundoff cap at large survey northings", () => withPackSet(SET, () => {
+  const north = 9_000_000;
+  const points = [
+    { id: "a", easting: 0, northing: north, elevation: 5 },
+    { id: "b", easting: 10, northing: north, elevation: 6 },
+    { id: "c", easting: 0, northing: north - 10, elevation: 5 },
+  ];
+  const surface = {
+    id, kind: "civil.grading_surface", name: "Survey triangle", role: "existing",
+    linearUnit: "m", points, faces: [{ a: 0, b: 1, c: 2 }],
+  } as unknown as BimElement;
+  const elements = { [id]: surface };
+  const edge = { x: 5_000, y: north * 1_000 };
+  // Adding the cap to this northing rounds up to the next representable
+  // coordinate, almost twice the allowed gap.
+  const outside = { x: edge.x, y: edge.y + 1e-6 };
+  expect(outside.y - edge.y).toBeGreaterThan(1e-6);
+  const [onEdge, beyond] = querySurfaceElevations(elements, [edge, outside], { elementId: id });
+  expect(onEdge?.elevationMm).toBeCloseTo(5_500, 8);
+  expect(beyond).toBeNull();
+  expect(querySurfaceElevation(elements, outside.x, outside.y, { elementId: id })).toBeNull();
+}));
