@@ -1,4 +1,5 @@
 import { asStair, STAIR_KIND } from "@permitzip/bim-pack-architecture";
+import { scriptAddOnsSchema } from "./script-add-ons";
 import { stairArrivalDependencies } from "./stair-reads";
 import { z } from "zod";
 import { scriptPullRequestSchema, type ScriptPullRequest } from "./pull-requests";
@@ -66,6 +67,12 @@ import type { MergeProposalChecks } from "@permitzip/bim-lint";
  */
 
 export const SLICE_FORMAT = "mutinybim-slice";
+
+const variantReviewSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("verified_prefix"), purpose: z.literal("review_only") }).strict(),
+  z.object({ state: z.literal("not_reviewed"), reason: z.enum(["selection", "unavailable", "saved_head", "lineage"]) }).strict(),
+]);
+export type SliceVariantReview = z.infer<typeof variantReviewSchema>;
 
 /** Hosted branch metadata carried on a script slice when the model server supports branches. */
 export interface SliceBranchInfo {
@@ -170,6 +177,8 @@ export interface ModelSlice {
   readonly pullRequests?: readonly ScriptPullRequest[];
   /** `reads.branchQuestions`, as far as the caller may read. Absent on a host without branches or without this read. */
   readonly branchQuestions?: SliceBranchQuestions;
+  /** Only the verdict crosses the sandbox. The caller supplied the pins. */
+  readonly orderedVariants?: SliceVariantReview;
   /**
    * Optional revision used to seed deterministic `ctx.id(...)` / `ctx.random()` values.
    * When rebasing a previewed script onto a newer disjoint HEAD, passing the preview's
@@ -226,6 +235,8 @@ export interface SliceModelOptions {
   readonly pullRequests?: readonly ScriptPullRequest[];
   /** `reads.branchQuestions`: the elements its questions are pinned to that this model has join the slice, so a reply can be pinned to them. */
   readonly branchQuestions?: SliceBranchQuestions;
+  /** Only the verdict crosses the sandbox. The caller supplied the pins. */
+  readonly orderedVariants?: SliceVariantReview;
   /** Optional revision used to seed deterministic IDs during disjoint HEAD rebase. */
   readonly seedRevision?: number;
   /** Linked architectural/IFC surface sources to expose via `ctx.model.linked*` and `ctx.model.snapToLinkedWall`. */
@@ -276,12 +287,6 @@ export function modelAddOns(model: ModelState): ScriptAddOn[] {
   });
 }
 
-const scriptAddOnSchema = z.object({
-  id: z.string().min(1).max(200),
-  version: z.string().min(1).max(64),
-  digest: z.string().min(1).max(128).optional(),
-  tier: z.string().min(1).max(40).optional(),
-});
 const sliceBranchInfoSchema = z.object({
   id: z.string().min(1).max(64),
   name: z.string().min(1).max(80),
@@ -398,7 +403,7 @@ export const modelSliceSchema = z.object({
   settings: z.custom<ModelSettings>((v) => typeof v === "object" && v !== null),
   features: z.array(z.string().max(120)).max(MAX_PROTOCOL_FEATURES),
   sheetReads: z.union([z.literal("all"), z.array(z.string())]).optional(),
-  addOns: z.array(scriptAddOnSchema).max(100).optional(),
+  addOns: scriptAddOnsSchema.optional(),
   partLibrary: z
     .record(z.string().min(1).max(200), z.custom<PartTypeDefinition>((v) => typeof v === "object" && v !== null && typeof (v as { typeName?: unknown }).typeName === "string"))
     .refine((r) => Object.keys(r).length <= MAX_SLICE_LIBRARY_PARTS, `A slice carries at most ${MAX_SLICE_LIBRARY_PARTS} library part types`)
@@ -416,6 +421,7 @@ export const modelSliceSchema = z.object({
   branches: z.array(sliceBranchInfoSchema).max(500).optional(),
   pullRequests: z.array(scriptPullRequestSchema).optional(),
   branchQuestions: sliceBranchQuestionsSchema.optional(),
+  orderedVariants: variantReviewSchema.optional(),
   seedRevision: z.number().int().min(0).optional(),
   moveLinkInventoryComplete: z.literal(true).optional(),
   linkedSources: z.array(linkedSurfaceSourceSchema).max(32).optional(),
@@ -505,7 +511,7 @@ export function calcReadIssue(slice: ModelSlice, calc: Pick<CalcInfo, "id" | "mo
  * org/team-scoped `privateNote` fields are stripped from determinations, rules,
  * and requirement states. Pass `{ includePrivateNotes: true }` only when the
  * host has verified the caller (and agent acting on their behalf) is authorized
- * to read internal notes.
+ * to read internal notes. A shared-only read always narrows that grant, including undo history.
  */
 export function sliceModel(
   model: ModelState,
@@ -526,7 +532,7 @@ function sliceNow(
   library: Readonly<Record<string, PartTypeDefinition>>,
   options: SliceModelOptions,
 ): ModelSlice {
-  const includePrivateNotes = options.includePrivateNotes === true;
+  const includePrivateNotes = reads.sharedOnly !== true && options.includePrivateNotes === true;
   const ids = new Set<string>(reads.ids === "selection" ? selection : (reads.ids ?? []));
   const undo = options.undo;
   if (undo && "history" in undo) for (const cs of undo.history) for (const id of undoTouched(cs)) ids.add(id);
@@ -946,6 +952,7 @@ function sliceNow(
     ...(sliceWithheld ? { audienceWithheld: sliceWithheld } : {}),
     ...(options.branch !== undefined ? { branch: options.branch } : {}),
     ...(options.pullRequests !== undefined ? { pullRequests: options.pullRequests } : {}),
+    ...(options.orderedVariants ? { orderedVariants: options.orderedVariants } : {}),
     ...(options.branchQuestions !== undefined ? { branchQuestions: options.branchQuestions } : {}),
     ...(options.branches !== undefined ? { branches: [...options.branches] } : {}),
     ...(options.seedRevision !== undefined ? { seedRevision: options.seedRevision } : {}),

@@ -6,8 +6,9 @@ import type { SprinkleredReport } from "@permitzip/bim-pack-architecture";
 export type { ExitMeasurement, ExitWidthSpec, ExitWidthRow, ExitWidthReport } from "@permitzip/bim-pack-architecture";
 import { evaluateExitWidth, type ExitWidthReport, type ExitWidthSpec } from "@permitzip/bim-pack-architecture";
 import {
+  checkGutterCoverage, type GutterCoverage, type GutterCoverageSpec,
   checkOpenSpaceBoundaries, type OpenSpaceBoundariesSpec, type OpenSpaceBoundary, type OpenSpaceBoundariesResult,
-  asStair, checkInsulationFit, checkInsulationPenetration, checkStairArrival, DOOR_CLEARANCE_RULES, STAIR_ARRIVAL_RULE,
+  asStair, checkInsulationFit, checkInsulationPenetration, checkStairArrival, DOOR_CLEARANCE_RULES, STAIR_ARRIVAL_RULE, sweepWallRule,
   type DoorLandingBasis, type StairArrivalResult, type InsulationFitResult, type InsulationFitSpec,
   type InsulationPenetrationResult, type InsulationPenetrationSpec,
 } from "@permitzip/bim-pack-architecture";
@@ -15,7 +16,7 @@ import { withDefaultModelStatePacks, withModelStatePacks } from "@permitzip/bim-
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
 import { layerThicknessRule } from "@permitzip/bim-pack-architecture";
-import { clashComparisonKey, DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { clashComparisonKey, DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, RULESETS, constructabilityOptionsProblem, constructabilityReview, type ConstructabilityCategory, type ConstructabilityOptions, type ConstructabilityReview, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   MAX_REFERENCE_TRIANGLES,
@@ -85,13 +86,19 @@ import { orphanRuns, type OrphanRunsOptions, type OrphanRunsReport } from "./kit
 import { whichChanged, type WhichChangedReport, type WhichChangedSpec } from "./which-changed";
 import { evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeSpec } from "./kit-building-code";
 import { assertFallHazardsSpec, readFallHazards, type FallHazardsSpec } from "./kit-fall-hazards";
+import { disciplinesInUseRead } from "./kit-disciplines";
 import type { FallHazardReport } from "@permitzip/bim-pack-architecture";
 import { evaluateGroupedLint, type GroupedLintOptions, type GroupedLintReport } from "./grouped-lint";
+import { partialApplyPlan, type PartialApplyPlanReport, type PartialApplyPlanSpec } from "./kit-partial-apply";
+export type { PartialApplyChange, PartialApplyPlanReport, PartialApplyPlanSpec } from "./kit-partial-apply";
 import { RISK_BUCKETS, RISK_SOURCES, evaluateRiskReport, openQuestionsOf, type RiskFindingInput, type RiskReport, type RiskReportOptions, type RiskSource } from "./risk-report";
 export type { GroupedLintOptions, GroupedLintReport, LintFindingGroup, LintFindingSample, LintRuleCheck } from "./grouped-lint";
 export { evaluateRiskReport, RISK_SOURCES } from "./risk-report";
 export type { RiskBucket, RiskBucketKind, RiskLocatedBy, RiskReport, RiskSource } from "./risk-report";
+export { CONSTRUCTABILITY_CATEGORIES, CONSTRUCTABILITY_CATEGORY_WORDS } from "@permitzip/bim-lint";
+export type { ConstructabilityCategory, ConstructabilityFinding, ConstructabilityLevelRow, ConstructabilityNotChecked, ConstructabilityReview, ConstructabilityRuleRow } from "@permitzip/bim-lint";
 
+export type { GutterCoverage, GutterCoverageSpec };
 export type { OpenSpaceBoundariesSpec, OpenSpaceBoundary, OpenSpaceBoundariesResult };
 export type { FloorFinishCoverage, FloorFinishCoverageSpec } from "./floor-finish-coverage";
 export type { ServiceCircuit, ServiceInZone, ServicesInRegion, ServicesInResult, ServicesInSpec } from "./services-in";
@@ -204,7 +211,7 @@ const WALL_ATTACHMENT_RULES = ["wall-junction-target", "wall-junction-coverage",
 
 // These reviews run only when requested by clash type or by the rule ID
 // returned in a finding. Keep them out of ordinary coordination runs.
-const REVIEWS_ON_REQUEST = [DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, layerThicknessRule];
+const REVIEWS_ON_REQUEST = [DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, layerThicknessRule, sweepWallRule];
 const reviewsNamed = (only: readonly string[] | null | undefined) => REVIEWS_ON_REQUEST.filter((rule) => only?.includes(rule.id));
 
 const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
@@ -323,6 +330,8 @@ export interface ClashReportSpec extends ClashCheckSpec {
 }
 
 export interface RawClashReportOptions {
+  /** The host supplied only one level or zone, independent of the report filter. */
+  readonly partialModel?: boolean;
   /** Compare against the input snapshot using the same scope and filters. */
   readonly compare?: boolean;
   readonly scope?: ClashScope;
@@ -469,7 +478,7 @@ function inches(m: Measure, what: string): number {
   return measureIn(m, "mm") * IN_PER_MM;
 }
 
-const ALL_RULESETS: readonly Ruleset[] = ["default", "coordination", "documents", "issue"];
+const ALL_RULESETS: readonly Ruleset[] = RULESETS;
 
 /** The rule sets that run each rule. */
 function rulesetsByRule(): ReadonlyMap<string, readonly Ruleset[]> {
@@ -589,6 +598,9 @@ export function clashRulesTurnedOff(model: ModelState, options: RawClashReportOp
   const only = options.onlyRules ? new Set(options.onlyRules) : null;
   return rulesTurnedOff(model, config, activeLintRules().filter((r) => (!types || types.has(r.id)) && (!only || only.has(r.id))));
 }
+
+/** The rules behind some clash types: what a finding's `rule` can say. */
+export const clashRuleIds = (types: readonly ClashType[]): ReadonlySet<string> => allowedRules(types) ?? new Set();
 
 function allowedRules(types: readonly ClashType[] | undefined): ReadonlySet<string> | null {
   if (!types || types.length === 0) return null;
@@ -777,14 +789,15 @@ function* scopedClashSteps(
     : only;
   yield;
   yield* engine.buildSteps(model, linkedIndexes);
+  const coverage = { partial: !!options.partialModel || (!!slice && !slice.complete) };
   const raw = yield* engine.checkSteps({
-    config,
+    config, ...coverage,
     ...(slice ? { readIssue: (el: BimElement) => arrivalReadIssue(slice, model, el) } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
     ...(running ? { onlyRules: running } : {}),
   });
   // Ask the engine that just ran, so the linked models, settings and words are the ones the editor's coverage panel shows.
-  for (const { rule, title, reason } of unavailable ? engine.availability(config) : []) {
+  for (const { rule, title, reason } of unavailable ? engine.availability(config, coverage) : []) {
     if (reason !== null && (!rules || rules.has(rule))) unavailable?.push({ rule, title, reason: slice && !slice.complete ? `${reason} (in what this script read)` : reason });
   }
   // Not from the engine: with a review run on request it holds only the rules the types keep.
@@ -1115,11 +1128,14 @@ function clashSummary(
     bySeverity[f.severity] += 1;
     byRule[f.rule] = (byRule[f.rule] ?? 0) + 1;
   }
-  // The host checks its own model, independently of the script's reads. A
-  // level filter (optionally narrowed to a zone) still limits an "all" report.
+  // A named rule that needs complete kinds can be unavailable on a partial host
+  // read even when the touched elements are present. Do not present its zero as a
+  // complete check. Other rules load their own inputs and need no warning.
+  const limitedHostRead = options.partialModel && options.onlyRules?.some(id =>
+    activeLintRules().find(rule => rule.id === id)?.partialModelReadIssue?.(model, { holdsAll: () => false }));
   const warning = slice && !slice.complete
     ? PARTIAL_CLASH_WARNING
-    : scope === "all" && options.level
+    : limitedHostRead || (scope === "all" && options.level)
       ? "This report is limited to a level or zone. Remove the level and zone filters to check the whole model."
       : undefined;
   const capped = options.maxFindings !== undefined && options.maxFindings > MAX_CLASH_FINDINGS && all.length > MAX_CLASH_FINDINGS
@@ -1366,7 +1382,7 @@ export interface SetRoutingZoneRulesResult {
 
 // A level or zone read may omit a cutter hosted from elsewhere even with
 // reads.all or reads.kinds. Levels are global, cutters need a complete slice.
-function insulationReads(ctx: ScriptContext) {
+function solidReads(ctx: ScriptContext) {
   const slice = sliceOf(ctx);
   return (kind: string) => !slice || slice.complete === true || (kind === "level" && sliceHoldsAll(slice, kind));
 }
@@ -1399,6 +1415,14 @@ export interface ConfigureRulesResult {
 
 const LAYER_NAME: Readonly<Record<RuleSettingLayer, "Project" | "Firm">> = { project: "Project", firm: "Firm" };
 
+const gutterOptions = knownOptionKeys<GutterCoverageSpec>({
+  roofId: true, facetIndex: true, eave: true, gutterIds: true, exclusions: true, rim: true,
+  alignmentTolerance: true, elevationTolerance: true, gapTolerance: true,
+});
+
+const gutterRimOptions = knownOptionKeys<NonNullable<GutterCoverageSpec["rim"]>>({ outward: true, above: true });
+const gutterExclusionOptions = knownOptionKeys<NonNullable<GutterCoverageSpec["exclusions"]>[number]>({ from: true, to: true });
+
 export interface SurfaceContactsSpec {
   readonly min: Point3Spec;
   readonly max: Point3Spec;
@@ -1413,7 +1437,7 @@ function contactPointMm(p: Point3Spec) {
   return { x: measureIn(p.x, "mm"), y: measureIn(p.y, "mm"), z: measureIn(p.z, "mm") };
 }
 
-export type { DriveSegmentSpec, MoveCheckSpec, ObstacleSpec, SlideCheckSpec, TurnCheckSpec, UseCheckSpec, VehicleCheckSpec, VehiclePieceSpec } from "./kit-move";
+export type { DriveSegmentSpec, JointPathCheckSpec, MoveCheckSpec, ObstacleSpec, SlideCheckSpec, TurnCheckSpec, UseCheckSpec, VehicleCheckSpec, VehiclePieceSpec } from "./kit-move";
 
 /** `checks.riskReport`: which findings to count, how to bucket them, and where to look. */
 export interface RiskReportSpec extends RiskReportOptions {
@@ -1429,6 +1453,22 @@ const RISK_CLASH_OPTIONS = knownOptionKeys<NonNullable<RiskReportSpec["clashes"]
   skipRules: true, onlyRules: true, ruleParams: true,
 });
 const RISK_OPTIONS = knownOptionKeys<RiskReportSpec>({ sources: true, clashes: true, bucket: true, levels: true, rooms: true, units: true, maxBuckets: true });
+
+/** `checks.constructability`: which levels and categories to count, and how many findings to list. */
+export interface ConstructabilitySpec {
+  /** Level names or ids. Findings on other levels are counted in `outside`. Absent: every level; an empty list is refused. */
+  readonly levels?: readonly string[];
+  /** Only these categories (`CONSTRUCTABILITY_CATEGORIES`). Absent: all; an empty list is refused. */
+  readonly categories?: readonly ConstructabilityCategory[];
+  /** Leave out findings below this severity (default "info": keep all). */
+  readonly minSeverity?: Severity;
+  /** How many findings to list, 0 to 1000 (default 200). The counts always cover every finding. */
+  readonly maxFindings?: number;
+  /** Check against attached linked models too (default true when any is attached). */
+  readonly includeLinked?: boolean;
+}
+
+const CONSTRUCTABILITY_OPTIONS = knownOptionKeys<ConstructabilitySpec>({ levels: true, categories: true, minSeverity: true, maxFindings: true, includeLinked: true });
 
 const REGISTER_OPTIONS = knownOptionKeys<CompareRegistersSpec>({ a: true, b: true, key: true, fields: true });
 const REGISTER_SIDE_OPTIONS = knownOptionKeys<RegisterSide>({ name: true, rows: true });
@@ -1477,6 +1517,23 @@ export const checks = {
   },
   /** Compare a saved room or explicit zone with the named finish areas, before any script edits. */
   floorFinishCoverage,
+  /** Measure gaps along the explicitly selected eave of a saved roof. */
+  gutterCoverage(ctx: ScriptContext, spec: GutterCoverageSpec): GutterCoverage {
+    if (spec) {
+      assertKnownOptions(spec, gutterOptions, "checks.gutterCoverage");
+      if (spec.rim) assertKnownOptions(spec.rim, gutterRimOptions, "checks.gutterCoverage rim");
+      if (Array.isArray(spec.exclusions)) {
+        for (const gap of spec.exclusions) if (gap) assertKnownOptions(gap, gutterExclusionOptions, "checks.gutterCoverage exclusion");
+      }
+    }
+    return onUneditedInput(ctx, "checks.gutterCoverage", (model, slice) => {
+      if (!model || !slice) return { status: "not_verified", reason: "Check the saved roof and gutters before staging any edits." };
+      if (!spec) {
+        return { status: "not_verified", reason: "Give a roofId, facetIndex, eave, gutterIds and only a supported rim, exclusions and tolerances." };
+      }
+      return checkGutterCoverage(model.elements, spec, solidReads(ctx));
+    });
+  },
   /**
    * What runs inside a wall, behind its face, or in a box: every pipe, duct, conduit, fitting and service part whose body
    * passes through the zone (or comes within `margin`, default 1 in.), nearest the face first, with its system, what it
@@ -1487,12 +1544,12 @@ export const checks = {
   /** Check a selected insulation proxy against one solid, without inferring material or intent. */
   insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult {
     return onWorking(ctx, "checks.insulationPenetration", model =>
-      checkInsulationPenetration(model.elements, spec, insulationReads(ctx)));
+      checkInsulationPenetration(model.elements, spec, solidReads(ctx)));
   },
   /** Check an explicit contact or air gap over the requested planar patch. */
   insulationFit(ctx: ScriptContext, spec: InsulationFitSpec): InsulationFitResult {
     return onWorking(ctx, "checks.insulationFit", model =>
-      checkInsulationFit(model.elements, spec, insulationReads(ctx)));
+      checkInsulationFit(model.elements, spec, solidReads(ctx)));
   },
   /**
    * Stage a change to the check rule settings kept in the model: turn a rule
@@ -1560,6 +1617,36 @@ export const checks = {
     return onCompleteWorking(ctx, "checks.fallHazards", (model) => readFallHazards(model, spec));
   },
   /**
+   * The details that often turn into RFIs: the `constructability` rule set (wall tops short of the
+   * structure, ceilings through the roof, bad slab openings, service clearances, blocked doors,
+   * unsupported equipment, open duct and pipe ends) over the whole model, each finding counted once
+   * by category and level. Says what it could not judge beside the counts. Read only; needs
+   * `reads: { all: true }`. Raise a question on a finding with `documents.addQuestion`.
+   */
+  constructability(ctx: ScriptContext, spec: ConstructabilitySpec = {}): ConstructabilityReview {
+    if (spec === null || typeof spec !== "object" || Array.isArray(spec)) throw new ScriptBuildError("checks.constructability takes an options object, e.g. { levels: [\"Level 2\"] }.");
+    assertKnownOptions(spec, CONSTRUCTABILITY_OPTIONS, "checks.constructability");
+    if (spec.includeLinked !== undefined && typeof spec.includeLinked !== "boolean") throw new ScriptBuildError("checks.constructability: includeLinked is true or false.");
+    return onCompleteWorking(ctx, "checks.constructability", (model) => {
+      const options: ConstructabilityOptions = {
+        ...(spec.levels !== undefined ? { levels: spec.levels } : {}),
+        ...(spec.categories !== undefined ? { categories: spec.categories } : {}),
+        ...(spec.minSeverity !== undefined ? { minSeverity: spec.minSeverity } : {}),
+        ...(spec.maxFindings !== undefined ? { maxFindings: spec.maxFindings } : {}),
+      };
+      const problem = constructabilityOptionsProblem(model, options);
+      if (problem) throw new ScriptBuildError(`checks.constructability: ${problem}`);
+      const sources = spec.includeLinked === false ? [] : sliceOf(ctx)?.linkedSources ?? [];
+      return constructabilityReview(model, { ...options, ...(sources.length > 0 ? { linked: linkedIndexesFromSources(sources) } : {}) });
+    });
+  },
+  /**
+   * Which disciplines the whole model draws, by each element's class, with element counts and the elements no
+   * class recognizes (by kind). The editor's Focused layout reads the same to choose its trade tabs.
+   */
+  disciplinesInUse: disciplinesInUseRead,
+
+  /**
    * The check rules this model runs: each rule's id, what it flags (with its code clause), pack, version
    * and the rule sets that run it; its shipped severity and the one in force; whether it runs here; the
    * stored layers that changed it (firm, project); and each declared parameter with its default and the
@@ -1607,7 +1694,8 @@ export const checks = {
   },
   /**
    * Beams, pipes, ducts, fittings, accessories, parts and floor-standing components in a door's clear floor: its leaf swing
-   * (native doors) and the landing on each side (native and linked IFC doors), below the door head. The
+   * (native doors) and the landing on each side (native and linked IFC doors), below the door head. A component counts
+   * where it stands: a footing, its bars or a pile under the floor doesn't, and one that rises through the floor does. The
    * `architecture.door_clearance` (warning) and `architecture.exterior_door_landing` (error) rules, run alone with these
    * parameters for this check only.
    */
@@ -1746,6 +1834,16 @@ export const checks = {
           "checks.rebaseCommands needs a complete working model when head is omitted. Set reads: { all: true } or supply the full head snapshot.",
         )
       : onWorkingWithTouched(ctx, "checks.rebaseCommands", runRebase);
+  },
+  /**
+   * Keep some of a proposal's changes and drop the rest (#2267): runs the
+   * commands in memory, then checks the kept changes alone the way the review
+   * queue does (what each stands on, and the kernel's validation of the
+   * reduced change). `missingDependencies` names each kept change that needs a
+   * dropped one. Reads only.
+   */
+  partialApplyPlan(ctx: ScriptContext, spec: PartialApplyPlanSpec): PartialApplyPlanReport {
+    return partialApplyPlan(ctx, spec);
   },
   /**
    * Per missing input, how many of a run's results it holds back, and the

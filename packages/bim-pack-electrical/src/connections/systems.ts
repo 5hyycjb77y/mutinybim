@@ -229,7 +229,8 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
   if (!type || type.definition.category !== "electrical_equipment") return null;
   const kva = ratingKva(type, part);
   const kind = kindOf(type, kva);
-  const phases = phasesOf(num(type, part, "phases"));
+  const phaseCount = num(type, part, "phases");
+  const phases = phasesOf(phaseCount);
   const wires = num(type, part, "wires") ?? undefined;
   const connectors = resolveConnectors(type.definition, part.values);
   const input = kind === "generator" ? null : inputConnector(connectors);
@@ -260,7 +261,16 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
   }
   const text = str(type, part, "voltage_system");
   const v = num(type, part, "voltage");
-  const system = text ? parseVoltageSystem(text) : v !== null && phases !== null ? voltageSystemFrom(v, phases, wires) : null;
+  // Only an explicit system enables a 4160 V distribution bus. A numeric
+  // nameplate by itself does not authorize links, loads or circuit sizing.
+  let system: VoltageSystem | null;
+  if (text && /^4160(?:\s*V)?\s*3[- ]?(?:P|PH(?:ASE)?|Ø)\s*3[- ]?W(?:IRE)?$/i.test(text)) {
+    if (!hasPositions(kind) || (v ?? 4160) !== 4160 || (phaseCount ?? 3) !== 3 || (wires ?? 3) !== 3) return null;
+    system = { lineToLine: 4160, lineToNeutral: null, phases: 3, wires: 3 };
+  } else {
+    if (v !== null && v > 1000) return null;
+    system = text ? parseVoltageSystem(text) : v !== null && phases !== null ? voltageSystemFrom(v, phases, wires) : null;
+  }
   if (!system) return null;
   if (!hasPositions(kind)) {
     if (kind === "disconnect") {
@@ -610,11 +620,14 @@ export function ratedVoltageOn(d: ElectricalDemand, system: VoltageSystem): numb
  */
 export function feederRefusal(who: string, supply: VoltageSystem, poles: number | null, sourceName: string, system: VoltageSystem): string | null {
   const offered = `${sourceName} is ${voltageSystemLabel(system)}`;
-  if (supply.lineToLine !== system.lineToLine) return `${who} needs ${voltageSystemLabel(supply)}; ${offered}, so it can't feed it`;
+  const hots = hotConductors(supply);
+  // A one-hot feeder uses only the line-to-neutral voltage checked below.
+  // On high-leg delta we cannot tell which leg is selected from a pole count.
+  if (hots === 1 && system.phases === 3 && system.lineToLine === 240 && system.wires === 4) return `${offered}. Verify the selected leg's voltage before feeding ${who} from a high-leg delta system`;
+  if (hots > 1 && supply.lineToLine !== system.lineToLine) return `${who} needs ${voltageSystemLabel(supply)}; ${offered}, so it can't feed it`;
   if (supply.phases > system.phases) return `${who} is ${supply.phases === 3 ? "3-phase" : "1-phase"}; ${offered}, so it can't feed it`;
   if (supply.lineToNeutral !== null && system.lineToNeutral === null) return `${who} needs a neutral; ${offered}, so it can't feed it`;
   if (supply.lineToNeutral !== null && system.lineToNeutral !== null && supply.lineToNeutral !== system.lineToNeutral) return `${who} needs ${voltageSystemLabel(supply)}; ${offered}, so it can't feed it`;
-  const hots = hotConductors(supply);
   if (poles !== null && poles !== hots) return `${who} has ${hots} hot conductor${hots === 1 ? "" : "s"}, so its feeder breaker needs ${hots} pole${hots === 1 ? "" : "s"}, not ${poles}`;
   return null;
 }

@@ -102,7 +102,7 @@ const ADDED_ENVELOPE = [
 const ADDED_DRAWINGS = ["off-linked-drawing"];
 
 /** Named wall surface bindings (#416, #561), unbound wall tops short of the structure over them, wall end attachments (#715) and ceilings through a roof run immediately after the envelope rules, and what passes through a ceiling runs after the last of the group. */
-const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance", "wall-floor-junction-clearance", "wall-top-slab-clearance", "wall-top-structure-gap", "wall-end-junction", "ceiling-through-roof", "architecture.stair_arrival", "architecture.wall_rating_metadata", "ceiling-no-opening", "ceiling-riser-opening"];
+const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance", "wall-floor-junction-clearance", "wall-top-slab-clearance", "wall-top-structure-gap", "wall-end-junction", "ceiling-through-roof", "architecture.stair_arrival", "architecture.wall_rating_metadata", "architecture.continuous_surface_split", "ceiling-no-opening", "ceiling-riser-opening"];
 
 /** The Architecture add-on's door clearance check (MEP and components in a door's swing or landing), in the coordination group after the stair arrival. */
 // A typed wall checked against its type's thickness: after the door clearance rules, before the 1300 add-on group.
@@ -121,6 +121,20 @@ const ADDED_BUILDING_CODE = [
   "architecture.garage_vehicle_barrier",
   "architecture.garage_openness",
   "architecture.building_code_unverified",
+];
+
+/** Water, air, vapor and thermal barrier checks: Architecture's add-on rules, run together in this order in the coordination group. */
+const ADDED_BARRIERS = [
+  "barrier-reversed-lap",
+  "barrier-short-lap",
+  "barrier-gap",
+  "barrier-edge-no-end",
+  "barrier-open-edge-uphill",
+  "barrier-lap-not-sealed",
+  "barrier-drawn-other-way",
+  "barrier-not-compatible",
+  "barrier-install-loop",
+  "barrier-piece-missing",
 ];
 
 /** Plumbing DWV & venting rules added alongside WS-2/WS-3 (IPC 708, 901, 909, 910, 912, 913, 914, 916). */
@@ -175,6 +189,7 @@ describe("c6x-lint-order", () => {
       .filter((r) => r.id !== DUPLICATE_FOOTPRINT && r.id !== CLASH_OUTLINE)
       .filter((r) => !ADDED_DOOR_CLEARANCE.includes(r.id))
       .filter((r) => !ADDED_TYPE_SIZES.includes(r.id))
+      .filter((r) => !ADDED_BARRIERS.includes(r.id))
       .map((r): Row => [r.id, r.severity, r.pack, r.version, r.reads, r.title]);
     expect(activeLintRules().filter((r) => r.id === "feeder-raceway").map(lintRuleRank)).toEqual([710]);
     expect(activeLintRules().filter((r) => r.id === "fire-alarm-connectivity").map(lintRuleRank)).toEqual([720]);
@@ -194,10 +209,10 @@ describe("c6x-lint-order", () => {
     // without changing the historical fixture or relaxing the other fields.
     const expected = WITH_LOST_ANCHOR.map((row): Row => {
       // A framing part through a roof or an exterior wall, any part through a roof, and what stands in a wall's studs.
-      // Then parts with cuts, slopes and bends measured as their real shape.
-      if (row[0] === "clash-hard") return [row[0], row[1], row[2], 9, row[4], row[5]];
+      // Then parts with cuts, slopes and bends measured as their real shape, and what lies along a slope inside a roof.
+      if (row[0] === "clash-hard") return [row[0], row[1], row[2], 11, row[4], row[5]];
       if (row[0] === "clash-self") return [row[0], row[1], row[2], 2, row[4], row[5]];
-      if (row[0] === "clash-soft") return [row[0], row[1], row[2], 8, row[4], row[5]];
+      if (row[0] === "clash-soft") return [row[0], row[1], row[2], 10, row[4], row[5]];
       if (row[0] === "clearance-intrusion") return [row[0], row[1], row[2], 3, row[4], "Something inside a part's clearance or an opening's fixed keep-out zone"];
       if (row[0] === "outside-building") return [row[0], row[1], row[2], 6, ["wall", "room", "space"], row[5]];
       if (row[0] === "no-host") return [row[0], row[1], row[2], 4, ["ceiling", "organization"], "A device made for a ceiling, or an air terminal, that is above the ceiling or has no ceiling, slab or roof at its height"];
@@ -236,6 +251,15 @@ describe("c6x-lint-order", () => {
     const at = ids.indexOf(ADDED_BUILDING_CODE[0] as string);
     expect(at).toBeGreaterThan(0);
     expect(ids.slice(at, at + ADDED_BUILDING_CODE.length)).toEqual(ADDED_BUILDING_CODE);
+  });
+
+  it("runs the barrier checks together, in their order, each with its own version", () => {
+    const rules = activeLintRules();
+    const at = rules.findIndex((r) => r.id === ADDED_BARRIERS[0]);
+    expect(at).toBeGreaterThan(0);
+    const group = rules.slice(at, at + ADDED_BARRIERS.length);
+    expect(group.map((r) => r.id)).toEqual(ADDED_BARRIERS);
+    expect(group.map((r) => [r.pack, r.version])).toEqual(ADDED_BARRIERS.map(() => ["coordination", 1]));
   });
 
   it("runs the rules added after 5c together, after the typicals' group", () => {
@@ -296,8 +320,8 @@ describe("c6x-lint-order", () => {
     const rules = activeLintRules();
     const door = rules.filter((r) => ADDED_DOOR_CLEARANCE.includes(r.id));
     expect(door.map((r) => [r.id, r.severity, r.pack, r.version, lintRuleRank(r)])).toEqual([
-      ["architecture.door_clearance", "warning", "architecture", 4, 1296],
-      ["architecture.exterior_door_landing", "error", "architecture", 4, 1296],
+      ["architecture.door_clearance", "warning", "architecture", 5, 1296],
+      ["architecture.exterior_door_landing", "error", "architecture", 5, 1296],
     ]);
     expect(rules.findIndex((r) => r.id === "architecture.stair_arrival")).toBeLessThan(rules.indexOf(door[0]!));
   });
