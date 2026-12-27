@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // A request can come from code that isn't type-checked, and JSON turns NaN into null. A missing number is never read as 0. Distances worked by hand.
-import { DEFAULT_SETTINGS, type BimElement, type ModelState, type ResolvedSlider } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, partSourceSchema, type BimElement, type ModelState, type ResolvedSlider } from "@permitzip/bim-kernel";
 import { checkResolvedSliderTravel, checkStraightMove, checkTurnMove, type StraightMove, type TurnMove } from "../src";
 
 const rec = (id: string, kind: string, data: object) => ({ id, kind, version: 1, authoredRev: {}, partition: { level: "floor" }, ...data }) as unknown as BimElement;
@@ -121,6 +121,23 @@ describe("a saved model with a null where a number was", () => {
     expect(go(having(5000)).state).toBe("blocked");
     const a = go(having(null));
     expect([a.state, ...a.unresolvedEvidence.map(e => e.reason)]).toEqual(["not-proven", "typical-copy-number-missing"]);
+  });
+
+  it("retains a solid with an IFC type but no occurrence class, while refusing a blank coordinate", () => {
+    const source = partSourceSchema.parse({
+      kind: "ifc", entity: "IfcBuildingElementProxy", typeName: "Post", boundingBoxGeometry: true,
+      exportClass: { type: "USERDEFINED", occurrence: null },
+    });
+    const at = (y: number, center: number | null = 0) => {
+      const post = boxPart("post", [100, 100, 1000], 1000, y);
+      const type = post[0];
+      if (type?.kind !== "part_type") throw new Error("Missing post type");
+      return model(...crate, ...post.slice(1), { ...type, definition: { ...type.definition, source,
+        geometry: [{ kind: "box", center: [0, center, 500], size: [100, 100, 1000] }] } } as unknown as BimElement);
+    };
+    expect(go(at(0)).state).toBe("clear");
+    expect(go(at(5000)).state).toBe("blocked");
+    expect(reasons(at(0, null))).toEqual(["not-proven", "post: unresolved-primitives"]);
   });
 
   it("leaves what an imported file kept blank alone", () => {

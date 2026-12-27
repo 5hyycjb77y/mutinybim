@@ -13,6 +13,13 @@ const PLACED_BY = new Map([["point", ["offsetMm", "rotationDeg"]], ["line", ["st
 /** Whether a stored record is missing a number. What an imported file kept (`provenance`) may be blank: it is never drawn. */
 export function recordMissesNumber(e: BimElement): boolean {
   const placement = "placement" in e ? e.placement : undefined;
-  return Object.entries(e).some(([key, value]) => key !== "provenance" && missesNumber(value)) ||
+  return Object.entries(e).some(([key, value]) => {
+    // The source describes where a part came from. An IFC type can have a
+    // class with no occurrence. Its geometry and parameter values still count.
+    if (e.kind === "part_type" && key === "definition" && value !== null) {
+      return Object.entries(e.definition).some(([field, data]) => field !== "source" && missesNumber(data));
+    }
+    return key !== "provenance" && missesNumber(value);
+  }) ||
     placement !== undefined && (PLACED_BY.get(placement.kind) ?? []).some(key => !(key in placement) || Reflect.get(placement, key) === undefined);
 }
