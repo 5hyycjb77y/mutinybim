@@ -114,6 +114,18 @@ it.each([30, 60, 144])("looks round 120 degrees a second at %i frames a second, 
   expect(gone()).toBe(0);
 });
 
+it("limits a slow frame's continuous stick look to the main turning cap", () => {
+  push([0, 0, 1, 0]);
+  walk.step(0.1);
+  const short = walk.pose()!.yaw;
+  push([0, 0, 0, 0]);
+  start();
+  push([0, 0, 1, 0]);
+  walk.step(0.25);
+  expect(walk.pose()!.yaw).toBeCloseTo(short, 9);
+  expect(THREE.MathUtils.radToDeg(short)).toBeCloseTo(-12, 0);
+});
+
 it("sprints while the left stick is pressed in, unless this body can't", () => {
   const travel = (sprint: boolean) => {
     push([0, -1, 0, 0]);
