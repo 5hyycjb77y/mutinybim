@@ -9121,7 +9121,7 @@ function buildShowcase(modelId: string): ModelState {
   // S-630: how deep that foundation bears below sloping ground, against a stated frost depth, and its sill bolts.
   m = runCmds(m, showcaseFoundationDepth());
   m = runCmds(m, showcaseFoundationDepthSheet());
-  // S-635, S-636, S-637 and S-638: floors and roofs framed in cold-formed steel, checked under S-631's AISI records.
+  // S-634 to S-638, S-640 and S-656: floors and roofs framed in cold-formed steel, checked under S-631's AISI records.
   m = runCmds(m, showcaseSteelDecks());
   m = runCmds(m, showcaseSteelDeckSheets());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
