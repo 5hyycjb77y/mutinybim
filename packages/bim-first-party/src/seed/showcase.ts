@@ -304,6 +304,7 @@ import { showcaseLocalLinkedObjectsSheet } from "./showcase-local-linked-objects
 import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-properties-advice";
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
+import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
 import { showcaseLinkedStairsSheet } from "./showcase-linked-stairs";
 import { IFC_FITTINGS_SYSTEM_ID, showcaseIfcFittings, showcaseIfcFittingsSheet } from "./showcase-ifc-fittings";
@@ -10315,6 +10316,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSimilarSpacesSheet());
   m = runCmds(m, showcaseFocusedLayout(m));
   m = runCmds(m, showcaseStagedUnit(m));
+  // Sheet G-980: the questions as the BCF 3.0 topics the bcf export writes, read from the questions each time it prints.
+  m = runCmds(m, showcaseBcfTopicsSheet());
   m = runCmds(m, showcaseCo2Control(m));
   // G-011: Parcel B-1's one-page site summary (zoning fit, yield, cost, carbon). Last, so it reads the finished campus.
   return runCmds(m, showcaseSiteSummary(m));
