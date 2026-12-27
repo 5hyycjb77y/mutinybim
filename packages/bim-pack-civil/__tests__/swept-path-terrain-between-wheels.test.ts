@@ -131,10 +131,10 @@ test.each([[0, 20_000_000], [5_840_000_000, 20_000]])("rotated complete ground s
   }
 });
 
-function gradedSlot(slope: number, gap: boolean, disagree = false, crossSlope = 0) {
+function gradedSlot(slope: number, gap: boolean, disagree = false, crossSlope = 0, gapStart = 400) {
   const xy: [number, number][] = [
-    [-12000, -5000], [12000, -5000], [12000, 400], [-12000, 400],
-    [-12000, 402], [12000, 402], [12000, 5000], [-12000, 5000],
+    [-12000, -5000], [12000, -5000], [12000, gapStart], [-12000, gapStart],
+    [-12000, gapStart + 2], [12000, gapStart + 2], [12000, 5000], [-12000, 5000],
   ];
   const xyz: [number, number, number][] = xy.map(([x, y]) => [x, y, x * slope + y * crossSlope]);
   const faces = [{ a: 0, b: 1, c: 2 }, { a: 0, b: 2, c: 3 }, { a: 4, b: 5, c: 6 }, { a: 4, b: 6, c: 7 }];
@@ -183,4 +183,14 @@ test("does not promote a partial grade when the same footprint also contains con
   const findings = r.conflicts.filter(c => c.stationMm === r.stations[0]?.stationMm);
   expect(findings).toEqual([expect.objectContaining({ kind: "ambiguous_surface", marginMm: null })]);
   expect(r.pass).toBe(false);
+});
+
+test("a slot on the centre probe preserves measured wheel grades but a missing wheel cannot supply one", () => {
+  const between = checkGrade(gradedSlot(0.10, true, false, 0, -1));
+  expect(between.status).toBe("CONFLICT");
+  expect(between.conflicts.filter(c => c.stationMm === 0).map(c => c.kind)).toEqual(["grade_exceeded", "off_surface"]);
+  expect(between.peakGradePct).toBeNull();
+  const wheel = checkGrade(gradedSlot(0.10, true, false, 0, 1072));
+  expect(wheel.status).toBe("NOT_EVALUATED");
+  expect(wheel.conflicts.every(c => c.kind === "off_surface")).toBe(true);
 });
