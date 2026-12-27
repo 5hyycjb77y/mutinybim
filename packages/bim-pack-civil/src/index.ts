@@ -24,6 +24,7 @@ export * from "./ponding";
 export * from "./ponding-model";
 export * from "./earthwork";
 export * from "./hydrology";
+export * from "./design-storm";
 export * from "./hec22";
 export * from "./inlets";
 export * from "./detention";
