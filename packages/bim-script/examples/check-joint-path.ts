@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-/** Run with npm run example -- check-joint-path on Showcase sheet G-451.
+/** Run with npm run example -- check-joint-path --showcase on Showcase sheet G-451.
  * At half travel the boom has turned 45 degrees. The opposite stick turn
  * keeps it facing east, with its far end inside PEG-A. Changes nothing. */
 import { checks, defineScript, units } from "@permitzip/bim-script";
