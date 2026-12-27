@@ -267,6 +267,8 @@ import { showcaseSteelFraming, showcaseSteelFramingSheet } from "./showcase-stee
 import { showcaseSteelDecks, showcaseSteelDeckSheets } from "./showcase-steel-decks";
 import { showcaseResidentialChoices, showcaseResidentialConnectors, showcaseResidentialDesign, showcaseResidentialDesignSheets } from "./showcase-residential-design";
 import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
+import { showcaseLumberOrder } from "./showcase-lumber-order";
+import { showcaseWoodHouseStatus } from "./showcase-wood-house-status";
 import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
 import { showcaseFloorOpenings } from "./showcase-floor-openings";
 import { showcaseLoadPath, showcaseLoadPathSheet } from "./showcase-load-path";
@@ -9047,6 +9049,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseHouseConnectors(m));
   m = runCmds(m, showcaseHouseChoices(m));
   m = runCmds(m, showcaseHouseSheets(m));
+  // S-621: the lumber to buy for S-613's house, and how to cut it.
+  m = runCmds(m, showcaseLumberOrder());
   // S-622: a garage braced by portal frames and alternate panels (IRC 2021 R602.10.6).
   m = runCmds(m, showcasePortalFrames());
   // S-623: a soffit, a chimney and a chase the model doesn't draw (IRC 2021 R302.11).
@@ -9067,6 +9071,8 @@ function buildShowcase(modelId: string): ModelState {
   // S-627: pipes and ducts through joists, I-joists and a truss, and what each contact is.
   m = runCmds(m, showcaseServiceCoordination());
   m = runCmds(m, showcaseServiceCoordinationSheet());
+  // S-639: how far S-613's and S-615's houses have got, stage by stage, and what they are built from.
+  m = runCmds(m, showcaseWoodHouseStatus());
   // S-631: a room framed in cold-formed steel, with one wood wall, checked to AISI S100-16 from stated synthetic loads.
   m = runCmds(m, showcaseSteelFraming());
   m = runCmds(m, showcaseSteelFramingSheet());
