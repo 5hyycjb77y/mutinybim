@@ -124,6 +124,10 @@ it("does not reuse a warmed terrain index for a malformed saved replacement with
 const OTHER_SPLIT = "<F>1 2 4</F><F>2 3 4</F>";
 const SAME_PLACE_POINTS = '<P id="5">0 0 1</P><P id="6">0 2 1</P><P id="7">2 2 1</P><P id="8">2 0 1</P>';
 const OVERLAPS = [
+  { name: "an extra triangle wholly inside one face with no shared vertex", faces: MAIN + "<F>5 6 7</F>",
+    points: '<P id="5">0.1 0.5 1</P><P id="6">0.1 1.9 1</P><P id="7">1.5 1.9 1</P>', says: /Proposed: faces 1 and 3 cover some of the same ground/ },
+  { name: "a second surface shifted by one millimetre", faces: HALF + "<F>5 6 7</F>",
+    points: '<P id="5">0 0.001 1</P><P id="6">0 2.001 1</P><P id="7">2 2.001 1</P>', says: /Proposed: faces 1 and 2 cover some of the same ground/ },
   { name: "the square covered twice by different triangles", faces: MAIN + OTHER_SPLIT, points: "", says: /Proposed: faces 1 and 3 cover some of the same ground/ },
   { name: "the second covering on its own points at the same places", faces: MAIN + "<F>5 6 8</F><F>6 7 8</F>", points: SAME_PLACE_POINTS, says: /Proposed: faces 1 and 3 cover some of the same ground/ },
   { name: "half the square missing and the other half partly doubled", faces: HALF + "<F>1 2 4</F>", points: "", says: /Proposed: faces 1 and 2 cover some of the same ground/ },
