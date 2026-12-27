@@ -48,10 +48,10 @@ export function showcaseBucketCutSheet(m: ModelState): readonly Command[] {
       },
     },
     { type: "create_sheet", sheetId, number: "C-109", name: "BUCKET CUTS & HAUL", discipline: "civil", group: "Civil", sortOrder: 59 },
-    { type: "place_viewport", viewportId: "vp-c109", sheetId, viewId, center: { x: 385, y: 300 }, scale: 25, title: "none" },
+    { type: "place_viewport", viewportId: "vp-c109", sheetId, viewId, center: { x: 385, y: 275 }, scale: 25, title: "none" },
     note("title", 42, "Six bucket bites   /   Haul at creation", true),
     ...totals.map((text, i) => note(`haul-${i + 1}`, 62 + 14 * i, text)),
-    note("method", 510, "Each bite is cut into the terrain surface, so the contours above are the ground that is left, drawn with softened corners. It tapers to its full depth at the centre and holds width x length x depth / 3."),
-    note("scope", 528, "Synthetic ground, soil and truck figures. A quantity study only: no soil strength, trench or machine check. A bite over a pipe is refused."),
+    note("method", 534, "Each bite is cut into the terrain surface, so the contours above are the ground that is left, drawn with softened corners. It tapers to its full depth at the centre and holds width x length x depth / 3."),
+    note("scope", 554, "Synthetic ground, soil and truck figures. A quantity study only: no soil strength, trench or machine check. A bite over a pipe is refused."),
   ];
 }
