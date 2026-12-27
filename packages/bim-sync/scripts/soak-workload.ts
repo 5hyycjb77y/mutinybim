@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { WebSocket } from "ws";
 import { canonicalJson, type Command, type ModelState } from "@permitzip/bim-kernel";
-import { SyncClient, type ServerMessage, type SyncClientEvents } from "../src";
+import { SyncClient, type ServerMessage, type SyncClientEvents, type Transport } from "../src";
+import { PositionClock, WalkLedger, type ScheduledPosition, type SendSample } from "./soak-light";
+import { ModelReplay, ScriptedPeer } from "./soak-replay";
 
 export type Profile = { ticks: number; seed: number; peers: number; freezeMs: number; people?: number; positionHz?: number };
 export const defaultPositionHz = 2;
@@ -183,13 +185,21 @@ export function observePresence(people: number | undefined, record: (key: string
   };
 }
 
-export async function generator(profile: Profile, port: number, ids: number[]) {
+export async function generator(profile: Profile, port: number, ids: number[], light = false) {
   const { rows, commands, hash } = schedule(profile);
   const { peers, ticks, people, positionHz = defaultPositionHz } = profile;
   const phases = phase(ticks);
   const moments = timeline(profile);
   const sendLag: number[] = [];
   const command = new Ledger(), outcome = new Ledger(), presence = new PresenceLedger(people);
+  const positions = moments.filter(m => m.kind === "position");
+  const compact = light && people !== undefined
+    ? new WalkLedger(people, ids.filter(id => id < people).length, positions) : undefined;
+  const replay = compact ? new ModelReplay() : undefined;
+  let clock: PositionClock | undefined;
+  const frames = new Map<string, ServerMessage>();
+  const sendTrace: SendSample[] = [];
+  const registrations: { index: number; received: number; expected: number; ms: number }[] = [];
   const receipts: Receipt[] = [];
   const otherPeers = { baseline: [] as number[], slow: [] as number[], recovery: [] as number[] };
   const catchUp: { peer: number; from: number; to: number; ms: number }[] = [];
@@ -205,7 +215,7 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
       if (people === undefined) for (const sender of active) if (sender !== id) presence.expect(id, sender + "/" + i);
     }
   }
-  if (people !== undefined) for (const moment of moments) {
+  if (people !== undefined && !compact) for (const moment of moments) {
     if (moment.kind !== "position") continue;
     if (moment.warmup) { presence.warmups.add(moment.index); continue; }
     for (const id of ids) if (id < people) {
@@ -222,37 +232,73 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
     const storm = people !== undefined || id >= Math.ceil(peers / 2);
     const keys: (string | null)[] = [];
     const traffic = { peer: id, messages: 0, bytes: 0 };
-    const joined = new Set<string>();
+    let joined = new Set<string>();
+    let releaseHello: (() => void) | undefined;
+    let helloSent = false;
     let socket: WebSocket;
     let live = false, rejoining = false, arrived = 0;
-    const onPresence = observePresence(people, (key, i, actor) => {
+    let observing = "", lastSend = 0;
+    const record = (key: string, i: number, actor: string) => {
       // The editor welcome repeats old notes.
       if (people === undefined && rejoining && i < phases.rejoin) return;
       const offsetMs = people === undefined ? i * tickMs : i * 1000 / positionHz;
-      presence.record(id, key, i, arrived - (start + offsetMs), actor, rejoining);
-    }, () => { presence.unexpected++; }, positionHz);
-    const client = new SyncClient({ send: data => socket.send(data), close: () => socket?.close() },
-      { kind: id < (people ?? peers) ? "human" : "agent", name, id: name }, { onDenied: fail, onPresence }, 10000, { modelId: "local-soak", clientSessionId: "session-" + name });
-    function connect(rejoin: boolean) {
+      (compact ?? presence).record(id, key, i, arrived - (start + offsetMs), actor, rejoining);
+    };
+    const observe = observePresence(people, (key, i, actor) => {
+      if (observing) compact?.remember(observing, key, i, actor);
+      record(key, i, actor);
+    }, () => { (compact ?? presence).unexpected++; }, positionHz);
+    const onPresence: NonNullable<SyncClientEvents["onPresence"]> = (connectionId, p) => {
+      if (compact && people !== undefined && id < people && p?.activity.kind === "idle" && !p.activity.walk) {
+        const sender = Number(p.actor.id.slice(5));
+        if (p.actor.kind !== "human" || !Number.isInteger(sender) || sender < 0 || sender >= people ||
+            sender === id || p.actor.id !== "peer-" + sender) fail("Unexpected walker registration for " + name);
+        else joined.add(p.actor.id);
+      }
+      observe(connectionId, p);
+    };
+    const transport: Transport = {
+      send(data) { if (compact) lastSend = now(); socket.send(data); },
+      close: () => socket?.close(),
+    };
+    const actor = { kind: id < (people ?? peers) ? "human" as const : "agent" as const, name, id: name };
+    const auth = { modelId: "local-soak", clientSessionId: "session-" + name };
+    const client = new SyncClient(transport, actor, { onDenied: fail, onPresence }, 10000, auth);
+    const scripted = replay && new ScriptedPeer(replay, transport, actor, auth.clientSessionId, fail);
+    const peer = scripted ?? client;
+    function connect(rejoin: boolean, holdHello = false) {
       rejoining = rejoin;
-      joined.clear();
-      const from = client.confirmedRevision();
+      joined = new Set();
+      helloSent = false;
+      const from = peer.confirmedRevision();
       const opened = now();
       const ws = socket = new WebSocket("ws://127.0.0.1:" + port + "/sync");
       ws.on("error", fail);
-      ws.on("open", () => client.opened());
+      const announce = () => {
+        if (ws !== socket || holdHello || helloSent || ws.readyState !== WebSocket.OPEN) return;
+        peer.opened();
+        helloSent = true;
+      };
+      if (holdHello) releaseHello = () => { holdHello = false; announce(); };
+      ws.on("open", announce);
       ws.on("close", () => { if (socket === ws && live) fail("Unexpected disconnect " + name); });
-      ws.on("message", data => {
-        if (socket !== ws) return;
-        arrived = now();
-        const raw = data.toString();
-        const msg = JSON.parse(raw) as ServerMessage;
+      function read(raw: string) {
+        const pose = compact?.lookup(raw);
+        if (pose) {
+          traffic.messages++;
+          traffic.bytes += pose.bytes;
+          record(pose.key, pose.index, pose.actor);
+          return;
+        }
+        const msg = (replay && frames.get(raw)) ?? JSON.parse(raw) as ServerMessage;
+        if (replay && (msg.type === "changeset" || msg.type === "welcome")) frames.set(raw, msg);
         if (msg.type === "presence" && msg.presence?.activity?.kind === "idle") {
           // Include first positions and bad or duplicate traffic, independently of the receipt ledger.
           if (msg.presence.activity.walk) {
             traffic.messages++;
             traffic.bytes += Buffer.byteLength(raw);
-          } else if (msg.presence.actor?.kind === "human") joined.add(msg.presence.actor.id);
+            if (compact) observing = raw;
+          } else if (!compact && msg.presence.actor?.kind === "human") joined.add(msg.presence.actor.id);
         } else if (msg.type === "changeset") {
           const cs = msg.changeset;
           const i = commands[Number(cs.idempotencyKey.slice(2))]?.tick ?? -1;
@@ -269,10 +315,12 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
           if (msg.outcome.status === "committed") receipts.push({ key: msg.idempotencyKey, revision: msg.outcome.revision });
           else fail(JSON.stringify(msg.outcome));
         } else if (msg.type === "error" || msg.type === "denied") fail(raw);
-        client.receive(raw);
+        if (scripted && msg.type !== "presence") scripted.receive(raw, msg);
+        else client.receive(raw);
+        observing = "";
         if (msg.type === "welcome") {
           live = true;
-          const to = client.confirmedRevision();
+          const to = peer.confirmedRevision();
           if (rejoin) {
             catchUp.push({ peer: id, from, to, ms: now() - opened });
             // Snapshot coverage is distinct from individual changeset deliveries.
@@ -280,6 +328,12 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
             while (keys.length < to) keys.push(null);
           }
         }
+      }
+      ws.on("message", data => {
+        if (socket !== ws) return;
+        arrived = now();
+        clock?.onRead(arrived);
+        read(data.toString());
         if (id === 0 && arrived >= start + phases.slow * tickMs &&
             arrived < start + phases.recovery * tickMs && !ws.isPaused) {
           pauses++;
@@ -290,10 +344,23 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
     }
     connect(false);
     return {
-      id, storm, client, keys, traffic, joined, ready: () => live && socket.readyState === WebSocket.OPEN,
-      leave() { live = false; client.closed(); socket.terminate(); },
-      rejoin() { connect(true); },
-      dispose() { live = false; client.dispose(); socket.terminate(); },
+      id, storm, client, peer, keys, traffic, get joined() { return joined; },
+      ready: () => live && socket.readyState === WebSocket.OPEN,
+      canOffer: () => helloSent && socket.readyState === WebSocket.OPEN,
+      position(index: number) {
+        lastSend = 0;
+        client.publishPresence({ kind: "idle", walk: {
+          x: id, y: 0, z: -index / positionHz, yaw: 0, pitch: 0, eyeHeight: 1.65,
+        } });
+        return lastSend;
+      },
+      leave() { live = false; peer.closed(); socket.terminate(); },
+      prepare() { connect(true, true); },
+      rejoin() {
+        if (releaseHello) { releaseHello(); releaseHello = undefined; }
+        else connect(true);
+      },
+      dispose() { live = false; peer.dispose(); socket.terminate(); },
     };
   });
   const allReady = () => clients.every(c => c.ready());
@@ -301,6 +368,40 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
   const walkers = clients.filter(c => people !== undefined && c.id < people);
   return async (at: number, rejoined?: () => Promise<void>) => {
     start = at;
+    const registrationChecks: Promise<void>[] = [];
+    const offer = (moment: ScheduledPosition, due: number) => {
+      // Hello and all subsequent messages on a socket are ordered. Wait only for
+      // the transports, then send one whole cohort, even if welcomes are in flight.
+      if (!walkers.every(c => c.canOffer())) return false;
+      const sample = { index: moment.index, sent: 0, late: 0, maxMs: 0 };
+      for (const c of walkers) {
+        const sentAt = c.position(moment.index);
+        if (!sentAt) continue;
+        const ms = sentAt - due;
+        if (ms < 0) fail("Early send at position " + moment.index);
+        sendLag.push(ms);
+        sample.sent++;
+        if (ms > 1000 / positionHz) sample.late++;
+        sample.maxMs = Math.max(sample.maxMs, ms);
+      }
+      sendTrace.push(sample);
+      if (sample.sent !== walkers.length) fail("Missing position send at index " + moment.index);
+      if (moment.warmup && people !== undefined) {
+        // Retain this connection's sets even if another registration starts before timeout.
+        const rosters = walkers.map(c => c.joined);
+        const check = waitFor(() => rosters.every(r => r.size === people - 1)).then(ok => {
+          const received = rosters.reduce((n, r) => n + r.size, 0);
+          registrations.push({ index: moment.index, received, expected: people * (people - 1), ms: now() - due });
+          if (!ok) fail("Walk registration timed out at index " + moment.index);
+        });
+        registrationChecks.push(check);
+      }
+      return true;
+    };
+    if (compact && walkers.length) {
+      clock = new PositionClock(start, positions, now, offer);
+      clock.start();
+    }
     let last = now();
     const interval = setInterval(() => {
       const t = now();
@@ -309,16 +410,18 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
     }, 20);
     try {
       for (const moment of moments) {
+        if (compact && moment.kind === "position") continue;
         const due = start + moment.offsetMs;
         while (now() < due) await sleep(Math.max(1, due - now()));
         if (moment.kind === "leave") {
+          clock?.onRead(now());
           for (const c of clients) if (c.storm) c.leave();
           continue;
         }
         if (moment.kind === "rejoin") {
           for (const c of clients) if (c.storm) c.rejoin();
-          // Every mixed peer needs every edit. Wait for welcomes across workers once,
-          // keeping the original deadlines even if reconnect takes longer than planned.
+          // Edits wait for every welcome. The independent light position clock
+          // continues throughout the barrier, with the original absolute deadlines.
           if (people !== undefined) {
             if (!await waitFor(allReady)) fail("Rejoin timed out");
             await rejoined?.();
@@ -328,9 +431,7 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
         if (moment.kind === "position") {
           for (const c of walkers) if (c.ready()) {
             sendLag.push(Math.max(0, now() - due));
-            c.client.publishPresence({ kind: "idle", walk: {
-              x: c.id, y: 0, z: -moment.index / positionHz, yaw: 0, pitch: 0, eyeHeight: 1.65,
-            } });
+            c.position(moment.index);
           }
           // The first pose announces each walker via an idle roster notice. Don't
           // send overdue second poses before the other walkers have registered.
@@ -340,24 +441,37 @@ export async function generator(profile: Profile, port: number, ids: number[]) {
         }
         if (moment.kind !== "tick") continue;
         scheduleLag.push(now() - due);
+        // In the away window open only the walkers' WebSockets 250 ms ahead
+        // of rejoin. Hello stays on its original deadline. The reconnect timer
+        // starts at the transport handshake, so the lead time is visible.
+        if (clock && moment.index === phases.rejoin - 1) for (const c of walkers) c.prepare();
         const { active, edits } = rows[moment.index]!;
         for (const c of clients) if (active.includes(c.id) && c.ready()) {
           for (const { author, edit, key } of edits) if (author === c.id) {
-            const r = c.client.submit(edit, { idempotencyKey: key });
+            const r = c.peer.submit(edit, { idempotencyKey: key });
             if (!r.ok) fail(r.error.message);
           }
           if (people === undefined) c.client.publishPresence({ kind: "working", note: c.id + "/" + moment.index });
         }
       }
       await sleep(Math.max(0, start + ticks * tickMs - now()));
-      await waitFor(() => !(command.pending.size || presence.pending.size || outcome.pending.size));
+      clock?.onRead(now());
+      if (clock?.stop()) fail("Position clock ended with unsent poses");
+      await Promise.all(registrationChecks);
+      await waitFor(() => !(command.pending.size || (compact?.pending ?? presence.pending.size) || outcome.pending.size));
       const elapsedMs = now() - start;
-      const peersDone = clients.map(c => ({ id: c.id, keys: c.keys, revision: c.client.confirmedRevision(),
-        digest: digest(c.client.confirmedModel()!), pending: c.client.pendingCount(), live: c.ready() }));
+      const digests = new Map<ModelState, string>();
+      const peersDone = clients.map(c => {
+        const model = c.peer.confirmedModel();
+        if (model && !digests.has(model)) digests.set(model, digest(model));
+        return { id: c.id, keys: c.keys, revision: c.peer.confirmedRevision(),
+          digest: model ? digests.get(model)! : "", pending: c.peer.pendingCount(), live: c.ready() };
+      });
       return { ids, hash, elapsedMs, peersDone, receipts, lag, scheduleLag, catchUp, pauses, otherPeers, fault,
-        sendLag, traffic: clients.map(c => c.traffic),
-        command: command.result(), outcome: outcome.result(), presence: presence.result() };
+        sendLag, sendTrace, registrations, traffic: clients.map(c => c.traffic),
+        command: command.result(), outcome: outcome.result(), presence: (compact ?? presence).result() };
     } finally {
+      clock?.stop();
       clearInterval(interval);
       for (const c of clients) c.dispose();
     }
