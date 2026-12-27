@@ -152,7 +152,7 @@ export function hullConvex(points: readonly P3[], indices: ArrayLike<number>): C
 /** Walk the two rims and sides of a loft or the edges of a mesh, including
  * triangle diagonals. False means the topology is missing or incomplete.
  * Callers must discard partial results in that case. */
-export function visitConvexEdges(piece: Convex, visit: (i: number, j: number) => void): boolean {
+export function visitConvexEdges(piece: ConvexCorners, visit: (i: number, j: number) => void): boolean {
   const { points, topology } = piece;
   if (!topology || points.length === 0) return false;
   if (topology === "loft" ? points.length % 2 !== 0 : !topology.length || topology.length % 3 !== 0) return false;
