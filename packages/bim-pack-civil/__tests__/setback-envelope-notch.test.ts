@@ -10,13 +10,13 @@ type Outline = readonly (readonly [number, number])[];
 const ENVELOPE: Outline = [[0, 0], [100, 0], [100, 100], [70, 100], [70, 40], [30, 40], [30, 100], [0, 100]];
 const rect = (x0: number, y0: number, x1: number, y1: number): Outline => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 
-function site(building: Outline, deg: number): ModelState {
+function site(building: Outline, deg: number, envelope: Outline = ENVELOPE): ModelState {
   const c = Math.cos((deg * Math.PI) / 180), s = Math.sin((deg * Math.PI) / 180);
   const turned = (outline: Outline) => outline.map(([x, y]) => ({ x: (x * c - y * s) * FT, y: (x * s + y * c) * FT }));
   const commands: Command[] = [
     { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
     { type: "create_element_type", typeId: "slab-type", name: "Slab", forKinds: ["slab"], values: {} },
-    { type: "create_zone", zoneId: "setback", name: "Setback", purpose: SITE_LAYOUT_CLASS.setback, outline: { levelId: "L1", outline: turned(ENVELOPE) } },
+    { type: "create_zone", zoneId: "setback", name: "Setback", purpose: SITE_LAYOUT_CLASS.setback, outline: { levelId: "L1", outline: turned(envelope) } },
     { type: "create_element", elementId: "building", levelId: "L1", kind: "slab", typeId: "slab-type", placement: { kind: "area", outline: turned(building) }, size: { thicknessMm: 150 } },
   ];
   return withUpgradePolicy(() => true, () => commands.reduce<ModelState>((model, command) => {
@@ -35,6 +35,16 @@ describe.each([0, 17, 45, 133.7])("a notched setback envelope turned %d degrees"
     ["filling one leg", rect(0, 0, 30, 100)],
     ["the same shape as the envelope", ENVELOPE],
   ])("a building %s is inside", (_, building) => expect(outside(building)).toEqual([]));
+
+  test("finds an asymmetric notch outside tolerance even when its midpoint passes", () => {
+    // At y=2 mm the notch spans x=0…20 mm. The midpoint is 0.995 mm
+    // from one edge, but x=1.8 mm is over 1 mm from both edges.
+    const notch: Outline = [[-20, -10], [20, -10], [20, 1], [10, 1], [0, 0], [0, 1], [-20, 1]];
+    const crossing = (yMm: number) => evaluateSiteStatistics(site(rect(-16, -5, 16, yMm / FT), deg, notch))
+      .setbacks.encroachments.map((e) => e.buildingId);
+    expect(crossing(2)).toEqual(["building"]);
+    expect(crossing(1)).toEqual([]);
+  });
 
   test("a building with a corner in the notch is outside", () => expect(outside(rect(10, 60, 50, 80))).toEqual(["building"]));
 
