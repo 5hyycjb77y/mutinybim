@@ -245,13 +245,14 @@ export function armProblems(spec: ArmSpec): { field: string; message: string }[]
     else if (ram.boreMm !== undefined && ram.rodMm !== undefined && ram.rodMm >= ram.boreMm) say("ram.rodMm", `${ram.name}'s rod doesn't fit in its bore`);
     if ((massKg === undefined) !== (centre === undefined)) say("massKg", `${name} needs both its weight and where that acts, or neither`);
     if (massKg === undefined && !(box && path)) say("", `${name} needs a box and a path to work out its weight, or its weight and where that acts`);
+    // Even an unboxed link's path is read by the solver, so it must be usable.
+    if (path?.some((p, at) => at > 0 && Math.hypot(...sub(p, path[at - 1] ?? p)) < 1)) {
+      say("path", `${name}'s path has two points in the same place`);
+      return;
+    }
     if (!box) return;
     if (!path) {
       say("path", `${name} has a box but no path for it to follow`);
-      return;
-    }
-    if (path.some((p, at) => at > 0 && Math.hypot(...sub(p, path[at - 1] ?? p)) < 1)) {
-      say("path", `${name}'s path has two points in the same place`);
       return;
     }
     if (box.webMm * 2 >= box.widthMm || box.flangeMm * 2 >= box.depthMm) say("box", `${name}'s plates are too thick for its box`);

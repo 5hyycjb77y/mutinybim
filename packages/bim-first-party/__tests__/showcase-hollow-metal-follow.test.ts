@@ -1,5 +1,5 @@
 /** @jest-environment node */
-// Showcase sheet G-458 when its wall changes: the wall, the frame, its steel and every number on the drawing in one edit.
+// Showcase sheet G-460 when its wall changes: the wall, the frame, its steel and every number on the drawing in one edit.
 import { MeshCache } from "@permitzip/bim-geometry";
 import {
   asElementId, buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, dimensionLabels, elementsOfKind, partToWorld, sceneToSvg, setPartMeshProvider, sheetProof,
@@ -22,7 +22,7 @@ function run(log: Log, commands: readonly Parameters<Log["ok"]>[0][]): Log {
   for (const command of commands) log.ok(command);
   return log;
 }
-const level = (): Log => run(new Log({ modelId: "g458", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }), [{ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 }]);
+const level = (): Log => run(new Log({ modelId: "g460", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }), [{ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 }]);
 const seeds = new Map<string, ModelState>();
 /** The sheet seeded at this wall from the start, on a level and nothing else. */
 function seeded(thicknessMm: number, hand: Hand = "LHR"): ModelState {
@@ -123,12 +123,12 @@ it.each([190, 300])("every number on the drawing is the worked detail's at %d", 
   expect(onFlat.filter((value) => Math.abs(value - profile.blankWidth) < 0.0051)).toHaveLength(3);
 
   // The words and the tables.
-  expect(item(model, "text-g458-jamb-steel-3").text).toBe(`BLANK ${n(profile.blankWidth)}`);
+  expect(item(model, "text-g460-jamb-steel-3").text).toBe(`BLANK ${n(profile.blankWidth)}`);
   const rows = (id: string) => (item(model, id).block?.template ?? "").split("\n").map((line) => line.split(" | "));
-  expect(rows("note-g458-change")[1]).toEqual(["As drawn", n(size.depth), n(size.throat), n(profile.blankWidth), `LHR, wall ${thickness}.`]);
-  expect(rows("note-g458-bends")[1]).toEqual(["Center line, from edge", ...profile.bends.map(({ centreU }) => n(centreU))]);
-  expect(rows("note-g458-swing").find(([name]) => name?.startsWith("Clear width"))?.[1]).toBe(n(mechanism.clearAt90));
-  const preps = [...Object.values(members).flatMap((member) => member.preps), ...leafPreps], prepRows = rows("note-g458-preps").slice(1);
+  expect(rows("note-g460-change")[1]).toEqual(["As drawn", n(size.depth), n(size.throat), n(profile.blankWidth), `LHR, wall ${thickness}.`]);
+  expect(rows("note-g460-bends")[1]).toEqual(["Center line, from edge", ...profile.bends.map(({ centreU }) => n(centreU))]);
+  expect(rows("note-g460-swing").find(([name]) => name?.startsWith("Clear width"))?.[1]).toBe(n(mechanism.clearAt90));
+  const preps = [...Object.values(members).flatMap((member) => member.preps), ...leafPreps], prepRows = rows("note-g460-preps").slice(1);
   expect(prepRows).toHaveLength(preps.length);
   for (const [id, , floor, top, , across, height] of prepRows) {
     const prep = preps.find((one) => one.id === id);
@@ -139,6 +139,7 @@ it.each([190, 300])("every number on the drawing is the worked detail's at %d", 
   // The cut list counts the steel that lies on the floor.
   const view = model.elements[views.cut];
   if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error("no cut list");
+  expect(view.props.scheduleV2.filters).toContainEqual({ path: "type_mark", op: "in", value: pieces.map(({ mark }) => mark) });
   const list = openScheduleWithFallback(model, view.props.scheduleV2, { viewId: view.id, revision: model.revision }).rows();
   const column = (heading: RegExp) => Array.from<unknown>(list.values.get(list.columns.find((one) => heading.test(one.heading))?.id ?? "")?.values ?? []);
   const [marks, widths, lengths] = [column(/MARK/), column(/WIDTH/), column(/LENGTH/)];
@@ -172,7 +173,7 @@ it("prints clean from the thinnest wall the frame takes to the thickest the shee
 }, 60_000);
 
 it("keeps what a person added, moved or deleted", () => {
-  const log = from(124), moved = "text-g458-jamb-steel-1", gone = "text-g458-jamb-leaf-2", bends = "note-g458-bends", at = item(log.head, moved).points[0];
+  const log = from(124), moved = "text-g460-jamb-steel-1", gone = "text-g460-jamb-leaf-2", bends = "note-g460-bends", at = item(log.head, moved).points[0];
   if (!at) throw new Error("no words on the jamb");
   run(log, [
     { type: "add_drawing_item", itemId: "by-hand-sheet", ownerId: sheet, shape: "text", points: [{ x: 440, y: 420 }], text: "Hold for the shop's answer" },
@@ -196,17 +197,17 @@ it("keeps what a person added, moved or deleted", () => {
 
 it("refuses in words, and changes nothing, when a size it has to change was typed over", () => {
   const log = from(124);
-  log.ok({ type: "update_drawing_item", itemId: "text-g458-jamb-steel-3", text: "BLANK as the shop says" });
+  log.ok({ type: "update_drawing_item", itemId: "text-g460-jamb-steel-3", text: "BLANK as the shop says" });
   expect(refusal(log.head, 190)).toBe('"BLANK as the shop says" on the shop drawing was changed by hand, where this has to write a new size. Put it back or delete it, then try again.');
-  const table = from(124), change458 = "note-g458-change";
-  table.ok({ type: "edit_field_block", itemId: change458, template: (item(table.head, change458).block?.template ?? "").replace("As drawn", "As built") });
+  const table = from(124), change460 = "note-g460-change";
+  table.ok({ type: "edit_field_block", itemId: change460, template: (item(table.head, change460).block?.template ?? "").replace("As drawn", "As built") });
   expect(refusal(table.head, 190)).toMatch(/^The table "CHANGE ONE INPUT.*" was changed by hand/);
 });
 
 it("refuses in words what the frame, the drawing or the wall can't take", () => {
   const model = seeded(124);
   for (const thickness of [80, 100]) expect(refusal(model, thickness)).toContain("HM-1: The closer plate is 56 mm wide, and the soffit has only");
-  expect(refusal(model, 400)).toBe("The frame would be 430 mm deep, and sheet G-458 has room for one up to 350 mm. Make the wall thinner.");
+  expect(refusal(model, 400)).toBe("The frame would be 430 mm deep, and sheet G-460 has room for one up to 350 mm. Make the wall thinner.");
   expect(refusal(model, 124)).toBe("The wall is already 124 mm thick.");
   for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) expect(refusal(model, bad)).toContain("more than zero");
   expect(refusal(model, 190, partId)).toBe("That isn't a wall.");

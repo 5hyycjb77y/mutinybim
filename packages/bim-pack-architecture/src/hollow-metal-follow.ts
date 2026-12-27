@@ -131,11 +131,19 @@ function followItem(elements: Elements, was: Command, next: Command): readonly S
 }
 
 /** The shop drawing made for this frame, by what its cut list counts. Null when it has none. */
-function drawingOf(elements: Elements, type: PartTypeElement, mark: string): Pick<HollowMetalSheetPlace, "key" | "stem"> | null {
+function drawingOf(elements: Elements, type: PartTypeElement, detail: HollowMetalDetail): Pick<HollowMetalSheetPlace, "key" | "stem"> | null {
   const stem = /^(.+)-opening-type$/.exec(type.id)?.[1];
+  const marks = new Set(detail.pieces.map(({ mark }) => mark));
   for (const view of elementsOfKind(elements, "view")) {
     const key = /^view-(.+)-cut-list$/.exec(view.id)?.[1];
-    if (stem && key && elements[hollowMetalViewIds(key).flat]?.kind === "view" && view.props?.scheduleV2?.filters.some(({ path, value }) => path === "type_mark" && value === `${mark}-`)) return { key, stem };
+    if (!stem || !key || elements[hollowMetalViewIds(key).flat]?.kind !== "view") continue;
+    if (view.props?.scheduleV2?.filters.some(({ path, op, value }) => {
+      if (path !== "type_mark") return false;
+      // Older saved shop drawings used the frame's prefix. New drawings list each piece exactly.
+      if (op === "contains") return value === `${detail.opening.mark}-`;
+      return op === "in" && Array.isArray(value) && new Set(value).size === marks.size &&
+        value.every((piece: unknown) => typeof piece === "string" && marks.has(piece));
+    })) return { key, stem };
   }
   return null;
 }
@@ -162,7 +170,7 @@ function followFrame(elements: Elements, type: PartTypeElement, parts: readonly 
     steps.push({ type: "move_elements", ids: [part.id], delta: { x: to.x - part.position.x, y: to.y - part.position.y } });
   }
 
-  const drawing = drawingOf(elements, type, mark), drawn = drawing && (parts.find(({ id }) => id === `${drawing.stem}-opening`) ?? parts[0]);
+  const drawing = drawingOf(elements, type, before), drawn = drawing && (parts.find(({ id }) => id === `${drawing.stem}-opening`) ?? parts[0]);
   if (!drawing || !drawn) return { steps, problems: [] };
   const sheet = elements[hollowMetalSheetId(drawing.key)], name = sheet?.kind === "sheet" ? `sheet ${sheet.number}` : "the shop drawing";
   if (Math.abs(drawn.rotationDeg % 360) > 1e-6) return { steps, problems: [`${mark} was turned after ${name} was drawn, so the drawing can't follow it.`] };

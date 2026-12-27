@@ -32,26 +32,32 @@ export default defineScript({
   },
   notes: { publicNote: "Changed a wall's thickness and worked its steel door frame again to suit." },
   run(ctx, { door: mark, wall: thickness }) {
-    const types = new Map(ctx.model.ofKind("part_type").map((type) => [type.id, type.definition]));
-    const doors = ctx.model.ofKind("part").filter((part) => part.mark === mark && typeof types.get(part.typeId)?.typeValues["hm_data"] === "string");
+    const parts = ctx.model.ofKind("part");
+    const doors = parts.filter((part) => part.mark === mark && !part.planned);
     const walls = ctx.model.ofKind("wall");
     const found = doors.flatMap((part) => {
       const turn = ((part.rotationDeg ?? 0) * Math.PI) / 180, into = { x: -Math.sin(turn), y: Math.cos(turn) };
-      const host = walls.find((wall) => along(wall, part, into) !== null);
-      return host ? [{ part, into, host, center: along(host, part, into) ?? 0 }] : [];
+      return walls.flatMap((host) => {
+        const center = along(host, part, into);
+        return center === null ? [] : [{ part, into, host, center }];
+      });
     });
     const [only] = found;
     if (!only || found.length > 1) {
-      ctx.report("Nothing changed", only ? `${found.length} doors are marked ${mark}. Give each a mark of its own.` : `No hollow metal door marked ${mark} stands in a wall here.`);
+      ctx.report("Nothing changed", only ? `${mark} matches more than one door or wall. Check the marks and host walls.` : `No door marked ${mark} stands in a wall here.`);
       return;
     }
     const { part, into, host, center } = only;
-    const inputs = saved(types.get(part.typeId)?.typeValues["hm_data"]);
-    if (!inputs) {
-      ctx.report("Nothing changed", `${mark} has a depth set by hand, so it doesn't follow a wall.`);
+    const inputs = building.hollowMetalFrameInputs(ctx, part.typeId);
+    if (!inputs || inputs.depth || inputs.throat) {
+      ctx.report("Nothing changed", inputs ? `${mark} has a depth set by hand, so it doesn't follow a wall.` : `The saved frame inputs for ${mark} cannot be reproduced.`);
       return;
     }
-    const frame = (wall: Length): HollowMetalFrameInfo => building.hollowMetalFrame(ctx, { ...inputs, id: part.typeId, wall });
+    if (parts.some((other) => other.typeId === part.typeId && other.id !== part.id)) {
+      ctx.report("Nothing changed", `${mark} shares its frame with another door. Give it a type of its own first.`);
+      return;
+    }
+    const frame = (wall: Length): HollowMetalFrameInfo => building.hollowMetalFrame(ctx, { ...inputs, wall });
     const sizes = (made: HollowMetalFrameInfo) => ({ throat: inMm(made.throat), depth: inMm(made.depth), blank: inMm(made.blankWidth) });
     const cut = (made: HollowMetalFrameInfo) => made.pieces.map((piece) => `${piece.qty} x ${piece.mark}, ${piece.name}, ${inMm(piece.width)} x ${inMm(piece.length)}`);
 
@@ -82,17 +88,6 @@ export default defineScript({
 type Script = Parameters<typeof building.level>[0];
 type Wall = ReturnType<Script["model"]["ofKind"]>[number] & { readonly kind: "wall" };
 
-/** A frame's own inputs, as `building.hollowMetalFrame` takes them. None when its depth was typed in and not worked from the wall. */
-function saved(stored: unknown): Omit<Parameters<typeof building.hollowMetalFrame>[1], "id" | "wall"> | null {
-  if (typeof stored !== "string") return null;
-  const kept = JSON.parse(stored);
-  if (kept.jamb.by !== "wall") return null;
-  return {
-    mark: kept.mark, hand: kept.hand, wallKind: kept.wall.kind, closer: kept.closer !== null,
-    leafWidth: mm(kept.leaf.widthMm), leafHeight: mm(kept.leaf.heightMm), face: mm(kept.profile.faceMm), steel: mm(kept.steel.thicknessMm),
-  };
-}
-
 /** How far into the wall its middle is from a door's pull face, or null when the door isn't in it. */
 function along(wall: Wall, door: { readonly position: Place; readonly levelId: string }, into: Place): number | null {
   const { start, end } = wall, long = Math.hypot(end.x - start.x, end.y - start.y);
@@ -122,7 +117,9 @@ function joined(walls: readonly Wall[], first: Wall): readonly Wall[] {
 function redraw(ctx: Script, middle: Place, into: Place, sizes: Readonly<Record<string, number>>, grew: number): void {
   const views = new Set<string>();
   for (const item of ctx.model.ofKind("drawing_item")) {
-    const size = sizes[item.dim?.prefix ?? ""], [a, b] = item.points;
+    const prefix = item.dim?.prefix;
+    if (!prefix || !Object.hasOwn(sizes, prefix) || item.dim?.textOverride !== undefined) continue;
+    const size = sizes[prefix], [a, b] = item.points;
     if (size === undefined || item.dim?.refs?.length || !a || !b || Math.hypot(a.x - middle.x, a.y - middle.y) > 1500) continue;
     const point = (from: Place, side: number) => {
       const off = side * (size / 2) - ((from.x - middle.x) * into.x + (from.y - middle.y) * into.y);

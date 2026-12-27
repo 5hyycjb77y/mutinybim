@@ -19,6 +19,7 @@ export const HOLLOW_METAL_DATA_PARAM = "hm_data";
 const HOLLOW_METAL_APART_PARAM = "apart";
 /** The drawn-apart frame's model id. No form shows it, so only this add-on's own type has it. */
 export const HOLLOW_METAL_APART_MODEL = "hollow_metal_apart";
+export const HOLLOW_METAL_OPENING_MODEL = "hollow_metal_opening";
 /** The hinge jamb is the piece that stands still: everything else is fixed to it or swings from it. */
 export const HOLLOW_METAL_BODY = { hingeJamb: "ground", leaf: "leaf" } as const;
 
@@ -300,7 +301,7 @@ export function hollowMetalOpeningType(detail: HollowMetalDetail): PartTypeDefin
     instanceParams: [{ name: "open_deg", label: "Leaf open", kind: "angle", min: 0, max: 90, default: 0 }],
     // The lever is what people face, and it is a body of its own.
     interactions: [{ id: "leaf", body: HOLLOW_METAL_BODY.leaf, ...door }, { id: "lever", body: "leaf_hardware", ...door }],
-    model: mechanism("hollow_metal_opening", h, [
+    model: mechanism(HOLLOW_METAL_OPENING_MODEL, h, [
       { id: HOLLOW_METAL_BODY.hingeJamb, name: "Hinge jamb", solids: memberSolids(detail, "HJ", "part.frame") },
       { id: "SJ", name: "Strike jamb", solids: memberSolids(detail, "SJ", "part.frame") },
       { id: "HD", name: "Head", solids: memberSolids(detail, "HD", "part.frame") },

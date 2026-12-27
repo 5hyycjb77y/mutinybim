@@ -67,6 +67,14 @@ describe("a script runs without a type check, so a slip stops it instead of read
   ])("a null %s cannot prove a drive clear", async (_what, more) => {
     expect(await check(more)).toBe("not-proven");
   });
+  it("rejects a malformed length before it can shorten the drive to the post", async () => {
+    const drive = (length: object) => check({ obstacles: [post], segments: [{ ...run, length }] });
+    expect(await drive(mm(0))).toBe("clear");
+    expect(await drive(units.m(6))).toBe("blocked");
+    for (const value of [null, "", true, [0], Number.MAX_VALUE]) {
+      await expect(drive({ kind: "length", value })).rejects.toThrow(/finite length/);
+    }
+  });
   it("still accepts a zero turn and an omitted box rotation", async () => {
     expect(await check({ segments: [{ kind: "arc", radius: mm(1800), side: "left", deg: 0 }] })).toBe("clear");
     expect(await check({ obstacles: [{ ...bar, rotDeg: undefined }] })).toBe("clear");

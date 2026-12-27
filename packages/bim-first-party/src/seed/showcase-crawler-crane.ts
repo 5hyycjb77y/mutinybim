@@ -3,7 +3,7 @@ import { partDefinition, type Command, type PartTypeDefinition } from "@permitzi
 import { crawlerCrane } from "./showcase-crawler-crane-part";
 
 /** Its number in the lists of sheets. */
-export const CRANE_SHEET_NUMBER = "G-459";
+export const CRANE_SHEET_NUMBER = "G-461";
 const sheetId = "sheet-crawler-crane";
 const planId = "view-crawler-crane-plan";
 const yardId = "view-crawler-crane-walk";
@@ -93,7 +93,7 @@ export function showcaseCrawlerCraneSheet(): readonly Command[] {
       cropBox: viewId === yardId ? walkBox : printBox,
     }, { type: "set_view_properties", viewId, props: { ...show, visualStyle, detailLevel: "fine" } }]),
     { type: "create_view", viewId: planId, name: "Crawler crane, plan", viewType: "floor_plan", crop: { min: at(x0 - 400, y0 - 400), max: at(x1 + 400, y1 + 400) }, props: { ...show, level: "Level 1", scale: 256 } },
-    { type: "create_sheet", sheetId, number: CRANE_SHEET_NUMBER, name: "CRAWLER CRANE", discipline: "general", group: "Coordination", sortOrder: 8459, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId, number: CRANE_SHEET_NUMBER, name: "CRAWLER CRANE", discipline: "general", group: "Coordination", sortOrder: 8461, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-crawler-crane", ownerId: sheetId, at: { x: 22, y: 20 }, width: 312, textSize: 2.8,
       paragraphs: [

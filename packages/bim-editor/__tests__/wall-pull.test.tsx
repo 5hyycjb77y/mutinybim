@@ -254,10 +254,10 @@ it('hears from the session once how its edit ended, whoever answers', () => {
   expect(session.submitCommand(command, 'Wall', settled)).toBeNull()
   expect(heard).toEqual([])
   session['settleOutcome']({ idempotencyKey: 'k2', actor: { id: 'ana' }, command } as unknown as Parameters<ModelSession['settleOutcome']>[0], { status: 'rejected', error: { code: 'locked', message: 'This wall is locked.', elementIds: [] } })
-  session['tellSettled']('k2', null)
+  session['tellHearer']('k2', null)
   expect(heard).toEqual(['This wall is locked.'])
-  session['tellSettled']('k1', null)
-  session['tellSettled']('k1', null)
+  session['tellHearer']('k1', null)
+  session['tellHearer']('k1', null)
   expect(heard).toEqual(['This wall is locked.', null])
   // Who asked says it, so the page doesn't say it too.
   expect(onActivity).not.toHaveBeenCalled()
@@ -271,7 +271,7 @@ it('undoes nothing while an edit is still saving, and never the edit before it',
   expect(session.redo()).toMatch(/still saving/)
   expect(submit).toHaveBeenCalledTimes(1)
   expect(session.undoState().undo).toBe('move the door')
-  session['tellSettled']('k1', null)
+  session['tellHearer']('k1', null)
   expect(session.undo()).toBeNull()
   expect(submit).toHaveBeenLastCalledWith({ type: 'undo', revision: 7 })
   // A line that is closed answers nothing any more.
@@ -307,5 +307,5 @@ it('knows someone who may only look, on a host that never asked for a grant firs
   expect(chrome.getSnapshot()).toMatchObject({ viewOnly: false, editPaused: null })
   session['copyCanWrite'] = false
   chrome.notify()
-  expect(chrome.getSnapshot()).toMatchObject({ viewOnly: true, editPaused: null })
+  expect(chrome.getSnapshot()).toMatchObject({ viewOnly: true, editPaused: 'View only on this copy' })
 })

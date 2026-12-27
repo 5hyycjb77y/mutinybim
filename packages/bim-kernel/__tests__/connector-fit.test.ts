@@ -48,6 +48,15 @@ test("a distance on the limit is unknown, and either side of it is not", () => {
   expect([0.09, 0.1, 0.11].map((x) => fit(change(m, "home", { position: { x: 5000 + x, y: 4000 } })).result)).toEqual(["pass", "unknown", "fail"]);
 });
 
+test("mounts an off-axis connector before the plan turn, then adds the level and base height", () => {
+  const m = change(model([1, 0, 0]), "plug", { mount: "on_side", rotationDeg: 90 });
+  // Local (34, 12, 2) becomes (-2, 12, 34) on its side, then (-12, -2, 34) in plan.
+  expect(fit(m)).toMatchObject({
+    result: "fail", offByMm: expect.closeTo(Math.hypot(46, 14, 32), 3), turnedDeg: 90,
+    from: { atMm: { x: 4988, y: 3998, z: 3092 }, direction: { x: 0, y: 0, z: 1 } },
+  });
+});
+
 test("a part on another level is off by the height between them", () => {
   expect(fit(change(model([1, 0, 0]), "home", { levelId: "L1" }))).toMatchObject({ result: "fail", offByMm: 3048 });
 });

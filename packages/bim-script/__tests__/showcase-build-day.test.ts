@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-// Showcase sheet G-460 says one run of change-the-wall brings its door frame, blanks and cut list along. This is that run.
+// Showcase sheet G-462 says one run of change-the-wall brings its door frame, blanks and cut list along. This is that run.
 import { SHOWCASE_BUILD_DAY } from "@permitzip/bim-first-party/seed";
 import { asElementId, elementsOfKind } from "@permitzip/bim-kernel";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
@@ -15,7 +15,7 @@ it("changes the shop's walls and its frame with nothing filled in, and leaves th
   const model = freshShowcase();
   // The form as it opens.
   const values = Object.fromEntries(Object.entries(example.manifest.parameters).flatMap(([name, parameter]) => ("default" in parameter && parameter.default !== undefined ? [[name, parameter.default]] : [])));
-  const out = await runScript(example, { slice: sliceModel(model, { all: true }, [], Object.values(PROTOCOL_FEATURES), {}, {}), scriptHash: "sha256:g460", values });
+  const out = await runScript(example, { slice: sliceModel(model, { all: true }, [], Object.values(PROTOCOL_FEATURES), {}, {}), scriptHash: "sha256:g462", values });
   if (out.kind !== "edits") throw new Error(JSON.stringify(out));
   const commands = out.batches.flatMap((batch) => batch.commands);
   const said = Object.fromEntries((out.report ?? []).map(({ label, value }) => [label, value]));
@@ -30,7 +30,7 @@ it("changes the shop's walls and its frame with nothing filled in, and leaves th
   expect(saved).toEqual(expect.arrayContaining([door.typeId, `${door.typeId}-apart`, `${door.typeId}-hj`, `${door.typeId}-sj`, `${door.typeId}-hd`]));
   for (const id of saved) expect(model.elements[asElementId(id)]?.kind).toBe("part_type");
   const redrawn = commands.flatMap((command) => (command.type === "update_drawing_item" ? [command.itemId] : []));
-  expect(redrawn.sort()).toEqual(["dim-g460-jamb-1", "dim-g460-jamb-2", "dim-g460-jamb-3"]);
+  expect(redrawn.sort()).toEqual(["dim-g462-jamb-1", "dim-g462-jamb-2", "dim-g462-jamb-3"]);
   const others = new Set(elementsOfKind(model.elements, "wall").filter(({ id }) => !id.startsWith("showcase-build-day-wall-")).map(({ id }) => String(id)));
   expect(commands.flatMap((command) => (command.type === "set_element_thickness" ? command.elementIds : [])).filter((id) => others.has(String(id)))).toEqual([]);
 }, 120_000);

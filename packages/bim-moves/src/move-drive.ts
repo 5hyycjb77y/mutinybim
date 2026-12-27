@@ -1,19 +1,24 @@
-import { DEFAULT_DRIVE_FORWARD_DEG, driveOf, elementsOfKind, mountPoint, partToWorld, type DrivePose, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
+import { DEFAULT_DRIVE_FORWARD_DEG, driveOf, elementsOfKind, mountPoint, partToWorld, type DrivePose, type LoadPlace, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, growAabb, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
+import { depthOf, goesDeeper, goesIn, INSIDE_MM, TOUCH_MM } from "./goes-deeper";
 import { heldPoser } from "./move-held-part";
+import { boxed, loadReader, moved, openForks, placeOf, type DriveForks } from "./move-load";
 import { bodyReader, nonphysical } from "./moves";
 import { slideContactInterval } from "./slide-contact";
-import { poseContact, sweepTurn } from "./turn-contact";
+import { sweepTurn } from "./turn-contact";
 
-/** What a step meets first. `share` of the step is proven free of it. When a part meets itself, `own` is the other piece and `obstacleId` the part. */
-export interface DriveStop { readonly obstacleId: string; readonly piece: string; readonly share: number; readonly own?: string }
+/** What a step meets first. `share` of the step is proven free of it. When a part meets itself, `own` is the other piece and `obstacleId` the part. `loadId` names a load on its forks that meets the obstacle. */
+export interface DriveStop { readonly obstacleId: string; readonly piece: string; readonly share: number; readonly own?: string; readonly loadId?: string }
 /**
  * Someone at the wheel of a part, asked step by step while they drive. Poses are from where the part was placed, as the
  * kernel's drive has them. A stop is proven: an exact piece goes into an exact solid. Null says nothing at all, least of
  * all "clear": what can't be read exactly, and anything not named in `nearIds`, is left to the caller's own check.
+ * A load on its forks is one more piece of it, and one set down is in the way where it now stands (`loads`, by id).
  */
 export interface DriveCheck {
-  step(from: DrivePose, to: DrivePose, values: PartInstance["values"], upMm: number, nearIds: Iterable<string>): DriveStop | null;
+  step(from: DrivePose, to: DrivePose, values: PartInstance["values"], upMm: number, nearIds: Iterable<string>, loads?: ReadonlyMap<string, LoadPlace>): DriveStop | null;
+  /** Null when it has no forks that can be read exactly: then it lifts nothing. */
+  readonly forks: DriveForks | null;
   /**
    * The same for the driver's controls: it stands at `at` while its joints go from one set of values to another, and may
    * meet something near it, or itself if its drive says to keep `clearOfItself`. This looks at poses along the way, so near that no corner goes further than `LOOK_MM`
@@ -27,14 +32,6 @@ export interface DriveCheck {
   reads(id: string): boolean;
 }
 
-/** Pressed in less than this, two faces only touch. Tires and boxes stand on floors and slide along walls. */
-const TOUCH_MM = 0.01;
-/** In something by more than this already: it was put there, so it may drive out. */
-const INSIDE_MM = 1;
-/** How far short of the contact it stops. */
-const SHORT_MM = 0.001;
-/** How far past a contact to look for whether it goes in or only grazes. */
-const PAST_MM = 1;
 /** While its joints move, no corner goes further than this from one look to the next. */
 const LOOK_MM = 20;
 const MAX_LOOKS = 64;
@@ -43,7 +40,7 @@ const NARROW = 1 / 64;
 const UP = p3(0, 0, 1);
 const ORIGIN = p3(0, 0, 0);
 
-interface Piece { readonly name: string; readonly solid: Convex; readonly body?: string }
+interface Piece { readonly name: string; readonly solid: Convex; readonly body?: string; readonly loadId?: string }
 interface Placed extends Piece { readonly box: Aabb }
 
 /** Turned about the vertical through `about`, then moved. */
@@ -57,20 +54,6 @@ function carried(c: Convex, about: P3, deg: number, by: P3): Convex {
     }),
     normals: c.normals.map(turned), edges: c.edges.map(turned),
   };
-}
-
-/** How far into `b` the piece is once it has gone `share` of the way. Negative while they are apart. */
-type DepthAt = (share: number) => number;
-
-/** The share of the step after which it goes into the solid. Null when it doesn't. `meets` finds where they first touch, and where to look closer. */
-function goesIn(depthAt: DepthAt, lengthMm: number, meets: () => readonly [number, number] | null): number | null {
-  const parked = depthAt(0), past = Math.min(1, PAST_MM / lengthMm);
-  if (parked > INSIDE_MM) return null;
-  // Touching already: it may slide along or drive away, but go no deeper.
-  if (parked > -SHORT_MM * 2) return [past, 0.25, 0.5, 0.75, 1].some((share) => { const depth = depthAt(share); return depth > TOUCH_MM && depth > parked; }) ? 0 : null;
-  const met = meets();
-  if (!met || ![met[1], Math.min(1, met[0] + past), 1].some((share) => depthAt(share) > TOUCH_MM)) return null;
-  return Math.max(0, met[0] - SHORT_MM / lengthMm);
 }
 
 /** Read a placed part to drive in this model. Null when it can't be driven or isn't upright. Each thing near it is read once, when it is first near. */
@@ -101,23 +84,56 @@ export function openDrive(model: ModelState, partId: string): DriveCheck | null 
     return pieces;
   };
 
+  const loadIn = loadReader(model, read);
+  /** What it is made of and what it has on its forks. */
+  const allAt = (values: PartInstance["values"], loads: ReadonlyMap<string, LoadPlace> | undefined): readonly Piece[] => {
+    const pieces = piecesAt(values);
+    if (!loads?.size) return pieces;
+    return [...pieces, ...[...loads].flatMap(([loadId, { on, at }]) => {
+      const place = on === partId ? forks?.onForks(values, at) : null, own = place && loadIn(loadId);
+      return place && own?.exact ? own.solids.map(({ solid }): Piece => ({ name: loadId, solid: moved(solid, place), loadId })) : [];
+    })];
+  };
+  /** Loads that were set down, where they stand. The same solids until one is set down again. */
+  const setDown = new WeakMap<LoadPlace, readonly { readonly solid: Convex; readonly box: Aabb }[]>();
+  const standingLoad = (id: string, place: LoadPlace) => {
+    let known = setDown.get(place);
+    if (!known) {
+      const own = loadIn(id);
+      setDown.set(place, (known = own?.exact ? own.solids.map(({ solid }) => boxed(moved(solid, place.at))) : []));
+    }
+    return known;
+  };
+
   const solids = new Map<string, readonly { readonly solid: Convex; readonly box: Aabb }[]>();
   const solidsOf = (id: string) => {
     let known = solids.get(id);
     if (!known) {
-      const e = model.elements[id], body = e && !nonphysical.has(e.kind) ? read(e, true) : null;
-      known = body?.grade === "exact" ? body.pieces.map((solid) => ({ solid, box: aabbOfPoints(solid.points) })) : [];
+      const e = model.elements[id], load = loadIn(id);
+      if (e && load?.exact) known = load.solids.map(({ solid }) => boxed(moved(solid, placeOf(model, e as PartInstance))));
+      else {
+        const body = e && !nonphysical.has(e.kind) ? read(e, true) : null;
+        known = body?.grade === "exact" ? body.pieces.map(boxed) : [];
+      }
       solids.set(id, known);
     }
     return known;
   };
 
+  const forks = openForks({
+    model, part, definition, drive, solidsOf, loadIn,
+    poseMat: ({ xMm, yMm, headingDeg }, upMm) => {
+      const t = headingDeg * Math.PI / 180, cos = Math.cos(t), sin = Math.sin(t), { x, y } = inWorld(xMm, yMm);
+      return [cos, sin, 0, 0, -sin, cos, 0, 0, 0, 0, 1, 0, about.x + x - cos * about.x + sin * about.y, about.y + y - sin * about.x - cos * about.y, upMm, 1];
+    },
+  });
+
   let stood: { readonly key: string; readonly pieces: WeakMap<Piece["solid"], Placed> } | null = null;
   /** The pieces with the part standing at `at`. One that hasn't moved is the same one, by reference. */
-  const standing = (at: DrivePose, values: PartInstance["values"], upMm: number): readonly Placed[] => {
+  const standing = (at: DrivePose, values: PartInstance["values"], upMm: number, loads?: ReadonlyMap<string, LoadPlace>): readonly Placed[] => {
     const start = inWorld(at.xMm, at.yMm), key = [at.xMm, at.yMm, at.headingDeg, upMm].join();
     const { pieces } = stood?.key === key ? stood : stood = { key, pieces: new WeakMap() };
-    return piecesAt(values).map(({ solid, ...piece }) => {
+    return allAt(values, loads).map(({ solid, ...piece }) => {
       let placed = pieces.get(solid);
       if (!placed) {
         const now = carried(solid, about, at.headingDeg, p3(start.x, start.y, upMm));
@@ -129,6 +145,7 @@ export function openDrive(model: ModelState, partId: string): DriveCheck | null 
   };
 
   return {
+    forks,
     work(at, from, to, upMm, nearIds) {
       const start = standing(at, from, upMm), end = standing(at, to, upMm);
       if (start.length !== end.length) return null;
@@ -171,7 +188,7 @@ export function openDrive(model: ModelState, partId: string): DriveCheck | null 
         const now = share === 1 ? end : standing(at, valuesAt(share), upMm);
         const fresh = (a: Placed, b: Placed, was: () => number) => {
           if (!aabbOverlap(a.box, b.box)) return false;
-          const depth = poseContact(a.solid, b.solid).overlapMm;
+          const depth = depthOf(a.solid, b.solid).overlapMm;
           if (depth <= TOUCH_MM) return false;
           const parked = was();
           return parked <= INSIDE_MM && depth > parked;
@@ -179,7 +196,7 @@ export function openDrive(model: ModelState, partId: string): DriveCheck | null 
         for (const [i, piece] of now.entries()) {
           const before = start[i];
           if (!before || !goes[i]) continue;
-          for (const { id, solid, box } of around) if (fresh(piece, { name: id, solid, box }, () => poseContact(before.solid, solid).overlapMm)) return { obstacleId: id, piece: piece.name };
+          for (const { id, solid, box } of around) if (fresh(piece, { name: id, solid, box }, () => depthOf(before.solid, solid).overlapMm)) return { obstacleId: id, piece: piece.name };
         }
         const boxes = pairs.length > 0 ? boxesOf(now) : new Map<(typeof bodies)[number], Aabb>();
         for (const [one, other] of pairs) {
@@ -188,7 +205,7 @@ export function openDrive(model: ModelState, partId: string): DriveCheck | null 
           for (let i = one.from; i < one.to; i++) for (let k = other.from; k < other.to; k++) {
             const a = now[i], b = now[k], wasA = start[i], wasB = start[k];
             if (!a || !b || !wasA || !wasB) continue;
-            if (fresh(a, b, () => poseContact(wasA.solid, wasB.solid).overlapMm)) return (goes[i] ?? 0) >= (goes[k] ?? 0) ? { obstacleId: partId, piece: a.name, own: b.name } : { obstacleId: partId, piece: b.name, own: a.name };
+            if (fresh(a, b, () => depthOf(wasA.solid, wasB.solid).overlapMm)) return (goes[i] ?? 0) >= (goes[k] ?? 0) ? { obstacleId: partId, piece: a.name, own: b.name } : { obstacleId: partId, piece: b.name, own: a.name };
           }
         }
         return null;
@@ -211,38 +228,44 @@ export function openDrive(model: ModelState, partId: string): DriveCheck | null 
     inside(at, values, upMm, nearIds) {
       const pieces = standing(at, values, upMm);
       return [...new Set(nearIds)].some((id) => id !== partId && solidsOf(id).some(({ solid, box }) =>
-        pieces.some((piece) => aabbOverlap(box, piece.box) && poseContact(piece.solid, solid).overlapMm > INSIDE_MM)));
+        pieces.some((piece) => aabbOverlap(box, piece.box) && depthOf(piece.solid, solid).overlapMm > INSIDE_MM)));
     },
-    step(from, to, values, upMm, nearIds) {
+    step(from, to, values, upMm, nearIds, loads) {
       const turnDeg = to.headingDeg - from.headingDeg, turn = turnDeg * Math.PI / 180;
       const start = inWorld(from.xMm, from.yMm), by = inWorld(to.xMm - from.xMm, to.yMm - from.yMm);
       const distance = Math.hypot(by.x, by.y);
       if (distance === 0 && turnDeg === 0) return null;
-      const pieces = standing(from, values, upMm);
+      const pieces = standing(from, values, upMm, loads);
       // Any level move with a turn in it is one turn, about a centre square to the middle of the way.
       const here = p3(about.x + start.x, about.y + start.y, 0), k = turn === 0 ? 0 : 0.5 / Math.tan(turn / 2);
       const centre = p3(here.x + by.x / 2 - k * by.y, here.y + by.y / 2 + k * by.x, 0);
       const direction = distance > 0 ? p3(by.x / distance, by.y / distance, 0) : ORIGIN;
 
       let first: DriveStop | null = null;
-      const near = [...new Set(nearIds)].filter((id) => id !== partId).map((id) => [id, solidsOf(id)] as const);
+      const near = [
+        ...[...new Set(nearIds)].filter((id) => id !== partId && !loads?.has(id)).map((id) => [id, solidsOf(id)] as const),
+        ...[...loads ?? []].filter(([, { on }]) => on === null).map(([id, place]) => [id, standingLoad(id, place)] as const),
+      ];
       for (const piece of pieces) {
         const reach = Math.max(...piece.solid.points.map((p) => Math.hypot(p.x - here.x, p.y - here.y)));
         const lengthMm = distance + reach * Math.abs(turn);
         const moved = (share: number) => (turnDeg === 0 ? carried(piece.solid, ORIGIN, 0, p3(by.x * share, by.y * share, 0)) : carried(piece.solid, centre, turnDeg * share, ORIGIN));
+        // An arc bows from its chord by no more than an eighth of its radius times its angle squared, and never up or down.
+        const bow = turnDeg === 0 ? 0 : Math.max(...piece.solid.points.map((p) => Math.hypot(p.x - centre.x, p.y - centre.y))) * turn ** 2 / 8;
+        const way = { poseAt: moved, goesMm: lengthMm, bowMm: (n: P3) => bow * Math.hypot(n.x, n.y) };
         const swept = growAabb(aabbOfPoints([...piece.solid.points, ...moved(1).points]), 1 + lengthMm * Math.abs(turn));
         for (const [obstacleId, bodies] of near) for (const { solid, box } of bodies) {
           if (!aabbOverlap(box, swept)) continue;
-          const share = goesIn((at) => poseContact(moved(at), solid).overlapMm, lengthMm, () => {
+          const share = goesIn(depthOf(piece.solid, solid), lengthMm, (thanMm, from) => goesDeeper(way, solid, thanMm, from) !== null, () => {
             if (turnDeg === 0) {
               const span = slideContactInterval(piece.solid, solid, direction, distance);
-              return span && [span[0] / distance, (span[0] + span[1]) / 2 / distance];
+              return span && span[0] / distance;
             }
             const met = sweepTurn(piece.solid, solid, centre, UP, 0, turnDeg, 0);
             if (met.state === "clear") return null;
-            return met.state === "blocked" ? [Math.min(met.loDeg / turnDeg, met.hiDeg / turnDeg), met.atDeg / turnDeg] : [met.travelDeg / Math.abs(turnDeg), 0.5];
+            return met.state === "blocked" ? Math.min(met.loDeg / turnDeg, met.hiDeg / turnDeg) : met.travelDeg / Math.abs(turnDeg);
           });
-          if (share !== null && share < (first?.share ?? Infinity)) first = { obstacleId, piece: piece.name, share };
+          if (share !== null && share < (first?.share ?? Infinity)) first = { obstacleId, piece: piece.name, share, ...(piece.loadId === undefined ? {} : { loadId: piece.loadId }) };
         }
       }
       return first;

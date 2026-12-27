@@ -122,7 +122,7 @@ describe("driving the crane", () => {
     const by = face - craneRadiusMm(60) - FLANGE;
     expect(pose()).toMatchObject({ yMm: 0, headingDeg: 0 });
     expect(pose().xMm).toBeCloseTo(by, 1);
-    expect(says()).toBe(`Get off · Beam on the hook meets WALL, ${Math.round(by).toLocaleString("en-US")} mm from where it was placed`);
+    expect(says()).toBe(`Get off · Beam on the hook against WALL, ${Math.round(by).toLocaleString("en-US")} mm from where it was placed`);
     tick(0.5, "S");
     expect(says()).toBeNull();
     tick(1, "Space");
@@ -135,7 +135,7 @@ describe("driving the crane", () => {
     const { tick, pose, says } = yard({ KERB: [-3000, kerb, 0, 3000, kerb + 300, 600] });
     tick(6, "W");
     expect(pose().xMm).toBeCloseTo(kerb - axle - 474 * Math.cos(18 * RAD) - 72 * Math.sin(18 * RAD), 1);
-    expect(says()).toMatch(/^Get off · (Left|Right) track meets KERB, /);
+    expect(says()).toMatch(/^Get off · (Left|Right) track against KERB, /);
   });
 
   it("turns where it stands until its counterweight meets a post, and drives off again", () => {
@@ -146,7 +146,7 @@ describe("driving the crane", () => {
     tick(6, "A");
     expect(pose()).toMatchObject({ xMm: 0, yMm: 0 });
     expect(pose().headingDeg).toBeCloseTo(turn, 1);
-    expect(says()).toContain("Counterweight meets POST");
+    expect(says()).toContain("Counterweight against POST");
     tick(1, "D");
     expect(says()).toBeNull();
     expect(pose().headingDeg).toBeLessThan(turn - 5);

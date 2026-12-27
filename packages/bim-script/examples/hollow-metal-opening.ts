@@ -91,7 +91,7 @@ export default defineScript({
     const cutList = documents.schedule(ctx, {
       name: `Cut list, one ${MARK} frame`, classes: ["gen.generic_model"], itemize: false, sort: ["type_mark"],
       columns: ["type_mark", "count", "param.hm_piece", "param.hm_steel", "param.hm_width", "param.hm_length", "param.hm_mass"],
-      filters: [{ path: "family", op: "equals", value: "Hollow metal piece" }, { path: "type_mark", op: "contains", value: `${MARK}-` }],
+      filters: [{ path: "family", op: "equals", value: "Hollow metal piece" }, { path: "type_mark", op: "in", value: frame.pieces.map((piece) => piece.mark) }],
     });
 
     ctx.report(`One change, a ${size(firstWall)} mm wall to ${size(thickness)} mm`, { before: sizes(before), after: sizes(frame) });

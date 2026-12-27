@@ -10,9 +10,10 @@ import { DEFAULT_SETTINGS, executeCommand, openingWrapOf, partDefinition, withUp
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { readHollowMetal } from "@permitzip/bim-pack-architecture";
-import { building, defineScript, equipment, resolveValues, runScript, searchReference, sliceModel, units, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
+import { building, defineScript, equipment, kitTypes, resolveValues, runScript, searchReference, sliceModel, units, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
 import frameExample from "../examples/hollow-metal-opening";
+import wallExample from "../examples/change-the-wall";
 
 installFirstPartyAddOns();
 
@@ -95,10 +96,30 @@ it("changes what is placed when it is called again with the same id, and does no
   expect(after.members.HJ.preps.map((p) => p.cut)).toEqual(before.members.HJ.preps.map((p) => p.cut));
 });
 
+it("declares both leaf dimensions to scripts and editors", () => {
+  const spec = kitTypes().topic("HollowMetalFrameSpec", Infinity)?.declaration;
+  expect(spec).toContain("leafWidth?: Measure");
+  expect(spec).toContain("leafHeight?: Measure");
+});
+
 it("makes a door of another size, with hinges to suit", async () => {
   const { model } = await exec(empty(), layout((ctx) => { building.hollowMetalFrame(ctx, { id: "tall", mark: "T", leafWidth: units.ft(4), leafHeight: units.ft(8) }); }));
   // 4 ft and 8 ft, and 76 and 48 more for the hole.
   expect(openingIn(model, "tall")).toMatchObject({ size: { holeWidth: 1295.2, holeHeight: 2486.4 }, opening: { leaf: { widthMm: 1219.2, heightMm: 2438.4, thicknessMm: 45 }, hinges: { centresMm: [250, 901, 1553, 2204.4] } } });
+});
+
+it("reports changed quantities for existing types when the leaf gains or loses a hinge", async () => {
+  let notes: readonly string[] = [];
+  const frame = (height: number) => layout((ctx) => {
+    notes = building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-1", leafHeight: mm(height) }).notes;
+  });
+  const first = await exec(metric(), frame(2134));
+  const taller = await exec(first.model, frame(2438));
+  expect(notes.join()).toContain("HM-1-P1 changed from 3 to 4 per frame");
+  expect(notes.join()).toContain("HM-1-S1 changed from 6 to 8 per frame");
+  await exec(taller.model, frame(2134));
+  expect(notes.join()).toContain("HM-1-P1 changed from 4 to 3 per frame");
+  expect(notes.join()).toContain("HM-1-S1 changed from 8 to 6 per frame");
 });
 
 it("deletes a piece the frame no longer has, with what was laid out of it, and says so", async () => {
@@ -163,6 +184,13 @@ it("won't write over a person's own part because it has a parameter called apart
   expect(next.model.elements["door-apart"]).not.toEqual(first.model.elements["door-apart"]);
 });
 
+it.each([["door", "hm_data"], ["door-p3", "hm_piece"]] as const)("leaves an unrelated type at %s alone even when it has a parameter named %s", async (id, name) => {
+  const [level, place] = shelf(id);
+  if (level?.type !== "create_level" || place?.type !== "place_part" || !place.partType) throw new Error("No shelf");
+  const own = apply(metric(), [level, { ...place, partType: { ...place.partType, typeParams: [{ name, label: "Shelf note", kind: "text", maxLength: 80 }], typeValues: { [name]: "My shelf" } } }]);
+  expect(await refusal({ id: "door", mark: "HM-9" }, own)).toContain(`the part type "${id}" is already Shelf P3`);
+});
+
 it("names every plate it deletes, and deletes none for a frame it is making new", async () => {
   let info: HollowMetalFrameInfo | undefined;
   const frame = (closer: boolean, marks: readonly string[] = [], wall = 124) => layout((ctx, level) => {
@@ -183,6 +211,27 @@ it("names every plate it deletes, and deletes none for a frame it is making new"
   expect(partsOf(again.model).map((p) => p.mark).sort()).toEqual(["HM-1-P3", "SPARE, KEEP"]);
   expect(info?.notes).toContainEqual(leftover);
   expect(info?.notes.join()).not.toContain("deleted");
+});
+
+it("rolls back the type save when a script catches a refused closer cleanup", async () => {
+  const { model } = await exec(metric(), layout((ctx) => { building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-1" }); }));
+  const partial = defineScript({
+    kind: "layout", parameters: {}, reads: { kinds: ["part_type"] },
+    run(ctx) {
+      try {
+        building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-1", closer: false });
+      } catch (error) {
+        ctx.report("Refusal", String(error));
+      }
+    },
+  });
+  const caught = await exec(model, partial);
+  expect(caught.output.report?.[0]?.value).toContain('Add "part" to reads.kinds');
+  expect(typesOf(caught.model)).toEqual(typesOf(model));
+});
+
+it.each(["door hand", "bend lines", "G-460"])("finds the hollow metal example for %s", (query) => {
+  expect(searchReference(query, 5).map((hit) => hit.name)).toContain("hollow-metal-opening");
 });
 
 it("refuses a script that doesn't read the part types, before it takes a frame for a new one", async () => {
@@ -286,4 +335,33 @@ it("runs the example with other inputs", async () => {
 
 it.each(["hollow metal frame", "door frame shop drawing", "flat blank bend allowance"])("is found by asking for: %s", (query) => {
   expect(searchReference(query, 5).map((hit) => hit.name)).toContain("building.hollowMetalFrame");
+});
+
+it("reads the saved opening without resetting hand, closer, leaf size or an explicit throat", async () => {
+  const spec = { id: "hm", mark: "HM-1", hand: "RH", leafWidth: mm(980), closer: false, throat: mm(140) } as const;
+  await exec(metric(), layout((ctx) => {
+    const made = building.hollowMetalFrame(ctx, spec);
+    expect(building.hollowMetalFrameInputs(ctx, made.opening)).toMatchObject(spec);
+    expect(building.hollowMetalFrameInputs(ctx, made.apart)).toBeNull();
+  }));
+});
+
+it("refuses an ambiguous host or unreadable frame before writing any wall or shop drawing", async () => {
+  const { model } = await exec(metric(), layout((ctx, level) => {
+    const frame = building.hollowMetalFrame(ctx, { id: "hm", mark: "HM-26" });
+    const y = frame.wallCenter;
+    building.wall(ctx, { level, from: { x: mm(-1500), y }, to: { x: mm(1500), y }, thickness: mm(124), height: mm(3000) });
+    equipment.place(ctx, { level, type: frame.opening, mark: "HM-26", at: { x: mm(0), y: mm(0) } });
+  }));
+  const type = model.elements["hm"], wall = Object.values(model.elements).find((e) => e.kind === "wall");
+  if (type?.kind !== "part_type" || !wall) throw new Error("Missing frame or wall");
+  const definition = { ...type.definition, typeValues: { ...type.definition.typeValues, hm_data: "{" } };
+  for (const elements of [
+    { ...model.elements, hm: { ...type, definition } },
+    { ...model.elements, other: { ...wall, id: "other" as typeof wall.id } },
+  ]) {
+    const { output } = await exec({ ...model, elements }, wallExample);
+    expect(output).toMatchObject({ report: [expect.objectContaining({ label: "Nothing changed" })] });
+    expect(output.kind === "edits" ? output.batches : []).toEqual([]);
+  }
 });

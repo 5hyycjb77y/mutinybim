@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-// Showcase sheet G-460: its machines reach what the game asks of them, helpers can finish every job, and the door opens only then.
+// Showcase sheet G-462: its machines reach what the game asks of them, helpers can finish every job, and the door opens only then.
 import {
   applyMat4, asElementId, bindWalkGame, driveOf, elementsOfKind, partBodyPoses, PartPlay, partTypeIssues, simulateWalkGame, usablesOf, WalkGamePlay, walkGameSchema, type ModelState, type PartTypeDefinition, type WalkGame,
 } from "@permitzip/bim-kernel";

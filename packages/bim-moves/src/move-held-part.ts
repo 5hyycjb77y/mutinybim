@@ -15,6 +15,8 @@ export interface HeldPiece {
   readonly name: string;
   /** The body it moves with, by id. */
   readonly body: string;
+  /** The feature it is, by id. */
+  readonly feature: string;
 }
 
 /** A solid as drawn, before its body's joints move it: its two ends, in the part's own frame. */
@@ -35,9 +37,12 @@ function liesInRound(hole: Outline, circle: Outline): boolean {
  * A part made of several bodies (a forklift: truck, mast, forks) as one rigid whole, its joints held where they are
  * saved. One piece per feature, unpadded: a straight-sided extrusion carried by its body's rigid pose is the authored
  * solid itself. Null when any feature is cut, hidden, imported or curved in another way, so no body is ever left out.
+ *
+ * `only` reads just these bodies, by id and by the same rules, whatever the others are made of. It says nothing about
+ * the others: use it for those bodies, never for what the part as a whole meets.
  */
-export function moveHeldPieces(m: ModelState, part: PartInstance, def: PartTypeDefinition): readonly HeldPiece[] | null {
-  const read = readHeld(m, part, def);
+export function moveHeldPieces(m: ModelState, part: PartInstance, def: PartTypeDefinition, only?: ReadonlySet<string>): readonly HeldPiece[] | null {
+  const read = readHeld(m, part, def, only);
   return read && posedPieces(m, part, read.pieces, read.bodies);
 }
 
@@ -96,7 +101,7 @@ function carriedSolid(m: ModelState, part: PartInstance, { points, normals, edge
 function posedPieces(m: ModelState, part: PartInstance, pieces: readonly DrawnPiece[], bodies: readonly Pick<ResolvedBody, "id" | "transform">[]): readonly HeldPiece[] | null {
   const base = partBaseMm(m, part), moves = new Map(bodies.map(({ id, transform }) => [id, transform]));
   const out: HeldPiece[] = [];
-  for (const { start, end, round, name, body } of pieces) {
+  for (const { start, end, round, name, body, feature } of pieces) {
     const move = moves.get(body);
     if (!move) return null;
     const placed = (corners: readonly Vec3Tuple[]) => corners.map((corner) => {
@@ -104,17 +109,19 @@ function posedPieces(m: ModelState, part: PartInstance, pieces: readonly DrawnPi
       const at = partToWorld(part, { x, y });
       return p3(at.x, at.y, base + z);
     });
-    out.push({ round, name, body, solid: loftConvex(placed(start), placed(end), { preserveDirections: !round }) });
+    out.push({ round, name, body, feature, solid: loftConvex(placed(start), placed(end), { preserveDirections: !round }) });
   }
   return out;
 }
 
-function readHeld(m: ModelState, part: PartInstance, def: PartTypeDefinition): { readonly pieces: readonly DrawnPiece[]; readonly bodies: readonly ResolvedBody[] } | null {
+function readHeld(m: ModelState, part: PartInstance, def: PartTypeDefinition, only?: ReadonlySet<string>): { readonly pieces: readonly DrawnPiece[]; readonly bodies: readonly ResolvedBody[] } | null {
   const model = savedMechanism(m, part, def);
   if (!model) return null;
+  const mine = only && new Set(model.bodies.flatMap(b => (only.has(b.id) ? b.features : [])));
   const bodyNames = new Map(model.bodies.flatMap(b => b.features.map(id => [id, b.name] as const)));
   const unread = new Map<string, { round: boolean; name: string }>();
   for (const f of model.features) {
+    if (mine && !mine.has(f.id)) continue;
     if (f.kind !== "extrude" || f.operation !== "join" || f.visibility || unread.has(f.id)) return null;
     const profile = model.profiles.find(p => p.id === f.profile);
     const sketch = model.sketches.find(s => s.id === profile?.sketch);
@@ -128,15 +135,18 @@ function readHeld(m: ModelState, part: PartInstance, def: PartTypeDefinition): {
 
   const pose = resolvePartModel(model, d => resolveDim(def, part.values, d), { detail: "fine" });
   if (pose.issues.length || pose.unloaded?.length || !pose.bodies) return null;
+  // A smooth surface that follows one of them is part of it, wherever it is listed.
+  if (only && pose.skins?.some(s => s.bodies.some(id => only.has(id)))) return null;
   const pieces: DrawnPiece[] = [];
   for (const body of pose.bodies) {
+    if (only && !only.has(body.id)) continue;
     for (const { id, op, operation, transform } of body.program.steps) {
       const feature = unread.get(id), [loop, ...holes] = op.kind === "extrude" ? op.loops : [];
       if (!feature || !loop || op.kind !== "extrude" || operation !== "join" || transform || !(op.end - op.start > 1e-6)) return null;
       if (feature.round ? !holes.every(hole => liesInRound(hole, loop)) : holes.length || !isConvexQuad(loop)) return null;
       unread.delete(id);
       const end = (along: number) => loop.map(([u, v]) => inFrame(op.frame, u, v, along));
-      pieces.push({ ...feature, body: body.id, start: end(op.start), end: end(op.end) });
+      pieces.push({ ...feature, body: body.id, feature: id, start: end(op.start), end: end(op.end) });
     }
   }
   return unread.size === 0 ? { pieces, bodies: pose.bodies } : null;

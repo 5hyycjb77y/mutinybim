@@ -136,3 +136,20 @@ it("tells of someone far off less often, and always ends with where they are", (
   expect(got.at(-1)).toBe(far + 0.1);
   bundles.close();
 });
+
+it("ignores malformed entries in a bundle and still delivers later valid poses", async () => {
+  const [page] = crowd((await startHost()).main.hub, 1);
+  if (!page) throw new Error("One page expected");
+  try {
+    await settle();
+    const presence = { actor: { id: "p1", name: "P 1", kind: "human" }, activity: at(42) };
+    const valid = { type: "presence", connectionId: "p1", presence };
+    page.client.receive(JSON.stringify({
+      type: "presence_many",
+      people: [null, { ...valid, type: "left" }, { ...valid, presence: {} }, valid],
+    }));
+    expect(walks(page.heard.get("p1")).map(({ x }) => x)).toEqual([42]);
+  } finally {
+    page.client.dispose();
+  }
+});

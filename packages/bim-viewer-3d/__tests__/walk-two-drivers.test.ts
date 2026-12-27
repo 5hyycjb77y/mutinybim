@@ -196,19 +196,19 @@ describe("two people and one forklift", () => {
     priya.use();
     await yard.pass(5, holding(priya, "W"));
     expect(priya.drawn("truck")?.xMm).toBeCloseTo(6000, 1);
-    expect(priya.says()).toContain("Carriage meets RAIL-A, 6,000 mm");
+    expect(priya.says()).toContain("Carriage against RAIL-A, 6,000 mm");
     // Backing up clears it.
     await yard.pass(0.5, holding(priya, "S"));
-    expect(priya.says()).not.toContain("meets");
+    expect(priya.says()).not.toContain("against");
     await yard.pass(2, holding(priya, "W"));
-    expect(priya.says()).toContain("Carriage meets RAIL-A");
+    expect(priya.says()).toContain("Carriage against RAIL-A");
     avery.edit({ type: "move_elements", ids: ["rail"], delta: { x: 0, y: 2000 } } as unknown as Command);
     await yard.pass(0.5);
     expect(priya.driving()).toBe(true);
-    expect(priya.says()).not.toContain("meets");
+    expect(priya.says()).not.toContain("against");
     await yard.pass(4, holding(priya, "W"));
     expect(priya.drawn("truck")?.xMm).toBeCloseTo(8000, 1);
-    expect(priya.says()).toContain("Carriage meets RAIL-A, 8,000 mm");
+    expect(priya.says()).toContain("Carriage against RAIL-A, 8,000 mm");
     await yard.pass(1);
     agree(yard.pages);
   });

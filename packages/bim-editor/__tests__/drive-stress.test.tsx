@@ -1,7 +1,8 @@
 // The color and the words on the arm of the digger from Showcase sheet G-453.
 import { act, render, screen, within } from '@testing-library/react'
 import { asElementId, DEFAULT_SETTINGS, executeCommand, partBodyPoses, withUpgradePolicy, type ModelState, type PartTypeDefinition } from '@permitzip/bim-kernel'
-import { ARM_STRESS_CAVEAT } from '@permitzip/bim-pack-structural'
+import { ARM_STRESS_CAVEAT, armBodies, solveArm, type ArmSpec } from '@permitzip/bim-pack-structural'
+import { to } from '@permitzip/bim-units'
 import { sampleHeatmapColor, type BodyPaint, type DrivePaint, type ModelViewer3D } from '@permitzip/bim-viewer-3d'
 import { diggerType } from '../../bim-first-party/src/seed/showcase-digger'
 import { paintStress, type ArmReading } from '../src/editor/walk/drive-stress'
@@ -65,6 +66,33 @@ describe('the numbers', () => {
     return off.indexOf(Math.min(...off)) / 10
   }
 
+  it.each([[0, 1000, 2800, 850], [2000, 2000, 2800, 850], [0, 3000, 2720, 816]])('does not miss a peak between texture rows or nearby force jumps (%d kg arm, %d kg load)', (massKg, loadKg, reach, ram) => {
+    // The third ram falls halfway between samples 16 and 17. Both rounded distances can exceed half a step.
+    const jib: ArmSpec = {
+      house: 'house', yieldMpa: 355, yieldSource: 'synthetic', fullColorMpa: 90,
+      links: [{ name: 'Jib', bodies: ['boom'], pin: [0, 4000], path: [[0, 4000], [reach, 4000]],
+        ram: { name: 'Ram', base: [ram, 2500], eye: [ram, 4000] },
+        box: { widthMm: 340, depthMm: 160, webMm: 7, flangeMm: 21 }, massKg, centre: [870, 4000] }],
+      load: { body: 'weight', at: [reach, 4000], massKg: loadKg },
+    }
+    const { painter } = driving({ ...digger, behaviors: [{ kind: 'struct.arm', ...jib }] })
+    const drawn = partBodyPoses(digger, { slew: 0, boom: 0, stick: 0, bucket: 0 })
+    const posed = armBodies(jib, [0]).map(({ id, transform }) => {
+      const old = drawn.find((body) => body.id === id)
+      if (!old) throw new Error(`missing ${id}`)
+      return { ...old, transform }
+    })
+    const answer = solveArm(jib, posed)
+    if ('noAnswer' in answer || !answer.links[0] || !painter) throw new Error('jib has no answer')
+    const link = answer.links[0]
+    expect(Math.abs(link.peakDepthMm)).toBe(59)
+    expect(painter.update(posed, true)).toBe(true)
+    const picture = painter.bodies[0]
+    if (!picture) throw new Error('no picture')
+    const hottest = Math.max(...Array.from({ length: picture.rows }, (_, row) => Array.from({ length: picture.columns }, (__, column) => mpaOf(pixel(picture, column, row)))).flat())
+    expect(Math.abs(hottest - to(link.peak, 'MPa'))).toBeLessThan(0.7)
+  })
+
   it.each([[30, -40, -60], [33, -48, -85], [45, -110, -60], [45, -135, -95]])('paints its hottest spot at the peak the panel gives, at %d/%d/%d', (boom, stick, bucket) => {
     const { painter, last } = driving()
     painter?.update(partBodyPoses(digger, { slew: 0, boom, stick, bucket }), true)
@@ -81,6 +109,31 @@ describe('the numbers', () => {
     const { painter, last } = driving()
     expect(painter?.update(partBodyPoses(digger, pose), level)).toBe(false)
     expect(last()).toMatchObject({ none: words, links: [], rams: [], caveat: ARM_STRESS_CAVEAT })
+  })
+
+  it('does not color an arm when the load body has no resolved geometry', () => {
+    const source = digger.model
+    if (!source || !('schema' in source) || source.schema !== 3) throw new Error('no digger bodies')
+    const weight = source.bodies.find(({ id }) => id === 'weight')
+    if (!weight?.features.length) throw new Error('no load features')
+    const definition: PartTypeDefinition = { ...digger, model: { ...source,
+      features: source.features.filter(({ id }) => !weight.features.includes(id)),
+      bodies: source.bodies.map((body) => body.id === 'weight' ? { ...body, features: [] } : body),
+    } }
+    // Unlike modelOf(), place this edited definition through the real command.
+    let model: ModelState = { modelId: 'stress', revision: 0 as ModelState['revision'], elements: {}, connections: [], settings: DEFAULT_SETTINGS }
+    for (const command of [{ type: 'create_level', levelId: 'L1', name: 'Level 1', elevationMm: 0 } as const, { type: 'place_part', partId: 'digger', typeId: 'digger-type', partType: definition, levelId: 'L1', position: { x: 0, y: 0 }, mark: 'DIGGER-1' } as const]) {
+      const result = withUpgradePolicy(() => true, () => executeCommand(model, command))
+      if (!result.ok) throw new Error(result.error.message)
+      model = result.model
+    }
+    const { painter, last } = driving(definition, model)
+    for (const pose of [REACHING, { ...REACHING, boom: -10 }]) {
+      const posed = partBodyPoses(definition, pose)
+      expect(posed.find(({ id }) => id === 'weight')?.drawnBounds).toHaveLength(0)
+      expect(painter?.update(posed, true)).toBe(false)
+      expect(last()).toMatchObject({ none: 'Weight geometry is unavailable: no reading', links: [], rams: [], caveat: ARM_STRESS_CAVEAT })
+    }
   })
 
   it('leaves alone what has no arm, or a bad one, or is not there', () => {

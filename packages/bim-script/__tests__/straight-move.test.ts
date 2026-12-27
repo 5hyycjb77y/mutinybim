@@ -4,7 +4,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { linkedMoveBounds, checkStraightMove, isMoveAnswerCurrent, type StraightMove, type MoveAnswer } from "@permitzip/bim-moves";
 import { showcaseSavedSliderSheet } from "../../bim-first-party/src/seed/showcase-saved-slider";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
-import { checks, defineScript, parts, runScript, searchReference, sliceModel, units, workcells } from "../src";
+import { checks, defineScript, parts, runScript, searchReference, sliceModel, units, workcells, type MoveCheckSpec } from "../src";
 installFirstPartyAddOns();
 const request:StraightMove={partId:"carriage",kind:"slide",localAxis:[1,0,0],fromMm:0,toMm:2000};
 /** A complete native-only model with no linked models: the inventory these tests attest. */
@@ -42,6 +42,22 @@ it.each([0,37])("2m slide at %i degrees: cluttered deck, steel beam, wall, eleva
   expect(blocked.state).toBe("blocked");expect(blocked.contacts).toHaveLength(1);
   expect(blocked.contacts[0]?.obstacleId).toBe("post");expect(blocked.firstContactMm).toBeCloseTo(1140,7);expect(blocked.contacts[0]?.exitMm).toBeCloseTo(1660,7);
   expect(isMoveAnswerCurrent(clear,blocked)).toBe(false);
+});
+it("rejects malformed slide endpoints before conversion and accepts a real zero stroke", async () => {
+  const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx) {
+    const spec = { partId: "carriage", kind: "slide", localAxis: [1, 0, 0], from: units.mm(0), to: units.m(2) } as const;
+    const parked = await checks.move(ctx, { ...spec, to: units.mm(0) });
+    const moving = await checks.move(ctx, spec);
+    for (const value of [null, "", true, [0], Number.MAX_VALUE]) {
+      const bad = { kind: "length", value };
+      const endpoints: object[] = [{ from: bad }, { to: bad }];
+      for (const extra of endpoints) await expect(checks.move(ctx, { ...spec, ...extra })).rejects.toThrow(/finite length/);
+    }
+    ctx.report("states", [parked.state, moving.state]);
+  } });
+  const slice = sliceModel(bay(0), { all: true }, [], [], {}, { moveLinkInventoryComplete: true });
+  const result = await runScript(script, { slice, scriptHash: "sha256:slide-length", values: {} });
+  expect(result.report?.[0]?.value).toEqual(["clear", "blocked"]);
 });
 it.each(["instance", "type"])("an unknown %s section cannot certify a stale W16X26 for travel", async source => {
   const m = bay(400);
@@ -438,4 +454,46 @@ it("rechecks the empty inventory when a script names a linked storey before movi
   const slice = sliceModel(bay(400), { all: true }, [], [], {}, { moveLinkInventoryComplete: true });
   const out = await runScript(script, { slice, scriptHash: "sha256:move", values: {} });
   expect(out.report?.[0]?.value).toEqual({ before: "clear", after: "not-proven", unresolved: ["$linked-inventory"], prefix: 0 });
+});
+// These boundary regressions isolate the two parts and their level rather than
+// requiring a structural/duct pack to prove a distant record's geometry.
+function numberBay(): ModelState {
+  const m=bay(0), ids=["floor","jaw","obstruction","carriage","post"];
+  return {...m,elements:Object.fromEntries(Object.entries(m.elements).filter(([id])=>ids.includes(id)))};
+}
+it("a measure whose number is missing is never read as 0",async()=>{
+  // Scripts run without a type check, and JSON turns NaN into null. The carriage meets the post after 1,140 mm.
+  const blank=(kind:string)=>({kind,value:null}) as unknown as ReturnType<typeof units.mm>;
+  const ask=async(spec:object)=>{
+    const script=defineScript({kind:"layout",parameters:{},reads:{all:true},async run(ctx){
+      ctx.report("answer",await checks.move(ctx,spec as MoveCheckSpec));
+    }});
+    const out=await runScript(script,{slice:sliceModel(numberBay(),{all:true},[],[],{},{moveLinkInventoryComplete:true}),scriptHash:"sha256:blank",values:{}});
+    return (out.report?.[0]?.value as unknown as MoveAnswer).state;
+  };
+  const refuse=async(spec:object,message:RegExp)=>{
+    const script=defineScript({kind:"layout",parameters:{},reads:{all:true},async run(ctx){
+      await expect(checks.move(ctx,spec as MoveCheckSpec)).rejects.toThrow(message);
+      ctx.report("refused",true);
+    }});
+    const out=await runScript(script,{slice:sliceModel(numberBay(),{all:true},[],[],{},{moveLinkInventoryComplete:true}),scriptHash:"sha256:blank-refusal",values:{}});
+    expect(out.report?.[0]?.value).toBe(true);
+  };
+  const {mm}=units, span=(from:number,to:number)=>[mm(from),mm(to)], length=blank("length"), angle=blank("angle");
+  const carriage={partId:"carriage",localAxis:[1,0,0]};
+  expect(await ask({...carriage,kind:"slide",from:mm(0),to:mm(2000)})).toBe("blocked");
+  await refuse({...carriage,kind:"slide",from:mm(0),to:length},/finite length/);
+  await refuse({...carriage,kind:"turn",from:units.of("angle",0,"deg"),to:angle},/angles/);
+  await refuse({...carriage,kind:"turn",from:units.of("angle",0,"deg"),to:units.of("angle",1,"deg"),localPivot:[mm(0),length,mm(0)]},/localPivot/);
+  const driveSpec=(more:object)=>({kind:"vehicle",levelId:"floor",vehicle:{wheelbase:mm(100),maxSteerDeg:45,pieces:[{id:"body",x:span(-10,10),y:span(-10,10),z:span(500,600)}]},
+    start:{x:mm(9000),y:mm(9000),headingDeg:0},segments:[{kind:"straight",length:mm(1000)}],...more});
+  expect(await ask(driveSpec({}))).toBe("clear");
+  await refuse(driveSpec({start:{x:mm(9000),y:length,headingDeg:0}}),/finite length/);
+  await refuse(driveSpec({segments:[{kind:"straight",length}]}),/finite length/);
+});
+it("a script isn't told clear about a saved model with a null where a place was",async()=>{
+  const m=numberBay(),post=m.elements.post as unknown as {position:{x:number}};
+  const lost={...m,elements:{...m.elements,post:{...post,position:{...post.position,x:null}} as unknown as BimElement}};
+  expect((await run(m)).state).toBe("blocked");
+  expect(await run(lost)).toMatchObject({state:"not-proven",unresolvedEvidence:[{obstacleId:"post",reason:"stored-number-missing"}]});
 });

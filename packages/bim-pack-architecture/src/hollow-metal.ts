@@ -720,6 +720,9 @@ export function hollowMetalDetail(input: unknown, units: UnitSystem = "metric"):
   if (o.hinges.seatMm > T) problems.push(`The hinge seat is ${say(o.hinges.seatMm)}, and the leaf is only ${say(T)} thick.`);
   if (o.hinges.pinProudMm < KNUCKLE_R) problems.push(`The hinge pin is ${say(o.hinges.pinProudMm)} proud, and a ${say(KNUCKLE_R)} knuckle needs at least ${say(KNUCKLE_R)}.`);
   const hingeProud = o.hinges.leafMm - throughFrame;
+  if (hingeProud > o.gapMm + EPS) problems.push("The two hinge leaves overlap when shut. Use thinner hinge leaves or a deeper seat.");
+  if (o.leaf.lockBevel * lockEdgeY[1] >= LOCK_EDGE.deep - EPS) problems.push("The bevel leaves no thickness for the lock faceplate. Reduce the bevel.");
+  if (P.stopMm >= J) problems.push("The two stops meet across the opening. Make the stops shallower or the opening wider.");
   if (Math.abs(hingeProud) > 0.005) notes.push(`The hinge leaf is ${say(o.hinges.leafMm)} and the seat is ${say(throughFrame)} deep, so it stands ${say(Math.abs(hingeProud))} ${hingeProud > 0 ? "proud" : "low"}.`);
   if (strikePlateZ[1] > H || lockEdgeZ[1] > leafTop) problems.push("The lock runs past the top of the leaf.");
   if (strikePlateZ[0] < FLOOR_CLIP.steel || lockEdgeZ[0] < undercutMm) problems.push("The lock runs past the bottom of the leaf.");
