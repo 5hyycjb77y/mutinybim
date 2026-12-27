@@ -6226,6 +6226,22 @@ export default defineScript({
     topics: ["civil", "site constraints", "elevation", "parcel footprint", "check access grade", "cross slope", "drainage grade", "utility cover"],
   },
   {
+    name: "civil.yieldStudy",
+    summary: "Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source. The buildable footprint is the setback zone drawn inside the parcel; storeys fit under the height cap, each the footprint or the coverage cap if smaller, then FAR caps the total and the binding control is named. Every control is stated with its source and nothing is assumed: a missing input gives not_checked naming it, with no figures, and a control not marked verified gives not_checked with the figures. Imperial or metric. Writes nothing.",
+    signature: "yieldStudy(ctx: ScriptContext, parcelId: string, spec: CivilYieldStudySpec): CivilYieldStudy",
+    example: kitExampleSource("site-yield-study"),
+    topics: ["civil", "site yield", "yield study", "zoning envelope", "buildable area", "development capacity", "far", "floor-area ratio", "lot coverage", "height cap", "storeys", "net to gross", "efficiency", "unit count", "dwelling units", "parking ratio", "binding control", "not checked"],
+    searchPhrases: ["site yield", "how much can I build", "maximum floor area", "how many units fit", "zoning envelope yield", "far height coverage binding", "development yield study"],
+  },
+  {
+    name: "civil.placeYieldStudy",
+    summary: "Places a parcel's site yield study on a sheet as a live calculation block: the controls with their sources, every step, the binding control and the result, as civil.yieldStudy works them. The block stores the parcel and the stated controls and assumptions, never the figures, so each time the sheet draws or prints it works the study again on the model as it is: an edit to the parcel, its stored FAR or its setback zone, or an undo, shows on the sheet without editing the block. Same spec as civil.yieldStudy. Returns the block's id.",
+    signature: "placeYieldStudy(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: CivilYieldStudySpec, options?: { id?: string; title?: string; textSize?: Measure }): string",
+    example: kitExampleSource("site-yield-sheet"),
+    topics: ["civil", "site yield", "yield study", "live sheet", "calculation block", "sheet table", "zoning envelope", "far", "C-118"],
+    searchPhrases: ["put the yield study on a sheet", "live yield table", "site yield sheet"],
+  },
+  {
     name: "civil.setSitePlanGraphics",
     summary: "Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off). On grading plans, showSweptPath displays terrain results on configured routes. Set pondingSurfaceId to show a proposed surface’s live ponding outline and spill markers when known, or pass null to clear it. Grading and site plans use project elevations by default. Choose `elevations: \"datum\"` for contours and spot grades when the site's vertical datum is tied to a nonzero project elevation with `building.setSiteCrs`. Supply `finishedFloorSlabId` only when that visible flat slab's top is the actual finished floor. Pass null to clear it. Turn zone `showFills`, `showOutlines`, `showHatching` and `showZoneLabels` off per view. Colour and line weight per civil class (`civil.parcel`, `civil.setback`, `civil.easement`, `civil.pavement_area`, …, and `civil.grading_surface` for contours) come from the view's category overrides (`documents.setView` `categoryOverrides`, which replaces the view's whole map: pass the entries you want to keep too); `zoneStyles` overrides one zone. See the civil-site-graphics example. Merges current view settings and returns the view id.",
     signature: "setSitePlanGraphics(ctx: ScriptContext, view: string, spec: CivilSitePlanGraphicsSpec): string",
