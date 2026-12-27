@@ -306,3 +306,19 @@ it("lets go when another walker changes the thickness during a pull", () => {
   expect(me.drops.at(-1)).toMatch(/wall changed/i);
   expect(me.text()?.main).toBe("160 mm");
 });
+
+it.each([1, 1200])("does not resize a %d mm wall on a click or reverse an outward drag", (mm) => {
+  const y = 650 + mm / 2;
+  const me = editing([0, 0], [0, 5000], "metric", wall("w", [-3000, y], [3000, y], mm));
+  expect(me.viewer.touchedWall()?.thicknessMm).toBe(mm);
+  me.press();
+  me.letGo();
+  me.press();
+  me.drag(0, 4);
+  me.letGo();
+  expect(me.edits).toEqual([]);
+  me.hold();
+  me.drag(0, 20);
+  me.letGo();
+  expect(me.edits).toEqual([["w", mm + 10]]);
+});

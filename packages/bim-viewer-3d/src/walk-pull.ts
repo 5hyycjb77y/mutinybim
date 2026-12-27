@@ -11,8 +11,8 @@ const MM_PER_PIXEL = 0.5;
 /** A click or a look round can move the pointer a little. The pull starts this far on, and counts from there. */
 const START_PX = 10;
 /** A ghost is drawn no thinner or thicker than this (mm). What the wall may be is the page's to say. */
-const THINNEST_MM = 2;
-const THICKEST_MM = 1000;
+const THINNEST_MM = 0.1;
+const THICKEST_MM = 10_000;
 /** Someone who walks this far off lets go (m). */
 const LET_GO_M = 1;
 
@@ -84,6 +84,7 @@ export class WallPull {
     const touch = host.touched();
     if (touch?.wallId !== pull.wallId || host.camera.position.distanceTo(pull.eye) > LET_GO_M) return this.drop("You let go of the wall. Nothing was changed.");
     if (touch.thicknessMm !== pull.fromMm) return this.drop("This wall changed. Take hold again to try the new size.");
+    if (!pull.begun) return;
     const pulled = pull.fromMm + Math.round((pull.gone * MM_PER_PIXEL) / PULL_STEP_MM) * PULL_STEP_MM;
     const sizeMm = THREE.MathUtils.clamp(pulled, THINNEST_MM, THICKEST_MM);
     if (sizeMm === pull.sizeMm) return;
