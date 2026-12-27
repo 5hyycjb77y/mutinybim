@@ -6,7 +6,7 @@ import ArrowLeft from 'lucide-react/icons/arrow-left'
 import ArrowRight from 'lucide-react/icons/arrow-right'
 import ArrowUp from 'lucide-react/icons/arrow-up'
 import type { WalkDriving } from '@permitzip/bim-viewer-3d'
-import { WALK_LETTERS, WALK_LIGHT_KEY } from '@permitzip/bim-kernel/walk-keys'
+import { WALK_LETTERS, WALK_LIGHT_KEY, WALK_VIEW_KEY } from '@permitzip/bim-kernel/walk-keys'
 import { Button, cn } from '@permitzip/bim-ui'
 
 const WALK_KEYS = [
@@ -17,7 +17,6 @@ const WALK_KEYS = [
   { code: `Key${WALK_LETTERS.back}`, label: 'Back', at: 'col-start-2 row-start-2', icon: ArrowDown },
   { code: `Key${WALK_LETTERS.right}`, label: 'Right', at: 'col-start-3 row-start-2', icon: ArrowRight },
 ] as const
-const LIGHT = { code: WALK_LIGHT_KEY.code, label: 'Light', at: 'col-start-1 row-start-3' } as const
 const STEERING = new Set<string>([WALK_LETTERS.forward, WALK_LETTERS.left, WALK_LETTERS.back, WALK_LETTERS.right].map((letter) => `Key${letter}`).concat('Space'))
 
 function send(type: 'keydown' | 'keyup', code: string) {
@@ -78,16 +77,20 @@ export function TouchWalkKeys({ light, driving }: { readonly light: boolean; rea
 
 function KeyDock({ light, driving }: { readonly light: boolean; readonly driving?: WalkDriving | undefined }) {
   const parked = driving !== undefined && !driving.travels
-  const keys = [...WALK_KEYS, ...(light ? [LIGHT] : [])].filter(({ code }) => !parked || !STEERING.has(code))
+  // Preserve the two-row walking pad below the meeting. In a machine,
+  // reserve the right side for actuators and keep auxiliary keys below steering.
+  const view = { code: WALK_VIEW_KEY.code, label: 'View', at: driving ? 'col-start-2 row-start-3' : 'col-start-4 row-start-1' }
+  const lamp = { code: WALK_LIGHT_KEY.code, label: 'Light', at: driving ? 'col-start-1 row-start-3' : 'col-start-4 row-start-2' }
+  const keys = [...WALK_KEYS, view, ...(light ? [lamp] : [])].filter(({ code }) => !parked || !STEERING.has(code))
   const named = (label: string) => driving && label === 'Use' ? 'Get off' : driving && label === 'Jump' ? 'Brake' : label
   const buttons = (
-    <div className={cn('grid grid-cols-3 select-none', driving ? 'shrink-0 gap-1' : 'gap-1.5')} data-testid="walk-touch-keys">
+    <div className={cn('select-none', driving ? 'grid grid-cols-3 shrink-0 gap-1' : 'absolute bottom-20 left-3 z-20 hidden grid-cols-4 gap-1.5 pointer-coarse:grid')} data-testid="walk-touch-keys">
       {keys.map(({ code, label, at, ...rest }) => <TouchKey key={code} code={code} label={named(label)} className={cn(driving ? 'size-11' : 'size-14', at)}>
         {'icon' in rest ? <rest.icon /> : named(label)}
       </TouchKey>)}
     </div>
   )
-  if (!driving) return <div className="absolute bottom-20 left-3 z-20 hidden pointer-coarse:block">{buttons}</div>
+  if (!driving) return buttons
   return (
     <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-40 hidden flex-col gap-1 pointer-coarse:flex" data-testid="walk-touch-machine">
       <div className="pointer-events-none self-center max-w-full rounded-(--mutiny-radius) bg-(--mutiny-panel)/90 text-(--mutiny-text) px-2 py-1 text-center text-xs">

@@ -4,26 +4,25 @@ import { TouchWalkKeys } from '../src/editor/walk/TouchWalkKeys'
 
 const crane: WalkDriving = { partId: 'crane-id', name: 'Crane', travels: false, controls: [{ name: 'Hook', keys: ['R', 'F'] }, { name: 'Slew', keys: ['T', 'G'] }], stopped: null }
 const truck: WalkDriving = { ...crane, partId: 'truck', name: 'Forklift', travels: true, controls: [{ name: 'Forks', keys: ['R', 'F'] }] }
-const names = (id: string) => [...screen.getByTestId(id).querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))
+const names = (id: string) => Array.from(screen.getByTestId(id).querySelectorAll('button'), (b) => b.getAttribute('aria-label'))
 
 test('uses actual control pairs, and only shows steering on a mobile machine', () => {
   const { rerender } = render(<TouchWalkKeys light={false} />)
-  expect(names('walk-touch-keys')).toEqual(['Use', 'Forward', 'Jump', 'Left', 'Back', 'Right'])
+  expect(names('walk-touch-keys')).toEqual(['Use', 'Forward', 'Jump', 'Left', 'Back', 'Right', 'View'])
   expect(screen.queryByTestId('walk-touch-drive')).toBeNull()
   const foot = screen.getByTestId('walk-touch-keys')
-  expect(foot).toHaveClass('grid-cols-3', 'gap-1.5')
-  expect(foot.parentElement).toHaveClass('bottom-20')
+  expect(foot).toHaveClass('grid-cols-4', 'gap-1.5', 'bottom-20')
   rerender(<TouchWalkKeys light={true} />)
-  expect(screen.getByRole('button', { name: 'Light' })).toHaveClass('col-start-1', 'row-start-3')
+  expect(screen.getByRole('button', { name: 'Light' })).toHaveClass('col-start-4', 'row-start-2')
   rerender(<TouchWalkKeys light={true} driving={crane} />)
   expect(screen.getByTestId('walk-touch-keys')).toHaveClass('grid-cols-3')
   expect(screen.getByRole('button', { name: 'Light' })).toHaveClass('col-start-1', 'row-start-3')
-  expect(names('walk-touch-keys')).toEqual(['Get off', 'Light'])
+  expect(names('walk-touch-keys')).toEqual(['Get off', 'View', 'Light'])
   expect(screen.getByRole('button', { name: 'Hook increase (R)' })).toHaveClass('border-(--mutiny-control-border)', 'size-11')
   expect(screen.getByTestId('walk-touch-drive')).toHaveClass('bg-(--mutiny-panel)/90', 'text-(--mutiny-text)')
   expect(names('walk-touch-drive')).toEqual(['Hook decrease (F)', 'Hook increase (R)', 'Slew decrease (G)', 'Slew increase (T)'])
   rerender(<TouchWalkKeys light={false} driving={{ ...truck, stopped: 'Stopped at a wall' }} />)
-  expect(names('walk-touch-keys')).toEqual(['Get off', 'Forward', 'Brake', 'Left', 'Back', 'Right'])
+  expect(names('walk-touch-keys')).toEqual(['Get off', 'Forward', 'Brake', 'Left', 'Back', 'Right', 'View'])
   expect(screen.getByRole('status')).toHaveTextContent('Stopped at a wall')
   rerender(<TouchWalkKeys light={false} />)
   expect(screen.queryByTestId('walk-touch-drive')).toBeNull()
