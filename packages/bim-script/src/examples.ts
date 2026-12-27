@@ -2548,6 +2548,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["roof opening", "roof holes", "roof penetration", "duct through roof", "pipe through roof", "curb through roof", "skylight", "roof hatch", "gable roof", "sloped roof", "cut roof", "roof type", "assembly", "courtyard", "retype a roof", "architecture", "building.roofOpening", "building.removeOpening", "building.roofType", "building.setType", "close opening", "L-shaped opening"],
   },
   {
+    name: "valley-flashing",
+    title: "Valley flashing in a roof's thickness",
+    builds: "Two sloped roofs that meet in a valley, a bent flashing that runs up it inside their thickness, and a square tube whose low end comes out of their underside. The clash check clears the flashing and reports the tube with both roofs.",
+    topics: ["valley flashing", "roof flashing", "flashing clash", "roof finish", "rake flashing", "ridge cap", "drip edge", "sloped part", "part along a slope", "through the roof", "cut a roof opening", "arch.roof_part", "roof trim", "checks.clashes", "parts.pieceAlong"],
+  },
+  {
     name: "skylight-energy",
     title: "Skylight, hatch, duct and empty roof opening in the energy model",
     builds: "A room under a flat roof with four openings, read back as the energy model reads them (building.spaceBoundaries): a skylight whose type states an SHGC is glass, a hatch that states only a U-value is opaque, and an opening with an exhaust duct or nothing in it counts as roof. Lists the envelope schedule's roof and skylight rows (mechanical.envelopeSchedule).",
