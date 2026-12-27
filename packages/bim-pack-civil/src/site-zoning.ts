@@ -4,6 +4,7 @@ import {
   elementsOfKind,
   isReadonlyArray,
   outlineAreaMm2,
+  polygonBounds,
   type BimElement,
   type ModelState,
   type PartInstance,
@@ -383,8 +384,11 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const nestedRooms = new Set<string>();
   const drawnSpaces = spaces.flatMap((sp) => {
     if (sp.bounds.kind !== "outline") return [];
-    const { outline } = sp.bounds, xs = outline.map((v) => v.x), ys = outline.map((v) => v.y);
-    return [{ levelId: sp.levelId, outline, west: Math.min(...xs) - 1, east: Math.max(...xs) + 1, south: Math.min(...ys) - 1, north: Math.max(...ys) + 1 }];
+    const { outline } = sp.bounds;
+    const bounds = polygonBounds(outline);
+    if (!bounds) return [];
+    const { min, max } = bounds;
+    return [{ levelId: sp.levelId, outline, west: min.x - 1, east: max.x + 1, south: min.y - 1, north: max.y + 1 }];
   });
   const levelOfLinkedRoom = new Map<string, Space["levelId"]>();
   for (const sp of spaces) {
