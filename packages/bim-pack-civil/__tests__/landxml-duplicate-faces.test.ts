@@ -128,8 +128,8 @@ const OVERLAPS = [
     points: '<P id="5">0.1 0.5 1</P><P id="6">0.1 1.9 1</P><P id="7">1.5 1.9 1</P>', says: /Proposed: faces 1 and 3 cover some of the same ground/ },
   { name: "a second surface shifted by one millimetre", faces: HALF + "<F>5 6 7</F>",
     points: '<P id="5">0 0.001 1</P><P id="6">0 2.001 1</P><P id="7">2 2.001 1</P>', says: /Proposed: faces 1 and 2 cover some of the same ground/ },
-  { name: "the square covered twice by different triangles", faces: MAIN + OTHER_SPLIT, points: "", says: /Proposed: faces 1 and 3 cover some of the same ground/ },
-  { name: "the second covering on its own points at the same places", faces: MAIN + "<F>5 6 8</F><F>6 7 8</F>", points: SAME_PLACE_POINTS, says: /Proposed: faces 1 and 3 cover some of the same ground/ },
+  { name: "the square covered twice by different triangles", faces: MAIN + OTHER_SPLIT, points: "", says: /Proposed: faces 2 and 3 cover some of the same ground/ },
+  { name: "the second covering on its own points at the same places", faces: MAIN + "<F>5 6 8</F><F>6 7 8</F>", points: SAME_PLACE_POINTS, says: /Proposed: faces 2 and 3 cover some of the same ground/ },
   { name: "half the square missing and the other half partly doubled", faces: HALF + "<F>1 2 4</F>", points: "", says: /Proposed: faces 1 and 2 cover some of the same ground/ },
   { name: "clockwise triangles", faces: "<F>3 2 1</F><F>4 3 1</F><F>4 2 1</F>", points: "", says: /Proposed: faces 2 and 3 cover some of the same ground/ },
   { name: "file face numbers after a hidden face", faces: HALF + '<F i="1">1 3 4</F><F>1 2 4</F>', points: "", says: /Proposed: faces 1 and 3 cover some of the same ground/ },
@@ -149,7 +149,7 @@ it("withholds cut and fill for a saved surface that covers its ground twice", ()
   const reopened = readBack(imported.model);
   const proposed = reopened.elements["gs-proposed"] as unknown as { faces: { a: number; b: number; c: number }[] };
   proposed.faces.push({ a: 0, b: 1, c: 3 }, { a: 1, b: 2, c: 3 });
-  expect(readGradingSurfaces(reopened.elements).problems).toEqual([expect.stringMatching(/Proposed: faces 1 and 3 cover some of the same ground/)]);
+  expect(readGradingSurfaces(reopened.elements).problems).toEqual([expect.stringMatching(/Proposed: faces 2 and 3 cover some of the same ground/)]);
   const result = cutFill(reopened);
   expect(result.values).toEqual([]);
   expect(result.issues).toEqual(expect.arrayContaining([
