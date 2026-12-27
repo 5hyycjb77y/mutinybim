@@ -1493,6 +1493,7 @@ describe("createShowcaseDemoModel", () => {
       "G-924",
       "G-925",
       "G-926",
+      "G-927",
       "G-928",
       "G-931",
       "G-940",
@@ -2237,6 +2238,11 @@ describe("createShowcaseDemoModel", () => {
         // Two shaded 3D views of three mats and crossed braces on one floor.
         expect(scene.primitives.filter((p) => p.kind === "fill").length).toBeGreaterThan(30);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("MATS AND BRACES FROM THE NORTH-EAST");
+      } else if (sh.number === "G-927") {
+        // One rack in its own colors, in gray and as lines.
+        const fills = scene.primitives.flatMap((p) => (p.kind === "fill" ? [p] : []));
+        expect(new Set(fills.map((p) => p.color)).size).toBeGreaterThan(5);
+        expect(fills.some((p) => p.color === undefined)).toBe(true);
       } else if (sh.number === "M-407") {
         // One live drawing: each blank with its cut and bend lines, and the list.
         expect(scene.primitives.length).toBeGreaterThan(100);

@@ -2506,6 +2506,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["consequences", "what an apply does", "approval", "showcase", "review before apply", "delete", "bulk change", "export", "before and after", "preview", "staged edits", "diff"],
   },
   {
+    name: "surface-colors",
+    title: "Print a 3D view in color or in gray",
+    builds: "A red wall and a blue wall on a floor, in two shaded 3D views on one sheet: one in the materials' own colors, one with `surfaceColors: \"gray\"`, where each wall is as light or dark as its color.",
+    topics: ["3d view", "shaded", "realistic", "surface colors", "material color on sheets", "print 3d in color", "print 3d in gray", "black and white", "visual style"],
+  },
+  {
     name: "shaded-3d-order",
     title: "Print parts on a floor in a shaded 3D view",
     builds: "Three equipment mats on a 60 x 40 ft floor, on a sheet in a 3D view shaded with edges. Each mat prints whole on the floor, and Print Proof reports no faces_unordered finding.",
