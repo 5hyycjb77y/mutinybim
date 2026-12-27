@@ -8,7 +8,7 @@ import {
   type ModelState,
   type PackReadDef,
 } from "@permitzip/bim-pack/runtime";
-import { bucketHaulSummary } from "./bucket-cut";
+import { readBucketHaul } from "./bucket-receipts";
 import { inletOverloadFindings, slopeFindings } from "./checks";
 import { unitSystemOf } from "@permitzip/bim-kernel";
 import { CIVIL_STORM_SERVICE } from "./ids";
@@ -182,8 +182,8 @@ export const CIVIL_GRADING_SURFACES_READ: PackReadDef = {
     return {
       surfaces: surfaces.map((s) => {
         const stats = gradingSurfaceStats(s);
-        const haul = bucketHaulSummary(model.elements[s.id] ?? {});
-        if (!haul) damaged.push(`${s.name}: the bites saved on this surface can't be read, so its haul isn't totalled.`);
+        const bucket = readBucketHaul(model.elements[s.id] ?? {});
+        if (!bucket) damaged.push(`${s.name}: the bites saved on this surface can't be read, so its haul isn't totalled.`);
         return {
           id: s.id,
           name: s.name,
@@ -195,7 +195,7 @@ export const CIVIL_GRADING_SURFACES_READ: PackReadDef = {
           plan_area_ft2: stats ? round(stats.planAreaM2 * 10.763910416709722, 1) : 0,
           min_elevation_ft: stats ? round(stats.minElevationMm / 304.8, 2) : null,
           max_elevation_ft: stats ? round(stats.maxElevationMm / 304.8, 2) : null,
-          ...(haul?.length ? { haul } : {}),
+          ...(bucket?.haul.length ? bucket : {}),
         };
       }),
       problems: [...problems, ...damaged],
