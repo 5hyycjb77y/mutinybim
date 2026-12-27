@@ -14,7 +14,7 @@ function rig(walls: readonly THREE.Mesh[] = []) {
   camera.position.y = 1.65;
   const walk = new GameWalkController();
   walk.start(camera, null, () => [floor, ...walls]);
-  const avatars = new WalkAvatars({ definition: () => null, types: () => [], meshes: () => [], material: () => new THREE.MeshBasicMaterial() });
+  const avatars = new WalkAvatars({ definition: () => null, types: () => [], meshes: () => [], skins: () => [], material: () => new THREE.MeshBasicMaterial() });
   const behind = new WalkBehind(avatars);
   behind.name({ id: "ana", name: "Ana" });
   behind.start();

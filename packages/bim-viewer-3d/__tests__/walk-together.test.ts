@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { GameWalkController } from "../src/game-walk";
 import { WalkTogether } from "../src/walk-together";
+import { PersonFigure } from "../src/walk-person";
 import { HAND_ZONES, handShape } from "../src/walk-hand-shape";
 import { WalkHands } from "../src/walk-hands";
 
@@ -172,4 +173,35 @@ it("matches both first-person gloves to the shell and hands that other walkers s
   }
   expect(palette.size).toBe(2);
   share.dispose();
+});
+
+
+it("poses people only once at the drawn rear lens, publishing from the eyes", () => {
+  const eyes = new THREE.PerspectiveCamera(60, 1);
+  eyes.position.set(0, 1.65, 0);
+  const rear = new THREE.PerspectiveCamera(60, 1);
+  rear.position.set(0, 2.15, 8);
+  const controller = new GameWalkController();
+  controller.start(eyes, null, () => []);
+  const send = jest.fn();
+  const share = new WalkTogether(new THREE.Scene(), send, jest.fn());
+  // Behind the eyes, but visible between the walker and the rear camera.
+  const pose = { x: 0, y: 0, z: 4.5, yaw: 0, pitch: 0, eyeHeight: 1.65 };
+  share.receive("peer", { id: "a", name: "Avery", pose }, 0);
+  const step = jest.spyOn(PersonFigure.prototype, "step");
+  share.step(controller, eyes, .1, 0, true);
+  expect(step).not.toHaveBeenCalled();
+  expect(send).toHaveBeenCalledWith(controller.pose());
+  share.frame(rear);
+  expect(step).toHaveBeenCalledTimes(1);
+  expect(step.mock.calls[0]?.[0].awayM).toBeCloseTo(Math.hypot(2.15, 3.5));
+  expect(share.group.children[0]?.visible).toBe(true);
+  share.frame(rear);
+  expect(step).toHaveBeenCalledTimes(1);
+  // Now looking from the eyes, the peer is behind the lens and isn't posed.
+  share.step(controller, eyes, .1, 100, true);
+  share.frame(eyes);
+  expect(step).toHaveBeenCalledTimes(1);
+  share.dispose();
+  controller.stop();
 });
