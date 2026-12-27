@@ -147,6 +147,30 @@ it("pulls only a ghost, both ways from the center line, and asks for one edit on
   expect(me.edits).toHaveLength(1);
 });
 
+it("keeps the walker in place and the inspection open when a pulled wall is redrawn", () => {
+  const me = editing([0, 0], [0, 5000], "metric", AHEAD);
+  const before = me.at();
+  let depth: number | undefined;
+  const stop = me.viewer.onWalkInside((view) => { depth = view?.window.depthMm; });
+  window.dispatchEvent(new KeyboardEvent("keydown", { code: "Digit3" }));
+  me.pass(0.4);
+  expect(depth).toBeCloseTo(124);
+  me.hold();
+  me.drag(0, 132);
+  me.letGo();
+  expect(me.edits).toEqual([["w", 190]]);
+  me.edit(thick("w", 190));
+  me.dones[0]?.();
+  me.pass(0.5);
+  expect(me.at()).toEqual(before);
+  expect(depth).toBeCloseTo(190);
+  window.dispatchEvent(new KeyboardEvent("keyup", { code: "Digit3" }));
+  me.pass(0.1);
+  expect(depth).toBeUndefined();
+  expect(me.ghosts()).toBe(0);
+  stop();
+});
+
 it("goes the way the face looks: a wall seen along its length is pulled sideways", () => {
   const me = editing([0, 0], [0, 5000], "metric", AHEAD);
   // Looking 60 degrees to the left of square: the wall's face looks mostly to their left.

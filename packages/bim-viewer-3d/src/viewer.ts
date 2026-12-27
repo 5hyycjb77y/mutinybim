@@ -4754,6 +4754,9 @@ export class ModelViewer3D {
     const shapes: OpenedDrawing["shapes"][number][] = [], lines: OpenedDrawing["lines"][number][] = [];
     for (const { object, batch } of this.nativeEntriesByElement.get(id) ?? []) {
       if (!object.visible || !isMesh(object)) continue;
+      // An edit reopens this cut before the next render updates the new mesh and its outlines.
+      // The solid that keeps the walker out must stand where the wall is drawn.
+      object.updateWorldMatrix(true, true);
       const owner = batch?.owners.indexOf(id) ?? -1;
       // Read before it is hidden: taking it out of a mesh of many blanks its share there.
       shapes.push({ material: object.material, source: new CutSource({ geometry: object.geometry, place: object.matrixWorld, ...(batch ? { triangles: ownedStretches(batch.triangleOwner, owner) } : {}) }) });
@@ -4763,6 +4766,7 @@ export class ModelViewer3D {
     }
     for (const { batch, piece } of this.piecesByElement.get(id) ?? []) {
       if (!batch.visible || !batch.getVisibleAt(piece)) continue;
+      batch.updateWorldMatrix(true, false);
       const place = batch.worldOf(piece, new THREE.Matrix4());
       shapes.push({ material: batch.material, source: new CutSource({ geometry: batch.shapeOf(piece), place }) });
       if (batch.edges) lines.push({ ends: linesOf(batch.edges.shapeOf(piece), place), material: batch.edges.material });
