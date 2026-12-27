@@ -8,7 +8,7 @@ import type { HandHold } from "./walk-grip";
 import { clearAhead, findHold, findLedge, GUARD_M, handhold, HOLD_DISTANCE_M, holds, ledgeHold, roomNear, roomOf, type Climbable, type Climber, type HandRange, type Hold, type Ledge, type Standing } from "./walk-climb";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
 import { WalkGamepad } from "./walk-gamepad";
-import { GAME_WALK_ACTIONS, isTyping, walkKeyOf, walkKeySource, type WalkKey } from "./walk-keys";
+import { GAME_WALK_ACTIONS, isTyping, walkKeyOf, walkKeySource, WalkKeyHolds, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
 import type { CameraModeClaim } from "./viewer";
 
@@ -506,7 +506,7 @@ export class GameWalkController {
   private sprintView = 0;
   private baseZoom = 1;
   private reducedMotion: MediaQueryList | null = null;
-  private spaceHeld = false;
+  private readonly spaceKeys = new Set<string>();
   private lastSpaceAt = -Infinity;
   private lastSpacePad: symbol | undefined;
   private readonly takeoff = new THREE.Vector3();
@@ -544,8 +544,7 @@ export class GameWalkController {
   private currentEyeHeight: number;
   private eyeSpeed = 0;
   private readonly velocity = new THREE.Vector3();
-  private readonly heldKeys = new Set<WalkKey>();
-  private readonly directionSources = new Map<string, WalkKey>();
+  private readonly heldKeys = new WalkKeyHolds<WalkKey>();
   private readonly pad = new WalkGamepad();
 
   private readonly scratchEuler = new THREE.Euler(0, 0, 0, "YXZ");
@@ -1067,23 +1066,27 @@ export class GameWalkController {
     this.verticalSpeed = 0;
     this.jumpSoon = 0;
     this.landing = false;
-    this.spaceHeld = false;
+    this.spaceKeys.clear();
     this.lastSpaceAt = -Infinity;
     this.airborne = false;
     this.climb = null;
     this.riding = false;
-    this.heldKeys.delete("down");
+    this.heldKeys.clear("down");
     if (this.flying) {
       this.flying = false;
       this.onFlight?.(false);
     }
   }
 
-  private pressSpace(at: number, pad?: symbol): void {
+  private get spaceHeld(): boolean { return this.spaceKeys.size > 0; }
+
+  private pressSpace(at: number, source: string | symbol): void {
     const camera = this.camera;
-    if (!camera || this.spaceHeld) return;
-    this.spaceHeld = pad === undefined;
-    if (this.riding) return;
+    if (!camera) return;
+    const alreadyHeld = this.spaceHeld;
+    if (typeof source === "string") this.spaceKeys.add(source);
+    if (this.riding || alreadyHeld) return;
+    const pad = typeof source === "symbol" ? source : undefined;
     const { fly, jump } = this.config.abilities;
     // Both taps must come from the same controller or both from the keyboard.
     // A controller can send its button press as Space too.
@@ -1106,7 +1109,7 @@ export class GameWalkController {
     if (toggle) {
       this.jumpSoon = 0;
       this.flying = !this.flying;
-      this.heldKeys.delete("down");
+      this.heldKeys.clear("down");
       this.onFlight?.(this.flying);
     }
     this.verticalSpeed = toggle ? 0 : this.config.jumpSpeedMps;
@@ -1250,19 +1253,12 @@ export class GameWalkController {
 
   /** Keep a direction until its last physical key or touch control lets go. */
   private setDirection(key: WalkKey, pressed: boolean, source: string): void {
-    if (pressed && this.active) {
-      this.directionSources.set(source, key);
-      this.heldKeys.add(key);
-    } else {
-      this.directionSources.delete(source);
-      for (const held of this.directionSources.values()) if (held === key) return;
-      this.heldKeys.delete(key);
-    }
+    if (pressed && this.active) this.heldKeys.press(key, source);
+    else this.heldKeys.release(key, source);
   }
 
   private releaseKeys(): void {
     this.heldKeys.clear();
-    this.directionSources.clear();
     this.sprintKeys.clear();
   }
 
@@ -1731,7 +1727,7 @@ export class GameWalkController {
         if (e.code === GAME_WALK_ACTIONS.jump) {
           if (e.target instanceof Element && e.target.closest('button, a[href], summary, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]')) return;
           e.preventDefault();
-          if (!e.repeat) this.pressSpace(e.timeStamp);
+          if (!e.repeat) this.pressSpace(e.timeStamp, walkKeySource(e));
           return;
         }
         if (GAME_WALK_ACTIONS.sprint.includes(e.code)) {
@@ -1752,7 +1748,7 @@ export class GameWalkController {
 
       const onKeyUp = (e: KeyboardEvent) => {
         if (!this.active) return;
-        if (e.code === GAME_WALK_ACTIONS.jump) this.spaceHeld = false;
+        if (e.code === GAME_WALK_ACTIONS.jump) this.spaceKeys.delete(walkKeySource(e));
         if (this.sprintKeys.delete(e.code)) return;
         const dir = movementKeyFromCode(e.code);
         if (dir) {
@@ -1765,7 +1761,7 @@ export class GameWalkController {
         gestureScale = undefined;
         settleLens();
         pauseHover();
-        this.spaceHeld = false;
+        this.spaceKeys.clear();
         this.jumpSoon = 0;
         this.lastSpaceAt = -Infinity;
         this.releaseKeys();

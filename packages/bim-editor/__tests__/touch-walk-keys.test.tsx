@@ -61,6 +61,30 @@ test('held controls release on pointer endings, blur, machine switch and unmount
   }
 })
 
+test('touch controls stay out of typing and release when chat takes focus', () => {
+  render(<><input aria-label="Chat" /><TouchWalkKeys light={false} driving={truck} /></>)
+  const chat = screen.getByRole('textbox')
+  const forward = screen.getByRole('button', { name: 'Forward' })
+  const keys: string[] = []
+  const capture = (e: KeyboardEvent) => keys.push(`${e.type} ${e.code}`)
+  window.addEventListener('keydown', capture)
+  window.addEventListener('keyup', capture)
+  try {
+    chat.focus()
+    fireEvent.pointerDown(forward)
+    expect(keys).toEqual([])
+    chat.blur()
+    fireEvent.pointerDown(forward)
+    chat.focus()
+    expect(keys).toEqual(['keydown KeyW', 'keyup KeyW'])
+    fireEvent.pointerUp(forward)
+    expect(keys).toHaveLength(2)
+  } finally {
+    window.removeEventListener('keydown', capture)
+    window.removeEventListener('keyup', capture)
+  }
+})
+
 test('the last finger releases the original touch source without releasing the keyboard', () => {
   const { unmount } = render(<TouchWalkKeys light={false} driving={crane} />)
   const hook = screen.getByRole('button', { name: 'Hook increase (R)' })

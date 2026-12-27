@@ -5,7 +5,7 @@ import ArrowDown from 'lucide-react/icons/arrow-down'
 import ArrowLeft from 'lucide-react/icons/arrow-left'
 import ArrowRight from 'lucide-react/icons/arrow-right'
 import ArrowUp from 'lucide-react/icons/arrow-up'
-import { walkTouchEvent } from '@permitzip/bim-viewer-3d/walk-keys'
+import { isTyping, walkTouchEvent } from '@permitzip/bim-viewer-3d/walk-keys'
 import type { WalkDriving } from '@permitzip/bim-viewer-3d'
 import { WALK_LETTERS, WALK_LIGHT_KEY, WALK_VIEW_KEY } from '@permitzip/bim-kernel/walk-keys'
 import { Button, cn } from '@permitzip/bim-ui'
@@ -40,16 +40,19 @@ function TouchKey({ code, label, className, children }: { readonly code: string;
     if (held.current.delete(pointerId) && held.current.size === 0) send('keyup', code, source.current)
   }, [code])
   useEffect(() => {
+    const focus = (e: FocusEvent) => { if (isTyping(e.target)) releaseAll() }
     const ended = (e: PointerEvent) => release(e.pointerId)
     const hidden = () => { if (document.hidden) releaseAll() }
     window.addEventListener('pointerup', ended, true)
     window.addEventListener('pointercancel', ended, true)
     window.addEventListener('blur', releaseAll)
+    window.addEventListener('focusin', focus, { capture: true })
     document.addEventListener('visibilitychange', hidden)
     return () => {
       window.removeEventListener('pointerup', ended, true)
       window.removeEventListener('pointercancel', ended, true)
       window.removeEventListener('blur', releaseAll)
+      window.removeEventListener('focusin', focus, { capture: true })
       document.removeEventListener('visibilitychange', hidden)
       releaseAll()
     }
@@ -57,7 +60,7 @@ function TouchKey({ code, label, className, children }: { readonly code: string;
   return <Button type="button" variant="outline" aria-label={label} className={cn('touch-none bg-(--mutiny-panel)/90 p-0 text-xs', className)}
     onContextMenu={(e) => e.preventDefault()}
     onPointerDown={(e) => {
-      if (e.button > 0) return
+      if (e.button > 0 || isTyping(document.activeElement)) return
       e.preventDefault()
       if (held.current.has(e.pointerId)) return
       const first = held.current.size === 0

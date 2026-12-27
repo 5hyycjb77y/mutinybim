@@ -33,6 +33,30 @@ export function walkKeySource(event: KeyboardEvent): string {
     ? `touch:${event.walkPointerId}:${event.code}` : event.code;
 }
 
+/** A control stays held until the last keyboard or touch source releases it. */
+export class WalkKeyHolds<Key extends string = string> {
+  private readonly sources = new Map<Key, Set<string>>();
+
+  get size(): number { return this.sources.size; }
+  has(key: Key): boolean { return this.sources.has(key); }
+
+  press(key: Key, source: string): void {
+    const held = this.sources.get(key);
+    if (held) held.add(source);
+    else this.sources.set(key, new Set([source]));
+  }
+
+  release(key: Key, source: string): void {
+    const held = this.sources.get(key);
+    if (held?.delete(source) && held.size === 0) this.sources.delete(key);
+  }
+
+  clear(key?: Key): void {
+    if (key === undefined) this.sources.clear();
+    else this.sources.delete(key);
+  }
+}
+
 /** The key that starts a walk: the one that then walks forward, so holding it walks at once. */
 export const WALK_START_CODE = primary.forward;
 

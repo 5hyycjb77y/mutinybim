@@ -1,6 +1,7 @@
 /** @mutinybim-bare-kernel Controller input, without a model. */
 import * as THREE from "three";
 import { DEFAULT_WALKER_BODY } from "@permitzip/bim-kernel";
+import { walkTouchEvent } from "../src/walk-keys";
 import { GameWalkController } from "../src/game-walk";
 
 const JUMP = 0;
@@ -421,6 +422,18 @@ describe("overlapping Walk controls", () => {
     expect(walk.steering().throttle).toBe(1);
     (first === "key" ? releaseTouch : releaseKey)();
     expect(walk.steering().throttle).toBe(0);
+  });
+
+  it.each(["key", "touch"])("keeps braking when the %s lets go first", (first) => {
+    walk.ride(0);
+    key("keydown", "Space");
+    window.dispatchEvent(walkTouchEvent("keydown", "Space", 8));
+    const releaseKey = () => key("keyup", "Space");
+    const releaseTouch = () => window.dispatchEvent(walkTouchEvent("keyup", "Space", 8));
+    (first === "key" ? releaseKey : releaseTouch)();
+    expect(walk.steering().brake).toBe(true);
+    (first === "key" ? releaseTouch : releaseKey)();
+    expect(walk.steering().brake).toBe(false);
   });
 
   it.each(["ShiftLeft", "ShiftRight"])("still sprints with %s held", (keep) => {
