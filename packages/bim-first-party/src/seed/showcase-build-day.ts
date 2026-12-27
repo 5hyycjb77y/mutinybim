@@ -5,7 +5,7 @@ import {
 import {
   AVATAR_PART_TYPE_ID, hollowMetalCutList, HOLLOW_METAL_DEFAULT, hollowMetalApartType, hollowMetalDetail, hollowMetalOpeningType, hollowMetalPieceTypes, type HollowMetalDetail,
 } from "@permitzip/bim-pack-architecture";
-import { CRANE_FRAME } from "./showcase-crawler-crane";
+import { CRANE_FRAME, CRANE_SHEET_NUMBER } from "./showcase-crawler-crane";
 import { CRANE_BOOM, craneRadiusMm, craneTipMm, crawlerCrane } from "./showcase-crawler-crane-part";
 import { diggerType } from "./showcase-digger";
 import { DOOR_HOLE, DOOR_MM } from "./showcase-door-hardware-parts";
@@ -302,7 +302,7 @@ export function showcaseBuildDaySheet(): readonly Command[] {
     { type: "create_group", groupId: BUILD_DAY_HOLES_GROUP, name: "G-462 Holes in the walls", description: "Cut the walls for two doors. Leave it hidden: the walls stay cut.", defaultVisibility: "hide" },
     { type: "create_element", elementId: ground, levelId: "L1", kind: "slab", placement: { kind: "area", outline: [at(0, 0), at(GROUND.x, 0), at(GROUND.x, GROUND.y), at(0, GROUND.y)] }, size: { thicknessMm: 200 } },
 
-    // The steel is on the crane's own sheet, G-461: the same types, placed again. The near beam is on the hook.
+    // The steel is on the crane's own sheet: the same types, placed again. The near beam is on the hook.
     ...[spot(WEST, NEAR), spot(EAST, NEAR), spot(EAST, FAR), spot(WEST, FAR)].map((to, i) => put(`column-${i + 1}`, "showcase-crane-column-type", to, `COLUMN-${i + 1}`)),
     put("beam-1", "showcase-crane-beam-type", spot((WEST + EAST) / 2, FAR), "BEAM-1", { offsetMm: CRANE_FRAME.seatMm }),
     ...[EAST, WEST].map((x, i) => put(`beam-${i + 2}`, "showcase-crane-tie-type", spot(x, (NEAR + FAR) / 2), `BEAM-${i + 2}`, { rotationDeg: 90, offsetMm: CRANE_FRAME.seatMm })),
@@ -378,7 +378,7 @@ export function showcaseBuildDaySheet(): readonly Command[] {
         { runs: [{ text: "PLAY IT. ", bold: true }, { text: "Open the 3D view Build day and you are walking in it. Each crew takes up to eight people. Come late and you are on the smallest crew: Sit out, then pick another. Finish all four jobs and the shop door unlocks. The first one in starts the last 20 seconds. The forklifts are there to drive and score nothing." }] },
         { runs: [{ text: "CHANGE IT. ", bold: true }, { text: `Run the change-the-wall script example. It makes the shop's walls 190 mm in place of ${wall.thicknessMm}, works the ${DOOR.mark} frame again, and draws the three dimensions above again. The flat pieces in the yard and the cut list use the same frame, so they change too. Nothing follows a wall by itself: one run does it, and Undo puts it back.` }] },
         { runs: [{ text: "WHAT IS REAL. ", bold: true }, { text: `The game reads the crane's and the digger's own controls. The ${DOOR.mark} frame at the bench is the frame in the wall, drawn apart. The flat pieces don't bend: the bent ones are a second copy. A game never edits the model. The colors on the digger's arm are worked from its pins and its weight, for a made-up machine, and are not a rating.` }] },
-        { runs: [{ text: "WHAT ISN'T. ", bold: true }, { text: "Nothing here is designed: no loads on the steel and no code check. The shop has no roof. Both machines are parked, so they don't roll here. Drive them on G-453 and G-461. Sizes are made up or typical, no maker's. Check the frame with a shop." }] },
+        { runs: [{ text: "WHAT ISN'T. ", bold: true }, { text: `Nothing here is designed: no loads on the steel and no code check. The shop has no roof. Both machines are parked, so they don't roll here. Drive them on G-453 and ${CRANE_SHEET_NUMBER}. Sizes are made up or typical, no maker's. Check the frame with a shop.` }] },
       ],
     },
   ];

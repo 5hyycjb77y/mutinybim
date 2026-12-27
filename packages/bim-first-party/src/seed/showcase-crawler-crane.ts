@@ -3,7 +3,7 @@ import { partDefinition, type Command, type PartTypeDefinition } from "@permitzi
 import { crawlerCrane } from "./showcase-crawler-crane-part";
 
 /** Its number in the lists of sheets. */
-export const CRANE_SHEET_NUMBER = "G-461";
+export const CRANE_SHEET_NUMBER = "G-464";
 const sheetId = "sheet-crawler-crane";
 const planId = "view-crawler-crane-plan";
 const yardId = "view-crawler-crane-walk";
