@@ -1869,6 +1869,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall symbol", "hidden receptacle", "overhead mask", "paper symbol", "wall-mounted symbol", "wall annotation", "missing outlet", "duct masking", "annotation visibility", "wall symbol under run"],
   },
   {
+    name: "layer-thickness-check",
+    title: "Check wall, roof and slab layers against their thickness",
+    builds: "Saves a 118 mm partition build-up and gives it to walls 118, 128 and 150 mm thick. The check flags only the 150 mm wall, because 128 mm is exactly at the 10 mm tolerance.",
+    topics: ["architecture.layer_thickness", "material layers", "layer thickness check", "wall thickness mismatch", "slab layers", "roof layers", "layers do not add up", "layer set", "layer sum", "assembly thickness", "build-up", "checks.clashes", "building.layers"],
+  },
+  {
     name: "wall-rating-metadata",
     title: "Check wall fire rating metadata",
     fixture: "showcase",
