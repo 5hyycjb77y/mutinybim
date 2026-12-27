@@ -256,7 +256,7 @@ it("rolls back the type save when a script catches a refused closer cleanup", as
   expect(typesOf(caught.model)).toEqual(typesOf(model));
 });
 
-it.each(["door hand", "bend lines", "G-458"])("finds the hollow metal example for %s", (query) => {
+it.each(["door hand", "bend lines", "G-460"])("finds the hollow metal example for %s", (query) => {
   expect(searchReference(query, 5).map((hit) => hit.name)).toContain("hollow-metal-opening");
 });
 

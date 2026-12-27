@@ -1,5 +1,5 @@
 /** @jest-environment node */
-// Showcase sheet G-458: one hollow metal opening, from its inputs to a shop drawing. Each number here is worked by hand from the sizes.
+// Showcase sheet G-460: one hollow metal opening, from its inputs to a shop drawing. Each number here is worked by hand from the sizes.
 import { MeshCache } from "@permitzip/bim-geometry";
 import {
   buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, dimensionLabels, elementsOfKind, executeCommand, partBodyMeshes, partSymbolLines, sceneToSvg, setPartMeshProvider, sheetProof, unitSystemOf, withUpgradePolicy,
@@ -20,7 +20,7 @@ function built(opening?: HollowMetalOpening): ModelState {
     const result = executeCommand(model, commandSchema.parse(command));
     if (!result.ok) throw new Error(`${command.type}: ${result.error.message}`);
     return { ...result.model, revision: (model.revision + 1) as Revision };
-  }, { modelId: "g458", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }));
+  }, { modelId: "g460", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }));
 }
 /** Half the elevation's width: its x runs from there to the left of the door's middle. */
 const HALF = 600;
