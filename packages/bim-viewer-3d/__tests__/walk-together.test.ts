@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { GameWalkController } from "../src/game-walk";
 import { PersonFigure } from "../src/walk-person";
+import { Wardrobe } from "../src/walk-avatars";
 import { WalkTogether } from "../src/walk-together";
 import { HAND_ZONES, handShape, type HandZone } from "../src/walk-hand-shape";
 import { WalkHands } from "../src/walk-hands";
@@ -31,7 +32,7 @@ it("tracks motion behind the camera without drawing, then draws entry and clears
   const camera = new THREE.PerspectiveCamera();
   const controller = new GameWalkController();
   const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn());
-  const move = (z: number, now: number) => {
+  const move = (z: number, now: number, reflected = false) => {
     share.receive("a", { id: "a", name: "Avery", pose: { x: 0, y: 0, z, yaw: 0, pitch: 0, eyeHeight: 1.65 } }, now);
     return share.step(controller, camera, .1, now);
   };
@@ -51,11 +52,43 @@ it("tracks motion behind the camera without drawing, then draws entry and clears
   share.dispose();
 });
 
+it("keeps a full model meeting live without waking the view for foot shadows behind it", () => {
+  const camera = new THREE.PerspectiveCamera();
+  const controller = new GameWalkController();
+  const wardrobe = new Wardrobe({
+    definition: () => null, types: () => [], meshes: () => [], skins: () => [], material: () => new THREE.MeshStandardMaterial(),
+  });
+  const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn(), undefined, undefined, wardrobe);
+  const crowd = (now: number) => {
+    for (let i = 0; i < 7; i++) {
+      const id = String(i);
+      share.receive(id, { id, name: id, pose: { x: i - 3, y: 0, z: 8 + now / 1000, yaw: 0, pitch: 0, eyeHeight: 1.65 } }, now);
+    }
+    return share.step(controller, camera, .1, now);
+  };
+  expect(crowd(0)).toBe(true);
+  expect(wardrobe.shadows.group.children).toHaveLength(1);
+  for (let i = 1; i <= 60; i++) expect(crowd(i * 100)).toBe(false);
+  expect(share.people()).toHaveLength(7);
+  expect(share.poseOf("2")?.z).toBe(14);
+  camera.rotation.y = Math.PI;
+  expect(crowd(6100)).toBe(true);
+  expect(crowd(6200)).toBe(true);
+  camera.rotation.y = 0;
+  expect(crowd(6300)).toBe(true); // erase the last visible poses
+  expect(crowd(6400)).toBe(false);
+  expect(share.step(controller, camera, .1, 6500, true)).toBe(true); // reflected in the model
+  share.receive("0", null);
+  expect(share.step(controller, camera, .1, 6600)).toBe(true);
+  share.dispose();
+  wardrobe.shadows.dispose();
+});
+
 it("keeps drawing a moving peer behind the camera while their sun shadow can reach the view", () => {
   const camera = new THREE.PerspectiveCamera();
   const controller = new GameWalkController();
   const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn());
-  const move = (z: number, now: number) => {
+  const move = (z: number, now: number, reflected = false) => {
     share.receive("a", { id: "a", name: "Avery", pose: { x: 0, y: 0, z, yaw: 0, pitch: 0, eyeHeight: 1.65 } }, now);
     return share.step(controller, camera, .1, now);
   };
@@ -336,7 +369,7 @@ it("poses people only once at the drawn rear lens, publishing from the eyes", ()
   const pose = { x: 0, y: 0, z: 4.5, yaw: 0, pitch: 0, eyeHeight: 1.65 };
   share.receive("peer", { id: "a", name: "Avery", pose }, 0);
   const step = jest.spyOn(PersonFigure.prototype, "step");
-  share.step(controller, eyes, .1, 0, true);
+  share.step(controller, eyes, .1, 0, "defer");
   expect(step).not.toHaveBeenCalled();
   expect(send).toHaveBeenCalledWith(controller.pose());
   share.frame(rear);
@@ -346,7 +379,7 @@ it("poses people only once at the drawn rear lens, publishing from the eyes", ()
   share.frame(rear);
   expect(step).toHaveBeenCalledTimes(1);
   // Now looking from the eyes, the peer is behind the lens and isn't posed.
-  share.step(controller, eyes, .1, 100, true);
+  share.step(controller, eyes, .1, 100, "defer");
   share.frame(eyes);
   expect(step).toHaveBeenCalledTimes(1);
   share.dispose();
@@ -359,15 +392,18 @@ it("requests redraw for moving peers only in the drawn lens when framing is defe
   rear.position.set(0, 1.65, 8);
   const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn());
   const controller = new GameWalkController();
-  const move = (z: number, now: number) => {
+  const move = (z: number, now: number, reflected = false) => {
     share.receive("a", { id: "a", name: "Avery", pose: { x: 0, y: 0, z, yaw: 0, pitch: 0, eyeHeight: 1.65 } }, now);
-    share.step(controller, eyes, .1, now, true);
-    return share.frame(rear);
+    share.step(controller, eyes, .1, now, "defer");
+    return share.frame(rear, reflected);
   };
   move(3, 0);
   expect(move(4, 100)).toBe(true); // Behind the eyes, in front of the rear lens.
   expect(share.frame(rear)).toBe(false); // Already drawn.
   expect(move(15, 200)).toBe(true); // Clear the frame they leave.
   expect(move(16, 300)).toBe(false);
+  expect(move(17, 400, true)).toBe(true); // Visible to a reflection or second eye.
+  expect(move(18, 500)).toBe(true); // Clear the secondary view once.
+  expect(move(19, 600)).toBe(false);
   share.dispose();
 });
