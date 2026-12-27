@@ -221,6 +221,7 @@ import { showcaseWinterSheet, showcaseWinterViews } from "./showcase-winter-site
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
 import { showcaseSkinsSheet, withSkinFiles } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
+import { showcaseDoorHardwareSheet } from "./showcase-door-hardware";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
 import { showcaseServiceSheet } from "./showcase-service";
@@ -8863,6 +8864,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDiggerSheet());
   // G-454: a hangar door, a counterweight bridge, a gantry crane and a jib crane to walk up to and work.
   m = runCmds(m, showcaseBigMoversSheet());
+  // G-455: a door whose mortise lock, bolt and closer work, and its lock four times size with the works in view.
+  m = runCmds(m, showcaseDoorHardwareSheet());
   // G-456: crates to lift with a forklift, and a gate it passes empty and not with the long one on.
   m = runCmds(m, showcaseCarrySheet());
   // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.

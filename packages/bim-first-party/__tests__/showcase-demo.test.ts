@@ -1426,6 +1426,7 @@ describe("createShowcaseDemoModel", () => {
       "G-452",
       "G-453",
       "G-454",
+      "G-455",
       "G-456",
       "G-457",
       "G-458",
@@ -1801,6 +1802,10 @@ describe("createShowcaseDemoModel", () => {
         expect(labels).toContain("Fog: see 9 m");
         // W only moves the camera. The flashlight needs the first-person Walk control.
         expect(labels).toContain("choose Walk");
+      } else if (sh.number === "G-455") {
+        // The door and its lock, with what each lever does worked from the part's own formulas. showcase-door-hardware.test.ts checks how it moves.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["DOOR-1", "LOCK-1", "Stays shut", "Opens, 90°", "Surface closer"]) expect(svg).toContain(mark);
       } else if (sh.number === "G-451") {
         // Three bays, each drawn before its move and where it stops. bim-script's showcase-moves test checks the distances.
         const svg = sceneToSvg(scene);
