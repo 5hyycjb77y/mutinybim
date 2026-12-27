@@ -76,6 +76,7 @@ import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
 import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
 import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
+import { PONDING_GROUP, showcasePonding } from "./showcase-ponding";
 import { showcaseSweptSolids } from "./showcase-swept-solids";
 import { showcaseSweptTerrain } from "./showcase-swept-terrain";
 import { showcaseSiteSummary, SITE_SUMMARY_PARCEL } from "./showcase-site-summary";
@@ -6697,10 +6698,10 @@ function buildShowcase(modelId: string): ModelState {
         },
       },
     },
-    { type: "create_view", viewId: "view-sched-civil-structures", name: "Storm Structure Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_STRUCTURE_SCHEDULE } },
+    { type: "create_view", viewId: "view-sched-civil-structures", name: "Storm Structure Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: { ...STORM_STRUCTURE_SCHEDULE, filters: [...STORM_STRUCTURE_SCHEDULE.filters, { path: "group_id", op: "not_in", value: [PONDING_GROUP] }] } } },
     { type: "create_view", viewId: "view-sched-civil-pipes", name: "Storm Pipe Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_PIPE_SCHEDULE } },
     { type: "create_view", viewId: "view-sched-civil-catchments", name: "Storm Catchment Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_CATCHMENT_SCHEDULE } },
-    { type: "create_view", viewId: "view-sched-civil-surfaces", name: "Grading Surface Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: GRADING_SURFACE_SCHEDULE } },
+    { type: "create_view", viewId: "view-sched-civil-surfaces", name: "Grading Surface Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: { ...GRADING_SURFACE_SCHEDULE, filters: [...GRADING_SURFACE_SCHEDULE.filters, { path: "group_id", op: "not_in", value: [PONDING_GROUP] }] } } },
     // Keep this long storm size tag clear of the finished-grade contour in both unit systems.
     {
       type: "add_drawing_item",
@@ -9107,6 +9108,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseRooftopFootprint());
   m = runCmds(m, showcaseRooftopFootprintSheet());
   m = runCmds(m, showcaseSweptTerrain());
+  m = runCmds(m, showcasePonding());
   m = runCmds(m, showcaseSweptSolids());
   // M-214: roof exhaust fans curb-mounted over shaft openings in their host cap slabs; a host with an opening is not a host that is gone.
   m = runCmds(m, showcaseFanOverShaft());
