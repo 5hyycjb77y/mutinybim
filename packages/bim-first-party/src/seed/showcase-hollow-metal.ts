@@ -7,19 +7,19 @@ import {
 import { showcaseTable } from "./showcase-table";
 
 /**
- * G-458: one hollow metal opening from one set of inputs. The door in its wall, the same frame taken apart, its steel
+ * G-460: one hollow metal opening from one set of inputs. The door in its wall, the same frame taken apart, its steel
  * laid flat, and the drawings a shop would work from. Every dimension and table row is worked from the detail.
  */
 
-const sheetId = "sheet-g458-hollow-metal";
+const sheetId = "sheet-g460-hollow-metal";
 const VIEW = {
-  elevation: "view-g458-elevation", jamb: "view-g458-jamb", head: "view-g458-head", plan: "view-g458-plan",
-  hinge: "view-g458-hinge", walk: "view-g458-walk", flat: "view-g458-flat", cut: "view-g458-cut-list",
+  elevation: "view-g460-elevation", jamb: "view-g460-jamb", head: "view-g460-head", plan: "view-g460-plan",
+  hinge: "view-g460-hinge", walk: "view-g460-walk", flat: "view-g460-flat", cut: "view-g460-cut-list",
 } as const;
 /** Samples, so the building's own schedules leave them out. */
-export const HOLLOW_METAL_GROUP = "group-g458-hollow-metal";
+export const HOLLOW_METAL_GROUP = "group-g460-hollow-metal";
 /** The hole in the wall, never shown: the wall stays cut, and the hole's own lines stay off the jamb detail. */
-export const HOLLOW_METAL_HOLE_GROUP = "group-g458-hole";
+export const HOLLOW_METAL_HOLE_GROUP = "group-g460-hole";
 const origin = { x: 60_000, y: 980_000 };
 type XY = { readonly x: number; readonly y: number };
 const at = (x: number, y: number): XY => ({ x: origin.x + x, y: origin.y + y });
@@ -70,7 +70,7 @@ const viewText = (viewId: string, key: string, point: XY, text: string): Command
 
 /** The detail of an opening the seed knows is sound. */
 function sound(result: HollowMetalResult): HollowMetalDetail {
-  if (!result.ok) throw new Error(`The hollow metal opening on G-458: ${result.problems.join(" ")}`);
+  if (!result.ok) throw new Error(`The hollow metal opening on G-460: ${result.problems.join(" ")}`);
   return result.detail;
 }
 
@@ -193,7 +193,7 @@ function hingeNames({ size: { halfRabbet: J }, fittings, opening: { steel, hinge
     [`SEAT ${words(seat)} DEEP`, seat / 2, -2], [`HINGE ${words(hinges.leafMm)}`, hinges.leafMm / 2, -11],
   ] as const).flatMap(([text, q, z], i): Command[] => [
     viewText(VIEW.hinge, `layer-${i + 1}`, p(h === 1 ? HINGE_CUT.behind - 1 : clear + 1, z - 1), text),
-    { type: "add_drawing_item", itemId: `line-g458-hinge-${i + 1}`, ownerId: VIEW.hinge, shape: "line", points: [p(clear, z), p(q, z)] },
+    { type: "add_drawing_item", itemId: `line-g460-hinge-${i + 1}`, ownerId: VIEW.hinge, shape: "line", points: [p(clear, z), p(q, z)] },
   ]);
 }
 
@@ -333,7 +333,7 @@ const bendLines = ({ profile: { bends } }: HollowMetalDetail) => [
 
 // ── The sheet ────────────────────────────────────────────────────────────────
 
-/** G-458: the opening, the frame taken apart, its steel laid flat, and the drawings and lists worked from one set of inputs. */
+/** G-460: the opening, the frame taken apart, its steel laid flat, and the drawings and lists worked from one set of inputs. */
 export function showcaseHollowMetalSheet(opening: HollowMetalOpening = HOLLOW_METAL_DEFAULT): readonly Command[] {
   const detail = sound(hollowMetalDetail(opening)), { size, profile, h } = detail;
   const J = size.halfRabbet, { opening: door, apart, piece } = SHOWCASE_HOLLOW_METAL;
@@ -376,8 +376,8 @@ export function showcaseHollowMetalSheet(opening: HollowMetalOpening = HOLLOW_ME
   const middle = at((FLOOR.x0 + FLOOR.x1) / 2, (FLOOR.y0 + FLOOR.y1) / 2);
 
   return [
-    { type: "create_group", groupId: HOLLOW_METAL_GROUP, name: "G-458 Hollow metal", description: "Synthetic opening; show on its own views only.", defaultVisibility: "hide" },
-    { type: "create_group", groupId: HOLLOW_METAL_HOLE_GROUP, name: "G-458 Hole in the wall", description: "Cuts the wall for HM-1. Leave it hidden: the wall stays cut.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: HOLLOW_METAL_GROUP, name: "G-460 Hollow metal", description: "Synthetic opening; show on its own views only.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: HOLLOW_METAL_HOLE_GROUP, name: "G-460 Hole in the wall", description: "Cuts the wall for HM-1. Leave it hidden: the wall stays cut.", defaultVisibility: "hide" },
     { type: "create_element", elementId: floorId, levelId: "L1", kind: "slab", placement: { kind: "area", outline: [at(FLOOR.x0, FLOOR.y0), at(FLOOR.x1, FLOOR.y0), at(FLOOR.x1, FLOOR.y1), at(FLOOR.x0, FLOOR.y1)] }, size: { thicknessMm: 150 } },
     { type: "create_element", elementId: wallId, levelId: "L1", kind: "wall", placement: { kind: "line", start: at(WALL.from, size.wallY), end: at(WALL.to, size.wallY) }, size: { heightMm: WALL.height, thicknessMm: opening.wall.thicknessMm } },
     { type: "create_hosted", elementId: holeId, kind: "opening", openingType: "opening", hostId: wallId, s: -WALL.from, side: 1, size: { widthMm: size.holeWidth, heightMm: size.holeHeight }, values: { [OPENING_SILL_KEY]: 0 } },
@@ -434,31 +434,31 @@ export function showcaseHollowMetalSheet(opening: HollowMetalOpening = HOLLOW_ME
     { type: "set_view_properties", viewId: VIEW.walk, props: { ...show, visualStyle: "shaded_edges" } },
     { type: "create_view", viewId: VIEW.cut, name: "Cut list", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...HOLLOW_METAL_CUT_LIST, name: `CUT LIST, ONE ${opening.mark} FRAME`, filters: [...HOLLOW_METAL_CUT_LIST.filters, { path: "type_mark", op: "in", value: types.map(({ mark }) => mark) }] } } },
 
-    { type: "create_sheet", sheetId, number: "G-458", name: "HOLLOW METAL FRAME, SHOP DRAWING", discipline: "general", group: "Coordination", sortOrder: 8458 },
-    { type: "place_viewport", viewportId: "vp-g458-elevation", sheetId, viewId: VIEW.elevation, center: { x: h === 1 ? 114 : 131, y: 158 }, scale: 10 },
-    { type: "place_viewport", viewportId: "vp-g458-jamb", sheetId, viewId: VIEW.jamb, center: { x: h === 1 ? 330 : 295, y: under(48, jambCrop, jambScale) }, scale: jambScale },
-    { type: "place_viewport", viewportId: "vp-g458-head", sheetId, viewId: VIEW.head, center: { x: 480, y: 70 }, scale: HEAD_SCALE },
-    { type: "place_viewport", viewportId: "vp-g458-hinge", sheetId, viewId: VIEW.hinge, center: { x: 569, y: 212 }, scale: 1 },
-    { type: "place_viewport", viewportId: "vp-g458-plan", sheetId, viewId: VIEW.plan, center: { x: 474, y: 203 }, scale: 10 },
-    { type: "place_viewport", viewportId: "vp-g458-walk", sheetId, viewId: VIEW.walk, center: { x: 672, y: 88 }, scale: 38 },
-    { type: "place_viewport", viewportId: "vp-g458-flat", sheetId, viewId: VIEW.flat, center: { x: 258, y: under(313 + FLAT.row * Math.max(0, flatRows(detail, "HJ").over - 1), flatCrop, scale) }, scale },
-    { type: "place_viewport", viewportId: "vp-g458-cut-list", sheetId, viewId: VIEW.cut, center: { x: 700, y: 216 } },
-    ...(["jamb", "plan", "flat"] as const).map((key): Command => ({ type: "set_viewport_north_arrow", viewportId: `vp-g458-${key}`, show: false })),
+    { type: "create_sheet", sheetId, number: "G-460", name: "HOLLOW METAL FRAME, SHOP DRAWING", discipline: "general", group: "Coordination", sortOrder: 8460 },
+    { type: "place_viewport", viewportId: "vp-g460-elevation", sheetId, viewId: VIEW.elevation, center: { x: h === 1 ? 114 : 131, y: 158 }, scale: 10 },
+    { type: "place_viewport", viewportId: "vp-g460-jamb", sheetId, viewId: VIEW.jamb, center: { x: h === 1 ? 330 : 295, y: under(48, jambCrop, jambScale) }, scale: jambScale },
+    { type: "place_viewport", viewportId: "vp-g460-head", sheetId, viewId: VIEW.head, center: { x: 480, y: 70 }, scale: HEAD_SCALE },
+    { type: "place_viewport", viewportId: "vp-g460-hinge", sheetId, viewId: VIEW.hinge, center: { x: 569, y: 212 }, scale: 1 },
+    { type: "place_viewport", viewportId: "vp-g460-plan", sheetId, viewId: VIEW.plan, center: { x: 474, y: 203 }, scale: 10 },
+    { type: "place_viewport", viewportId: "vp-g460-walk", sheetId, viewId: VIEW.walk, center: { x: 672, y: 88 }, scale: 38 },
+    { type: "place_viewport", viewportId: "vp-g460-flat", sheetId, viewId: VIEW.flat, center: { x: 258, y: under(313 + FLAT.row * Math.max(0, flatRows(detail, "HJ").over - 1), flatCrop, scale) }, scale },
+    { type: "place_viewport", viewportId: "vp-g460-cut-list", sheetId, viewId: VIEW.cut, center: { x: 700, y: 216 } },
+    ...(["jamb", "plan", "flat"] as const).map((key): Command => ({ type: "set_viewport_north_arrow", viewportId: `vp-g460-${key}`, show: false })),
 
-    showcaseTable(sheetId, "note-g458-leaf", 2.5, 220, 240, 88, "THE LEAF (MILLIMETERS)", ["Size | As drawn", ...leafRows(opening)]),
-    showcaseTable(sheetId, "note-g458-swing", 2.5, 318, 240, 84, "HOW IT SWINGS (MILLIMETERS)", ["Check | Size", ...swingRows(opening, detail)]),
-    showcaseTable(sheetId, "note-g458-preps", 2.5, 486, 280, 298, "PREPS IN MILLIMETERS, FRAME AND LEAF TOGETHER. SEATS ARE NET", [
+    showcaseTable(sheetId, "note-g460-leaf", 2.5, 220, 240, 88, "THE LEAF (MILLIMETERS)", ["Size | As drawn", ...leafRows(opening)]),
+    showcaseTable(sheetId, "note-g460-swing", 2.5, 318, 240, 84, "HOW IT SWINGS (MILLIMETERS)", ["Check | Size", ...swingRows(opening, detail)]),
+    showcaseTable(sheetId, "note-g460-preps", 2.5, 486, 280, 298, "PREPS IN MILLIMETERS, FRAME AND LEAF TOGETHER. SEATS ARE NET", [
       "Prep | On | Center, from floor | From rabbet or leaf top | From pull face | On the flat, from edge | Height",
       ...prepRows(detail),
     ]),
-    showcaseTable(sheetId, "note-g458-welded", 2.5, 486, 374, 298, "WELDED IN, AND WHERE (MILLIMETERS)", ["Mark | Piece | On | Centers, from floor | From pull face", ...weldedRows(detail)]),
-    showcaseTable(sheetId, "note-g458-change", 2.5, 486, 442, 298, "CHANGE ONE INPUT, AND THE REST FOLLOWS (MILLIMETERS)", [
+    showcaseTable(sheetId, "note-g460-welded", 2.5, 486, 374, 298, "WELDED IN, AND WHERE (MILLIMETERS)", ["Mark | Piece | On | Centers, from floor | From pull face", ...weldedRows(detail)]),
+    showcaseTable(sheetId, "note-g460-change", 2.5, 486, 442, 298, "CHANGE ONE INPUT, AND THE REST FOLLOWS (MILLIMETERS)", [
       "Input | Depth | Throat | Blank | What moved",
       ...changeRows(opening, detail),
     ]),
-    showcaseTable(sheetId, "note-g458-bends", 2.5, 486, 492, 298, `BENDS, 90° EACH: INSIDE RADIUS ${words(opening.steel.insideRadiusMm)}, K ${words(opening.steel.kFactor)}, ALLOW ${words(profile.bendAllowance)} A BEND`, bendLines(detail)),
+    showcaseTable(sheetId, "note-g460-bends", 2.5, 486, 492, 298, `BENDS, 90° EACH: INSIDE RADIUS ${words(opening.steel.insideRadiusMm)}, K ${words(opening.steel.kFactor)}, ALLOW ${words(profile.bendAllowance)} A BEND`, bendLines(detail)),
     {
-      type: "create_text_note", itemId: "note-g458-hollow-metal", ownerId: sheetId, at: { x: 486, y: 518 }, width: 298, textSize: 2.5,
+      type: "create_text_note", itemId: "note-g460-hollow-metal", ownerId: sheetId, at: { x: 486, y: 518 }, width: 298, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "TRY IT", bold: true }] },
         { runs: [{ text: `Open the 3D view Take the frame apart and you are walking in it. Face the door and press E: it swings on its hinges. Face ${apart.mark} and press E: the jambs, head, plates and clips come together. The post with the button isn't part of the frame. Its steel lies flat in front.` }] },

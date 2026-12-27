@@ -214,6 +214,7 @@ import { showcasePlaceLookSheet } from "./showcase-place-look";
 import { EXCLUDE_PLAYABLE_PARTS, showcasePlayablePartsSheet } from "./showcase-playable-parts";
 import { showcaseAvatarsSheet } from "./showcase-avatars";
 import { showcaseChaseGameSheet } from "./showcase-chase-game";
+import { showcaseFindingGameSheet } from "./showcase-finding-game";
 import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
 import { showcasePlugCheckParts, showcasePlugCheckSheet } from "./showcase-plug-check";
 import { showcaseWinterSheet, showcaseWinterViews } from "./showcase-winter-site";
@@ -4073,6 +4074,7 @@ function buildShowcase(modelId: string): ModelState {
         scheduleV2: {
           ...DOOR_SCHEDULE,
           name: "ROOM SCHEDULE",
+          grandTotals: true,
           source: { kind: "classes", classes: ["gen.space"], includeSubclasses: true },
           filters: [],
           columns: [
@@ -4080,7 +4082,7 @@ function buildShowcase(modelId: string): ModelState {
             { kind: "field", id: "name", heading: "ROOM NAME", path: "name" },
             { kind: "field", id: "level", heading: "LEVEL", path: "level" },
             { kind: "field", id: "space_use", heading: "USE", path: "space_use" },
-            { kind: "field", id: "area", heading: "AREA", path: "area" },
+            { kind: "field", id: "area", heading: "AREA", path: "area", total: true },
             { kind: "field", id: "occupants", heading: "OCCUPANTS", path: "occupants" },
           ],
           sort: [{ path: "number", direction: "asc" }],
@@ -8865,7 +8867,7 @@ function buildShowcase(modelId: string): ModelState {
   // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.
   m = runCmds(m, showcasePlugCheckParts());
   m = runCmds(m, showcasePlugCheckSheet());
-  // G-458: a pressed-steel door frame and its leaf from one set of inputs: the door in its wall, the frame taken apart, and the flat steel to cut.
+  // G-460: a pressed-steel door frame and its leaf from one set of inputs: the door in its wall, the frame taken apart, and the flat steel to cut.
   m = runCmds(m, showcaseHollowMetalSheet());
   // G-459: two of the same rooftop unit behind a screen, one with room to open its panels and one without.
   m = runCmds(m, showcaseServiceSheet());
@@ -9237,6 +9239,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePipeIsoSheet(m));
   m = runCmds(m, showcaseDoorClearance(m));
   m = runCmds(m, showcaseDoorClearanceSheet(m));
+  // G-458: a walk game made from what the checks find on P-109.
+  m = runCmds(m, showcaseFindingGameSheet());
   // A-1108: a wall drawn at its own thickness beside one that takes its type's; the coordination check warns on the first.
   m = runCmds(m, showcaseWallTypeThickness());
   m = runCmds(m, showcaseWallTypeThicknessSheet());
