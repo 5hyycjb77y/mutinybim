@@ -580,6 +580,8 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       ["group-s628-floor-openings", 5],
       ["group-s631-steel-framing", 4],
       ["group-s632-masonry", 6],
+      ["group-s617-foundation", 32],
+      ["group-s635-steel-decks", 12],
     ] as const) {
       // The Level 1 plan is checked against Level 1 walls: a two-story study's upper walls aren't compared with it.
       const studyWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId && levelOf(showcase.elements, el)?.id === "L1");
@@ -590,9 +592,9 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
         offCampus.push(wall.id);
       }
     }
-    // G-443's walk game and G-448's chase are each played in a shell north of the plan, and G-447's powered room and G-460's door frame stand further north.
+    // G-443's walk game and G-448's chase are each played in a shell north of the plan, and G-447's powered room and G-460’s door frame and G-461’s three walk study walls stand further north.
     // A-1260's walls read from a vector PDF stand at (-240 m, 600 m), north and west of the plan.
-    for (const [groupId, count] of [["group-g443-walk-game", 1], ["group-g447-powered-room", 4], ["group-g448-chase-game", 2], ["group-g455-door-hardware", 1], ["group-a1260-plan-read", 11], ["group-g460-hollow-metal", 1]] as const) {
+    for (const [groupId, count] of [["group-g443-walk-game", 1], ["group-g447-powered-room", 4], ["group-g448-chase-game", 2], ["group-g455-door-hardware", 1], ["group-a1260-plan-read", 11], ["group-g460-hollow-metal", 1], ["group-g461-inside", 3]] as const) {
       const northWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId);
       expect(northWalls).toHaveLength(count);
       for (const wall of northWalls) {
@@ -601,6 +603,18 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
         offCampus.push(wall.id);
       }
     }
+    // A-1120 sits west of the DWG. Only the two office partitions have a midpoint
+    // within 4 m of the Level 1 plane. The 34 ft warehouse walls are above the probe.
+    const warehouseWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === "group-a1120-starter");
+    expect(warehouseWalls).toHaveLength(12);
+    const officeIds = ["a1120-office-wall-east-1", "a1120-office-wall-south-1"];
+    for (const wall of warehouseWalls) {
+      if (wall.kind !== "wall") throw new Error("Missing A-1120 wall");
+      expect(levelOf(showcase.elements, wall)?.id).toBe("L1");
+      expect(Math.max(wall.start.x, wall.end.x) + wall.thickness / 2).toBeLessThan(extents.min.x - searchRadiusMm);
+      expect(wall.height / 2 <= 4000).toBe(officeIds.includes(wall.id));
+    }
+    offCampus.push(...officeIds);
     // G-912's imported IFC partition is west of the plan. Verify the full
     // wall clears the search area before expecting this exact ID to miss.
     const partition = showcase.elements["imp.showcase-ifc.2kEpT0dQX3x8vUa1Lr5wQe"];

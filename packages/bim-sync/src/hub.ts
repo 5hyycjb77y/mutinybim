@@ -144,6 +144,8 @@ export interface ConnectionPrincipal {
   readonly canManage?: boolean;
   /** Only a host that verified this person's account may establish private-note origin. */
   readonly verifiedNoteAccountId?: string;
+  /** Authenticated storage principal, including for an agent acting on this person's behalf. */
+  readonly fileAccountId?: string;
   /** Set by a host that withholds private record notes from this connection. */
   readonly privateNotesHidden?: true;
   /** Tell the editor its effective permissions for this copy. Defaults to on for role-aware hosts. */
@@ -428,8 +430,9 @@ export class SyncHub {
   /**
    * The owner opened a link on this model: make the building guests get.
    * Kept, and following the edits, until `closeToGuests`, which ends this with an error if it wasn't made yet.
+   * Answers the view they start in: the one asked for, or else the one the model has for them.
    */
-  openToGuests(link: GuestLink): Promise<void> {
+  openToGuests(link: GuestLink): Promise<string | null> {
     this.link = link;
     return this.guests.copies.open(link.startViewId);
   }
@@ -859,7 +862,8 @@ export class SyncHub {
         const readOnlyReason = principal.canWrite ? undefined : principal.lineage
           ? readOnlyWords(principal.lineage.rights, principal.lineage.lineageId)
           : "You can view this model but not edit it. Ask a project admin for model editing access.";
-        if (wrongActor || (readOnlyReason && !this.options.readSaveReceipt)) {
+        const refusal = wrongActor ? "You can only edit as yourself" : this.options.readSaveReceipt ? undefined : readOnlyReason;
+        if (refusal) {
           this.sendTo(conn, {
             type: "outcome",
             idempotencyKey: msg.request.idempotencyKey,
@@ -867,7 +871,7 @@ export class SyncHub {
               status: "rejected",
               error: {
                 code: "forbidden",
-                message: wrongActor ? "You can only edit as yourself" : readOnlyReason!,
+                message: refusal,
                 elementIds: [],
               },
             },
@@ -893,6 +897,7 @@ export class SyncHub {
           const discard = request.command.type === "discard_branch_changes" ? await this.discardBase(request.command.ids) : {};
           const context = {
             ...restrictions, ...discard,
+            ...(principal.fileAccountId ? { fileAccountId: principal.fileAccountId } : {}),
             ...(readOnlyReason ? { readOnlyReason } : principal.verifiedNoteAccountId ? { verifiedNoteAccountId: principal.verifiedNoteAccountId } : {}),
           };
           outcome = await this.sequencer.submit(request, Object.keys(context).length ? context : undefined);

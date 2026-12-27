@@ -1,8 +1,8 @@
-import { clipPolygon3, mix, planeCrossing, side } from "../polygon-clip3";
+import { clipPolygon3, mix, planeCrossing, segmentInterval3, side } from "../polygon-clip3";
 import type { SurfacePiece } from "../materials/surface";
 import type { RunPoint } from "../routing/types";
 import { cameraFrame, type KeepPlane, type View3dCamera } from "../view3d";
-import { centroid, hullProj, outwardNormal, pieceFaces, planeOf, signedArea, type Face, type ProjEdge, type ProjPoint, type ProjectedSolid, type Projector } from "./projection";
+import { MIN_EDGE_MM, centroid, hullProj, outwardNormal, pieceFaces, planeOf, signedArea, type Face, type ProjEdge, type ProjPoint, type ProjectedSolid, type Projector } from "./projection";
 import { evenOddStrips, meshCutLoops, meshCutSegments, triangleSurface, vertex, worldTriNormal, type WorldMesh } from "./mesh-projection";
 import { pieceEdgeStretches } from "./piece-seams";
 import type { ElementSolid } from "./solids";
@@ -16,8 +16,6 @@ import type { ElementSolid } from "./solids";
  * as for sections (`drawProjected`).
  */
 
-/** Projected edges shorter than this (model mm in the picture plane) are dropped, as in `projectSolid`. */
-const MIN_EDGE_MM = 3;
 const EPS = 1e-6;
 
 /** The 3D view's projector: parallel, from its camera, nothing kept or dropped by depth. */
@@ -30,18 +28,9 @@ export { clipPolygon3 };
 
 /** A segment clipped to the kept side of every plane; null when nothing is left. */
 export function clipSegment3(a: RunPoint, b: RunPoint, planes: readonly KeepPlane[]): [RunPoint, RunPoint] | null {
-  let t0 = 0;
-  let t1 = 1;
-  for (const pl of planes) {
-    const da = side(pl, a);
-    const db = side(pl, b);
-    if (da < -EPS && db < -EPS) return null;
-    if (da >= -EPS && db >= -EPS) continue;
-    const t = da / (da - db);
-    if (da < 0) t0 = Math.max(t0, t);
-    else t1 = Math.min(t1, t);
-    if (t1 - t0 < 1e-9) return null;
-  }
+  const span = segmentInterval3(a, b, planes, EPS);
+  if (!span || span[1] - span[0] < 1e-9) return null;
+  const [t0, t1] = span;
   return [mix(a, b, t0), mix(a, b, t1)];
 }
 
@@ -194,7 +183,7 @@ export function projectSolidInBox(solid: ElementSolid, proj: Projector, planes: 
     if (!c) return;
     const pa = proj.project(c[0]);
     const pb = proj.project(c[1]);
-    if (Math.hypot(pb.u - pa.u, pb.v - pa.v) < MIN_EDGE_MM) return;
+    if (Math.hypot(pb.u - pa.u, pb.v - pa.v) < (proj.minEdgeMm ?? MIN_EDGE_MM)) return;
     edges.push({ a: pa, b: pb, owner: solid.owner, piece, facing });
     nearest = Math.max(nearest, pa.near, pb.near);
     farthest = Math.min(farthest, pa.near, pb.near);

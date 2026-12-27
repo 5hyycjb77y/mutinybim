@@ -2,7 +2,8 @@ import { asElementId, type BimElement, type Connection, type ElementId } from ".
 import { treeNetwork } from "../tree-network";
 import type { BranchMergeIntoInput, BranchMergeIntoPlan } from "./merge-into";
 import { mergeDependencies } from "./merge-deps";
-import { landMergePart, sameMergeContent } from "./merge";
+import { sameMergeContent } from "./merge";
+import { tryLanding } from "./try-landing";
 import { mergeIncludeIdsSchema } from "./merge-types";
 
 export class MergeSelectionError extends Error {}
@@ -59,7 +60,7 @@ export function verifySelectedWrites(input: BranchMergeIntoInput, plan: BranchMe
     if (!written.has(id) && !sameMergeContent(input.source(id), input.target(id))) records.set(id, input.source(id));
   }
   for (const w of plan.writes) records.set(w.elementId, w.record);
-  const needs = mergeDependencies(records, { targetOf: input.target, connectionsOf: () => [] });
+  const needs = mergeDependencies(records, { targetOf: input.target, targetSettings: input.settings?.target, connectionsOf: () => [] });
   for (const id of written) {
     const missing = needs.get(id)?.filter(ref => !written.has(ref));
     if (missing?.length) throw new MergeSelectionError(`${id} needs changes to ${missing.slice(0, 5).join(", ")}. Include the required records and preview again.`);
@@ -68,7 +69,7 @@ export function verifySelectedWrites(input: BranchMergeIntoInput, plan: BranchMe
   // derivation. Check only records the kernel reports changing on the target.
   const target = input.targetModel;
   if (!target || (!written.size && !plan.addConnections.length && !plan.removeConnections.length)) return;
-  const landed = landMergePart(target, plan.writes, { add: plan.addConnections, remove: plan.removeConnections });
+  const landed = tryLanding(target, plan.writes, { add: plan.addConnections, remove: plan.removeConnections });
   if (!landed.ok) throw new MergeSelectionError(`The selected changes cannot land together. ${landed.error.message}`);
   for (const id of [...landed.changedIds, ...landed.removedIds]) {
     if (written.has(id) || sameExceptTotals(target.elements[id] ?? null, landed.model.elements[id] ?? null)) continue;

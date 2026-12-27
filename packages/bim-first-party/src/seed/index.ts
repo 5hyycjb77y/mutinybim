@@ -8,6 +8,7 @@ export { adoptShowcaseTemplate, buildShowcaseTemplate, copyOfShowcase, prepareSh
 export { SHOWCASE_MOVES, SHOWCASE_MOVES_DRIVE } from "./showcase-moves";
 export { SHOWCASE_YARD } from "./showcase-yard";
 export { SHOWCASE_CARRY } from "./showcase-carry";
+export { SHOWCASE_INSIDE } from "./showcase-see-inside";
 export { SHOWCASE_DIGGER } from "./showcase-digger";
 export { SHOWCASE_SERVICE } from "./showcase-service";
 export { RED_OXIDE_STEEL, WINTER_LIGHT, winterBlocks, winterPines, winterSite, winterSiteOffice, type WinterSiteBounds, type WinterSiteOptions } from "./winter-site";
@@ -20,6 +21,7 @@ export { RECORDED_HIDDEN_SERVICES, RECORDED_HIDDEN_SERVICES_NOT_CHECKED } from "
 export { starterOutlineOf, type StarterOutline } from "./starter-outline";
 export { RISER_TAKEOFF_SYSTEM } from "./showcase-duct-riser-takeoffs";
 export { RISK_REPORT_LEVEL, RISK_REPORT_MODEL_PLAN, RISK_REPORT_PLAN, RISK_REPORT_PLANT_DUCT, RISK_REPORT_QUESTIONS, RISK_REPORT_ROOMS, RISK_REPORT_SHADING, RISK_REPORT_SHEET } from "./showcase-risk-report";
+export { BUILDING_STARTER_BAYS, BUILDING_STARTER_CLEAR_HEIGHT_FT, BUILDING_STARTER_ORIGIN_FT, BUILDING_STARTER_PLAN, BUILDING_STARTER_PREFIX, BUILDING_STARTER_SCHEDULE, BUILDING_STARTER_SHEET, showcaseBuildingStarter } from "./showcase-building-starter";
 export { SHOWCASE_CLOSABLE_BRANCH } from "./branch-close-showcase";
 export { SHOWCASE_CANOPY_WALL, SHOWCASE_CEILING_LEVEL, SHOWCASE_FACADE_BRANCH, SHOWCASE_MERGED_CHILD_BRANCH, SHOWCASE_MERGED_PARENT_BRANCH, SHOWCASE_LEVELS_BRANCH, SHOWCASE_MEZZANINE_LEVEL, SHOWCASE_MEZZANINE_WALL, SHOWCASE_STOREFRONT_WALL, SHOWCASE_TRADE_BRANCH, SHOWCASE_UNIFIED_BRANCH } from "./branch-merge-into-showcase";
 export { SHOWCASE_CHECKS_BRANCH, SHOWCASE_CHECKS_PART, SHOWCASE_CHECKS_SHEET } from "./merge-checks-showcase";

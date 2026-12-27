@@ -34,11 +34,9 @@ import {
 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { netConnectionChanges } from "@permitzip/bim-kernel/lineages";
-import { peerHas, serverProtocol } from "../protocol-version";
+import { thisServerReads } from "../upgrade-policy";
 import { targetSinceFork, type HistoryReader, type MergeFork } from "./history";
 import { BranchRefusal } from "./registry";
-
-const defaultServerUpgradePolicy: UpgradePolicy = (feature) => peerHas(serverProtocol(), feature);
 
 /**
  * Host-independent branch rebase engine: pulls the parent's (Main's) latest
@@ -326,7 +324,7 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
     };
   }
 
-  const policy = input.upgradePolicy ?? defaultServerUpgradePolicy;
+  const policy = input.upgradePolicy ?? thisServerReads;
   const land = (asStored: readonly ElementId[]) => withUpgradePolicy(policy, () =>
     planCommit(
       baseBranch,
@@ -369,7 +367,11 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
     const own = carried;
     if (ids.length === 0 || ids.some((id) => !own.has(id) || kept.includes(id))) break;
     const words = decision.error.message;
-    if (!ids.every((id) => storedProblem(branchHeadModel, id, own.get(id)!, policy, words))) break;
+    const refusedAsStored = (id: ElementId): boolean => {
+      const record = own.get(id);
+      return record !== undefined && storedProblem(branchHeadModel, id, record, policy, words);
+    };
+    if (!ids.every(refusedAsStored)) break;
     warnings.push({ elementIds: ids, words });
     kept.push(...ids);
     decision = land(kept);
