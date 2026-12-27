@@ -1406,6 +1406,7 @@ describe("createShowcaseDemoModel", () => {
       "G-453",
       "G-456",
       "G-457",
+      "G-459",
       "G-700",
       "G-704",
       "G-705",
@@ -1784,6 +1785,10 @@ describe("createShowcaseDemoModel", () => {
         for (const said of ["DIGGER-1", "BARRIER-1", "I, K", "-135 to -40", "4,313 mm", "6,358 mm", "4,004"]) expect(svg).toContain(said);
         // The arm's own test works these out by hand: the boom and the stick far out, and the lift rams' push.
         for (const said of ["NOT A RATING", "Not a rating.", "355 MPa", "76", "79", "678", "-244"]) expect(svg.replace(/\u00a0/g, " ")).toContain(said);
+      } else if (sh.number === "G-459") {
+        // Two of one unit behind a screen. bim-script's showcase-service test asks for each line on it.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["RTU-21", "RTU-22", "SCREEN-1", "There is room.", "There is 14 in. to SCREEN-1."]) expect(svg).toContain(mark);
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {

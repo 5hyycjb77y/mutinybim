@@ -75,7 +75,7 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Point3Spec } from "./kit-documents";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
-import { move } from "./kit-move";
+import { move, uses } from "./kit-move";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { ScriptBuildError, comparingResults, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
@@ -1410,7 +1410,7 @@ function contactPointMm(p: Point3Spec) {
   return { x: measureIn(p.x, "mm"), y: measureIn(p.y, "mm"), z: measureIn(p.z, "mm") };
 }
 
-export type { DriveSegmentSpec, MoveCheckSpec, ObstacleSpec, SlideCheckSpec, TurnCheckSpec, VehicleCheckSpec, VehiclePieceSpec } from "./kit-move";
+export type { DriveSegmentSpec, MoveCheckSpec, ObstacleSpec, SlideCheckSpec, TurnCheckSpec, UseCheckSpec, VehicleCheckSpec, VehiclePieceSpec } from "./kit-move";
 
 /** `checks.riskReport`: which findings to count, how to bucket them, and where to look. */
 export interface RiskReportSpec extends RiskReportOptions {
@@ -1441,6 +1441,7 @@ export const checks = {
       return checkOpenSpaceBoundaries(model, spec);
     });
   },
+  uses,
   /** Attach the current sprinkler evidence tag to every dependent code note. */
   sprinklered(ctx: ScriptContext, notes: readonly string[] = []): SprinkleredReport {
     return readSprinklered(ctx, notes);
