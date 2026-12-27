@@ -672,6 +672,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "audience", "issue", "preflight", "workbook", "privacy"],
   },
   {
+    name: "point-component-reader",
+    title: "Mount a reader on a native point component",
+    builds: "Move a point component with its card reader using equipment.place and onPointComponent.",
+    topics: ["onPointComponent", "point component", "hosted device", "card reader", "equipment.place", "move host"],
+  },
+  {
+    name: "bollard-reader",
+    title: "Mount a reader on a site bollard",
+    builds: "Move the post and carry its reader at a fixed offset with equipment.place and onPart.",
+    topics: ["onPart", "part host", "hosted device", "card reader", "bollard", "mount on part", "equipment.place", "move host"],
+  },
+  {
     name: "duct-dogleg",
     title: "VAV duct connection on a drawn path",
     builds: "A VAV box sits 400 mm clear of a supply trunk. Two waypoints steer a 45-degree dogleg into the trunk's side.",
