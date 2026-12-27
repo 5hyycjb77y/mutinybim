@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { commandSchema, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { bucketHaulSummary, IMPORT_LANDXML_SURFACES } from "@permitzip/bim-pack-civil";
+import { convert } from "@permitzip/bim-units";
 
 // C-109 is its own test pad, south of C-107's ramps. The pad is 12 m by 9 m
 // and falls 0.3 m to the south. LandXML is N,E,Z.
@@ -34,7 +35,7 @@ export function showcaseBucketCutSheet(m: ModelState): readonly Command[] {
   });
   const totals = (bucketHaulSummary(m.elements[surfaceId] ?? {}) ?? []).map((g) => {
     const loads = g.loadsLow === g.loadsHigh ? g.loadsLow : `${g.loadsLow} to ${g.loadsHigh}`;
-    return `${g.label}   /   ${g.bites} bites, ${(g.bankM3 / 0.764554857984).toFixed(1)} yd³ in place, ${loads} truck ${loads === 1 ? "load" : "loads"}`;
+    return `${g.label}   /   ${g.bites} bites, ${convert(g.bankM3, "m3", "yd3").toFixed(1)} yd³ in place, ${loads} truck ${loads === 1 ? "load" : "loads"}   /   ${g.bankM3.toFixed(2)} m³ in place`;
   });
   return [
     { type: "create_group", groupId, name: "C-109 Bucket cut study", defaultVisibility: "hide" },
@@ -42,13 +43,13 @@ export function showcaseBucketCutSheet(m: ModelState): readonly Command[] {
     { type: "create_view", viewId, name: "Pad after six bucket bites", viewType: "floor_plan",
       crop: { min: { x: 599000, y: 359000 }, max: { x: 613000, y: 370000 } },
       props: {
-        discipline: "civil", level: "Level 1", scale: 30, groupDisplay: { [groupId]: "show" },
+        discipline: "civil", level: "Level 1", scale: 25, groupDisplay: { [groupId]: "show" },
         civilSite: { mode: "grading", maskBuildingInterior: false, showLegend: false },
       },
     },
     { type: "create_sheet", sheetId, number: "C-109", name: "BUCKET CUTS & HAUL", discipline: "civil", group: "Civil", sortOrder: 59 },
-    { type: "place_viewport", viewportId: "vp-c109", sheetId, viewId, center: { x: 385, y: 300 }, scale: 30, title: "none" },
-    note("title", 42, "Six bucket bites   /   How many trucks?", true),
+    { type: "place_viewport", viewportId: "vp-c109", sheetId, viewId, center: { x: 385, y: 300 }, scale: 25, title: "none" },
+    note("title", 42, "Six bucket bites   /   Haul at creation", true),
     ...totals.map((text, i) => note(`haul-${i + 1}`, 62 + 14 * i, text)),
     note("method", 510, "Each bite is cut into the terrain surface, so the contours above are the ground that is left, drawn with softened corners. It tapers to its full depth at the centre and holds width x length x depth / 3."),
     note("scope", 528, "Synthetic ground, soil and truck figures. A quantity study only: no soil strength, trench or machine check. A bite over a pipe is refused."),
