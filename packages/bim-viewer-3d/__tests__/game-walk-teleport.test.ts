@@ -64,7 +64,6 @@ function viewerRig(floorMesh: THREE.Mesh) {
     avatars,
     behind: new WalkBehind(avatars),
     marks: new WalkMarks(),
-    walkEyesSet: false,
     pendingTeleport: null,
     gameWalkListeners: new Set(),
     releaseGameWalkMode: null,

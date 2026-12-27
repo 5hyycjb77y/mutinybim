@@ -20,7 +20,7 @@ function idleViewer(over: object = {}) {
   const pace = new IdlePace(window, () => now);
   const view = Object.create(ModelViewer3D.prototype) as ModelViewer3D;
   Object.assign(view, {
-    mode: "3d", visualStyle: "shaded", activeBackend: null, realisticStyle: null, pace, renderDirty: true, referenceMaterialFrames: 0,
+    mode: "3d", visualStyle: "shaded", activeBackend: null, realisticStyle: null, pace, renderDirty: true, referenceMaterialFrames: 0, bareBatches: [],
     controls: { update: noop, getTarget: noop }, stepWalk: noop, camera: () => camera, size: () => ({ width: 800, height: 600 }),
     origin: { visible: false }, originAxes: {}, cropOutline: { object: { visible: false } }, planarReflectionController: { activePlaneCount: () => 0 },
     lastRenderedCamPos: camera.position.clone(), lastRenderedCamQuat: camera.quaternion.clone(), lastRenderedZoom: camera.zoom,
@@ -110,7 +110,7 @@ test("a walk rests while nothing in it moves, and draws the frame anything does"
     walkPlay: { step, riding: () => null },
     behind: { step: () => moves.behind, place: noop, restore: noop, shown: () => false },
     walkEffects: { reading: false },
-    walkUse: { step: () => moves.hands, show: noop },
+    walkUse: { step: () => moves.hands, warm: noop, show: noop },
     avatars: { step: () => moves.avatar, group: {} },
     marks: { step: () => moves.mark, group: {} },
   });
