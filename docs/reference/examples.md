@@ -22831,7 +22831,7 @@ export default defineScript({
   kind: "layout",
   // The load path reads every level, member, deck, footing (a component) and equipment part, and the types
   // (element_type, part_type) members take their section, E and weight from.
-  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type"] },
+  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type", "organization"] },
   parameters: { showcase: { type: "boolean", label: "Read the Showcase frame (S-301) instead of building a bay", default: false } },
   run(ctx, { showcase }) {
     ctx.note({ publicNote: showcase ? "Read the gravity load path of the existing frame. Nothing changes." : "Build a sample office bay to trace the floor load through its beams and columns to the footings." });
@@ -24284,7 +24284,7 @@ const inches = (mm: number | undefined) => (mm === undefined ? null : Math.round
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type"] },
+  reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type", "organization"] },
   run(ctx) {
     const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
     const l1 = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
@@ -35537,6 +35537,40 @@ export default defineScript({
       documents.place(ctx, sheet, view, { x: mm(high ? 520 : 280), y: mm(255) }, 48);
     }
     ctx.report("Wall symbol", { id: device.id, mark: device.mark, sheet });
+  },
+});
+```
+
+## Find trim left behind when a wall moves
+
+Creates a wall and bound trim, then moves the wall. The named check reports the trim that no longer follows its wall.
+
+Run it: `npm run example -- sweep-wall-alignment`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sweep-wall-alignment.ts`](../../packages/bim-script/examples/sweep-wall-alignment.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+// npm run example -- sweep-wall-alignment
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Create a wall and trim, then move the wall to demonstrate the alignment check." },
+  run(ctx) {
+    const { mm } = units;
+    const level = building.level(ctx, { name: "Trim example level", elevation: mm(0) });
+    const wall = building.wall(ctx, {
+      level, from: { x: mm(380000), y: mm(280000) }, to: { x: mm(384000), y: mm(280000) },
+      thickness: mm(200), height: mm(3000),
+    });
+    const trim = building.sweepAlongWall(ctx, wall, { side: "right", section: building.trimProfile("band") });
+    const check = () => checks.clashes(ctx, { onlyRules: ["architecture.sweep_wall_alignment"], scope: "all", includeLinked: false })
+      .filter(f => f.elementIds.includes(trim)).map(f => f.message);
+    ctx.report("Before moving the wall", check());
+    ctx.edit({ type: "move_elements", ids: [wall], delta: { x: 0, y: 500 } });
+    ctx.report("After moving the wall", check());
+    ctx.label("Find trim left behind when its wall moves");
   },
 });
 ```
