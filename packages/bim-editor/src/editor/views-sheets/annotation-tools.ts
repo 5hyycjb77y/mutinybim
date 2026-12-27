@@ -7,6 +7,9 @@ import {
   defaultTagStyleFor,
   elementBodyInView,
   elementsOfKind,
+  gridArcSnapPoints,
+  gridCurveOf,
+  gridCurveSegments,
   hostAreaOutlinesInView,
   organizationOf,
   tagHasLeader,
@@ -15,12 +18,14 @@ import {
   tagStyleCategoryOf,
   tagStyleName,
   viewLevelElements,
+  viewScale,
   visibleViewLevelElements,
   type AnchorName,
   type AnchorRef,
   type BimElement,
   type DimSpec,
   type DrawingItem,
+  type GridCurve,
   type ModelState,
   type TagSpec,
   type Vec2,
@@ -477,6 +482,7 @@ export function buildGraphicsSnapIndex(model: ModelState, view: ViewElement, toP
   const points: { at: Vec2; label: string; kind: 'corner' | 'intersection' }[] = []
   const segments: { a: Vec2; b: Vec2; label: string }[] = []
   const grids: { a: Vec2; b: Vec2; label: string }[] = []
+  const gridCurves: GridCurve[] = []
 
   for (const el of viewLevelElements(model, view)) {
     if ('deleted' in el && el.deleted) continue
@@ -510,6 +516,14 @@ export function buildGraphicsSnapIndex(model: ModelState, view: ViewElement, toP
         { a: sC, b: eC, label: 'wall centerline' },
       )
     } else if (el.kind === 'grid') {
+      const curve = gridCurveOf(el)
+      gridCurves.push(curve)
+      if (curve.kind === 'arc') {
+        // Short pieces within 0.02 mm of the arc on paper, never the straight line between its ends.
+        for (const [a, b] of gridCurveSegments(curve, 0.02 * viewScale(view))) segments.push({ a: toPaper(a), b: toPaper(b), label: `grid ${el.label}` })
+        if (!curve.full) points.push({ at: toPaper(curve.start), label: `grid ${el.label} end`, kind: 'corner' }, { at: toPaper(curve.end), label: `grid ${el.label} end`, kind: 'corner' })
+        continue
+      }
       const a = toPaper(el.start)
       const b = toPaper(el.end)
       grids.push({ a, b, label: `grid ${el.label}` })
@@ -551,6 +565,7 @@ export function buildGraphicsSnapIndex(model: ModelState, view: ViewElement, toP
       if (hit) points.push({ at: hit, label: 'grid intersection', kind: 'intersection' })
     }
   }
+  for (const p of gridArcSnapPoints(gridCurves)) points.push({ at: toPaper(p), label: 'grid intersection', kind: 'intersection' })
   // Wall-face corner intersections (e.g. L/T wall joints where two wall faces meet)
   const wallFaces = segments.filter((s) => s.label === 'wall face')
   if (wallFaces.length <= 240) {
