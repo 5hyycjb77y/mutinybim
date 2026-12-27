@@ -499,6 +499,11 @@ type AirPackModule = Awaited<ReturnType<typeof loadAirPack>>
 const loadRatedRoutes = () => import('@permitzip/bim-kernel/rated-routes')
 type RatedRoutesModule = Awaited<ReturnType<typeof loadRatedRoutes>>
 
+/** The same viewer can still show the previous branch while its replacement is connecting. */
+export function modelForEdit(id: string | null, session: Pick<ModelSession, 'liveModelId' | 'confirmedModel'> | null, shown: ModelState | null): ModelState | null {
+  return id !== null && shown?.modelId === id && session?.liveModelId() === id && session.confirmedModel()?.modelId === id ? shown : null
+}
+
 /** How one edit ended: null once the server has it, or why it wasn't saved. */
 export type Settled = (refused: string | null) => void
 /** An edit joins the undo list when the server has it. Before that, undo would take back the one before it. */

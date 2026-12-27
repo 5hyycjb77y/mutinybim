@@ -3,7 +3,7 @@ import { act, render, screen } from '@testing-library/react'
 import type { ModelState } from '@permitzip/bim-kernel'
 import { hollowMetalWallChange } from '@permitzip/bim-pack-architecture'
 import type { ModelViewer3D, WallEditor } from '@permitzip/bim-viewer-3d'
-import { ModelSession, type Settled } from '../src/editor/model-session'
+import { ModelSession, modelForEdit, type Settled } from '../src/editor/model-session'
 import { SessionChromeStore } from '../src/editor/state/session-chrome-store'
 import type { WalkEdit } from '../src/editor/walk/use-wall-pull'
 import { useWalk } from '../src/editor/walk/use-walk'
@@ -341,4 +341,16 @@ it('does not overwrite a change between the last wrist frame and the request to 
   act(() => editor().edit('w', 134, done, 124))
   expect(said()).toMatch(/^Still saving/)
   expect(sent).toHaveLength(1)
+})
+
+it('binds the pull to the displayed and confirmed branch even when both copies contain the same wall', () => {
+  const main = { ...model(), modelId: 'job' }
+  const branch = { ...main, modelId: 'job~study' }
+  const switching = { liveModelId: () => branch.modelId, confirmedModel: () => null }
+  const open = { ...switching, confirmedModel: () => branch }
+  expect(modelForEdit(main.modelId, switching, main)).toBeNull()
+  expect(modelForEdit(branch.modelId, switching, branch)).toBeNull()
+  expect(modelForEdit(branch.modelId, open, main)).toBeNull()
+  expect(modelForEdit(main.modelId, open, branch)).toBeNull()
+  expect(modelForEdit(branch.modelId, open, branch)).toBe(branch)
 })

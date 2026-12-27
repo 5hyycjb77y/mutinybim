@@ -60,7 +60,7 @@ import { LoadsLayer } from './electrical/allocated-actual-engine'
 import { loadsBreakdown } from './loads/loads-breakdown'
 import { announceModelSchedules } from './schedules/use-model-schedule-tree'
 import { hollowMetalWallChange } from '@permitzip/bim-pack-architecture'
-import { ModelSession, isNudgeKey, type CatalogEntry, type PlusHandle, type ProposalGhost, type DeletePlan, type ReferenceInfo, type RouteCheck, type Selection, type Settled, type SlideDrag, type UndoState, type UnplacedState } from './model-session'
+import { ModelSession, modelForEdit, isNudgeKey, type CatalogEntry, type PlusHandle, type ProposalGhost, type DeletePlan, type ReferenceInfo, type RouteCheck, type Selection, type Settled, type SlideDrag, type UndoState, type UnplacedState } from './model-session'
 import { confirmedProposalObject, type ProposalObjectFocus } from './ifc-import/proposal-object-focus'
 import { LayoutPrefsProviderFrom } from '@permitzip/bim-editor/editor/layout/LayoutPrefsProvider'
 import { SurfaceRail, RAIL_DEFAULT_WIDTH_PX, type SurfaceRailProps } from './SurfaceRail'
@@ -1570,24 +1570,26 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     }, [router, pathname, searchParams]),
   })
   // The walk itself never edits. It gets a way to only here, and only while this person may.
-  const mayEditInWalk = canEdit && !sessionChrome.viewOnly
+  const walkModelId = model?.modelId
+  const mayEditInWalk = canEdit && !sessionChrome.viewOnly && socketLive && switchModelId !== null && walkModelId === switchModelId
   const walkEdit = useMemo(() => mayEditInWalk ? {
     wall: (wallId: string, thicknessMm: number) => {
-      const model = currentModel()
+      const model = modelForEdit(switchModelId, sessionRef.current, currentModel())
       // In millimeters, as they pull and as the shop drawing prints.
       return model ? hollowMetalWallChange(model, wallId, thicknessMm, 'metric') : { ok: false as const, problems: ['The model is still loading.'] }
     },
     thickness: (wallId: string) => {
-      const wall = currentModel()?.elements[wallId]
+      const wall = modelForEdit(switchModelId, sessionRef.current, currentModel())?.elements[wallId]
       return wall?.kind === 'wall' ? wall.thickness : null
     },
     onChange: modelStore.subscribe,
     submit: (command: Parameters<SubmitCommand>[0], label: string, settled: Settled) => {
       const session = sessionRef.current
       if (!session) return "Live editing isn't connected, so changes can't be saved."
+      if (!modelForEdit(switchModelId, session, currentModel())) return "The model changed. Try again when it finishes opening."
       return session.editPausedReason() ?? session.submitCommand(command, label, settled)
     },
-  } : null, [mayEditInWalk, currentModel, modelStore])
+  } : null, [mayEditInWalk, switchModelId, currentModel, modelStore])
   // Read once a light that shows lamps is on, or a game, which can bring its own light.
   useModelLamps(viewer, model, viewLight.value.preset !== 'no_shadows' || walk.games.on !== null)
   const invite = useGuestLink(host.data.guestLink, pageBranch, openView?.viewType === 'three_d' ? openView.id : null)
