@@ -815,7 +815,7 @@
   },
   "packages/bim-kernel/src/drawing/views.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 61
+      "count": 60
     }
   },
   "packages/bim-kernel/src/elements/commands.ts": {
