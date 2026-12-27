@@ -32,7 +32,7 @@ it("tracks motion behind the camera without drawing, then draws entry and clears
   const camera = new THREE.PerspectiveCamera();
   const controller = new GameWalkController();
   const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn());
-  const move = (z: number, now: number, reflected = false) => {
+  const move = (z: number, now: number) => {
     share.receive("a", { id: "a", name: "Avery", pose: { x: 0, y: 0, z, yaw: 0, pitch: 0, eyeHeight: 1.65 } }, now);
     return share.step(controller, camera, .1, now);
   };
@@ -88,7 +88,7 @@ it("keeps drawing a moving peer behind the camera while their sun shadow can rea
   const camera = new THREE.PerspectiveCamera();
   const controller = new GameWalkController();
   const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn());
-  const move = (z: number, now: number, reflected = false) => {
+  const move = (z: number, now: number) => {
     share.receive("a", { id: "a", name: "Avery", pose: { x: 0, y: 0, z, yaw: 0, pitch: 0, eyeHeight: 1.65 } }, now);
     return share.step(controller, camera, .1, now);
   };

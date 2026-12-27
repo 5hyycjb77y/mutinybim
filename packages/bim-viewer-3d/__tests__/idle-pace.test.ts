@@ -171,12 +171,12 @@ test("the rear camera hides a peer at the lens while sharing the position of the
     },
   });
   run(FRAME);
-  expect(together.group.children.map((peer) => peer.visible)).toEqual([false, true]);
+  expect(together.group.children.filter((child) => child.name === "Walk together").map((peer) => peer.visible)).toEqual([false, true]);
   expect(publish).toHaveBeenCalledTimes(1);
   expect(publish).toHaveBeenCalledWith(pose());
   rear = false;
   run(FRAME);
-  expect(together.group.children.map((peer) => peer.visible)).toEqual([true, true]);
+  expect(together.group.children.filter((child) => child.name === "Walk together").map((peer) => peer.visible)).toEqual([true, true]);
   together.dispose();
   pace.dispose();
 });
