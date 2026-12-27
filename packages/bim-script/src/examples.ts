@@ -2587,6 +2587,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["fall hazard", "unguarded edge", "slab edge", "roof edge", "parapet", "guard", "railing", "floor opening", "roof hatch", "rooftop unit", "safety review"],
   },
   {
+    name: "constructability-review",
+    title: "Constructability review: details that often become RFIs",
+    builds: "A sample bay on a level of its own with a partition 2 ft short of the slab over it and a supply duct open at one end. Counts the constructability findings by category and level, lists what it could not judge, and raises a question on the first finding. With the showcase option it reviews Showcase Level 1 instead and builds nothing.",
+    topics: ["constructability", "rfi", "buildability", "wall top gap", "open duct end", "service clearance", "blocked door", "unsupported", "question", "findings by category"],
+  },
+  {
     name: "disciplines-in-use",
     title: "Which disciplines the model draws",
     builds: "Reads the disciplines a blank model draws (none yet), draws one wall (and a level if there is none) and reads again: Architecture joins the list. Counts come from each element's class; elements no class covers are counted by kind. The editor's Focused layout reads the same thing to choose its trade tabs.",

@@ -1500,6 +1500,7 @@ describe("createShowcaseDemoModel", () => {
       "G-945",
       "G-946",
       "G-950",
+      "G-955",
       "G-965",
       "G-970",
       "G-975",
