@@ -24,8 +24,8 @@ export interface WallEditor {
   pulling(problem: string | null): void;
   /** They stopped pulling and want nothing changed. `why`: when that needs saying. */
   dropped(why: string | null): void;
-  /** They settled on this size: make it one edit, or tell them why not. Call `done` once the wall shows it or it is refused: the ghost stays up until then. */
-  edit(wallId: string, thicknessMm: number, done: () => void): void;
+  /** They settled on this size from the last size they saw. Make it one edit only if the wall is still that size. Call `done` once the wall shows it or it is refused: the ghost stays up until then. */
+  edit(wallId: string, thicknessMm: number, done: () => void, fromMm: number): void;
 }
 
 export interface WallPullHost {
@@ -127,7 +127,7 @@ export class WallPull {
     if (pull.sizeMm === pull.fromMm) return this.drop(null);
     this.pull = null;
     this.host.grab(null);
-    this.editor.edit(pull.wallId, pull.sizeMm, this.done);
+    this.editor.edit(pull.wallId, pull.sizeMm, this.done, pull.fromMm);
   };
 
   /** The ghost has served, unless they already pull another size. */
@@ -151,7 +151,7 @@ export class WallPull {
     const touch = way ? this.host.touched() : null;
     if (!touch) return;
     event.preventDefault();
-    if (!event.repeat) this.editor.edit(touch.wallId, touch.thicknessMm + way * WALL_STEP_MM, this.done);
+    if (!event.repeat) this.editor.edit(touch.wallId, touch.thicknessMm + way * WALL_STEP_MM, this.done, touch.thicknessMm);
   };
 
   /** A browser takes Esc for itself while it holds the pointer, and gives the pointer back. */

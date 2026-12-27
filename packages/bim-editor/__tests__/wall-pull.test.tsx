@@ -50,7 +50,7 @@ function page(wallIs: object = {}) {
     now: (mm: number | null) => act(() => { thickness = mm; for (const hear of watching) hear() }),
     watching,
     /** They settle on a size, and the page draws. */
-    settle: (mm: number, done: () => void = nothing) => act(() => { page.editor().edit('w', mm, done); jest.advanceTimersByTime(PAINT_MS) }),
+    settle: (mm: number, done: () => void = nothing) => act(() => { page.editor().edit('w', mm, done, thickness ?? 124); jest.advanceTimersByTime(PAINT_MS) }),
     editor: () => { if (!editor) throw new Error('nobody may edit'); return editor },
     touch: (on: boolean) => act(() => { touched = on ? { wallId: 'w' } : null; hear() }),
     said: () => screen.queryByTestId('walk-use-hint')?.textContent ?? '',
@@ -80,7 +80,7 @@ it('drops a queued change if editing ends before the next paint, even if access 
   const { edit, Page, editor, sent } = page()
   const { rerender } = render(<Page edit={edit} />)
   const done = jest.fn()
-  act(() => editor().edit('w', 134, done))
+  act(() => editor().edit('w', 134, done, 124))
   rerender(<Page edit={null} />)
   rerender(<Page edit={edit} />)
   act(() => { jest.advanceTimersByTime(PAINT_MS) })
@@ -94,7 +94,7 @@ it('sends one edit, and says saved only when the server has it', () => {
   render(<Page edit={edit} />)
   touch(true)
   const done = jest.fn()
-  act(() => editor().edit('w', 134, done))
+  act(() => editor().edit('w', 134, done, 124))
   // The words are up before the page stops to work it in, and the ghost until it has.
   expect(said()).toBe('Saving. Wall to 134 mm.')
   expect([sent.length, done.mock.calls.length]).toEqual([0, 0])
@@ -287,7 +287,7 @@ it('sends nothing when the same change would do something else by the time the p
   const done = jest.fn()
   const bare = edit.wall('w', 134)
   if (!bare.ok) throw new Error('the wall can change')
-  act(() => editor().edit('w', 134, done))
+  act(() => editor().edit('w', 134, done, 124))
   // Someone sets a door frame in this wall just then. Its throat would have to follow.
   const frame = { type: 'set_element_thickness' as const, elementIds: ['frame'], thicknessMm: 138 }
   jest.mocked(edit.wall).mockReturnValue({ ...bare, command: { ...bare.command, commands: [...bare.command.commands, frame] } })
@@ -314,7 +314,7 @@ it('does not overwrite a new bare wall thickness while a proposal waits for pain
   const { edit, Page, editor, sent, now, said, settle } = page()
   render(<Page edit={edit} />)
   const done = jest.fn()
-  act(() => editor().edit('w', 134, done))
+  act(() => editor().edit('w', 134, done, 124))
   // Both proposals produce the same absolute 134 mm command even though the starting size changed.
   now(160)
   act(() => { jest.advanceTimersByTime(PAINT_MS) })
@@ -323,4 +323,22 @@ it('does not overwrite a new bare wall thickness while a proposal waits for pain
   expect(said()).toMatch(/^Not saved\. This wall changed/)
   settle(170)
   expect(sent[0]?.[0]).toMatchObject({ commands: [{ thicknessMm: 170 }] })
+})
+
+it('does not overwrite a change between the last wrist frame and the request to edit', () => {
+  const { edit, Page, editor, sent, now, said, settle } = page()
+  render(<Page edit={edit} />)
+  const done = jest.fn()
+  now(160)
+  act(() => editor().edit('w', 150, done, 124))
+  act(() => { jest.advanceTimersByTime(PAINT_MS) })
+  expect(sent).toHaveLength(0)
+  expect(done).toHaveBeenCalledTimes(1)
+  expect(said()).toMatch(/^Not saved\. This wall changed/)
+  settle(170)
+  expect(sent[0]?.[0]).toMatchObject({ commands: [{ thicknessMm: 170 }] })
+  // Even a stale request waits for a change that has already been sent.
+  act(() => editor().edit('w', 134, done, 124))
+  expect(said()).toMatch(/^Still saving/)
+  expect(sent).toHaveLength(1)
 })

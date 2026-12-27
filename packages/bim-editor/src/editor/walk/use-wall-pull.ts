@@ -20,6 +20,7 @@ export interface WalkEdit {
 const READY = 'Hold and pull toward you, or press + and −, to change this wall'
 const PULLING = 'Pull or push. Let go to save it, Esc to leave it as it was.'
 const WAIT = 'Still saving the last change. Try again in a moment.'
+const CHANGED = 'Not saved. This wall changed just before. Try again.'
 const SAVED_MS = 6000
 const REFUSED_MS = 9000
 const DROPPED_MS = 3000
@@ -87,15 +88,24 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
         else if (why === null) rest()
         else say(why, DROPPED_MS)
       },
-      edit(wallId, thicknessMm, done) {
+      edit(wallId, thicknessMm, done, fromMm) {
         holding = false
-        const change = saving ? null : edit.wall(wallId, thicknessMm)
-        if (!change?.ok) {
+        if (saving) {
           done()
-          return change ? say(change.problems.join(' '), REFUSED_MS) : say(WAIT)
+          return say(WAIT)
+        }
+        // The model can change after the last wrist frame but before release or a key press.
+        const was = edit.thickness(wallId)
+        if (!same(was, fromMm)) {
+          done()
+          return say(CHANGED, REFUSED_MS)
+        }
+        const change = edit.wall(wallId, thicknessMm)
+        if (!change.ok) {
+          done()
+          return say(change.problems.join(' '), REFUSED_MS)
         }
         const label = change.command.label ?? 'Wall thickness'
-        const was = edit.thickness(wallId)
         saving = true
         say(`Saving. ${label}.`)
         // Working an edit into the picture of a big model holds the page, so they read that first.
@@ -112,7 +122,7 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
           // A bare wall command holds only the destination. Check its starting size as well.
           if (!same(edit.thickness(wallId), was) || !still.ok || canonicalJson(still.command) !== canonicalJson(change.command)) {
             done()
-            return ended('Not saved. This wall changed just before. Try again.', REFUSED_MS)
+            return ended(CHANGED, REFUSED_MS)
           }
           const unsent = edit.submit(change.command, label, (refused) => {
             const now = edit.thickness(wallId)

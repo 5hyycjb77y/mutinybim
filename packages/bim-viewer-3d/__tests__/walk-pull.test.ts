@@ -10,13 +10,14 @@ afterEach(leave);
 /** Someone who may edit, with their finger on a wall. */
 function editing(...place: Parameters<typeof walkIn>) {
   const me = walkIn(...place);
+  const starts: number[] = [];
   const edits: [string, number][] = [];
   /** What they were told while they pulled: a problem, or null. */
   const pulls: (string | null)[] = [];
   const drops: (string | null)[] = [];
   const dones: (() => void)[] = [];
   const stop = me.viewer.startWallPull({
-    edit: (id, mm, done) => { edits.push([id, mm]); dones.push(done); },
+    edit: (id, mm, done, fromMm) => { starts.push(fromMm); edits.push([id, mm]); dones.push(done); },
     refuses: (_, mm) => (mm > 320 ? "Too thick for its frame." : null),
     pulling: (problem) => pulls.push(problem),
     dropped: (why) => drops.push(why),
@@ -32,7 +33,7 @@ function editing(...place: Parameters<typeof walkIn>) {
     }
   };
   return {
-    ...me, edits, pulls, drops, dones, stop,
+    ...me, edits, starts, pulls, drops, dones, stop,
     press: () => mouse("mousedown", me.canvas, 1),
     /** Take hold and pull just far enough for it to count from here. */
     hold: (right = 0, down = 10) => { mouse("mousedown", me.canvas, 1); drag(right, down); },
@@ -62,6 +63,7 @@ it("asks for 10 mm more or less with + and -, once a press, and leaves the wall 
   me.edit(thick("w", 190));
   press("Minus");
   expect(me.edits.at(-1)).toEqual(["w", 180]);
+  expect(me.starts).toEqual([124, 124, 190]);
 });
 
 it("leaves + and - alone with no wall in reach, in a browser shortcut, in a field and once it stops", () => {
@@ -130,6 +132,7 @@ it("pulls only a ghost, both ways from the center line, and asks for one edit on
   me.drag(0, 152);
   me.letGo();
   expect(me.edits).toEqual([["w", 190]]);
+  expect(me.starts).toEqual([124]);
   // The page may take a moment to work it in. The ghost waits for that.
   me.pass(0.5);
   expect(me.tried()?.to).toBeCloseTo(712 + 95, 0);
