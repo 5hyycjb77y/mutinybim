@@ -24,7 +24,7 @@ import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
 import { asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { decodeFeatureLineRecord, discoverBuildingGeometry } from "@permitzip/bim-pack-civil";
+import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
 import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, collectPlacedLuminaires, ELECTRICAL_SCRIPT_READS, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modelCodeOutsideNec, outageFrom, standbyReport } from "@permitzip/bim-pack-electrical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
@@ -1273,6 +1273,7 @@ describe("createShowcaseDemoModel", () => {
       "C-107",
       "C-108",
       "C-109",
+      "C-110",
       "C-301",
       "C-302",
       "E-001",
@@ -2323,6 +2324,26 @@ describe("createShowcaseDemoModel", () => {
         // At 7.8 m the rise is 576 mm. At 8.1 m it is 612 mm, over 10% of 6096 mm.
         expect(plain).toContain("STA 0+26.57 ft  /  GRADE EXCEEDED");
       }
+      if (sh.number === "C-110") {
+        expect(svg.replace(/\u00a0/g, " ")).toContain("Where does the yard hold water?");
+        const yards = readSurfacePonding(model.elements);
+        const closed = yards.find(p => p.surfaceId === "gs-c110-yard")?.result;
+        expect(closed?.status).toBe("ok");
+        expect(closed?.pockets).toHaveLength(1);
+        // Sum 120 triangular sectors, then use the pyramid volume formula.
+        const area = 60 * 10_000 ** 2 * Math.sin(Math.PI / 60);
+        const pocket = closed?.pockets[0];
+        expect(pocket?.depthMm).toBeCloseTo(900, 5);
+        expect(pocket?.areaMm2).toBeCloseTo(area, 1);
+        expect(pocket?.volumeMm3).toBeCloseTo(area * 900 / 3, 0);
+        expect(yards.find(p => p.surfaceId === "gs-c110-open")?.result).toMatchObject({ status: "ok", pockets: [] });
+        const unknown = yards.find(p => p.surfaceId === "gs-c110-unknown")?.result;
+        expect(unknown?.pockets).toHaveLength(1);
+        expect(unknown?.pockets[0]).toMatchObject({ classification: "not-proven", unknownReasons: [expect.stringContaining("unknown rim")] });
+        expect(svg).toContain("PONDING");
+        expect(svg).toContain("NO MODELLED POCKET");
+        expect(svg).toContain("NOT PROVEN");
+      }
       if (sh.number === "C-108") {
         const plain = svg.replace(/\u00a0/g, " ");
         for (const issue of ["CROSS SLOPE EXCEEDED", "HIGH CENTRED", "FRONT OVERHANG STRIKE", "REAR OVERHANG STRIKE"]) {
@@ -2336,8 +2357,8 @@ describe("createShowcaseDemoModel", () => {
         const plain = svg.replace(/\u00a0/g, " ");
         // The pad runs from 0.98 to 1.97 ft. Every lower contour is ground the bucket took.
         for (const label of ["FG 0'", "FG -1'", "FG -2'"]) expect(plain).toContain(">" + label + "<");
-        expect(plain).toContain("First pass   /   4 bites, 12.0 yd³ in place, 2 truck loads");
-        expect(plain).toContain("Second pass   /   2 bites, 6.0 yd³ in place, 1 truck load");
+        expect(plain).toContain("First pass   /   4 bites, 12.0 yd³ in place, 2 truck loads   /   9.17 m³ in place");
+        expect(plain).toContain("Second pass   /   2 bites, 6.0 yd³ in place, 1 truck load   /   4.59 m³ in place");
       }
       if (sh.number === "C-001") {
         const text = svg.replace(/\u00a0/g, " ");

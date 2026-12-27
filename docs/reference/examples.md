@@ -13492,7 +13492,12 @@ export default defineScript({
     const part = equipment.place(ctx, { level, type: "builtin:rtu-5-ton@3", at: at(8, 8), mark: "KEYNOTE-DEMO" });
     const tableId = "synthetic-cross-sheet-keynotes";
     const key = "KS1";
-    const sheetIds = ["G-940", "G-941"].map((number, i) => {
+    // Keep the example independent of the host's numbering, including Showcase G-940.
+    const used = new Set(ctx.model.ofKind("sheet").map(sheet => typeof sheet.number === "string" ? sheet.number.trim().toLowerCase() : ""));
+    let next = 940;
+    const sheetIds = [0, 1].map(i => {
+      while (used.has("g-" + next)) next++;
+      const number = "G-" + next++;
       const plan = documents.planView(ctx, { level, name: number + " Keynote Review", scale: 48, discipline: "mechanical" });
       const sheet = documents.sheet(ctx, { number, name: "Synthetic Keynote Review " + (i + 1), discipline: "mechanical" });
       documents.keynoteTag(ctx, { view: plan, element: part.id, key, at: at(11, 10) });
@@ -22855,7 +22860,7 @@ export default defineScript({
     // A synthetic pad 400 ft east of the model origin, falling 1 ft to the south.
     const corner = (x: number, y: number, elevation: number) => ({ x: ft(x), y: ft(y), elevation: ft(elevation) });
     const pad = civil.buildGradingSurface(ctx, {
-      id: "gs-bucket-demo", name: "Bucket demo pad", role: "proposed", level,
+      id: "gs-bucket-demo", name: "Bucket demo pad", role: "proposed", level, featureLineIds: [],
       spotPoints: [corner(400, 0, 100), corner(440, 0, 100), corner(440, 30, 101), corner(400, 30, 101)],
     });
 
@@ -25105,6 +25110,47 @@ export default defineScript({
       siteUtilities,
       landXmlExport,
     });
+  },
+});
+```
+
+## Find low spots in a yard and measure trapped water
+
+Compares identical bowls without an inlet, with a known bottom inlet rim, and with an unknown rim on Showcase C-110. Reports proven pockets with their spill point, depth, area and volume; unknowns with reasons. Changes nothing by default; show_overlay previews turning on the selected live plan graphics.
+
+Run it: `npm run example -- civil-ponding --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-ponding.ts`](../../packages/bim-script/examples/civil-ponding.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { civil, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["civil.feature_line", "civil.grading_surface", "part", "slab", "view"] },
+  parameters: { show_overlay: { type: "boolean", label: "Preview turning on the live ponding plans", default: false } },
+  run(ctx, { show_overlay }) {
+    const report = civil.gradingDiagnostics(ctx) as {
+      ponding: { surfaceId: string; result: {
+        status: string; reason?: string; thresholdMm: number;
+        pockets: { classification: string; depthMm: number; areaMm2: number; volumeMm3: number; spillPoint: unknown; unknownReasons?: readonly string[] }[];
+      } }[];
+    };
+    // The full footprints and outlet paths can exceed the report size limit.
+    for (const id of ["gs-c110-yard", "gs-c110-open", "gs-c110-unknown"]) {
+      const result = report.ponding.find(item => item.surfaceId === id)?.result;
+      if (!result) {
+        ctx.report("Missing yard", { surfaceId: id, status: "not-proven", reason: "Open the Showcase model with sheet C-110." });
+        continue;
+      }
+      const { status, reason, thresholdMm } = result;
+      const viewId = "view-" + id;
+      if (show_overlay && ctx.model.find(viewId)) civil.setSitePlanGraphics(ctx, viewId, { mode: "grading", pondingSurfaceId: id });
+      const pockets = result.pockets.map(({ classification, depthMm, areaMm2, volumeMm3, spillPoint, unknownReasons }) =>
+        classification === "not-proven" ? { classification, unknownReasons } : { classification, depthMm, areaMm2, volumeMm3, spillPoint });
+      ctx.report(id === "gs-c110-yard" ? "No inlet on C-110" : id === "gs-c110-open" ? "Known inlet rim on C-110" : "Unknown inlet rim on C-110", {
+        surfaceId: id, status, thresholdMm, ...(reason ? { reason } : {}), pockets,
+      });
+    }
   },
 });
 ```

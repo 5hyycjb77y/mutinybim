@@ -25,7 +25,7 @@ export default defineScript({
     // A synthetic pad 400 ft east of the model origin, falling 1 ft to the south.
     const corner = (x: number, y: number, elevation: number) => ({ x: ft(x), y: ft(y), elevation: ft(elevation) });
     const pad = civil.buildGradingSurface(ctx, {
-      id: "gs-bucket-demo", name: "Bucket demo pad", role: "proposed", level,
+      id: "gs-bucket-demo", name: "Bucket demo pad", role: "proposed", level, featureLineIds: [],
       spotPoints: [corner(400, 0, 100), corner(440, 0, 100), corner(440, 30, 101), corner(400, 30, 101)],
     });
 
