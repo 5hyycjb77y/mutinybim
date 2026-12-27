@@ -42,7 +42,7 @@ import { buildScalarHeatmapGroup, type ScalarHeatmapOverlay } from "./scalar-hea
 import { SceneLightingController, SCENE_LIGHTING_PRESETS, type SceneLightEmitter, type SceneLightingPreset } from "./scene-lighting";
 import { patternsPainted } from "./pattern-painter";
 import { buildPbrMaterial } from "./pbr-textures";
-import { gameWalkConfig, GameWalkController } from "./game-walk";
+import { POINT_REACH_M, gameWalkConfig, GameWalkController } from "./game-walk";
 import { renderBackendFactory, type RenderBackend, type RenderBackendProgress } from "./render-backend";
 import type { RenderStyleDef } from "./render-style-point";
 import type { VisualAssetDecoderConfig, VisualAssetManager } from "./visual-assets";
