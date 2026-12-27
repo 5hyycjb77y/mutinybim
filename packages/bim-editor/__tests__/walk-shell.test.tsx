@@ -141,7 +141,7 @@ test('the game and the meeting share one column, the game first, so neither lies
   act(() => set(true))
   const meeting = await screen.findByTestId('meet-panel')
   const column = screen.getByTestId('walk-panels')
-  const [first, second] = [...column.children]
+  const [first, second] = Array.from(column.children)
   expect(column.children).toHaveLength(2)
   expect(first).toContainElement(screen.getByTestId('walk-game-roles'))
   expect(second).toBe(meeting)
@@ -150,7 +150,7 @@ test('the game and the meeting share one column, the game first, so neither lies
   // A meeting that draws nothing (over, or put away) takes no room.
   now = null
   act(() => { for (const listen of listeners) listen() })
-  expect([...column.children]).toEqual([first])
+  expect(Array.from(column.children)).toEqual([first])
 })
 
 test("the 3D view is told who came in by a guest link, this page's own person too", () => {
@@ -215,7 +215,7 @@ test.each(['none', 'off'] as const)('the view key stays within two touch rows be
   expect(screen.getByTestId('walk-panels')).toHaveClass('pointer-coarse:bottom-52')
   expect(pad).toHaveClass('grid-cols-4', 'bottom-20', 'gap-1.5')
   expect(pad.children).toHaveLength(light === 'none' ? 7 : 8)
-  for (const button of pad.children) expect(button.className).toMatch(/\brow-start-[12]\b/)
+  for (const button of Array.from(pad.children)) expect(button.className).toMatch(/\brow-start-[12]\b/)
   const view = screen.getByRole('button', { name: 'View', hidden: true })
   expect(view).toHaveClass('col-start-4', 'row-start-1')
   if (light !== 'none') expect(screen.getByRole('button', { name: 'Light', hidden: true })).toHaveClass('col-start-4', 'row-start-2')
