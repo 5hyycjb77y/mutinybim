@@ -216,16 +216,31 @@ it("refuses a pivot it can't read instead of turning about the insertion point",
   const m = scene({ post: [box([-450, 900, 0], [50, 50, 2100])] }, [box([0, 0, 0], [1000, 40, 2100])]);
   const { mm } = units, hinge = [mm(-500), mm(0), mm(0)] as const;
   const malformed: object[] = [{ localPivot: [-500, 0, 0] }, { localPivot: hinge.slice(0, 2) }, { localPivot: [...hinge, mm(0)] }, { localPivot: null }, { localPivot: undefined },
-    { localPivot: [deg(1), mm(0), mm(0)] }, { localPivot: { x: hinge[0], y: hinge[1], z: hinge[2] } }, { localPivotMm: [-500, 0, 0] }, { pivot: hinge }];
+    { localPivot: [deg(1), mm(0), mm(0)] },
+    { localPivot: [{ kind: "length", value: null }, mm(0), mm(0)] }, { localPivot: [{ kind: "length", value: "" }, mm(0), mm(0)] }, { localPivot: { x: hinge[0], y: hinge[1], z: hinge[2] } }, { localPivotMm: [-500, 0, 0] }, { pivot: hinge }];
   const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx) {
     const spec = { kind: "turn", partId: "leaf", localAxis: [0, 0, 1], from: deg(0), to: deg(90) } as const;
     const hinged = await checks.move(ctx, { ...spec, localPivot: hinge });
     const middle = await checks.move(ctx, spec);
     for (const extra of malformed) await expect(checks.move(ctx, { ...spec, ...extra })).rejects.toThrow(/localPivot/);
+    const badAngles: object[] = [null, "", true, [0]].map(value => ({ to: { kind: "angle", value } }));
+    for (const extra of badAngles) await expect(checks.move(ctx, { ...spec, localPivot: hinge, ...extra })).rejects.toThrow(/angles/);
+    expect((await checks.move(ctx, { ...spec, localPivot: hinge, to: deg(0) })).state).toBe("clear");
     ctx.report("states", [hinged.state, middle.state]);
   } });
   const out = await runScript(script, { slice: sliceModel(m, { all: true }, [], [], {}, { moveLinkInventoryComplete: true }), values: {}, scriptHash: "sha256:pivot" });
   expect(out.report?.[0]?.value).toEqual(["blocked", "clear"]);
+});
+
+it("does not coerce malformed axes and raw angles to a clear turn", () => {
+  const m = scene({ stop: [rail(600)] });
+  const bad: object[] = [{ fromDeg: null, toDeg: null }, { fromDeg: "0", toDeg: "20" },
+    { localAxis: ["0", "0", "1"], toDeg: 20 }, { localAxis: [false, false, true], toDeg: 20 }];
+  for (const extra of bad) expect(checkTurnMove(m, { ...turn, ...extra }, [])).toMatchObject({
+    state: "not-proven", prefix: { travelDeg: 0, includesLimit: false },
+  });
+  expect(checkTurnMove(m, { ...turn, toDeg: 20, localAxis: [0, 0, 2] }, []).state).toBe("clear");
+  expect(checkTurnMove(m, turn, []).state).toBe("blocked");
 });
 
 it("takes a move whose kind is only known when the script runs", async () => {

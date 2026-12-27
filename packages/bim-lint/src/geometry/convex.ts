@@ -247,9 +247,11 @@ export function aabbOfPoints(points: readonly P3[]): Aabb {
  * planes along each face direction, so its face normals are all it takes
  * (pieces built by `loftConvex`, `prismConvex`, `boxConvex` and `hullConvex`
  * keep every face direction). Used to read a deck's top, a beam's underside
- * or a guard's top at a point without building a mesh.
+ * or a guard's top at a point without building a mesh. With a positive radius,
+ * return only the heights where a whole horizontal disk fits. Each face's
+ * usable interval shrinks by the disk's projected radius along its normal.
  */
-export function verticalSpan(piece: Convex, x: number, y: number, eps = 1e-6): { readonly lo: number; readonly hi: number } | null {
+export function verticalSpan(piece: Convex, x: number, y: number, eps = 1e-6, radius = 0): { readonly lo: number; readonly hi: number } | null {
   if (piece.points.length === 0) return null;
   let lo = -Infinity;
   let hi = Infinity;
@@ -260,6 +262,12 @@ export function verticalSpan(piece: Convex, x: number, y: number, eps = 1e-6): {
       const d = n.x * p.x + n.y * p.y + n.z * p.z;
       if (d < min) min = d;
       if (d > max) max = d;
+    }
+    if (radius > 0) {
+      const inset = radius * Math.hypot(n.x, n.y);
+      min += inset;
+      max -= inset;
+      if (min > max + eps) return null;
     }
     const c = n.x * x + n.y * y;
     if (Math.abs(n.z) < 1e-9) {
@@ -273,6 +281,7 @@ export function verticalSpan(piece: Convex, x: number, y: number, eps = 1e-6): {
     if (lo > hi + eps) return null;
   }
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) {
+    if (radius > 0) return null;
     // No face leans out of the vertical: the piece is flat in plan. Read its height from its points.
     lo = Infinity;
     hi = -Infinity;
@@ -308,8 +317,11 @@ type DepthMode = "intersection" | "separation";
  * Separating-axis test. Positive: the least projected intersection width,
  * or the shortest separating translation in separation mode. Zero or negative: they
  * don't overlap; the magnitude is a lower bound on the gap.
+ *
+ * With `enough`, the test stops at the first axis that shows the overlap is
+ * no more than that, and answers with what it found there.
  */
-export function penetration(a: Convex, b: Convex, mode: DepthMode = "intersection"): number {
+export function penetration(a: Convex, b: Convex, mode: DepthMode = "intersection", enough = 0): number {
   // Same arithmetic as projecting with `dot` and normalising with `unit(cross(…))`, without allocating per axis.
   const ap = a.points;
   const bp = b.points;
@@ -318,13 +330,13 @@ export function penetration(a: Convex, b: Convex, mode: DepthMode = "intersectio
     const n = a.normals[i]!;
     const overlap = axisOverlap(ap, bp, n.x, n.y, n.z, mode);
     if (overlap < least) least = overlap;
-    if (!(overlap > 0)) return least;
+    if (!(overlap > enough)) return least;
   }
   for (let i = 0; i < b.normals.length; i++) {
     const n = b.normals[i]!;
     const overlap = axisOverlap(ap, bp, n.x, n.y, n.z, mode);
     if (overlap < least) least = overlap;
-    if (!(overlap > 0)) return least;
+    if (!(overlap > enough)) return least;
   }
   for (let i = 0; i < a.edges.length; i++) {
     const ea = a.edges[i]!;
@@ -350,7 +362,7 @@ export function penetration(a: Convex, b: Convex, mode: DepthMode = "intersectio
       const k = 1 / l;
       const overlap = axisOverlap(ap, bp, cx * k, cy * k, cz * k, mode);
       if (overlap < least) least = overlap;
-      if (!(overlap > 0)) return least;
+      if (!(overlap > enough)) return least;
     }
   }
   return least;
@@ -520,9 +532,10 @@ export function measurePair(a: readonly Convex[], b: readonly Convex[], farMm: n
   let nearest = Infinity;
   for (const pa of a) {
     for (const pb of b) {
-      const s = penetration(pa, pb, mode);
-      if (s > 0) {
-        if (s > deepest) deepest = s;
+      // Once two pieces overlap, only a deeper pair changes the answer.
+      const s = penetration(pa, pb, mode, deepest);
+      if (s > deepest) {
+        deepest = s;
         continue;
       }
       if (deepest > 0 || -s >= farMm || -s >= nearest) continue;

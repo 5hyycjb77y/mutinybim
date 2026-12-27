@@ -13,7 +13,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { ifcChange, ifcReference, type IfcReference } from "@permitzip/bim-script/model-files";
 import { hostedPlans } from "./ifc-plan-backgrounds";
-import { fragmentReader, hostedSurfaces } from "@permitzip/bim-mcp/linked-ifc";
+import { fragmentReader, hostedSurfaces, registeredRevisions } from "@permitzip/bim-mcp/linked-ifc";
 import type { WebRest } from "./db-supabase";
 import type { ManagedFiles } from "./managed-files";
 import type { HostedUploads, Upload } from "./uploads";
@@ -49,9 +49,12 @@ export function ifcReferences(db: WebRest, uploads: HostedUploads, fragments: Ma
   // A link has no row until its file is converted, so an empty list read while one is being added isn't the whole answer.
   // Only this process knows: while two overlap in a deploy, the other can still read no links until the row is saved.
   const adding: string[] = [];
+  // Track only reads currently in flight. A change can begin and complete during a list request.
+  const reading = new Map<string, Set<{ changed: boolean }>>();
   function whileAdding<Rest extends unknown[], T>(work: (model: string, ...rest: Rest) => Promise<T>) {
     return async (model: string, ...rest: Rest) => {
       adding.push(model);
+      for (const read of reading.get(model) ?? []) read.changed = true;
       try {
         return await work(model, ...rest);
       } finally {
@@ -60,10 +63,18 @@ export function ifcReferences(db: WebRest, uploads: HostedUploads, fragments: Ma
     };
   }
   async function everyLink(model: string) {
-    const pending = adding.includes(model);
-    const links = await list(model);
-    if (pending && !links.length) throw new Error("A link to this model is still being added.");
-    return links;
+    const read = { changed: adding.includes(model) };
+    const reads = reading.get(model) ?? new Set<{ changed: boolean }>();
+    reads.add(read);
+    reading.set(model, reads);
+    try {
+      const links = await list(model);
+      if (read.changed && !links.length) throw new Error("A link to this model changed during this read.");
+      return links;
+    } finally {
+      reads.delete(read);
+      if (!reads.size) reading.delete(model);
+    }
   }
   async function list(model: string) {
     // Not `selectRows`: it reads a malformed reply as no rows, and no rows here means no links.
@@ -108,6 +119,8 @@ export function ifcReferences(db: WebRest, uploads: HostedUploads, fragments: Ma
       const { data } = await db.request(`/rest/v1/web_ifc_references?${query}`);
       return Array.isArray(data) && data.length === 0;
     },
+    /** The registration as it stands, without opening a file. */
+    revisions: async (model: string) => registeredRevisions(model, await list(model)),
     plans: hostedPlans(list, uploads, placement),
     surfaces: hostedSurfaces(everyLink, fragmentReader(fragments)),
     async panel(model: string, canEdit: boolean) {

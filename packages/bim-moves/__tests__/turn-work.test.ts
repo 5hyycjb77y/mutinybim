@@ -60,3 +60,20 @@ test("only a pivot that is left out means the insertion point", () => {
     expect(answer.unresolvedEvidence).toEqual([{ obstacleId: "arm", reason: "invalid-turn-pivot", travelDeg: 0 }]);
   }
 });
+
+test("rejected angles never enter the travel calculation", () => {
+  const model = scene({ arm: [arm] });
+  const spec = { partId: "arm", kind: "turn", localAxis: [0, 0, 1], fromDeg: 30, toDeg: -60 } as const;
+  expect(checkTurnMove(model, spec, [])).toMatchObject({
+    state: "clear", prefix: { travelDeg: 90, includesLimit: true, limits: [] },
+  });
+  // This JSON value throws if subtraction tries to coerce it to a number.
+  const malformed: object[] = [{ fromDeg: { toString: null } }, { toDeg: { toString: null } }];
+  for (const extra of malformed) {
+    expect(checkTurnMove(model, { ...spec, ...extra }, [])).toMatchObject({
+      state: "not-proven", contacts: [], firstContactDeg: null, minimumClearance: null,
+      unresolvedEvidence: [{ obstacleId: "arm", reason: "invalid-turn-axis-or-angle", travelDeg: 0 }],
+      prefix: { travelDeg: 0, includesLimit: false, limits: [{ kind: "uncertainty", obstacleId: "arm" }] },
+    });
+  }
+});

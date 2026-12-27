@@ -5,7 +5,7 @@
  * vehicle's frame, and each corner of the vehicle in the world, gives the least gap of a leg in closed form.
  * Everything is in millimetres and outward-rounded intervals: a gap stated here is never more than the real one.
  */
-import { DEG_TO_RAD, add, cosine, exactly, middle, mul, neg, outward, reciprocal, root, sine, square, sub, type Interval } from "./interval";
+import { DEG_TO_RAD, add, cosine, exactly, mul, neg, outward, reciprocal, root, sine, square, sub, type Interval } from "./interval";
 
 export type Span = readonly [number, number];
 /** `length` and `deg` are signed: negative is reversing. `side` is where the centre of the turn lies, seen from the seat. */
@@ -171,19 +171,22 @@ function overlapAt(p: Pose, piece: Footprint, shape: PlanShape): "overlap" | "ap
 
 /** A gap (mm) one leg surely keeps, from circles about the leg and the vehicle: quick, and only good enough to skip what's far away. */
 function roughGap({ start, segment, lengthMm }: Leg, reachMm: number, shape: PlanShape): number {
-  const c = middle(start.c), s = middle(start.s);
-  let x = middle(start.x), y = middle(start.y), radius = lengthMm;
+  let at: Point = start, radius = lengthMm;
   if (segment.kind === "straight") {
-    x += c * segment.lengthMm / 2; y += s * segment.lengthMm / 2; radius /= 2;
+    const half = exactly(segment.lengthMm / 2);
+    at = plus(start, { x: mul(start.c, half), y: mul(start.s, half) });
+    radius /= 2;
   } else if (segment.radiusMm < lengthMm) {
-    const side = middle(centreOf(segment).y);
-    x -= s * side; y += c * side; radius = segment.radiusMm;
+    at = toWorld(start, centreOf(segment));
+    radius = segment.radiusMm;
   }
+  // The whole interval matters: after a shallow large-radius arc the pose
+  // can be uncertain by more than the nominal one-millimetre rounding pad.
+  const gap = shape.kind === "post"
+    ? sub(length(minus(at, point(...shape.at))), exactly(shape.radiusMm))
+    : distanceTo(inFrameOf(shape, { ...start, ...at }), shape);
   const spare = radius + reachMm + 1;
-  if (shape.kind === "post") return Math.hypot(x - shape.at[0], y - shape.at[1]) - shape.radiusMm - spare;
-  const dx = x - (shape.x[0] + shape.x[1]) / 2, dy = y - (shape.y[0] + shape.y[1]) / 2, t = shape.rotDeg * Math.PI / 180;
-  return Math.hypot(Math.max(0, Math.abs(Math.cos(t) * dx + Math.sin(t) * dy) - (shape.x[1] - shape.x[0]) / 2),
-    Math.max(0, Math.abs(Math.cos(t) * dy - Math.sin(t) * dx) - (shape.y[1] - shape.y[0]) / 2)) - spare;
+  return sub(gap, outward(spare, spare))[0];
 }
 
 export const drivenMm = (segment: DriveSegment) =>

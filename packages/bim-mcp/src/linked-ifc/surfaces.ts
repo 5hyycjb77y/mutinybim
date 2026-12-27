@@ -10,7 +10,7 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { linkedIfcKind, type LinkedSurfaceElement, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
+import { ifcOccurrenceKind, type LinkedSurfaceElement, type LinkedSurfaceSource } from "@permitzip/bim-kernel";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
 import type { LinkedPointSample } from "@permitzip/bim-script";
 import type { Column, Probe } from "./elevations";
@@ -49,11 +49,13 @@ export function fragmentReader(files: FragmentFiles): Read {
             timeout: 30000, killSignal: "SIGKILL", maxBuffer: 12 * 1024 ** 2, env: { PATH: process.env.PATH, TMPDIR: folder },
           });
         // Keep the fragment worker independent of the full model runtime.
-        const raw = JSON.parse(stdout) as { elements: (Omit<LinkedSurfaceElement, "name" | "kind"> & { name?: string })[]; skipped: number; columns?: Column[] };
+        const raw = JSON.parse(stdout) as { elements: (Omit<LinkedSurfaceElement, "name" | "kind"> & { name?: string; roof?: 1 })[]; skipped: number; columns?: Column[] };
         return {
           skipped: raw.skipped, ...(raw.columns ? { columns: raw.columns } : {}),
           // A file that names an occurrence keeps that name. The class stands in only where it gives none.
-          elements: raw.elements.map(el => ({ ...el, name: el.name || el.ifcClass, kind: linkedIfcKind(el.ifcClass) })),
+          elements: raw.elements.map(({ roof, ...el }) => ({
+            ...el, name: el.name || el.ifcClass, kind: ifcOccurrenceKind({ ifcClass: el.ifcClass, predefinedType: roof ? "ROOF" : null }),
+          })),
         };
       } finally { await rm(folder, { recursive: true, force: true }); }
     } finally { active--; }
@@ -63,6 +65,11 @@ export function fragmentReader(files: FragmentFiles): Read {
 /** A link's revision: its model, its id, the version it shows and where it is placed. */
 export function sourceRevision(model: string, ref: IfcReference): string {
   return createHash("sha256").update(JSON.stringify([model, ref.id, ref.currentVersionId, ref.adjustment])).digest("hex");
+}
+
+/** The revision of every linked file registered on `model`, to pin a read made for one of its copies. */
+export function registeredRevisions(model: string, refs: readonly IfcReference[]): readonly string[] {
+  return refs.map(ref => sourceRevision(model, ref));
 }
 
 /** Match the entire current registration before opening any fragment or plan source. */
@@ -94,10 +101,10 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
       const snapshot = JSON.stringify(refs);
       // The caller can pin an entire current registration. Never use a pin as
       // an object key or let it select a subset of the obstacles.
-      // A stale pin gets the registration it must name instead. The caller was admitted above,
-      // and a report on Main shows the same revisions.
+      // Access can change during the list. Recheck before returning even a stale pin's replacement revisions.
       if (expected && expected !== "current" && !matchesRegistration(model, refs, expected)) {
-        return { ...unavailable, currentRevisions: refs.map(ref => sourceRevision(model, ref)) };
+        if (!await allowed()) return unavailable;
+        return { ...unavailable, currentRevisions: registeredRevisions(model, refs) };
       }
       const verify = async () => {
         try { return await allowed() && snapshot === JSON.stringify(await list(model)) && await allowed(); }
@@ -134,14 +141,14 @@ export function hostedSurfaces(list: (model: string) => Promise<readonly IfcRefe
           return element;
         });
         sources.push({
-          modelId: ref.id, linkId: ref.id, label: ref.label.slice(0, 400), elements,
+          modelId: ref.id, linkId: ref.id, versionId: version.id, label: ref.label.slice(0, 400), elements,
           discipline: discipline === "architecture" || discipline === "structure" || discipline === "mep" ? discipline : "other",
           revision,
         });
       }
       const guard = expected ? { verify } : {};
       // An empty registration is evidence too. On a copy it must stay empty through approval.
-      if (!refs.length) return { sources, ...guard, note: null, registrationEmpty: true };
+      if (!refs.length) return await allowed() ? { sources, ...guard, note: null, registrationEmpty: true } : unavailable;
       if (!await verify()) return unavailable;
       if (faceCount) return { sources, ...guard, ...(samples ? { samples } : {}), note:
         `Linked IFC: ${count} indexed, ${skipped} skipped. ${faceCount} roof/slab faces available for straight-run hard clashes, static clearance zones and stated host elevations. Other clash checks use bounds. Verify openings and partial samples.` };

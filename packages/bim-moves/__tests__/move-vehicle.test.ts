@@ -292,3 +292,46 @@ describe("random drives", () => {
     expect(Math.min(hits, misses)).toBeGreaterThan(100);
   });
 });
+
+it.each<[number, number, number, Span, number, number]>([
+  [1e19, 90, 40, [0, 1200], 300, 0.1],
+  [1e9, 966617827, 0.1, [-994.0349097511421, -122.05264518213018], 2, 0.01],
+])("doesn't let an earlier small gap hide a contact after a shallow turn (radius %s)", (radiusMm, headingDeg, size, at, travelMm, gap) => {
+  const half = size / 2;
+  const vehicle: SteeredVehicle = { wheelbaseMm: 300, maxSteerDeg: 35, pieces: [{ id: "body", x: [-half, half], y: [-half, half], z: [1, 100] }] };
+  const radius = size === 40 ? 1 : 0.001;
+  const above: DeclaredObstacle = { id: "above", kind: "post", at: [0, 0], radiusMm: radius, z: [100 + gap, 101] };
+  const hit: DeclaredObstacle = { id: "hit", kind: "post", at, radiusMm: radius, z: [0, 110] };
+  const segments = [arc("left", 1000 / radiusMm * 180 / Math.PI, radiusMm), straight(travelMm)];
+  for (const obstacles of [[above, hit], [hit, above], [hit]]) {
+    const actual = drive(model(), segments, { vehicle, start: { x: 0, y: 0, headingDeg }, ...declared(...obstacles) });
+    expect(actual.state).toBe("not-proven");
+    expect(actual.unresolved).toContain("hit");
+    expect(actual.halt).toBeNull();
+  }
+  if (radiusMm === 1e9) {
+    expect(drive(model(), segments, { vehicle, start: { x: 0, y: 0, headingDeg: headingDeg % 360 }, ...declared(above, hit) })).toMatchObject({ state: "blocked", firstContact: { obstacleId: "hit" } });
+  }
+});
+
+describe("room for rounding round a declared thing", () => {
+  const body = (y: Span, z: Span): SteeredVehicle => ({ wheelbaseMm: 1000, maxSteerDeg: 80, pieces: [{ id: "body", x: [-500, 500], y, z }] });
+  it("one size given in feet and in inches is still a touch, overhead and beside", () => {
+    // What units.ft and units.in hand over: 6 ft is 1828.8000000000002 mm and 72 in is 1828.8 mm.
+    const feet = (n: number) => (n * 0.3048) / 0.001, inches = (n: number) => (n * 0.0254) / 0.001;
+    expect(feet(6)).toBeGreaterThan(inches(72));
+    for (let ft = 1; ft <= 40; ft++) for (const [mine, its] of [[feet(ft), inches(12 * ft)], [inches(12 * ft), feet(ft)]] as const) {
+      const beam = declared({ id: "beam", kind: "box", x: [2000, 2100], y: [-900, 900], z: [its, its + 300] });
+      expect(drive(model(), [straight(4000)], { vehicle: body([-400, 400], [0, mine]), ...beam })).toMatchObject({ state: "blocked", firstContact: { obstacleId: "beam" } });
+      const wall = declared({ id: "wall", kind: "box", x: [2000, 2100], y: [its, its + 300], z: [0, 3000] });
+      expect(drive(model(), [straight(4000)], { vehicle: body([-400, mine], [0, 900]), ...wall })).toMatchObject({ state: "blocked", firstContact: { obstacleId: "wall" } });
+    }
+  });
+  it("a height worked out from two elevations up a hill is still a touch", () => {
+    // 897,475.9 less 896,038.7 comes to 1437.2000000000698.
+    const floorMm = 896_038.7, under = 897_475.9 - floorMm;
+    expect(under).toBeGreaterThan(1437.2);
+    const beam = declared({ id: "beam", kind: "box", x: [2000, 2100], y: [-900, 900], z: [under, under + 300] });
+    expect(drive(modelAt(floorMm), [straight(4000)], { vehicle: body([-400, 400], [0, 1437.2]), ...beam }).state).toBe("blocked");
+  });
+});

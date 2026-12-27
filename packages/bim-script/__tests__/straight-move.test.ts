@@ -43,6 +43,22 @@ it.each([0,37])("2m slide at %i degrees: cluttered deck, steel beam, wall, eleva
   expect(blocked.contacts[0]?.obstacleId).toBe("post");expect(blocked.firstContactMm).toBeCloseTo(1140,7);expect(blocked.contacts[0]?.exitMm).toBeCloseTo(1660,7);
   expect(isMoveAnswerCurrent(clear,blocked)).toBe(false);
 });
+it("rejects malformed slide endpoints before conversion and accepts a real zero stroke", async () => {
+  const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx) {
+    const spec = { partId: "carriage", kind: "slide", localAxis: [1, 0, 0], from: units.mm(0), to: units.m(2) } as const;
+    const parked = await checks.move(ctx, { ...spec, to: units.mm(0) });
+    const moving = await checks.move(ctx, spec);
+    for (const value of [null, "", true, [0], Number.MAX_VALUE]) {
+      const bad = { kind: "length", value };
+      const endpoints: object[] = [{ from: bad }, { to: bad }];
+      for (const extra of endpoints) await expect(checks.move(ctx, { ...spec, ...extra })).rejects.toThrow(/finite length/);
+    }
+    ctx.report("states", [parked.state, moving.state]);
+  } });
+  const slice = sliceModel(bay(0), { all: true }, [], [], {}, { moveLinkInventoryComplete: true });
+  const result = await runScript(script, { slice, scriptHash: "sha256:slide-length", values: {} });
+  expect(result.report?.[0]?.value).toEqual(["clear", "blocked"]);
+});
 it.each(["instance", "type"])("an unknown %s section cannot certify a stale W16X26 for travel", async source => {
   const m = bay(400);
   const beam = m.elements.top;
