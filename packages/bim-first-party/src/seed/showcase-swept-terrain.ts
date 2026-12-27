@@ -55,26 +55,29 @@ export function showcaseSweptTerrain(): readonly Command[] {
   ];
 }
 
-// Six independent terrain cases. Local x=0 is the initial front axle. Place
+// Seven independent terrain cases. Local x=0 is the initial front axle. Place
 // breaks at the SU-30 front axle, wheelbase midpoint and rear axle in metres.
 function clearanceCases(): readonly Command[] {
   const groupId = "group-c108", viewId = "view-c108", sheetId = "sheet-c108";
   const cases = [
-    { id: "cross", label: "3% cross slope limit", east: 630, north: 406, limits: { maxCrossSlopePct: 3 }, gap: false,
+    { id: "cross", label: "3% cross slope limit", east: 630, north: 407.5, limits: { maxCrossSlopePct: 3 }, gap: false,
       z: (_x: number, y: number) => 0.05 * y },
-    { id: "crest", label: "250 mm clearance", east: 652, north: 406, limits: { groundClearanceMm: 250 }, gap: false,
+    { id: "crest", label: "250 mm clearance", east: 652, north: 407.5, limits: { groundClearanceMm: 250 }, gap: false,
       z: (x: number) => -0.10 * Math.abs(x + 3.048) },
-    { id: "grade-gap", label: "10% grade + gap", east: 630, north: 400, limits: { maxGradePct: 5 },
+    { id: "grade-gap", label: "10% grade + gap", east: 630, north: 402.5, limits: { maxGradePct: 5 },
       gap: true, z: (x: number) => 0.10 * x },
-    { id: "mild-gap", label: "2% grade + gap", east: 652, north: 400, limits: { maxGradePct: 5 },
+    { id: "mild-gap", label: "2% grade + gap", east: 652, north: 402.5, limits: { maxGradePct: 5 },
       gap: true, z: (x: number) => 0.02 * x },
-    { id: "front", label: "5 deg approach", east: 630, north: 394, limits: { approachAngleDeg: 5 }, gap: false,
+    // A 470 mm drop between the 10 ft and 15 ft stations on a 20 ft route.
+    { id: "trench", label: "6% grade limit", east: 641, north: 397.5, limits: { maxGradePct: 6 }, gap: false,
+      z: (x: number) => x === 3.53 || x === 4.406 ? -0.47 : 0 },
+    { id: "front", label: "5 deg approach", east: 630, north: 392.5, limits: { approachAngleDeg: 5 }, gap: false,
       z: (x: number) => 0.20 * Math.max(x, 0) },
-    { id: "rear", label: "5 deg departure", east: 652, north: 394, limits: { departureAngleDeg: 5 }, gap: false,
+    { id: "rear", label: "5 deg departure", east: 652, north: 392.5, limits: { departureAngleDeg: 5 }, gap: false,
       z: (x: number) => 0.20 * Math.max(-x - 6.096, 0) },
   ];
-  const xs = [-9, -6.096, -3.048, 0, 6];
   const surfaces = cases.map(({ id, east, north, z, gap }) => {
+    const xs = id === "trench" ? [-9, 3.528, 3.53, 4.406, 4.408, 9] : [-9, -6.096, -3.048, 0, 6];
     // Leave a 100 mm strip unsupported between the centre and wheel probes.
     // Each half has its own faces; no triangle spans the gap.
     const strips = gap ? [[-1.5, 0.4], [0.5, 1.5]] : [[-1.5, 1.5]];
@@ -90,7 +93,7 @@ function clearanceCases(): readonly Command[] {
   const lines = cases.map(({ id, label, east, north, limits }) => ({
     type: CREATE_FEATURE_LINE, id: "fl-c108-" + id, name: "SU-30  /  " + label, levelId: "L1", role: "swept_path",
     sweptPathTerrain: { surfaceId: "gs-c108-" + id, ...limits },
-    vertices: [east, east + 3].map(x => ({ xMm: x * 1000, yMm: north * 1000, relativeToSurfaceId: "gs-c108-" + id })),
+    vertices: [east, east + (id === "trench" ? 6.096 : 3)].map(x => ({ xMm: x * 1000, yMm: north * 1000, relativeToSurfaceId: "gs-c108-" + id })),
   } as unknown as Command));
   const note = (id: string, y: number, text: string, title = false): Command => ({
     type: "create_text_note", itemId: "c108-" + id, ownerId: sheetId, at: { x: 45, y }, width: 700,
@@ -112,9 +115,9 @@ function clearanceCases(): readonly Command[] {
     { type: "place_viewport", viewportId: "vp-c108", sheetId, viewId, center: { x: 385, y: 300 }, scale: 65, title: "none" },
     note("title", 42, "SU-30   /   Measured conflicts and missing ground", true),
     note("top", 65, "Top row   /   A 5% cross slope exceeds the 3% input. The crest rises 304.8 mm above the axle chord against 250 mm of clearance."),
-    note("middle", 84, "Middle row   /   Both 100 mm gaps leave coverage unknown. Left: 10% grade exceeds the 5% input; right: 2% does not. See both findings in the script."),
-    note("bottom", 103, "Bottom row   /   A 20% slope beyond each end of the vehicle tests the front and rear overhangs independently."),
-    note("scope", 510, "Synthetic inputs only. Each case checks one limit, starting at the front axle at station zero. The heavy outline shows the first conflict, not complete coverage."),
-    note("replay", 528, "Run civil-swept-terrain on Showcase for sampled margins. Verify actual vehicle limits and intervening ground before design use."),
+    note("middle", 84, "Second row   /   The 10% grade exceeds the 5% limit. The 2% grade does not. Both have a 100 mm gap with unknown ground."),
+    note("trench", 103, "Third row   /   The 880 mm trench falls between 5 ft stations. A 5 ft request and the default 300 mm check flag the 6% grade limit at 3.6 m."),
+    note("bottom", 510, "Bottom row   /   A 20% slope beyond each end of the vehicle tests the front and rear overhangs independently."),
+    note("replay", 528, "Synthetic limits. Heavy outlines show the first conflict from the front axle start. Run civil-swept-terrain and verify ground between samples."),
   ];
 }
