@@ -63,11 +63,12 @@ it("passes in the hole it is made for, whichever way the wall runs", () => {
   for (const turnDeg of [0, 90, 180, 30]) expect({ turnDeg, said: said({ turnDeg }) }).toEqual({ turnDeg, said: [] });
 });
 
-it("still clashes when the type says nothing of a wrap, or only part of it", () => {
+it("is measured on its own steel when the type says nothing of a wrap, or only part of it", () => {
   const { opening_wrap_throat: _throat, ...partly } = WRAP;
   for (const type of [frame(null), frame(partly)]) {
     expect(openingWrapOf(type)).toBeNull();
-    expect(said({ type })).toEqual([expect.objectContaining({ rule: "clash-hard", message: expect.stringContaining("is too small for it") })]);
+    expect(said({ type })).toEqual([]);
+    for (const amiss of [{ thick: 130 }, { off: 20 }, { at: 40 }]) expect({ amiss, said: said({ type, ...amiss }) }).toEqual({ amiss, said: [HARD] });
   }
 });
 
