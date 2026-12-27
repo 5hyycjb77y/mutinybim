@@ -158,6 +158,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
   });
 
+  it("delete-open-ends caps, leaves or refuses the end a removed extension opens on the main", async () => {
+    const source = KIT_EXAMPLE_SOURCES["delete-open-ends"] ?? "";
+    const capped = await run("delete-open-ends");
+    expect(capped.report?.[0]?.value).toMatchObject({ total: 1, runEnds: [{ port: "start" }] });
+    expect(ofKind(capped.model, "run_fitting").map((f) => field<string>(f, "fittingType"))).toContain("cap");
+    const left = await runScriptThroughCoreTools(starterModel("open-ends-leave"), source, { repoRoot: REPO_ROOT, apply: false, values: { openEnds: "leave" } });
+    expect((left.preview?.report as { value: unknown }[] | undefined)?.[0]?.value).toMatchObject({ total: 2 });
+    const refused = await runScriptThroughCoreTools(starterModel("open-ends-refuse"), source, { repoRoot: REPO_ROOT, apply: false, values: { openEnds: "refuse" } });
+    expect(refused.preview).toMatchObject({ status: "stopped", nothing_changed: true, message: expect.stringContaining("Nothing deleted: this would leave 1 open end") });
+  });
+
   it("duct-dogleg follows both specified bends to the side of the trunk", async () => {
     const { model } = await run("duct-dogleg");
     const path = Object.values(model.elements).filter((e) => e.kind === "run_segment" && e.id.startsWith("sample-path-"));
