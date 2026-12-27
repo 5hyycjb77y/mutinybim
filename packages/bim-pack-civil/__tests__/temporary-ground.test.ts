@@ -22,7 +22,12 @@ const ground = (id: string, [x0, x1]: readonly [number, number], [y0, y1]: reado
   type: "civil.build_grading_surface", id, name: id, role: "proposed", levelId: "lvl-site", featureLineIds: [],
   spotPoints: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x = 0, y = 0]) => ({ xMm: x * FT, yMm: y * FT, elevationMm: z(x, y) * FT })),
 });
-const FINISH = ground("gs-finish", [-120, 470], [-100, 340], grade);
+// Keep the finished grade level at the pad. The storm plane itself falls back
+// toward its uphill wall, which would be a real warning even without the stockpile.
+const FINISH = [
+  ground("gs-pad-grade", [-120, 130], [-100, 340], () => 99.8),
+  ground("gs-finish", [130, 470], [-100, 340], grade),
+];
 /** Falls 40 % across the manhole, its pipes and the accessible stall. */
 const CUT = ground("gs-cut", [150, 210], [-40, 40], (x) => 99 - 0.4 * (x - 150));
 /** Flat top over the shallow water main and one side of the building pad. */
@@ -70,7 +75,7 @@ const answers = (m: ModelState) => withPackSet(CIVIL_SET, () => ({
 const GROUND_RULES = ["civil.ada_slope_violation", "civil.pad_drainage_toward_building", "civil.rim_grade_mismatch", "civil.slope_too_steep"];
 
 describe("temporary ground and the finished design", () => {
-  const finished = answers(site([FINISH]));
+  const finished = answers(site(FINISH));
 
   it("starts from a site whose only ground finding is the shallow water main", () => {
     const rules = finished.findings.map(([rule]) => rule);
@@ -79,14 +84,14 @@ describe("temporary ground and the finished design", () => {
   });
 
   it.each([
-    ["before", [CUT, STOCKPILE, FINISH]],
-    ["after", [FINISH, CUT, STOCKPILE]],
+    ["before", [CUT, STOCKPILE, ...FINISH]],
+    ["after", [...FINISH, CUT, STOCKPILE]],
   ])("a cut and a stockpile demolished in a later phase change no answer when added %s the finished grade", (_when, surfaces) => {
     expect(answers(site(surfaces, ["gs-cut", "gs-stockpile"]))).toEqual(finished);
   });
 
   it("control: the same two kept as lasting ground still count", () => {
-    const rules = answers(site([CUT, STOCKPILE, FINISH])).findings.map(([rule]) => rule);
+    const rules = answers(site([CUT, STOCKPILE, ...FINISH])).findings.map(([rule]) => rule);
     for (const rule of GROUND_RULES) expect(rules).toContain(rule);
   });
 });
