@@ -2296,6 +2296,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["gutter coverage", "gutter gap", "roof eave", "roof drainage", "uncovered edge", "exclusions"],
   },
   {
+    name: "ifc-pipe-choices",
+    title: "Compare the IFC file material with the selected product for pipes on G-919",
+    builds: "Reads the pipes on Showcase G-919: two drains whose file said only \"Plastic\", which came in as the PVC DWV product the person chose, and a copper pipe drawn at its nominal size, which came in at its reviewed size. Lists each choice next to what the file said. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "pipe material", "plastic pipe", "unknown material", "pipe size", "nominal size", "chosen at import", "import choice", "review", "revit pipes", "file material", "selected product", "G-919"],
+  },
+  {
     name: "ifc-kept",
     title: "Read what an imported element kept from its IFC file",
     builds: "Reads the imported partition on Showcase G-912: every property and quantity set its IFC file gave it (a list, a range, a choice, a table, a group and its base quantities, its type's sets merged under its own), one value by set and name, and whether its kept quantities still describe it. Makes no edits.",
