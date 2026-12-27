@@ -2,7 +2,7 @@
 // Showcase sheet G-460 when its wall changes: the wall, the frame, its steel and every number on the drawing in one edit.
 import { MeshCache } from "@permitzip/bim-geometry";
 import {
-  asElementId, buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, dimensionLabels, elementsOfKind, partToWorld, sceneToSvg, setPartMeshProvider, sheetProof,
+  MAX_EDIT_BATCH_STEPS, asElementId, buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, dimensionLabels, elementsOfKind, partToWorld, sceneToSvg, setPartMeshProvider, sheetProof,
   type BimElement, type DrawingItem, type ModelState, type Revision,
 } from "@permitzip/bim-kernel";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
@@ -204,6 +204,14 @@ it("refuses in words, and changes nothing, when a size it has to change was type
   expect(refusal(table.head, 190)).toMatch(/^The table "CHANGE ONE INPUT.*" was changed by hand/);
 });
 
+it("refuses duplicate edited table rows rather than guessing which copy to update", () => {
+  const log = from(124), id = "note-g460-bends", old = item(log.head, id).block?.template ?? "";
+  const row = old.split("\n")[1];
+  if (!row) throw new Error("no bend row");
+  log.ok({ type: "edit_field_block", itemId: id, template: `${old}\n${row}` });
+  expect(refusal(log.head, 190)).toContain("was changed by hand");
+});
+
 it("refuses in words what the frame, the drawing or the wall can't take", () => {
   const model = seeded(124);
   for (const thickness of [80, 100]) expect(refusal(model, thickness)).toContain("HM-1: The closer plate is 56 mm wide, and the soffit has only");
@@ -222,11 +230,69 @@ it("refuses in words what the frame, the drawing or the wall can't take", () => 
   for (const lateral of ["left", "right"] as const) expect(refusal(as({ placement: { ...line.placement, lateral } }), 190)).toContain("placed by its face");
 });
 
+it("resolves a legacy wall's level name for both the edit and the mismatch check", () => {
+  const seed = seeded(124), line = seed.elements[wall];
+  if (line?.kind !== "wall") throw new Error("no wall");
+  const { placement: _placement, ...fields } = line;
+  const legacy = (level: string, thickness: number): ModelState => ({
+    ...seed, elements: { ...seed.elements, [wall]: { ...fields, thickness, partition: { level, zone: "A", discipline: "architecture" } } },
+  });
+  expect(hollowMetalWallChange(legacy("Level 1", 124), wall, 190)).toMatchObject({ ok: true, frames: [{ partId }] });
+  expect(hollowMetalWallChange(legacy("Unknown", 124), wall, 190)).toMatchObject({ ok: true, frames: [] });
+  const engine = new LintEngine();
+  engine.build(legacy("Level 1", 190));
+  expect(engine.check({ config: DEFAULT_LINT_CONFIG, onlyRules: [HOLLOW_METAL_WALL_RULE] })).toMatchObject([{ elementIds: [partId, wall].sort() }]);
+});
+
+it("does not rework or flag a frame over a low wall, below a raised wall or after demolition", () => {
+  const seed = seeded(124), line = seed.elements[wall], frame = seed.elements[partId];
+  if (line?.kind !== "wall" || frame?.kind !== "part" || line.placement?.kind !== "line") throw Error("Missing wall or frame");
+  const mismatched = { ...line, thickness: 190 };
+  const cases: ModelState["elements"][] = [
+    { [wall]: mismatched, [partId]: { ...frame, offsetMm: line.height } },
+    { [wall]: { ...mismatched, placement: { ...line.placement, startOffsetMm: 3000, endOffsetMm: 3000 } } },
+    { [wall]: { ...mismatched, phaseCreated: "phase-existing", phaseDemolished: "phase-new" } },
+  ];
+  for (const row of cases) {
+    const model = { ...seed, elements: { ...seed.elements, ...row } };
+    expect(hollowMetalWallChange(model, wall, 200)).toMatchObject({ ok: true, frames: [], command: { commands: [{ type: "set_element_thickness" }] } });
+    const engine = new LintEngine();
+    engine.build(model);
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG, onlyRules: [HOLLOW_METAL_WALL_RULE] })).toEqual([]);
+  }
+});
+
+it("refuses to resize a frame that could belong to either wall", () => {
+  const seed = seeded(124), line = seed.elements[wall];
+  if (line?.kind !== "wall") throw Error("Missing wall");
+  const id = asElementId("parallel-wall");
+  expect(refusal({ ...seed, elements: { ...seed.elements, [id]: { ...line, id } } }, 190)).toContain("more than one wall");
+});
+
+it("refuses to emit a wall change too large for a single batch", () => {
+  const model = seeded(124), part = model.elements[partId];
+  if (part?.kind !== "part") throw new Error("no frame");
+  const elements = { ...model.elements };
+  for (let i = 0; i < MAX_EDIT_BATCH_STEPS; i++) {
+    const id = asElementId(`extra-${i}`);
+    elements[id] = { ...part, id };
+  }
+  expect(refusal({ ...model, elements }, 190)).toContain("limit for one batch");
+});
+
 it("refuses a frame that another wall uses too", () => {
   const log = from(124), part = log.head.elements[partId];
   if (part?.kind !== "part") throw new Error("no frame");
   log.ok({ type: "place_part", partId: "elsewhere", typeId: part.typeId, levelId: "L1", position: { x: 20_000, y: 20_000 }, mark: "HM-1" });
   expect(refusal(log.head, 190)).toBe("HM-1 is also placed outside this wall, and it would change there too. Give this one a type of its own first.");
+});
+
+it.each(["HM-1", "hm-1"])("refuses duplicate stored frame mark %s even when the display name differs", (mark) => {
+  const log = from(124), detail = hollowMetalDetail({ ...openingAt(124), mark });
+  if (!detail.ok) throw new Error("no second frame");
+  const other = hollowMetalOpeningType(detail.detail);
+  log.ok({ type: "place_part", partId: "second-frame", typeId: "second-frame-type", partType: { ...other, typeName: "Renamed second frame" }, levelId: "L1", position: { x: 20_000, y: 20_000 }, mark });
+  expect(refusal(log.head, 190)).toContain("Two frames are marked HM-1");
 });
 
 it("changes a wall with no frame in it, and a frame with no drawing", () => {
@@ -266,4 +332,39 @@ it("the model check names a frame whose wall was changed without it, until the f
   expect(check()).toEqual([{ elementIds: [partId, wall].sort(), message: expect.stringMatching(/^HM-1 was worked for a .* wall and stands in a .* one\. Its steel, cut list and shop drawing are for the old size\.$/) }]);
   change(log, 200);
   expect(check()).toEqual([]);
+});
+
+it("keeps a renamed apart type while updating its geometry with the wall", () => {
+  const log = from(124);
+  const apart = log.head.elements[SHOWCASE_HOLLOW_METAL.apart.partId];
+  if (apart?.kind !== "part") throw new Error("no apart frame");
+  const type = log.head.elements[apart.typeId];
+  if (type?.kind !== "part_type") throw new Error("no apart type");
+  const renamed = "My shop's assembly demonstration";
+  log.ok({ type: "save_part_types", types: [{ typeId: type.id, definition: { ...type.definition, typeName: renamed } }] });
+  change(log, 190);
+  const result = log.head.elements[type.id], expected = seeded(190).elements[type.id];
+  if (result?.kind !== "part_type" || expected?.kind !== "part_type") throw new Error("no apart results");
+  expect(result.definition.typeName).toBe(renamed);
+  expect(result.definition.model).toEqual(expected.definition.model);
+});
+
+it("does not rework an unrelated apart type just because its display name matches", () => {
+  const log = from(124);
+  const apart = log.head.elements[SHOWCASE_HOLLOW_METAL.apart.partId];
+  if (apart?.kind !== "part") throw new Error("no apart frame");
+  const type = log.head.elements[apart.typeId];
+  if (type?.kind !== "part_type") throw new Error("no apart type");
+  log.ok({ type: "save_part_types", types: [{ typeId: "unrelated-apart", definition: type.definition }] });
+  const unrelated = log.head.elements["unrelated-apart"];
+  change(log, 190);
+  expect(log.head.elements["unrelated-apart"]).toEqual(unrelated);
+});
+
+it("refuses to silently update part of a frame whose piece mark no longer matches the generated sheet", () => {
+  const log = from(124);
+  const id = `${SHOWCASE_HOLLOW_METAL.piece}-type-hm-1-hj`, type = log.head.elements[id];
+  if (type?.kind !== "part_type") throw new Error("no hinge blank type");
+  log.ok({ type: "save_part_types", types: [{ typeId: type.id, definition: { ...type.definition, typeMark: "SHOP-ALIAS" } }] });
+  expect(refusal(log.head, 190)).toContain("SHOP-ALIAS");
 });

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { canonicalJson, elementsOfKind, fineLengthText, noteContentFingerprint, partToWorld, unitSystemOf, type Command, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
+import { MAX_EDIT_BATCH_STEPS, canonicalJson, elementPlacementOf, elementsOfKind, fineLengthText, noteContentFingerprint, organizationOf, partToWorld, phasesCoexist, unitSystemOf, wallSpan, type Command, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
 import { MATERIAL_LAYER_SET_KEY } from "@permitzip/bim-kernel/elements";
 
 import { hollowMetalDetail, type HollowMetalDetail } from "./hollow-metal";
@@ -45,13 +45,20 @@ function wallProblem(wall: Wall): string | null {
 }
 
 /** Whether a frame, read at the middle of its throat, stands in this wall and square to it. */
-export function standsInWall(wall: Wall, part: PartInstance, wallY: number): boolean {
-  if (part.planned || part.mount || part.levelId !== (wall.placement?.kind === "line" ? wall.placement.levelId : wall.partition?.level)) return false;
+export function standsInWall(elements: Elements, wall: Wall, part: PartInstance, wallY: number, frameHeight?: number): boolean {
+  if (part.planned || part.mount) return false;
+  const line = elementPlacementOf(elements, wall);
+  if (!line?.levelKnown || line.placement.kind !== "line" || part.levelId !== line.placement.levelId) return false;
   const dx = wall.end.x - wall.start.x, dy = wall.end.y - wall.start.y, length = Math.hypot(dx, dy);
   if (!length) return false;
   const off = ({ x, y }: Vec2) => ((x - wall.start.x) * -dy + (y - wall.start.y) * dx) / length;
   const middle = partToWorld(part, { x: 0, y: wallY }), along = ((middle.x - wall.start.x) * dx + (middle.y - wall.start.y) * dy) / length;
-  return along >= 0 && along <= length && Math.abs(off(middle)) <= wall.thickness / 2 && Math.abs(off(partToWorld(part, { x: 1000, y: wallY })) - off(middle)) < 1;
+  if (!(along >= 0 && along <= length && Math.abs(off(middle)) <= wall.thickness / 2 && Math.abs(off(partToWorld(part, { x: 1000, y: wallY })) - off(middle)) < 1)) return false;
+  if (!phasesCoexist(organizationOf({ elements, connections: [] }), wall, part)) return false;
+  // Both offsets are relative to the same level. A matching plan does not
+  // make a parapet above the frame or a low wall below it its host.
+  const { base, top } = wallSpan(wall, middle);
+  return part.offsetMm < top && (frameHeight === undefined || part.offsetMm + frameHeight > base);
 }
 
 /** A person's own changes to a type stay: only its sizes and its shape are worked again. */
@@ -66,7 +73,7 @@ function followLines(now: readonly string[], was: readonly string[], next: reado
     const to = next[i];
     if (to === undefined || to === line) continue;
     const at = now.indexOf(line);
-    if (at < 0) return null;
+    if (at < 0 || now.lastIndexOf(line) !== at) return null;
     out[at] = to;
   }
   return out;
@@ -151,15 +158,59 @@ function drawingOf(elements: Elements, type: PartTypeElement, detail: HollowMeta
 /** Everything a frame's own drawing and steel need for its new size, once its opening is worked again. */
 function followFrame(elements: Elements, type: PartTypeElement, parts: readonly PartInstance[], before: HollowMetalDetail, after: HollowMetalDetail, say: (mm: number) => string): { readonly steps: readonly Step[]; readonly problems: readonly string[] } {
   const { mark } = before.opening, types = elementsOfKind(elements, "part_type");
-  if (types.some((other) => other.id !== type.id && hollowMetalTypeIs(other.definition) === "opening" && other.definition.typeName === type.definition.typeName)) return { steps: [], problems: [`Two frames are marked ${mark}, so their steel can't be told apart. Give one another mark.`] };
-  const pieces = hollowMetalPieceTypes(after), apart = hollowMetalApartType(after);
-  const nextOf = ({ id, definition }: PartTypeElement): PartTypeDefinition | undefined => {
-    if (id === type.id) return hollowMetalOpeningType(after);
-    const is = hollowMetalTypeIs(definition);
-    return is === "piece" ? pieces.find((piece) => piece.mark === definition.typeMark)?.definition : is === "apart" && definition.typeName === apart.typeName ? apart : undefined;
+  if (types.some((other) => {
+    if (other.id === type.id || hollowMetalTypeIs(other.definition) !== "opening") return false;
+    const read = readHollowMetal(other.definition);
+    // Cut-list string filters ignore case, and display type names may be renamed.
+    return read.ok ? read.detail.opening.mark.toLowerCase() === mark.toLowerCase()
+      : other.definition.typeName.toLowerCase() === type.definition.typeName.toLowerCase();
+  })) return { steps: [], problems: [`Two frames are marked ${mark}, so their steel can't be told apart. Give one another mark.`] };
+  const pieces = hollowMetalPieceTypes(after), previousPieces = hollowMetalPieceTypes(before);
+  const drawing = drawingOf(elements, type, before);
+  const stem = /^(.+)-opening-type$/.exec(type.id)?.[1];
+  // The Showcase and script kit derive different stable ids. Only the actual placed
+  // opening with its drawing attests to the Showcase naming scheme.
+  const seeded = drawing !== null && stem !== undefined && parts.some(({ id }) => id === `${stem}-opening`);
+  if (drawing && !seeded) return { steps: [], problems: [`The opening for ${mark}'s drawing could not be identified. Check which frame owns the drawing before changing the wall.`] };
+  const related = new Map<string, PartTypeDefinition>([[type.id, hollowMetalOpeningType(after)]]);
+  const problems: string[] = [];
+  const own = (kind: "apart" | "piece", kitId: string, seededId: string | undefined, previous: PartTypeDefinition, next: PartTypeDefinition) => {
+    const expected = seeded ? seededId : kitId, alternate = seeded ? kitId : seededId;
+    const found = expected === undefined ? undefined : elements[expected];
+    if (alternate !== undefined && alternate !== expected && elements[alternate] !== undefined) {
+      problems.push(`The identity of ${previous.typeName} is ambiguous. Give the frame's related types distinct ids first.`);
+      return;
+    }
+    if (!found) {
+      // A matching display label alone does not prove a companion belongs to this opening.
+      if (types.some(({ definition }) => hollowMetalTypeIs(definition) === kind && (kind === "apart" ? definition.typeName === previous.typeName : definition.typeMark === previous.typeMark))) {
+        problems.push(`The identity of ${previous.typeName} isn't known. Give the frame its own related type first.`);
+      }
+      return;
+    }
+    if (found.kind !== "part_type" || hollowMetalTypeIs(found.definition) !== kind || !same(found.definition.model, previous.model)) {
+      problems.push(`The related type for ${previous.typeName} no longer matches its worked geometry. Check it before changing the wall.`);
+      return;
+    }
+    // The generated cut list and drawing labels name the original piece mark.
+    if (kind === "piece" && found.definition.typeMark !== previous.typeMark) {
+      problems.push(`${found.definition.typeMark ?? found.definition.typeName} no longer matches the frame's piece mark ${previous.typeMark}. Put the mark back before changing the wall.`);
+      return;
+    }
+    related.set(found.id, next);
   };
+  own("apart", `${type.id}-apart`, stem === undefined ? undefined : `${stem}-apart-type`, hollowMetalApartType(before), hollowMetalApartType(after));
+  for (const piece of pieces) {
+    const previous = previousPieces.find((one) => one.mark === piece.mark);
+    if (!previous) {
+      problems.push(`The wall change would add ${piece.mark}. Work the frame again first.`);
+      continue;
+    }
+    own("piece", `${type.id}-${piece.mark.slice(mark.length + 1).toLowerCase()}`, stem === undefined ? undefined : `${stem}-piece-type-${piece.mark.toLowerCase()}`, previous.definition, piece.definition);
+  }
+  if (problems.length) return { steps: [], problems };
   const saved = types.flatMap((one) => {
-    const next = nextOf(one), definition = next && reworked(one.definition, next);
+    const next = related.get(one.id), definition = next && reworked(one.definition, next);
     return definition && !same(definition, one.definition) ? [{ typeId: one.id, definition }] : [];
   });
   const steps: Step[] = saved.length ? [{ type: "save_part_types", label: `Hollow metal frame ${mark}`, types: saved }] : [];
@@ -170,7 +221,7 @@ function followFrame(elements: Elements, type: PartTypeElement, parts: readonly 
     steps.push({ type: "move_elements", ids: [part.id], delta: { x: to.x - part.position.x, y: to.y - part.position.y } });
   }
 
-  const drawing = drawingOf(elements, type, before), drawn = drawing && (parts.find(({ id }) => id === `${drawing.stem}-opening`) ?? parts[0]);
+  const drawn = seeded && drawing ? parts.find(({ id }) => id === `${drawing.stem}-opening`) : undefined;
   if (!drawing || !drawn) return { steps, problems: [] };
   const sheet = elements[hollowMetalSheetId(drawing.key)], name = sheet?.kind === "sheet" ? `sheet ${sheet.number}` : "the shop drawing";
   if (Math.abs(drawn.rotationDeg % 360) > 1e-6) return { steps, problems: [`${mark} was turned after ${name} was drawn, so the drawing can't follow it.`] };
@@ -181,13 +232,13 @@ function followFrame(elements: Elements, type: PartTypeElement, parts: readonly 
     // The opening itself has already moved with the rest.
     return [...placed.slice(1), ...views, ...onSheet];
   };
-  const old = items(before), problems = new Set<string>();
+  const old = items(before), drawingProblems = new Set<string>();
   for (const [i, next] of items(after).entries()) {
     const was = old[i], made = was ? followItem(elements, was, next) : [];
-    if (typeof made === "string") problems.add(made);
+    if (typeof made === "string") drawingProblems.add(made);
     else steps.push(...made);
   }
-  return { steps, problems: [...problems] };
+  return { steps, problems: [...drawingProblems] };
 }
 
 /**
@@ -213,13 +264,18 @@ export function hollowMetalWallChange(model: Pick<ModelState, "elements" | "sett
     const read = readHollowMetal(type.definition), name = type.definition.typeName;
     if (!read.ok) {
       // Its own numbers can't say where its throat is, so look for it where it stands.
-      if (all.some((part) => standsInWall(wall, part, 0))) problems.push(...read.problems);
+      if (all.some((part) => standsInWall(elements, wall, part, 0))) problems.push(...read.problems);
       continue;
     }
-    const before = read.detail, inside = all.filter((part) => standsInWall(wall, part, before.size.wallY));
+    const before = read.detail, inside = all.filter((part) => standsInWall(elements, wall, part, before.size.wallY, before.size.frameHeight));
     if (inside.length === 0) continue;
     if (inside.length < all.length) {
       problems.push(`${name} is also placed outside this wall, and it would change there too. Give this one a type of its own first.`);
+      continue;
+    }
+    if (elementsOfKind(elements, "wall").some((other) => other.id !== wall.id &&
+      inside.some((part) => standsInWall(elements, other, part, before.size.wallY, before.size.frameHeight)))) {
+      problems.push(`${name} stands in more than one wall. Check which wall owns the frame before resizing it.`);
       continue;
     }
     const opening = { ...before.opening, wall: { ...before.opening.wall, thicknessMm: thickness } }, worked = hollowMetalDetail(opening);
@@ -234,6 +290,7 @@ export function hollowMetalWallChange(model: Pick<ModelState, "elements" | "sett
     frames.push(...inside.map((part) => ({ partId: part.id, mark: part.mark || name, before, after: worked.detail })));
   }
   if (problems.length) return refuse(...problems);
+  if (steps.length > MAX_EDIT_BATCH_STEPS) return refuse(`The wall and its frames need ${steps.length} edits. The limit for one batch is ${MAX_EDIT_BATCH_STEPS}.`);
   if (steps.length === 0) return refuse(`The wall is already ${say(thickness)} thick.`);
   return { ok: true, command: { type: "batch_edits", label: `Wall to ${say(thickness)}${frames.length ? `, with ${frames.map(({ mark }) => mark).join(", ")}` : ""}`.slice(0, 160), commands: steps }, frames };
 }
