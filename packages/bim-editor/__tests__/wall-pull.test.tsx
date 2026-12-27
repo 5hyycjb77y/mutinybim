@@ -76,6 +76,19 @@ it('gives the walk no way to edit for a guest or a viewer, and takes it back wit
   expect(said()).toBe('')
 })
 
+it('drops a queued change if editing ends before the next paint, even if access returns', () => {
+  const { edit, Page, editor, sent } = page()
+  const { rerender } = render(<Page edit={edit} />)
+  const done = jest.fn()
+  act(() => editor().edit('w', 134, done))
+  rerender(<Page edit={null} />)
+  rerender(<Page edit={edit} />)
+  act(() => { jest.advanceTimersByTime(PAINT_MS) })
+  expect(sent).toHaveLength(0)
+  expect(done).toHaveBeenCalledTimes(1)
+  expect(mockToast).toHaveBeenCalledWith(expect.stringMatching(/^Not saved/))
+})
+
 it('sends one edit, and says saved only when the server has it', () => {
   const { edit, Page, editor, touch, said, sent, settle, now } = page()
   render(<Page edit={edit} />)

@@ -38,6 +38,7 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
     let saving = false
     let holding = false
     let over = false
+    let cancelQueued: (() => void) | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     /** The size the words up now say a wall has. */
     let stated: { readonly wallId: string; readonly mm: number } | null = null
@@ -98,7 +99,14 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
         saving = true
         say(`Saving. ${label}.`)
         // Working an edit into the picture of a big model holds the page, so they read that first.
+        // A queued change belongs to this editing session, even if Edit comes back before paint.
+        cancelQueued = () => {
+          done()
+          ended('Not saved. Editing ended before the change was sent.', REFUSED_MS)
+        }
         afterPaint(() => {
+          if (over) return
+          cancelQueued = undefined
           // Someone may have set a frame in this wall since. This edit would change the wall and leave their frame as it was.
           const still = edit.wall(wallId, thicknessMm)
           if (!still.ok || canonicalJson(still.command) !== canonicalJson(change.command)) {
@@ -123,6 +131,7 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
     rest()
     return () => {
       over = true
+      cancelQueued?.()
       clearTimeout(timer)
       unhear()
       unwatch()
