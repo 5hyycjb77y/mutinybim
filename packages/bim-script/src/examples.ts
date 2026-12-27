@@ -1394,6 +1394,20 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.sweptPath", "vehicle swept path", "curb", "building.sweep", "site wall", "raised walk", "C-111"],
   },
   {
+    name: "site-yield-study",
+    title: "Site yield study on Parcel B-1 (C-118)",
+    fixture: "showcase",
+    builds: "Works the most floor area, units and stalls Parcel B-1's zoning envelope allows from stated controls, names the binding control, and shows a missing input stopping the study. Reads only.",
+    topics: ["civil.yieldStudy", "site yield", "yield study", "zoning envelope", "far", "lot coverage", "height cap", "units", "parking", "C-118"],
+  },
+  {
+    name: "site-yield-sheet",
+    title: "Live site yield block on a sheet (C-118)",
+    fixture: "showcase",
+    builds: "Places Parcel B-1's yield study on a new sheet as a live calculation block that works the read again each time the sheet draws or prints, then raises the parcel's stored FAR and reads the new figures the block prints.",
+    topics: ["civil.placeYieldStudy", "civil.yieldStudy", "site yield", "live yield sheet", "calculation block", "sheet", "C-118"],
+  },
+  {
     name: "zoning-limit-sources",
     title: "See which zoning limits are set and which are built-in",
     builds: "Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.",

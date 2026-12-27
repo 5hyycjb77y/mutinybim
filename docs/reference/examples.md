@@ -23243,6 +23243,129 @@ export default defineScript({
 });
 ```
 
+## Site yield study on Parcel B-1 (C-118)
+
+Works the most floor area, units and stalls Parcel B-1's zoning envelope allows from stated controls, names the binding control, and shows a missing input stopping the study. Reads only.
+
+Run it: `npm run example -- site-yield-study --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-yield-study.ts`](../../packages/bim-script/examples/site-yield-study.ts).
+
+```ts
+/**
+ * Site yield study on the Showcase's Parcel B-1: the most floor area and
+ * homes its zoning envelope allows, with every step and where it came from.
+ * The controls are made up for this example and say so. The FAR is the one
+ * stored on the parcel and is not marked verified, so the study reports
+ * not_checked with its figures, the way the C-118 sheet does. A second run
+ * leaves the coverage limit out to show that a missing input stops the
+ * study instead of falling back to a default. Reads only; writes nothing.
+ *
+ * Run: npm run example -- site-yield-study --showcase
+ */
+import { defineScript, civil, units } from "@permitzip/bim-script";
+
+const table = "Synthetic C-2 zoning table for the Showcase (made-up figures)";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["zone"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Work the site yield of Parcel B-1");
+    const study = civil.yieldStudy(ctx, "civil-parcel-1", {
+      display: "imperial",
+      controls: {
+        maxHeight: { value: units.ft(65), source: table + ", maximum height", verified: true },
+        maxFar: { fromParcel: true },
+        maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+      },
+      floorToFloor: { ground: units.ft(15), typical: units.ft(10.5) },
+      efficiency: 0.82,
+      unitSize: units.of("area", 850, "ft2"),
+      parkingPerUnit: 1,
+      basis: "Showcase test-fit assumptions (made up)",
+    });
+    ctx.report("Parcel B-1 yield", study);
+    // Without the Showcase's parcel and setback zone there is nothing to work: the study says so.
+    if (study.state === "blocked") return;
+
+    const incomplete = civil.yieldStudy(ctx, "civil-parcel-1", {
+      display: "metric",
+      controls: {
+        maxHeight: { value: units.m(19.8), source: table + ", maximum height", verified: true },
+        maxFar: { fromParcel: true },
+      },
+      floorToFloor: { ground: units.m(4.5), typical: units.m(3.2) },
+      efficiency: 0.82,
+      unitSize: units.of("area", 79, "m2"),
+    });
+    ctx.report("Without a coverage limit", { state: incomplete.state, missing: incomplete.missing, grossArea: incomplete.grossArea });
+  },
+});
+```
+
+## Live site yield block on a sheet (C-118)
+
+Places Parcel B-1's yield study on a new sheet as a live calculation block that works the read again each time the sheet draws or prints, then raises the parcel's stored FAR and reads the new figures the block prints.
+
+Run it: `npm run example -- site-yield-sheet --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/site-yield-sheet.ts`](../../packages/bim-script/examples/site-yield-sheet.ts).
+
+```ts
+/**
+ * Site yield sheet: places Parcel B-1's yield study on a sheet as a live
+ * calculation block, the way Showcase C-118 shows it. The block stores the
+ * parcel and the stated controls, never the figures: each time the sheet
+ * draws or prints it works the same read as civil.yieldStudy on the model
+ * as it is. The script then raises the parcel's stored FAR and reads the
+ * study again, to show the figures the block now prints. The controls are
+ * made up for this example and say so.
+ *
+ * Run: npm run example -- site-yield-sheet --showcase
+ */
+import { defineScript, civil, documents, units, type CivilYieldStudySpec } from "@permitzip/bim-script";
+
+const table = "Synthetic C-2 zoning table for the Showcase (made-up figures)";
+
+const study: CivilYieldStudySpec = {
+  display: "imperial",
+  controls: {
+    maxHeight: { value: units.ft(65), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+  floorToFloor: { ground: units.ft(15), typical: units.ft(10.5) },
+  efficiency: 0.82,
+  unitSize: units.of("area", 850, "ft2"),
+  parkingPerUnit: 1,
+  basis: "Showcase test-fit assumptions (made up)",
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["zone", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Place Parcel B-1's site yield study on a sheet as a live block, then raise the parcel's FAR to show the block follow it." },
+  run(ctx) {
+    ctx.label("Place Parcel B-1's live yield study on a sheet");
+    const before = civil.yieldStudy(ctx, "civil-parcel-1", study);
+    // Without the Showcase's parcel and setback zone there is nothing to place.
+    if (before.state === "blocked") {
+      ctx.report("Parcel B-1 yield", { state: before.state, reasons: before.reasons });
+      return;
+    }
+    const sheet = documents.sheet(ctx, { number: "C-119", name: "SITE YIELD (LIVE)", discipline: "civil" });
+    const block = civil.placeYieldStudy(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, "civil-parcel-1", study, { title: "PARCEL B-1 SITE YIELD" });
+    // A changed zoning control: the block needs no edit to print the new figures.
+    civil.setZoningRequirements(ctx, "civil-parcel-1", { maxFar: 1 });
+    const after = civil.yieldStudy(ctx, "civil-parcel-1", study);
+    ctx.report("Live yield block", {
+      block,
+      before: { units: before.units, binding: before.binding },
+      after: { units: after.units, binding: after.binding, bindingMessage: after.bindingMessage },
+    });
+  },
+});
+```
+
 ## See which zoning limits are set and which are built-in
 
 Draws a lot and a shop, then runs the site statistics twice: first with no limits set, when built-in values stand in and a warning names them, then with two on the parcel and one given for that run.
