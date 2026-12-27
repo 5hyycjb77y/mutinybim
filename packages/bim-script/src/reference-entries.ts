@@ -4096,6 +4096,13 @@ export default defineScript({
     topics: ["photometric overlay", "iso-contours", "footcandle grid", "egress plan", "life safety plan"],
   },
   {
+    name: "electrical.boxFill",
+    summary: "Checks one outlet, device or junction box against NEC 314.16(B) (2020 or 2023, by the project's recorded code unless you give necEdition). You give the box volume and its contents; nothing is read from the model or assumed. Each device strap takes two allowances for each gang by the largest conductor connected to it, all internal clamps take one by the largest conductor in the box, studs and hickeys one for each kind, grounds one for the first four and a quarter for each more, and terminal blocks one each from 2023. On ok, run.values has the volume of each part, required_in3, available_in3, utilization_pct and result: `Within the limit`, `Over the limit` or `Not verified`. Anything left out, a conductor over 6 AWG, or a terminal block under NEC 2020 gives `Not verified` with the reason in run.issues, so say 0 or [] for none. Compared before rounding. Doesn't cover conduit bodies, pull boxes (314.28), box depth (314.24) or the canopy exception, and doesn't choose a box.",
+    signature: "boxFill(ctx: ScriptContext, spec: BoxFillSpec): RunResult",
+    example: kitExampleSource("box-fill"),
+    topics: ["box fill", "junction box size", "outlet box volume", "device box", "cubic inches", "too many wires in a box", "NEC 314.16", "volume allowance", "nec.box_fill"],
+  },
+  {
     name: "electrical.supplyFromHost",
     summary: "Say that parts mounted on another part (`equipment.place({ onPart })`: heads on a powered track rail, a fixture on a busway plug) take their supply from it (`electrical.supply_from_host`). They are then on the circuit feeding the part they hang on, appear as supplied when the head has one power input and the host has a single branch circuit, and their load counts on that circuit and panel (`ctx.read(\"electrical.loads\")` lists them with `throughHost`). A head with a circuit of its own counts there instead. Circuit multi-input devices directly. For a passive rail, declare load_va as zero to distinguish it from a missing load. `on: false` clears it.",
     signature: "supplyFromHost(ctx: ScriptContext, parts: string | PlacedPart | readonly (string | PlacedPart)[], on?: boolean): readonly string[]",
