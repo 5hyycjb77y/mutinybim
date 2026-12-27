@@ -2377,6 +2377,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "room", "space", "IfcSpace", "room height", "ceiling height", "floor offset", "sunken room", "mezzanine", "round trip"],
   },
   {
+    name: "casework-runs",
+    title: "Measure cabinet runs, with gaps and corners",
+    builds: "Three 600 mm base cabinets as one 1,800 mm run, a fourth after a 50 mm gap, uppers as their own run, a return round a corner, and a run turned 30 degrees.",
+    topics: ["casework", "cabinet", "base cabinets", "upper cabinets", "run length", "gap", "corner", "quantity takeoff", "millwork"],
+  },
+  {
     name: "coating-quantities",
     title: "Work out paint volume and containers from measured areas",
     builds: "Works out a wall paint for two rooms, 100 m² in two coats at 10 m² a litre with 10 % waste, as 22 L in five 5 L containers, and a primer in square feet and US gallons with no container size. Coverage and waste are example inputs. Makes no edits.",

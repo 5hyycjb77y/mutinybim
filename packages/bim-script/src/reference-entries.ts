@@ -447,6 +447,13 @@ export default defineScript({
 `,
   },
   {
+    name: "cost.caseworkRuns",
+    summary: "Total length of casework (cabinet) runs, in mm: pieces that stand end to end on one line with the same depth, height and base become one run, with their element ids in order. Base cabinets on the floor and uppers above it are separate runs with separate totals. Rotated runs work. Gaps up to gapsUpTo (default 1 m) are reported, not bridged. Corners, steps in depth or height, pieces that face opposite ways and overlaps are listed under joints. A piece with no height of its own is listed under notMeasured. It names no product, price, fabrication or countertop. Needs reads: { all: true }. Changes nothing.",
+    signature: "caseworkRuns(ctx: ScriptContext, spec?: CaseworkRunsSpec): CaseworkRuns",
+    topics: ["casework", "cabinet run", "cabinets", "base cabinets", "upper cabinets", "wall cabinets", "millwork", "linear feet", "cabinet length", "quantity takeoff", "filler gap", "kitchen"],
+    example: kitExampleSource("casework-runs"),
+  },
+  {
     name: "cost.layerTakeoff",
     summary: "Measure each material layer of the walls, slabs and roofs: areaM2 and volumes in m³ by material, layer function, thickness and element kind, with the source elementIds. A layer listed twice in its set counts twice. `space` says whether a layer is solid, framed (studs with space between) or an air-gap cavity. solidVolumeM3 is given for solid layers only; nominalVolumeM3 of a framed layer or cavity is the space, not framing or insulation material. Layers that miss the element's thickness by more than 10 mm or 2 % keep their areas, lose their volumes and are listed in thicknessMismatch. notMeasured names each element left out and why. Needs reads: { all: true }. Reads only, and overlaps cost.takeoff, so never add the two. Ceilings are not included.",
     signature: "layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff",
