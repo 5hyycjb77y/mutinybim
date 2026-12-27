@@ -7,8 +7,7 @@ import ArrowRight from 'lucide-react/icons/arrow-right'
 import ArrowUp from 'lucide-react/icons/arrow-up'
 import type { WalkDriving } from '@permitzip/bim-viewer-3d'
 import { WALK_LETTERS, WALK_LIGHT_KEY } from '@permitzip/bim-kernel/walk-keys'
-import { Button } from '../../ui/button'
-import { cn } from '../../ui/cn'
+import { Button, cn } from '@permitzip/bim-ui'
 
 const WALK_KEYS = [
   { code: `Key${WALK_LETTERS.up}`, label: 'Use', at: 'col-start-1 row-start-1' },
@@ -52,7 +51,7 @@ function TouchKey({ code, label, className, children }: { readonly code: string;
       releaseAll()
     }
   }, [release, releaseAll])
-  return <Button type="button" variant="outline" aria-label={label} className={cn('touch-none bg-background/90 p-0 text-xs dark:bg-background/90', className)}
+  return <Button type="button" variant="outline" aria-label={label} className={cn('touch-none bg-(--mutiny-panel)/90 p-0 text-xs', className)}
     onContextMenu={(e) => e.preventDefault()}
     onPointerDown={(e) => {
       if (e.button > 0) return
@@ -91,13 +90,13 @@ function KeyDock({ light, driving }: { readonly light: boolean; readonly driving
   if (!driving) return <div className="absolute bottom-20 left-3 z-20 hidden pointer-coarse:block">{buttons}</div>
   return (
     <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-40 hidden flex-col gap-1 pointer-coarse:flex" data-testid="walk-touch-machine">
-      <div className="pointer-events-none self-center max-w-full rounded-lg bg-background/90 px-2 py-1 text-center text-xs">
+      <div className="pointer-events-none self-center max-w-full rounded-(--mutiny-radius) bg-(--mutiny-panel)/90 text-(--mutiny-text) px-2 py-1 text-center text-xs">
         <strong className="break-words">{driving.name}</strong>
         {driving.stopped && <p role="status" className="break-words">{driving.stopped}</p>}
       </div>
       <div className="flex items-end justify-between gap-2">
         <div className="pointer-events-auto shrink-0">{buttons}</div>
-        {driving.controls.length > 0 && <div role="group" aria-label={`${driving.name} controls`} className="pointer-events-auto grid max-h-[40dvh] min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-1 gap-y-1 overflow-y-auto overscroll-contain rounded-lg bg-background/90 p-1" data-testid="walk-touch-drive">
+        {driving.controls.length > 0 && <div role="group" aria-label={`${driving.name} controls`} className="pointer-events-auto grid max-h-[40dvh] min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-1 gap-y-1 overflow-y-auto overscroll-contain rounded-(--mutiny-radius) bg-(--mutiny-panel)/90 text-(--mutiny-text) p-1" data-testid="walk-touch-drive">
           {driving.controls.map(({ name, keys: [increase, decrease] }) => <Fragment key={increase}>
             <span className="min-w-0 break-words text-right text-xs font-medium leading-tight">{name}</span>
             <TouchKey code={`Key${decrease}`} label={`${name} decrease (${decrease})`} className="size-11"><ArrowDown /></TouchKey>

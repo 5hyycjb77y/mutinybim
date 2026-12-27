@@ -19,6 +19,8 @@ test('uses actual control pairs, and only shows steering on a mobile machine', (
   expect(screen.getByTestId('walk-touch-keys')).toHaveClass('grid-cols-3')
   expect(screen.getByRole('button', { name: 'Light' })).toHaveClass('col-start-1', 'row-start-3')
   expect(names('walk-touch-keys')).toEqual(['Get off', 'Light'])
+  expect(screen.getByRole('button', { name: 'Hook increase (R)' })).toHaveClass('border-(--mutiny-control-border)', 'size-11')
+  expect(screen.getByTestId('walk-touch-drive')).toHaveClass('bg-(--mutiny-panel)/90', 'text-(--mutiny-text)')
   expect(names('walk-touch-drive')).toEqual(['Hook decrease (F)', 'Hook increase (R)', 'Slew decrease (G)', 'Slew increase (T)'])
   rerender(<TouchWalkKeys light={false} driving={{ ...truck, stopped: 'Stopped at a wall' }} />)
   expect(names('walk-touch-keys')).toEqual(['Get off', 'Forward', 'Brake', 'Left', 'Back', 'Right'])
