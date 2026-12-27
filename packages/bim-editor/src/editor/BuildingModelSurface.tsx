@@ -4996,7 +4996,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     variant="outline"
                     className="h-6 px-2 text-xs"
                     onClick={() => {
-                      const back = focusIsolation.returnTo!
+                      const back = focusIsolation.returnTo
+                      if (!back) return
                       setFocusIsolation(null)
                       if (back.kind === 'hub') {
                         setHubFocusRecordId(back.recordId ?? null)
