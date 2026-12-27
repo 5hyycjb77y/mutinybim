@@ -84,15 +84,33 @@ export function overlappingTinFaces(
     const xs = ring.map(p => p.x), ys = ring.map(p => p.y);
     candidates.push({ index, ring, left: Math.min(...xs), right: Math.max(...xs), bottom: Math.min(...ys), top: Math.max(...ys) });
   }
-  candidates.sort((a, b) => a.left - b.left);
+  if (candidates.length < 2) return null;
+  // Count projected neighbours before choosing the sweep. A narrow survey
+  // strip can be thousands of faces long along either coordinate axis.
+  function sweep(start: "left" | "bottom", end: "right" | "top") {
+    const sorted = candidates.slice().sort((a, b) => a[start] - b[start]);
+    let pairs = 0;
+    for (const [i, face] of sorted.entries()) {
+      let lo = i + 1, hi = sorted.length;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if ((sorted[mid]?.[start] ?? Infinity) < face[end]) lo = mid + 1;
+        else hi = mid;
+      }
+      pairs += lo - i - 1;
+    }
+    return { sorted, pairs, start, end };
+  }
+  const x = sweep("left", "right"), y = sweep("bottom", "top");
+  const { sorted, start, end } = x.pairs <= y.pairs ? x : y;
   const active = new Set<(typeof candidates)[number]>();
-  for (const face of candidates) {
+  for (const face of sorted) {
     for (const other of active) {
-      if (other.right <= face.left) {
+      if (other[end] <= face[start]) {
         active.delete(other);
         continue;
       }
-      if (other.top <= face.bottom || face.top <= other.bottom) continue;
+      if (other.top <= face.bottom || face.top <= other.bottom || other.right <= face.left || face.right <= other.left) continue;
       if (convexIntersectionArea(face.ring, other.ring) <= 1e-12) continue;
       const first = Math.min(face.index, other.index), second = Math.max(face.index, other.index);
       const firstNumber = sourceFaceNumbers?.[first] ?? first + 1;
