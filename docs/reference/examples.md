@@ -119,7 +119,7 @@ export default defineScript({
 
 ## Czech, Polish and Hungarian text on a sheet
 
-Three small rooms named in Czech, Polish and Hungarian on a plan, and a note below it on sheet G-920. The names and the note keep every letter in the printed PDF.
+Three small rooms named in Czech, Polish and Hungarian on a plan, and a note below it on sheet G-981. The names and the note keep every letter in the printed PDF.
 
 Run it: `npm run example -- central-european-letters`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/central-european-letters.ts`](../../packages/bim-script/examples/central-european-letters.ts).
 
@@ -131,7 +131,7 @@ Run it: `npm run example -- central-european-letters`, or paste it to an assista
  * prints too.
  *
  * Run it on the demo with `npm run example -- central-european-letters --showcase`,
- * then print sheet G-920.
+ * then print sheet G-981.
  */
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
@@ -157,12 +157,12 @@ export default defineScript({
     });
 
     const plan = documents.planView(ctx, { level, name: "Room names", scale: 50, discipline: "architecture", crop: { from: at(-1, -1), to: at(13, 4) } });
-    const sheet = documents.sheet(ctx, { number: "G-920", name: "Central European letters" });
+    const sheet = documents.sheet(ctx, { number: "G-981", name: "Central European letters" });
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(300) });
     ctx.edit({ type: "create_text_note", ownerId: sheet, itemId: "letters-note", at: { x: 160, y: 380 }, width: 160, paragraphs: [{ runs: [{ text: NOTE }] }] });
 
-    ctx.report("Text to find on the print", { sheet: "G-920", rooms: ROOMS, note: NOTE });
-    ctx.label("Three rooms and a note in Czech, Polish and Hungarian on sheet G-920");
+    ctx.report("Text to find on the print", { sheet: "G-981", rooms: ROOMS, note: NOTE });
+    ctx.label("Three rooms and a note in Czech, Polish and Hungarian on sheet G-981");
   },
 });
 ```
