@@ -683,6 +683,7 @@ function roofedOpeningNotices(model: ModelState, surfaces: readonly AnalyticalSu
     const area = `${roundN(o.areaM2, 2)} m²`;
     const roof = elementWords(model, o.hostElementId);
     if (o.reason === "ceiling") return `${area} of opening in ${roof} is over ceiling ${who}, which closes the room off from it, so it is counted as roof. Cut the ceiling there if the room is open to it.`;
+    if (o.reason === "unresolved") return `${who} overlaps another part in its opening in ${roof}, and what is left of it can't be worked out, so ${area} of the opening is counted as roof. Move or resize the parts so they don't overlap.`;
     if (o.reason === "partly") return `${who} takes only part of its opening in ${roof}. The other ${area} is counted as roof.`;
     const sun = model.elements[o.elementId]?.kind === "part"
       ? " Any sun through it is left out: if it is a skylight, state its SHGC (shgc) and U-value (u_value, W/(m²·K)) on its part type. If it is an insulated hatch, state only its U-value."
