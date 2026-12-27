@@ -1346,6 +1346,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["coffee table", "draco", "glb", "visual asset", "rendering", "furniture", "showcase"],
   },
   {
+    name: "campus-ifc",
+    title: "IFC of chosen slabs and run segments",
+    builds: "Checks the two Showcase G-926 samples, one slab and one run segment per campus building. Set write_files to export each as its own IFC file holding only those pieces, their storey and the site.",
+    fixture: "showcase",
+    topics: ["campus", "selected IFC", "scoped IFC", "ifc subset", "export chosen elements", "data hall", "slab", "run segment", "cable tray", "documents.exportModel", "G-926"],
+  },
+  {
     name: "finish-schedule-join",
     title: "Finish schedule joined to rooms",
     builds: "Three rooms (101, 102, 103), then a four-row finish schedule read from a linked synthetic vector PDF and joined to them by room number with building.matchSchedule: three rows match, row 105 names no room, and the report reconciles the counts both ways.",
