@@ -52,6 +52,28 @@ describe("ground that falls toward a building whose floor sits above it", () => 
     expect(found[0]!.message).toContain("3.0%");
   });
 
+  it("measures from the foot of a curb below the floor", () => {
+    // 63.7 mm of rise over 1,524 - 250 = 1,274 mm, not the entire offset from the pad.
+    const found = findings([[0, 0], [250, -150], [1524, -86.3]]);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.message).toContain("5.0%");
+    expect(found[0]?.message).toMatch(/over 1\s274 mm/);
+  });
+
+  it("subtracts the same curb distance when the terrain ends at the 500 mm fallback", () => {
+    const found = findings([[0, 0], [250, -150], [500, -137.5]]);
+    expect(found[0]?.message).toContain("over 250 mm (5.0%)");
+  });
+
+  it.each([0, 10])("uses the full run when the lowest ground beside the wall is %i mm above the floor", (low) => {
+    const found = findings([[0, 25], [250, low], [1524, 76.2]]);
+    expect(found[0]?.message).toMatch(/over 1\s524 mm \(5\.0%\)/);
+  });
+
+  it("does not flag a level apron below a curb", () => {
+    expect(findings([[0, 0], [250, -150], [1524, -150]])).toHaveLength(0);
+  });
+
   it("is not reported when the ground falls away", () => {
     expect(findings([[0, -150], [3000, -300]])).toHaveLength(0);
   });
