@@ -16,7 +16,7 @@
  * Showcase's build day sheet, and on any `building.hollowMetalFrame` door that
  * stands in a wall. Sizes are typical, to check with the shop.
  */
-import { building, checks, defineScript, documents, units, type HollowMetalFrameInfo } from "@permitzip/bim-script";
+import { building, checks, defineScript, documents, units, type HollowMetalFrameSizes } from "@permitzip/bim-script";
 
 const mm = units.mm;
 type Length = ReturnType<typeof mm>;
@@ -57,21 +57,26 @@ export default defineScript({
       ctx.report("Nothing changed", `${mark} shares its frame with another door. Give it a type of its own first.`);
       return;
     }
-    const frame = (wall: Length): HollowMetalFrameInfo => building.hollowMetalFrame(ctx, { ...inputs, wall });
-    const sizes = (made: HollowMetalFrameInfo) => ({ throat: inMm(made.throat), depth: inMm(made.depth), blank: inMm(made.blankWidth) });
-    const cut = (made: HollowMetalFrameInfo) => made.pieces.map((piece) => `${piece.qty} x ${piece.mark}, ${piece.name}, ${inMm(piece.width)} x ${inMm(piece.length)}`);
+    if (Math.round(inMm(thickness) * 10) === Math.round(host.thickness * 10)) {
+      ctx.report("Nothing changed", `${mark} already stands in a ${host.thickness} mm wall.`);
+      return;
+    }
+    const sizes = (made: HollowMetalFrameSizes) => ({ throat: inMm(made.throat), depth: inMm(made.depth), blank: inMm(made.blankWidth) });
+    const cut = (made: HollowMetalFrameSizes) => made.pieces.map((piece) => `${piece.qty} x ${piece.mark}, ${piece.name}, ${inMm(piece.width)} x ${inMm(piece.length)}`);
 
-    const before = frame(mm(host.thickness));
-    const listed = cut(before);
+    // Show the intermediate clash in this working copy. The complete edit remains one undo.
     const connected = joined(walls, host);
-    ctx.edit({ type: "set_element_thickness", elementIds: connected.map((wall) => wall.id), thicknessMm: inMm(thickness) });
+    ctx.edit({ type: "set_element_thickness", elementIds: [host.id], thicknessMm: inMm(thickness) });
     const says = () => checks.clashes(ctx, { ids: [part.id], involving: true, scope: "all" }).map(({ message }) => message);
     const wallOnly = says();
 
-    const after = frame(thickness);
-    // The frame wraps the wall evenly, so its pull face moves out by half of what the frame grew.
-    const pull = inMm(after.wallCenter);
-    ctx.edit({ type: "move_elements", ids: [part.id], delta: { x: into.x * (center - pull), y: into.y * (center - pull) } });
+    // Use the same planner as Walk, so a second frame is never stranded on a joined wall.
+    const changes = building.hollowMetalWallChange(ctx, host.id, thickness);
+    const changed = changes.find(({ partId }) => partId === part.id);
+    if (!changed) throw new Error(`Check which wall owns ${mark} before resizing it.`);
+    const { before, after } = changed;
+    const listed = cut(before);
+    for (const wall of connected) if (wall.id !== host.id) building.hollowMetalWallChange(ctx, wall.id, thickness);
     const middle = { x: part.position.x + into.x * center, y: part.position.y + into.y * center };
     redraw(ctx, middle, into, { "WALL ": inMm(thickness), "THROAT ": inMm(after.throat), "DEPTH ": inMm(after.depth) }, inMm(after.depth) - inMm(before.depth));
 
