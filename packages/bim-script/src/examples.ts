@@ -2481,6 +2481,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["capacity table", "catalog table", "blank cell", "missing cell", "extrapolate", "estimate", "bypass factor", "dry bulb correction", "wet bulb above dry bulb", "negative sensible", "hot gas reheat", "subcooling", "rooftop unit", "product data", "submittal", "coolingTableReport", "extrapolateMissing", "dryBulbCorrection", "EnergyPlus", "M-615", "M-317"],
   },
   {
+    name: "turning-space",
+    title: "Find the largest turning circle in a room",
+    builds: "A 4 m by 3 m room with a table and a column, checked for a 1,500 mm circle in a sample band of heights before and after they are placed, then for a 2,000 mm one that can't fit.",
+    topics: ["turning space", "turning circle", "wheelchair", "clear floor space", "room clearance", "furniture", "column", "building.turningSpace"],
+  },
+  {
     name: "staged-unit-run",
     title: "A rooftop unit run in whole compressor stages in EnergyPlus",
     builds: "A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
