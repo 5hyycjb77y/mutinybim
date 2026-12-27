@@ -23,7 +23,7 @@ import {
   type SheetScene,
 } from "@permitzip/bim-kernel";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
-import { NOTE_FONTS_DIR, NoteFontMismatchError, nodeNoteFonts } from "../src/pdf";
+import { NOTE_FONTS_DIR, NoteFontMismatchError, nodeNoteFonts, renderSheetPdf } from "../src/pdf";
 import { renderSheetPdfWith } from "../src/pdf-core";
 
 const MM_TO_PT = 72 / 25.4;
@@ -112,6 +112,42 @@ function svgTextRuns(scene: SheetScene, paperHeightMm: number): Array<{ x: numbe
 }
 
 describe("rich note PDF output", () => {
+  it("prints masked dimension text after the last rich note without lifting ordinary text", async () => {
+    const base = sceneWithNote();
+    const scene: SheetScene = {
+      ...base,
+      primitives: [
+        { kind: "text", at: { x: 64, y: 84 }, text: "12", size: 2.5, anchor: "start", mask: true, aboveNotes: true },
+        { kind: "text", at: { x: 32, y: 40 }, text: "34", size: 2.5, anchor: "start" },
+      ],
+    };
+    const pdf = await renderSheetPdfWith(scene, { title: "M-001", modelRevision: scene.revision, snapshotSha256: "t", renderer: "test" }, null, nodeNoteFonts());
+    const runs = await pdfTextRuns(pdf.bytes);
+    expect(runs[0]?.x).toBeCloseTo(32 * MM_TO_PT, 2);
+    expect(runs[1]?.font).toContain("MutinyBIMNotes");
+    expect(runs[runs.length - 1]?.x).toBeCloseTo(64 * MM_TO_PT, 2);
+  });
+
+  it("keeps multiline notes literal beside a field table with identical pipe separators in SVG and PDF", async () => {
+    const lines = ["North | Verify opening", "South | Check finish"];
+    let m = commit(createDemoModel(), { type: "create_sheet", sheetId: "s-1", number: "A-101", name: "Notes" });
+    m = commit(m, { type: "create_text_note", itemId: "n-1", ownerId: "s-1", at: { x: 60, y: 80 }, width: 100, textSize: 2.38,
+      paragraphs: lines.map((text) => ({ runs: [{ text }] })) });
+    m = commit(m, { type: "add_field_block", itemId: "table-1", sheetId: "s-1", at: { x: 250, y: 80 }, block: { title: "Directions", template: lines.join("\n") } });
+
+    const scene = buildSheetSceneFor(m, "s-1", { projectName: "P" });
+    expect(scene.primitives.some((p) => p.kind === "rect" && p.noteId === "table-1")).toBe(true);
+    expect(scene.primitives.some((p) => p.kind === "rect" && p.noteId === "n-1")).toBe(false);
+    const note = scene.textBlocks?.find((b) => b.itemId === "n-1");
+    expect(note?.layout.lines.map((l) => l.pieces.map((p) => p.text).join(""))).toEqual(lines);
+    const screen = svgTextRuns(scene, scene.paper.y);
+    expect(screen.length).toBeGreaterThan(0);
+    // The public PDF path attempts table expansion a second time.
+    const pdf = await renderSheetPdf(scene, { title: "A-101", modelRevision: scene.revision, snapshotSha256: "t", renderer: "test" });
+    const printed = (await pdfTextRuns(pdf.bytes)).filter((r) => r.font.includes("MutinyBIMNotes"));
+    expect(printed.map((r) => r.glyphs)).toEqual(screen.map((r) => r.chars));
+  });
+
   it("prints every laid-out piece at the layout's position, with the face it was measured in", async () => {
     const scene = sceneWithNote();
     const block = scene.textBlocks?.[0];

@@ -6,6 +6,7 @@
  * and the add-on contract. The kernel imports nothing from it.
  */
 export * from "./pack";
+export { disconnectStarterProblem, planDisconnect } from "./connections/disconnect";
 export * from "./fire-alarm";
 export * from "./controls/values";
 export * from "./catalog";
@@ -35,6 +36,7 @@ export * from "./calc/working-space";
 export * from "./connections/adapter";
 export * from "./connections/balance";
 export * from "./connections/check";
+export * from "./connections/host-supply";
 export * from "./connections/dedicated-circuits";
 export * from "./connections/engine";
 export * from "./connections/demand-area";
@@ -93,3 +95,4 @@ export * from "./circuiting/connect";
 export * from "./circuiting/continue";
 export * from "./photometrics";
 export { ELECTRICAL_MATERIAL, ELECTRICAL_MATERIALS } from "./materials";
+export { ELECTRICAL_EFFECTS } from "./connections/effects";

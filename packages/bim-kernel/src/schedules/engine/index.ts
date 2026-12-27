@@ -13,10 +13,13 @@ import type { TypeEditDraft, ScheduleCellEdit, CellEditPlan } from "./edit";
 import type { RowSet, ScheduleProblem } from "./types";
 
 export type * from "./types";
+export { gridColumnDisplay } from "./cell-text";
 export { SCHEDULE_VARIES_TEXT } from "./types";
 export {
   scheduleProfile,
   ScheduleDefinitionError,
+  storedScheduleFields,
+  type StoredScheduleField,
   type ScheduleReads,
   type ScheduleSession,
   type ScheduleEngineContext,

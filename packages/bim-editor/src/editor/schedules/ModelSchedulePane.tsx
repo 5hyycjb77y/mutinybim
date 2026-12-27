@@ -11,7 +11,7 @@ import { libraryPortFrom } from '../../contracts/bim/library/http-library-port'
 import type { SubmitCommand } from '../views-sheets/types'
 import { registryCatalog } from './registry-catalog'
 import { viewScheduleDefinition } from './schedule-planner'
-import { documentIndex, formScheduleRow, scheduleV2Form, unitSystemOf, type Command, type ModelState, type ScheduleDefinitionV2, type ViewElement } from '@permitzip/bim-kernel'
+import { documentIndex, viewPlacement, formScheduleRow, scheduleV2Form, unitSystemOf, type Command, type ModelState, type ScheduleDefinitionV2, type ViewElement } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '../../ui/empty'
 import { Button } from '../../ui/button'
@@ -172,7 +172,8 @@ export function ModelSchedulePane({ projectId, session, connected, view, actor, 
   const gridUnits = useMemo(() => scheduleGridUnits(definition, unitSystem), [definition, unitSystem])
   const [columnsOpen, setColumnsOpen] = useState(false)
   const [retryNonce, setRetryNonce] = useState(0)
-  const columnFields = useMemo(() => (definition?.source.kind === 'classes' ? catalog.fieldsFor(definition.source.classes) : []), [catalog, definition])
+  // Only while the panel is open: the list reads the values of every element the schedule covers.
+  const columnFields = useMemo(() => (columnsOpen && definition?.source.kind === 'classes' ? catalog.fieldsFor(definition.source.classes) : []), [columnsOpen, catalog, definition])
   // Every column change is the kernel's edit_schedule: the same step the agent and scripts send, one undo each.
   const sendSteps = (steps: readonly ScheduleColumnStep[], label: string): string | null => submit(editScheduleCommand(view.id, steps), label)
 
@@ -348,7 +349,7 @@ function commandStep(step: ScheduleColumnStep): EditStep {
  * how to place it, instead of a dead end.
  */
 export function FormScheduleOpens({ view, model, onOpenSheet, onOpenFormEditor }: { readonly view: ViewElement; readonly model: ModelState | null; readonly onOpenSheet?: (sheetId: string) => void; readonly onOpenFormEditor?: (kind: string, elementId: string) => boolean }) {
-  const viewport = model ? documentIndex(model).viewportByView.get(view.id) : undefined
+  const viewport = model ? viewPlacement(documentIndex(model), view.id) : undefined
   const sheet = viewport && model ? documentIndex(model).sheets.find((s) => s.id === viewport.sheetId) : undefined
   const form = view.props?.formSchedule
   const hint = form && formScheduleRow(form.kind)?.readOnlyHint
