@@ -6,6 +6,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 
 | Example | What it builds |
 | --- | --- |
+| [`delete-open-ends.ts`](delete-open-ends.ts) | Remove a pipe extension and cap, leave or refuse to open the end it leaves on the main. |
 | [`passage-widths.ts`](passage-widths.ts) | Compare a modeled corridor section and a door opening, or read the print room on Showcase A-103. |
 | [`inspect-decision.ts`](inspect-decision.ts) | Uses the Showcase Receiving Hall to record four ordered clash decisions and camera paths across three edits, then reports whether the checked route is clear. |
 | [`structural-member-settings.ts`](structural-member-settings.ts) | Sets explicit type-level structural design settings and one member override through the existing script command; illustrative values only, no calculation. |
@@ -22,6 +23,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 | [`finish-schedule-join.ts`](finish-schedule-join.ts) | Join a linked specification table to selected rooms and list unmatched rows. |
 | [`plumbing-plan-tags.ts`](plumbing-plan-tags.ts) | Read a linked fixture schedule and plan, place the tagged fixtures and compare their marks in a model schedule. |
 | [`storefront-door.ts`](storefront-door.ts) | A storefront wall that frames the double door and window hosted in it. |
+| [`view-default-crops.ts`](view-default-crops.ts) | Frame a plan of an empty floor around its grids. Refit a section after adding a penthouse with `documents.setCrop(ctx, view, { fit: true })`. See Showcase A-1117. |
 | [`view-annotations.ts`](view-annotations.ts) | Read drawing items by exact owner ID, in pages of at most 100 (`start`, `page_size`; the report gives `count` and `next`). On Showcase compare `view-plan-l1` with `sheet-a101`. |
 | [`door-type-tag.ts`](door-type-tag.ts) | A plan tag and a door schedule share the assigned type name. |
 | [`central-european-letters.ts`](central-european-letters.ts) | Three rooms named in Czech, Polish and Hungarian on a plan, and a note below it. The names and the note keep every letter in the printed PDF. Run it with `--showcase`, then print sheet G-920. |
