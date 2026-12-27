@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { MAX_EDIT_BATCH_STEPS, canonicalJson, elementPlacementOf, elementsOfKind, fineLengthText, noteContentFingerprint, partToWorld, unitSystemOf, type Command, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
+import { MAX_EDIT_BATCH_STEPS, canonicalJson, elementPlacementOf, elementsOfKind, fineLengthText, noteContentFingerprint, organizationOf, partToWorld, phasesCoexist, unitSystemOf, wallSpan, type Command, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
 import { MATERIAL_LAYER_SET_KEY } from "@permitzip/bim-kernel/elements";
 
 import { hollowMetalDetail, type HollowMetalDetail } from "./hollow-metal";
@@ -45,7 +45,7 @@ function wallProblem(wall: Wall): string | null {
 }
 
 /** Whether a frame, read at the middle of its throat, stands in this wall and square to it. */
-export function standsInWall(elements: Elements, wall: Wall, part: PartInstance, wallY: number): boolean {
+export function standsInWall(elements: Elements, wall: Wall, part: PartInstance, wallY: number, frameHeight?: number): boolean {
   if (part.planned || part.mount) return false;
   const line = elementPlacementOf(elements, wall);
   if (!line?.levelKnown || line.placement.kind !== "line" || part.levelId !== line.placement.levelId) return false;
@@ -53,7 +53,12 @@ export function standsInWall(elements: Elements, wall: Wall, part: PartInstance,
   if (!length) return false;
   const off = ({ x, y }: Vec2) => ((x - wall.start.x) * -dy + (y - wall.start.y) * dx) / length;
   const middle = partToWorld(part, { x: 0, y: wallY }), along = ((middle.x - wall.start.x) * dx + (middle.y - wall.start.y) * dy) / length;
-  return along >= 0 && along <= length && Math.abs(off(middle)) <= wall.thickness / 2 && Math.abs(off(partToWorld(part, { x: 1000, y: wallY })) - off(middle)) < 1;
+  if (!(along >= 0 && along <= length && Math.abs(off(middle)) <= wall.thickness / 2 && Math.abs(off(partToWorld(part, { x: 1000, y: wallY })) - off(middle)) < 1)) return false;
+  if (!phasesCoexist(organizationOf({ elements, connections: [] }), wall, part)) return false;
+  // Both offsets are relative to the same level. A matching plan does not
+  // make a parapet above the frame or a low wall below it its host.
+  const { base, top } = wallSpan(wall, middle);
+  return part.offsetMm < top && (frameHeight === undefined || part.offsetMm + frameHeight > base);
 }
 
 /** A person's own changes to a type stay: only its sizes and its shape are worked again. */
@@ -254,10 +259,15 @@ export function hollowMetalWallChange(model: Pick<ModelState, "elements" | "sett
       if (all.some((part) => standsInWall(elements, wall, part, 0))) problems.push(...read.problems);
       continue;
     }
-    const before = read.detail, inside = all.filter((part) => standsInWall(elements, wall, part, before.size.wallY));
+    const before = read.detail, inside = all.filter((part) => standsInWall(elements, wall, part, before.size.wallY, before.size.frameHeight));
     if (inside.length === 0) continue;
     if (inside.length < all.length) {
       problems.push(`${name} is also placed outside this wall, and it would change there too. Give this one a type of its own first.`);
+      continue;
+    }
+    if (elementsOfKind(elements, "wall").some((other) => other.id !== wall.id &&
+      inside.some((part) => standsInWall(elements, other, part, before.size.wallY, before.size.frameHeight)))) {
+      problems.push(`${name} stands in more than one wall. Check which wall owns the frame before resizing it.`);
       continue;
     }
     const opening = { ...before.opening, wall: { ...before.opening.wall, thicknessMm: thickness } }, worked = hollowMetalDetail(opening);

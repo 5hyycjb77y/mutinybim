@@ -243,6 +243,31 @@ it("resolves a legacy wall's level name for both the edit and the mismatch check
   expect(engine.check({ config: DEFAULT_LINT_CONFIG, onlyRules: [HOLLOW_METAL_WALL_RULE] })).toMatchObject([{ elementIds: [partId, wall].sort() }]);
 });
 
+it("does not rework or flag a frame over a low wall, below a raised wall or after demolition", () => {
+  const seed = seeded(124), line = seed.elements[wall], frame = seed.elements[partId];
+  if (line?.kind !== "wall" || frame?.kind !== "part" || line.placement?.kind !== "line") throw Error("Missing wall or frame");
+  const mismatched = { ...line, thickness: 190 };
+  const cases: ModelState["elements"][] = [
+    { [wall]: mismatched, [partId]: { ...frame, offsetMm: line.height } },
+    { [wall]: { ...mismatched, placement: { ...line.placement, startOffsetMm: 3000, endOffsetMm: 3000 } } },
+    { [wall]: { ...mismatched, phaseCreated: "phase-existing", phaseDemolished: "phase-new" } },
+  ];
+  for (const row of cases) {
+    const model = { ...seed, elements: { ...seed.elements, ...row } };
+    expect(hollowMetalWallChange(model, wall, 200)).toMatchObject({ ok: true, frames: [], command: { commands: [{ type: "set_element_thickness" }] } });
+    const engine = new LintEngine();
+    engine.build(model);
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG, onlyRules: [HOLLOW_METAL_WALL_RULE] })).toEqual([]);
+  }
+});
+
+it("refuses to resize a frame that could belong to either wall", () => {
+  const seed = seeded(124), line = seed.elements[wall];
+  if (line?.kind !== "wall") throw Error("Missing wall");
+  const id = asElementId("parallel-wall");
+  expect(refusal({ ...seed, elements: { ...seed.elements, [id]: { ...line, id } } }, 190)).toContain("more than one wall");
+});
+
 it("refuses to emit a wall change too large for a single batch", () => {
   const model = seeded(124), part = model.elements[partId];
   if (part?.kind !== "part") throw new Error("no frame");
