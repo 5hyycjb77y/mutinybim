@@ -108,3 +108,23 @@ it.each(["disconnect", "timeout"])("invalidates a departed shadow exactly once o
   expect(stale()).toBe(false);
   share.dispose();
 });
+
+it("refreshes a stationary person's shadow when the camera hides and reveals them", () => {
+  const camera = new THREE.PerspectiveCamera(), walk = new GameWalkController();
+  const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn());
+  const pose = { x: 5, y: 0, z: 0, yaw: 0, pitch: 0, eyeHeight: 1.65 };
+  share.receive("near", { id: "a", name: "Avery", pose }, 0);
+  const stale = () => share.castNear(camera.position, () => {});
+  expect(stale()).toBe(true);
+  camera.position.set(5, 1.65, 0);
+  share.step(walk, camera, 0.1, 10);
+  expect(share.group.children[0]?.visible).toBe(false);
+  expect(stale()).toBe(true);
+  expect(stale()).toBe(false);
+  camera.position.set(0, 1.65, 0);
+  share.step(walk, camera, 0.1, 20);
+  expect(share.group.children[0]?.visible).toBe(true);
+  expect(stale()).toBe(true);
+  expect(stale()).toBe(false);
+  share.dispose();
+});

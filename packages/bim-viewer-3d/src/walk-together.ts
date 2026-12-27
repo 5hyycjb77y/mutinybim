@@ -181,6 +181,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   const seat = new THREE.Vector3();
   // Where their shadow was last drawn, and how they faced. NaN: they have none.
   const shadowAt = new THREE.Vector4(NaN, 0, 0, 0);
+  let shadowFigure: Figure | null = null;
   // What they said they climb by, and what they hold of what they drive.
   let climbed: [left: FigureHold | null, right: FigureHold | null] | null = null;
   const driven: [left: FigureHold | null, right: FigureHold | null] = [null, null];
@@ -210,7 +211,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
     /** Stand in the sun as the model does, lit by `lit` (null: no sun follows people). True when the shadow they cast is out of date. */
     cast(eye: THREE.Vector3, lit: ((material: THREE.Material) => void) | null): boolean {
       const { x, y, z } = root.position, turn = root.rotation.y;
-      const casts = lit !== null && root.position.distanceTo(eye) < SHADOW_REACH_M;
+      const casts = root.visible && lit !== null && root.position.distanceTo(eye) < SHADOW_REACH_M;
       figure.root.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         o.castShadow = casts;
@@ -218,7 +219,8 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
         if (lit && o.material instanceof THREE.MeshStandardMaterial) lit(o.material);
       });
       const had = !Number.isNaN(shadowAt.x);
-      if (casts === had && (!casts || Math.max(Math.hypot(x - shadowAt.x, y - shadowAt.y, z - shadowAt.z), Math.abs(turn - shadowAt.w)) < SHADOW_STEP)) return false;
+      if (casts === had && (!casts || (shadowFigure === figure && Math.max(Math.hypot(x - shadowAt.x, y - shadowAt.y, z - shadowAt.z), Math.abs(turn - shadowAt.w)) < SHADOW_STEP))) return false;
+      shadowFigure = casts ? figure : null;
       shadowAt.set(casts ? x : NaN, y, z, turn);
       return true;
     },
