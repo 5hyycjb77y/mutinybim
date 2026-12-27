@@ -70,7 +70,7 @@ export interface StoredTinFace {
   readonly c: number;
 }
 
-export type DecodedSurface = { readonly ok: true; readonly surface: GradingSurface } | { readonly ok: false; readonly reason: string };
+export type DecodedSurface = { readonly ok: true; readonly surface: GradingSurface } | { readonly ok: false; readonly reason: string; readonly overlappingFaces?: true };
 
 function isRole(value: unknown): value is SurfaceRole {
   return value === "existing" || value === "proposed" || value === "unassigned";
@@ -135,7 +135,7 @@ export function decodeGradingRecord(record: object): DecodedSurface {
     faces.push(f);
   }
   const duplicate = duplicateTinFootprint(points, faces);
-  if (duplicate) return { ok: false, reason: `${raw.name}: ${duplicate}` };
+  if (duplicate) return { ok: false, overlappingFaces: true, reason: `${raw.name}: ${duplicate}` };
   const unit = raw.linearUnit;
   const vertices: TinVertex[] = points.map((p) => ({
     id: p.id,
@@ -144,7 +144,7 @@ export function decodeGradingRecord(record: object): DecodedSurface {
     elevation: qty("length", p.elevation, unit),
   }));
   const overlap = overlappingTinFaces(vertices, faces);
-  if (overlap) return { ok: false, reason: `${raw.name}: ${overlap}` };
+  if (overlap) return { ok: false, overlappingFaces: true, reason: `${raw.name}: ${overlap}` };
   const source = typeof raw.sourceLinearUnit === "string" && raw.sourceLinearUnit.trim() !== "" ? raw.sourceLinearUnit : unit;
   return {
     ok: true,
