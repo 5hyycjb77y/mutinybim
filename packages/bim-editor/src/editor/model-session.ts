@@ -14,7 +14,7 @@ import { askExample } from './meet/ask-example'
 import type { Shown } from './meet/proposed'
 import { WalkLine } from './walk/walk-line'
 import type { CommitOutcome, ConnectionStatus, Presence, SaveState, ScheduleClientPort, ServerMessage, SyncClient } from '@permitzip/bim-sync'
-import type { CategoryView, LoadedReference, ModelViewer3D, Pick, ReferenceItemProperties, ViewerColors, ViewerStats, VisualAssetDecoderConfig } from '@permitzip/bim-viewer-3d'
+import type { CategoryView, LoadedReference, ModelViewer3D, Pick as ViewerPick, ReferenceItemProperties, ViewerColors, ViewerStats, VisualAssetDecoderConfig } from '@permitzip/bim-viewer-3d'
 import type { EditorHostCapabilities, EditorReferencesPort } from '@permitzip/bim-editor-host'
 import { unavailableWords } from '@permitzip/bim-editor/host/unavailable'
 import type { RevitElementParameters, RevitParametersResponse, UnplacedElementsResponse, UnplacedElementView } from '../contracts/building-model/revit-parameters-contract'
@@ -1990,7 +1990,7 @@ export class ModelSession {
   // ------------------------------------------------------------ selection
 
   /** Select what is under the pointer; null when nothing is there. Reading a linked model can fail: that is said, and the answer is undefined. */
-  async selectAt(clientX: number, clientY: number): Promise<Pick | null | undefined> {
+  async selectAt(clientX: number, clientY: number): Promise<ViewerPick | null | undefined> {
     try {
       return await this.pickAndSelect(clientX, clientY)
     } catch (err) {
@@ -2001,7 +2001,7 @@ export class ModelSession {
   }
 
   /** Mark `pick` in the viewer. When a linked model can't be repainted, select nothing, so Properties and Delete don't act on what was selected before. */
-  private async markSelected(pick: Pick | null, token: number): Promise<void> {
+  private async markSelected(pick: ViewerPick | null, token: number): Promise<void> {
     try {
       await this.viewer?.select(pick)
     } catch (err) {
@@ -2015,7 +2015,7 @@ export class ModelSession {
     }
   }
 
-  private async pickAndSelect(clientX: number, clientY: number): Promise<Pick | null | undefined> {
+  private async pickAndSelect(clientX: number, clientY: number): Promise<ViewerPick | null | undefined> {
     this.flushNudge()
     if (!this.viewer) return null
     const cycled = this.planPick
@@ -2047,7 +2047,7 @@ export class ModelSession {
     const token = ++this.selectionToken
     const viewer = this.viewer
     const stale = () => this.disposed || viewer !== this.viewer || token !== this.selectionToken
-    let rawPick: Pick | null
+    let rawPick: ViewerPick | null
     try {
       rawPick = await viewer.pick(clientX, clientY)
     } catch (err) {
@@ -5334,7 +5334,7 @@ export class ModelSession {
     if (!prev || !pointer) return 'Draw towards the obstacle first, so the leg it is in the way of is known.'
     const ahead = this.routePoint(pointer.x, pointer.y, spec)
     if (!ahead || ahead.elevationMm !== undefined) return 'Offsets go around obstacles on a level leg; this leg is going up or down.'
-    let pick: Pick | null
+    let pick: ViewerPick | null
     let box: Awaited<ReturnType<typeof viewer.pickBoxMm>> = null
     try {
       pick = await viewer.pick(clientX, clientY)

@@ -409,7 +409,8 @@ class Rig {
   boxes(sceneToFrame: THREE.Matrix4, skip?: ReadonlySet<string>): THREE.Box3[] {
     const to = new THREE.Matrix4();
     return this.meshes.flatMap((mesh) => {
-      if (skip?.has(mesh.userData.bodyId)) return [];
+      const body: unknown = mesh.userData.bodyId;
+      if (typeof body === "string" && skip?.has(body)) return [];
       const uncarried = this.uncarried.get(mesh);
       if (!uncarried) return [];
       to.multiplyMatrices(sceneToFrame, uncarried);
