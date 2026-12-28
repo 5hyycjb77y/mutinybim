@@ -124,7 +124,7 @@ import {
   type ServiceRow,
   type Space,
   type Zone,
-  keptSetsCurrent,
+  keptQuantitiesHold,
   keptSetsOf,
   roomBody,
   roomFloorPlacement,
@@ -1302,7 +1302,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     const kept = element ? keptSetsOf(element, els) : [];
     // Decide once per occurrence whether the imported measurements still apply.
     // The IFC4 architecture profile has no area or volume quantities.
-    const current = element && kept.length > 0 && schema !== IFC4_ARCHITECTURE_SCHEMA && keptSetsCurrent(element, els);
+    const current = element && kept.length > 0 && schema !== IFC4_ARCHITECTURE_SCHEMA && keptQuantitiesHold(element, els);
     if (element && entity && schema !== IFC4_ARCHITECTURE_SCHEMA) baseQuantities(bag, els, element, entity, current ? kept : [], warn);
     if (element && kept.length > 0 && schema === IFC4_ARCHITECTURE_SCHEMA) keptSetsOutOfProfile += kept.length;
     else if (element && kept.length > 0) {
