@@ -1,7 +1,7 @@
 import { canonicalJson, mountPoint, partBaseMm, partToWorld, sha256HexOf, type ModelState, type Vec3 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, p3, type Convex, type P3 } from "@permitzip/bim-lint";
 import type { MoveLink } from "./linked-bounds";
-import { axisOf, byCodePoint, finite, moveScene, startsAway, underfoot, UNRESOLVED_SUPPORT, WAY_NOT_CLEAR, type MoveAnswer, type MovePrefix } from "./moves";
+import { axisOf, byCodePoint, finite, motionSnapshot, moveScene, startsAway, underfoot, UNRESOLVED_SUPPORT, WAY_NOT_CLEAR, type MoveAnswer, type MovePrefix } from "./moves";
 import { slideRoundoff } from "./slide-contact";
 import { sweepTurn, turnsAway } from "./turn-contact";
 
@@ -39,10 +39,17 @@ const pointOf = (point: unknown): Vec3 | null => {
 };
 
 /** An enclosing shape can shorten the proven turn. It never proves a hit or a measured gap. */
-export function checkTurnMove(model: ModelState, spec: TurnMove, links: readonly MoveLink[]): TurnMoveAnswer {
+export function checkTurnMove(model: ModelState, request: TurnMove, links: readonly MoveLink[]): TurnMoveAnswer {
+  const result = motionSnapshot(model, request, "turn");
+  if (result.spec === null) return {
+    ...result.answer, kind: "turn", firstContactDeg: null, minimumClearance: null,
+    unresolvedEvidence: [{ ...result.evidence, travelDeg: 0 }],
+    prefix: { ...result.prefix, travelDeg: 0 },
+  };
+  const { spec } = result;
   const element = model.elements[spec.partId];
   const part = element?.kind === "part" ? element : undefined;
-  const { moving, obstacleBodies, basis, coverage, note, context, standsOn, unresolvedSupports } = moveScene(model, spec, links, part);
+  const { moving, obstacleBodies, basis, coverage, note, context, standsOn, unresolvedSupports } = moveScene(model, spec, links, part, spec.restsOn);
 
   const pivotAt = "localPivotMm" in spec ? pointOf(spec.localPivotMm) : [0, 0, 0] as const;
   let axis: P3 | null = null, pivot: P3 | null = null;

@@ -289,6 +289,29 @@ describe("a turn on a named floor", () => {
   });
 
   const slide = { partId: "leaf", kind: "slide", localAxis: [1, 0, 0], fromMm: 0, toMm: 100 } as const;
+  it("never certifies one path under the receipt for another", () => {
+    const vertical = { ...slide, localAxis: [0, 0, 1] as const, restsOn: ["deck"] };
+    const stopped = checkStraightMove(room, vertical, []);
+    const axis = jest.fn<readonly [number, number, number], []>(() => slide.localAxis).mockReturnValueOnce(vertical.localAxis);
+    const changingSlide = checkStraightMove(room, { ...vertical, get localAxis() { return axis(); } }, []);
+    const furnished = scene({ deck: [floor], bed: [bed] });
+    const blocked = checkTurnMove(furnished, onFloor, []);
+    const angle = jest.fn(() => 10).mockReturnValueOnce(90);
+    const changingTurn = checkTurnMove(furnished, { ...onFloor, get toDeg() { return angle(); } }, []);
+    for (const [known, changing] of [[stopped, changingSlide], [blocked, changingTurn]] as const) {
+      expect(known.state).toBe("blocked");
+      expect(changing.state).toBe("not-proven");
+      expect(isMoveAnswerCurrent(known, changing)).toBe(false);
+    }
+    expect(axis).not.toHaveBeenCalled();
+    expect(angle).not.toHaveBeenCalled();
+  });
+
+  it("treats explicit undefined support lists as omitted", () => {
+    expect(checkStraightMove(room, Object.assign({}, slide, { restsOn: undefined }), [])).toEqual(checkStraightMove(room, slide, []));
+    expect(checkTurnMove(room, Object.assign({}, turn, { restsOn: undefined }), [])).toEqual(checkTurnMove(room, turn, []));
+  });
+
   it.each(["missing", "floor", "leaf", "deck-type", "record"])("withholds both clear answers when %s is not an obstacle", id => {
     const restsOn = ["deck", id];
     const model = { ...room, elements: { ...room.elements, record: row("record", "mechanical.control_point", {}) } };

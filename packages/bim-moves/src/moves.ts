@@ -2,7 +2,7 @@ import { slideContactInterval, slideRoundoff } from "./slide-contact";
 import { linkedMoveBounds, type MoveLink } from "./linked-bounds";
 import { modelNamesLink } from "./model-names-link";
 import {
-  copyPlainData, copyPoint, copyVector, typicalOf, virtualCopyId, PART_MOUNTS, resolvedColumnSpan, resolvedModelPrisms, type TypicalCopy, type TypicalSpec,
+  copyPlainData, isPlainData, copyPoint, copyVector, typicalOf, virtualCopyId, PART_MOUNTS, resolvedColumnSpan, resolvedModelPrisms, type TypicalCopy, type TypicalSpec,
   memberSectionOutline, readSlabEdgeThickenings, statedBeamDimensions, activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountedGeometry, mountPoint,
   partBaseMm, partToWorld, runOuterSize, sha256HexOf, slabEdgeBodies, wallBodyProfile, type BimElement, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
 } from "@permitzip/bim-kernel";
@@ -325,7 +325,14 @@ function unbroken(spans: readonly (readonly [number, number])[]): [number, numbe
  * set, not the lint index: that index drops bodiless records, slabs, and some linked kinds. */
 /** `links` is required: pass `linkedMoveBounds(sources, complete)`. `[]` attests a complete
  * native-only model with no linked models at all; an unknown inventory is `linkedMoveBounds([])`. */
-export function checkStraightMove(model: ModelState, spec: StraightMove, links: readonly MoveLink[]): MoveAnswer {
+export function checkStraightMove(model: ModelState, request: StraightMove, links: readonly MoveLink[]): MoveAnswer {
+  const result = motionSnapshot(model, request, "slide");
+  if (result.spec === null) return {
+    ...result.answer, firstContactMm: null, clearBeforeMm: 0,
+    unresolvedEvidence: [{ ...result.evidence, earliestPossibleMm: 0, possibleSpanMm: null }],
+    prefix: { ...result.prefix, distanceMm: 0 },
+  };
+  const { spec } = result;
   return checkTravel(model, spec, links, model.elements[spec.partId]);
 }
 
@@ -393,20 +400,35 @@ export function openScene(model: ModelState, links: readonly MoveLink[]): readon
 
 export const moveKey = (value: unknown): string => sha256HexOf(canonicalJson(value));
 
-/** Bind support exclusions and the receipt to the same data. A hidden or
- * inherited list would otherwise be omitted from the move key. */
-function restingSupports(spec: { readonly restsOn?: readonly string[] }) {
-  if (!("restsOn" in spec)) return { key: spec, ids: new Set<string>() };
-  const { restsOn, ...rest } = Object.getOwnPropertyDescriptors(spec);
-  const base: object = Object.defineProperties({}, rest);
-  const invalid = { key: ["invalid-rests-on", base], ids: null };
-  if (!restsOn?.enumerable || !Object.hasOwn(restsOn, "value")) return invalid;
-  if (restsOn.value === undefined) return { key: base, ids: new Set<string>() };
+/** Read the whole request before looking up the mover. A changing axis or
+ * angle can otherwise describe one path in the receipt and sweep another. */
+export function motionSnapshot<T extends { partId: string; restsOn?: readonly string[] }>(model: ModelState, request: T, kind: "slide" | "turn") {
+  let obstacleId = "", reason = kind === "turn" ? "invalid-turn-axis-or-angle" : "invalid-or-unresolved-move";
   try {
-    const ids = copyPlainData(restsOn.value, () => { throw new Error("invalid-rests-on"); });
-    if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id.trim())) return invalid;
-    return { key: { ...base, restsOn: ids }, ids: new Set<string>(ids) };
-  } catch { return invalid; }
+    const fields = Object.getOwnPropertyDescriptors(request);
+    const id: unknown = fields.partId?.value;
+    if (typeof id === "string") obstacleId = id;
+    // An omitted support list and an explicit undefined mean the same thing.
+    // A supplied pivot, even undefined, must still be checked.
+    if (fields.restsOn?.enumerable && Object.hasOwn(fields.restsOn, "value") && fields.restsOn.value === undefined)
+      delete fields.restsOn;
+    const data: T = Object.create(Object.getPrototypeOf(request), fields);
+    const spec = copyPlainData(data, () => {
+      if ("restsOn" in data && !isPlainData(fields.restsOn?.value)) reason = "invalid-rests-on";
+      else if (kind === "turn" && "localPivotMm" in data && !isPlainData(fields.localPivotMm?.value)) reason = "invalid-turn-pivot";
+      throw new Error(reason);
+    });
+    if (typeof spec.partId === "string") return { spec };
+  } catch { /* Unreadable input cannot certify a path. */ }
+  const basis: MoveAnswer["basis"] = { modelId: model.modelId, revision: Number(model.revision), contact: "closed",
+    toleranceMm: 0, moveKey: moveKey(["unreadable", kind, obstacleId, reason]), geometryKey: moveKey(null) };
+  return {
+    spec: null,
+    answer: { state: "not-proven" as const, basis, contacts: [], unresolved: [obstacleId],
+      coverage: [{ id: obstacleId, grade: "unknown" as const, reason }] },
+    prefix: { includesLimit: false, limits: [{ kind: "uncertainty" as const, obstacleId }] },
+    evidence: { obstacleId, reason },
+  };
 }
 
 /** Only whole supports below the moving body can be excused. Both paths
@@ -420,15 +442,15 @@ export function underfoot(moving: Body, offsetZ: number, slack: number, reachMm:
 
 /** Only the moving instance is projected. All stationary copies and indexes
  * continue to use the saved model, including when parked at the other end. */
-export function moveScene(model: ModelState, spec: { readonly partId: string; readonly restsOn?: readonly string[] }, links: readonly MoveLink[], movers: BimElement | undefined) {
+export function moveScene(model: ModelState, spec: { readonly partId: string }, links: readonly MoveLink[], movers: BimElement | undefined, restsOn: readonly string[] = []) {
   const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
   // Check the same snapshot as the geometry, including changes made since the host read its registry.
   if (!links.length && modelNamesLink(model, native)) links = linkedMoveBounds([]);
   const read = bodyReader(model, native);
   const moving = movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part");
   const obstacleBodies = bodiesOf(model, native, links, read, spec.partId);
-  const { key, ids: standsOn } = restingSupports(spec);
-  const basis:MoveAnswer["basis"]={modelId:model.modelId, revision:Number(model.revision),moveKey:moveKey(key),
+  const standsOn = Array.isArray(restsOn) && restsOn.every(id => typeof id === "string" && id.trim()) ? new Set<string>(restsOn) : null;
+  const basis:MoveAnswer["basis"]={modelId:model.modelId, revision:Number(model.revision),moveKey:moveKey(spec),
     geometryKey:moveKey([moving,obstacleBodies,links]),contact:"closed",toleranceMm:0};
   // Receipt notes for what is drawn but never swept. Coverage only: they are not geometry, so
   // they stay out of geometryKey (a render asset must not expire a travel answer).
@@ -453,7 +475,7 @@ export function moveScene(model: ModelState, spec: { readonly partId: string; re
 export const UNRESOLVED_SUPPORT = "unresolved-resting-support";
 
 function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
-  const { moving, obstacleBodies, basis, note, context, coverage, standsOn, unresolvedSupports } = moveScene(model, spec, links, movers);
+  const { moving, obstacleBodies, basis, note, context, coverage, standsOn, unresolvedSupports } = moveScene(model, spec, links, movers, spec.restsOn);
   const fail=(reason:string):MoveAnswer=>({state:"not-proven",contacts:[],unresolved:[spec.partId],
     unresolvedEvidence:[{obstacleId:spec.partId,reason,earliestPossibleMm:0,possibleSpanMm:null}],
     prefix:{distanceMm:0,includesLimit:false,limits:[{kind:"uncertainty",obstacleId:spec.partId}]},firstContactMm:null,clearBeforeMm:0,
