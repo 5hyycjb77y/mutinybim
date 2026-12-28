@@ -167,3 +167,14 @@ test("each receipt owns its assumptions", () => {
   expect(checkBound(first, { receiving: P.met }).ok).toBe(false);
   for (const w of [second, proveSteerSlew(P.met)]) expect(checkBound(w, { receiving: P.met })).toMatchObject({ ok: true, verdict: "clear" });
 });
+
+test("refuses an inherited constraint both when solving and when checking the receiving declaration", () => {
+  const prototype = { axleRateLimitRadS: 0 };
+  Object.setPrototypeOf(prototype, null);
+  const inherited = { ...P.met };
+  Object.setPrototypeOf(inherited, prototype);
+  const witness = proveSteerSlew(P.met);
+  expect(checkBound(witness, { receiving: P.met })).toMatchObject({ ok: true, verdict: "clear" });
+  expect(() => proveSteerSlew(inherited)).toThrow();
+  expect(checkBound(witness, { receiving: inherited }).ok).toBe(false);
+});

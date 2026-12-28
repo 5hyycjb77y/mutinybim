@@ -4474,8 +4474,8 @@ export default defineScript({
     signature: "assemblyFireEvidence(ctx: ScriptContext, spec: AssemblyFireEvidenceSpec): AssemblyFireEvidenceReport",
     example: kitExampleSource("fire-evidence"),
     topics: ["fire resistance", "fire rating evidence", "assembly evidence", "engineering handoff", "reaction to fire", "fire separation", "missing evidence", "source pin"],
-    },
-    {
+  },
+  {
     name: "checks.steerSlew",
     summary: "Check an articulated vehicle that steers its hinge while its front axle stays put, such as a loader folding on the spot. It starts straight and both axles are the same distance from the hinge. Bodies are [back, front, right, left] millimetres from the hinge, x forward and y left. Obstacles are [min x, max x, min y, max y] from the front axle, x along its first heading. Each leg turns the hinge to an angle in radians, at most 1.25. Clear covers every angle on the way, blocked names one contact, and anything it can't settle reads not proven. Pass { witness } to replay a receipt against the current declaration. No model search, rolling axles, tire slip, loads or contact between its own bodies.",
     signature: "steerSlew(input: SteerSlewInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: SteerSlewCheck }>",
