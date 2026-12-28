@@ -143,7 +143,7 @@ function clearanceCases(): readonly Command[] {
 // Each viewport isolates one of the four alternate surfaces. The SU-30
 // overlay and the script's measured carrier test the same left-wheel seam.
 function seamStudy(): readonly Command[] {
-  const groupId = "group-c108-seam", ox = 675000, oy = 420000;
+  const groupId = "group-c108-seam", ox = 690000, oy = 397500;
   const cases = [
     { id: "low", label: "Low first", seam: 1099.9995, upper: 100, reverse: false },
     { id: "high", label: "High first", seam: 1099.9995, upper: 100, reverse: true },
