@@ -501,6 +501,14 @@ function computePipeReport(elements: Elements, system: MepSystem, anchor: Elemen
     }
   }
   const b = (basis: string[]) => base(system, rootId, rootLabel, memberIds, warnings, basis);
+  // Study valves carry an authored position. The generic pressure walk has no
+  // valve-position topology semantics, so it cannot certify pressure through them.
+  if (service === "water" && memberIds.some((id) => {
+    const el = elements[id];
+    return el?.kind === "run_fitting" && (el.family === "pipe.valve.study_ball" || el.family === "pipe.valve.study_gate");
+  })) {
+    return { report: { kind: "not_calculated", reason: "This connected component contains a study valve. Generic water pressure reports do not model study valve position. Review the component in a separate hydraulic study.", ...b([]) }, own: lw.own, alsoRead: points.alsoRead as ElementId[], groupIds: lw.groupIds };
+  }
   const report = service === "drainage" ? drainage(elements, system, walk, load, design, b) : pressureWalk(elements, system, walk, load, design, service, options, warnings, b, service === "water" ? fixtureFlowCeilings(elements, lw) : null);
   return { report, own: lw.own, alsoRead: points.alsoRead as ElementId[], groupIds: lw.groupIds };
 }
