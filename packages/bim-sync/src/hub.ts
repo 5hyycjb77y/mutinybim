@@ -816,7 +816,7 @@ export class SyncHub {
     }
     if (isLineageClientMessage(msg)) {
       const lineages = this.options.lineages;
-      const reply = lineages ? await lineages.handle(msg, { actorId: principal.canonicalActor?.id ?? principal.actorId, connectionId: conn.id, actor: this.boundActor(conn.id, principal), ...(principal.lineage ? { lineage: principal.lineage } : {}) }) : { type: "request_refused" as const, requestId: msg.requestId, reason: LINEAGE_OLDER_SERVER_WORDS[LINEAGES_ROLES_FEATURE] ?? "" };
+      const reply = lineages ? await lineages.handle(msg, { canManage: principal.canManage, actorId: principal.canonicalActor?.id ?? principal.actorId, connectionId: conn.id, actor: this.boundActor(conn.id, principal), ...(principal.lineage ? { lineage: principal.lineage } : {}) }) : { type: "request_refused" as const, requestId: msg.requestId, reason: LINEAGE_OLDER_SERVER_WORDS[LINEAGES_ROLES_FEATURE] ?? "" };
       if (reply.type === "lineage_compare_result") {
         for (const difference of reply.differences) {
           for (const field of difference.fields ?? []) {
