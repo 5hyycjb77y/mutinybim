@@ -22,7 +22,7 @@ export type TimedVehicleLeg =
   | { readonly kind: "wait"; readonly durationS: Seconds }
   | { readonly kind: "arc"; readonly side: "left" | "right"; readonly radiusMm: Mm; readonly deg: Degrees; readonly speed: Quantity<"velocity"> };
 
-/** Plain declared wire values in the named units, also used by the script kit.
+/** Plain wire values in native units, after any script length and speed conversions.
  * The branded native TimedVehicle below remains available to typed callers. */
 export interface TimedVehicleDeclaration {
   readonly id: string;
@@ -187,13 +187,14 @@ function checkDeclaredPair(a: TimedVehicleDeclaration, b: TimedVehicleDeclaratio
 function checkInOrder(a: TimedVehicleDeclaration, b: TimedVehicleDeclaration, x: Track, y: Track, origin: number): TimedVehicleAnswer {
   const { forward, times } = clock(a, b, x, y);
   let lower = Infinity, possible = Infinity, doubt = Infinity;
-  let first: { a: string; b: string; by: number } | undefined;
+  let firstBy = Infinity;
+  const contacts: { a: string; b: string; enter: number; by: number }[] = [];
   let closest: { a: string; b: string; gap: number; when: number } | undefined;
   for (const p of a.pieces) for (const q of b.pieces) {
     const body = differenceBody(p, q, forward);
     for (let i = 1; i < times.length; i++) {
       const before = times[i - 1], after = times[i];
-      if (!before || !after || before.t > (first?.by ?? Infinity)) break;
+      if (!before || !after || before.t > firstBy) break;
       const result = relativeMeeting(body, before.position, after.position);
       if (result.kind === "contact") {
         const dt = sub(exactly(after.t), exactly(before.t));
@@ -201,7 +202,8 @@ function checkInOrder(a: TimedVehicleDeclaration, b: TimedVehicleDeclaration, x:
         possible = Math.min(possible, enter);
         if (finite(result.by)) {
           const by = add(exactly(before.t), mul(dt, exactly(result.by)))[1];
-          if (!first || by < first.by) first = { a: p.id, b: q.id, by };
+          if (enter <= firstBy) contacts.push({ a: p.id, b: q.id, enter, by });
+          firstBy = Math.min(firstBy, by);
         } else doubt = Math.min(doubt, enter);
       } else {
         if (!(result.lower > 0)) doubt = Math.min(doubt, before.t);
@@ -212,6 +214,10 @@ function checkInOrder(a: TimedVehicleDeclaration, b: TimedVehicleDeclaration, x:
       }
     }
   }
+  // The tightest upper bound limits which pairs can have touched first.
+  // Outward rounding can give coincident hits different upper bounds. Keep
+  // the first pair in declaration order whose interval still admits that time.
+  const first = contacts.find(hit => hit.enter <= firstBy);
   if (first && first.by <= doubt) {
     const lo = Math.max(origin, add(exactly(origin), exactly(possible))[0]);
     const hi = add(exactly(origin), exactly(first.by))[1];
