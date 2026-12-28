@@ -4541,6 +4541,13 @@ export default defineScript({
     topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"],
   },
   {
+    name: "checks.timedVehiclePair",
+    summary: "Compare two declared upright rectangular vehicles simultaneously on one clock. Give box spans, axle coordinates and signed straight lengths as length measures, and positive speeds as velocity measures. Heading is in degrees. Start time (defaults to zero) and waits are in seconds. Replay stores millimetres and m/s. Parked before its start and after its finish. Unlike checks.move's model-drive pair, this is a simultaneous clock and does not read model or link inventory. Clear gives a proven lower gap in mm and a closest-approach time; blocked gives the first-contact bracket (at most 1 ms), conservatively including rounding-level grazing; unresolved reads not-proven. Arcs and any start range are unsupported. Pass { witness } to replay the same declared question; stale or malformed receipts are refused without solving. Not an operational or safety clearance approval.",
+    signature: "timedVehiclePair(input: TimedVehiclePairSpec, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TimedVehiclePairCheck }>",
+    example: kitExampleSource("check-timed-vehicle-pair"),
+    topics: ["two machines", "vehicle pair", "shared clock", "time window", "wait", "speed", "crossing", "checks.timedVehiclePair", "G-471"],
+  },
+  {
     name: "checks.loadedHandover",
     summary: "Check declared holder intervals and capacities in newtons. The whole load needs a capable holder throughout the time domain. Adjacent holders need positive overlap. The check never sums weak supports and cannot certify actual transfer or equipment ratings. Pass { witness } to replay a receipt against the current declaration.",
     signature: "loadedHandover(input: LoadHandoverInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: LoadedHandoverCheck }>",

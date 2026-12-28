@@ -1,5 +1,5 @@
-import { copyPlainData, type ModelState } from "@permitzip/bim-kernel";
-import type { ArticulatedYardInput, ArticulatedYardReceipt, HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, StraightMove, TierCheck, TierFixture, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer, ScissorLiftInput, MomentBalanceInput, VehicleSteerInput as NativeSteering, VehicleSteerWitnessCheck } from "@permitzip/bim-moves";
+import { canonicalJson, copyPlainData, isReadonlyArray, sha384Digest, type ModelState } from "@permitzip/bim-kernel";
+import type { ArticulatedYardInput, ArticulatedYardReceipt, HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, StraightMove, TierCheck, TierFixture, TimedVehicleDeclaration, TimedVehicleAnswer, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer, ScissorLiftInput, MomentBalanceInput, VehicleSteerInput as NativeSteering, VehicleSteerWitnessCheck } from "@permitzip/bim-moves";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -386,4 +386,109 @@ export function scissorLift(input: ScissorLiftInput, replay?: { witness: unknown
 
 export function momentBalance(input: MomentBalanceInput, replay?: { witness: unknown }): Promise<GraphResult> {
   return checkGraph(input, replay, moves => ({ prove: moves.proveMomentBalance, read: moves.readMomentBalanceWitness }));
+}
+
+/** Upright boxes in the axle frame. Give lengths and speeds as measures,
+ * headings in degrees and the shared clock in seconds. */
+export interface TimedVehicleSpec {
+  readonly id: string;
+  readonly pieces: readonly VehiclePieceSpec[];
+  readonly start: { readonly x: Measure; readonly y: Measure; readonly headingDeg: number };
+  readonly startS?: number | readonly [number, number];
+  readonly legs: readonly (
+    | { readonly kind: "straight"; readonly length: Measure; readonly speed: Measure }
+    | { readonly kind: "wait"; readonly durationS: number }
+    | { readonly kind: "arc"; readonly side: "left" | "right"; readonly radius: Measure; readonly deg: number; readonly speed: Measure }
+  )[];
+}
+export type TimedVehiclePairSpec = readonly [TimedVehicleSpec, TimedVehicleSpec];
+export type TimedVehiclePairCheck =
+  | { readonly ok: true; readonly answer: TimedVehicleAnswer }
+  | { readonly ok: false; readonly reason: string };
+
+const TIMED_OPTIONS = knownOptionKeys<TimedVehicleSpec>({ id: true, pieces: true, start: true, startS: true, legs: true });
+type TimedLeg = TimedVehicleSpec["legs"][number];
+const TIMED_LEG_OPTIONS = new Map<string, ReadonlySet<string>>([
+  ["straight", knownOptionKeys<OfKind<TimedLeg, "straight">>({ kind: true, length: true, speed: true })],
+  ["wait", knownOptionKeys<OfKind<TimedLeg, "wait">>({ kind: true, durationS: true })],
+  ["arc", knownOptionKeys<OfKind<TimedLeg, "arc">>({ kind: true, radius: true, side: true, deg: true, speed: true })],
+]);
+
+/** Normalize the captured input once. Replay compares and solves in the engine's units. */
+function timedDeclaration(spec: TimedVehicleSpec): TimedVehicleDeclaration {
+  assertKnownOptions(spec, TIMED_OPTIONS, "checks.timedVehiclePair");
+  assertKnownOptions(spec.start, START_OPTIONS, "checks.timedVehiclePair start");
+  const pieces = spec.pieces.map(piece => {
+    assertKnownOptions(piece, PIECE_OPTIONS, "checks.timedVehiclePair piece");
+    const { id, x, y, z } = piece;
+    if (![x, y, z].every(s => isReadonlyArray(s) && s.length === 2)) throw new ScriptBuildError("Give two lengths per span.");
+    return { id, x: span(x), y: span(y), z: span(z) };
+  });
+  const legs = spec.legs.map((leg): TimedVehicleDeclaration["legs"][number] => {
+    assertKnownKind(leg, TIMED_LEG_OPTIONS, "checks.timedVehiclePair leg");
+    if (leg.kind === "wait") return leg;
+    if (leg.speed?.kind !== "velocity" || !Number.isFinite(leg.speed.value)) throw new ScriptBuildError("Give a finite velocity.");
+    const speed = measureIn(leg.speed, "m/s");
+    return leg.kind === "straight"
+      ? { kind: leg.kind, lengthMm: mm(leg.length), speed }
+      : { kind: leg.kind, radiusMm: mm(leg.radius), side: leg.side, deg: leg.deg, speed };
+  });
+  return { ...spec, pieces, start: { ...spec.start, x: mm(spec.start.x), y: mm(spec.start.y) }, legs };
+}
+
+const timedPairSchema = "mutiny.timed-vehicle-pair/1";
+function timedPairDigest(value: unknown): string { return sha384Digest(new TextEncoder().encode(canonicalJson(value))); }
+function timedPairRecord(input: unknown): input is Record<string, unknown> {
+  return input !== null && typeof input === "object" && !Array.isArray(input);
+}
+function timedPairFields(input: unknown, fields: readonly string[]): input is Record<string, unknown> {
+  return timedPairRecord(input) && Object.keys(input).length === fields.length && fields.every(key => Object.hasOwn(input, key));
+}
+function timedAnswerShape(input: unknown): boolean {
+  const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+  if (!timedPairRecord(input)) return false;
+  if (input.state === "not-proven") return timedPairFields(input, ["state", "reason"]) && typeof input.reason === "string" && !!input.reason;
+  if (input.state === "clear") return timedPairFields(input, ["state", "a", "b", "gapMm", "whenS"]) &&
+    typeof input.a === "string" && typeof input.b === "string" && finite(input.gapMm) && input.gapMm > 0 && finite(input.whenS);
+  if (input.state !== "blocked" || !timedPairFields(input, ["state", "a", "b", "gapMm", "bracketS"]) ||
+      typeof input.a !== "string" || typeof input.b !== "string" || input.gapMm !== 0) return false;
+  const span: unknown = input.bracketS;
+  return Array.isArray(span) && span.length === 2 && finite(span[0]) && finite(span[1]) && span[0] <= span[1] && span[1] - span[0] <= 0.001;
+}
+
+/** Explicit simultaneous clock, not checks.move's unclocked pair. The
+ * deterministic analytic query is rerun only for a shape-valid, matching,
+ * sealed receipt; neither stale nor malformed replay can trigger a solve. */
+export async function timedVehiclePair(input: TimedVehiclePairSpec, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TimedVehiclePairCheck }> {
+  const reject = (reason: string) => ({ witness: null, check: { ok: false as const, reason } });
+  const invalid = (): never => { throw Error("timed vehicle pair needs plain data"); };
+  let request: readonly [TimedVehicleDeclaration, TimedVehicleDeclaration];
+  let saved: Record<string, unknown> | undefined;
+  try {
+    const field = replayField(replay, "witness");
+    if (field === null) return reject("shape");
+    const captured = copyPlainData(input, invalid, { depth: 12, entries: 16384, characters: 65536 });
+    if (!isReadonlyArray(captured) || captured.length !== 2) return reject("shape");
+    request = [timedDeclaration(captured[0]), timedDeclaration(captured[1])];
+    if (field) {
+      const envelope = copyPlainData(replay, invalid, { depth: 16, entries: 32768, characters: 131072 });
+      if (!timedPairFields(envelope, ["witness"])) return reject("shape");
+      const w = envelope.witness;
+      if (!timedPairFields(w, ["schema", "request", "answer", "digest"]) || w.schema !== timedPairSchema ||
+          !Array.isArray(w.request) || w.request.length !== 2 || !timedAnswerShape(w.answer) || typeof w.digest !== "string") return reject("shape");
+      if (canonicalJson(request) !== canonicalJson(w.request)) return reject("stale");
+      if (w.digest !== timedPairDigest({ schema: w.schema, request: w.request, answer: w.answer })) return reject("seal");
+      saved = w;
+    }
+  } catch { return reject("shape"); }
+  const { checkTimedVehiclePair } = await import("@permitzip/bim-moves");
+  const [a, b] = request;
+  const answer = checkTimedVehiclePair(a, b);
+  if (!timedAnswerShape(answer)) return reject("answer");
+  if (saved) {
+    if (canonicalJson(saved.answer) !== canonicalJson(answer)) return reject("answer");
+    return { witness: saved, check: { ok: true, answer } };
+  }
+  const body = { schema: timedPairSchema, request, answer };
+  return { witness: { ...body, digest: timedPairDigest(body) }, check: { ok: true, answer } };
 }
