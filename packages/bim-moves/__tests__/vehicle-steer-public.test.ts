@@ -60,3 +60,24 @@ test("a missing obstacle or wheel tuple entry cannot become a clear scene", () =
       .toMatchObject({ accepted: true, verdict: "Not proven" });
   }
 });
+
+test.each([[100, 100], [100, -100], [17.4, 17.4]])("a diagonal Mecanum command (%s, %s) replays with two stationary wheels", (vx, vy) => {
+  const input: VehicleSteerInput = {
+    ...vehicle, wheelRadius: 100, wheelLimit: [12, 12, 12, 12],
+    program: [{ duration: 1, command: { vx, vy, w: 0 } }],
+  };
+  const receipt = solveVehicleSteer(input);
+  expect(receipt.obstacles.verdict).toBe("Clear");
+  expect(readVehicleSteerWitness(JSON.parse(JSON.stringify(receipt)), input)).toMatchObject({ accepted: true, verdict: "Clear" });
+});
+
+test.each([0.8, -0.8])("opposite steering angles replay the tied axle at %s radians", (front) => {
+  const input: VehicleSteerInput = {
+    kind: "all-wheel", start: vehicle.start, body: [-3, 3, -1, 1], obstacles: [],
+    frontAxle: 100, rearAxle: 100, halfTrack: 50, steerLimit: 1.5, maxTurningDiameter: 4000,
+    program: [{ duration: 1, mode: "all-wheel", speed: 100, front, rear: -front }],
+  };
+  const receipt = solveVehicleSteer(input);
+  expect(receipt.obstacles.verdict).toBe("Clear");
+  expect(readVehicleSteerWitness(JSON.parse(JSON.stringify(receipt)), input)).toMatchObject({ accepted: true, verdict: "Clear" });
+});

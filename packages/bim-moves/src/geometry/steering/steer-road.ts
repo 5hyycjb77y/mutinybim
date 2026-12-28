@@ -63,11 +63,13 @@ function wheelGate(front: number, rear: number, tangents: readonly [I, I], gradi
     const value = pt(Math.abs(front));
     return { kind: "steering", status: value[0] > limit ? "short" : "met", value, limit, component: "front-left" };
   }
+  // For opposite steering, the front and rear on the same side share a magnitude.
+  const rearTangent = front === -rear ? tangents[0] : tangents[1];
   const wheels = [
     { component: "front-left", lateral: track, tangent: tangents[0] },
     { component: "front-right", lateral: -track, tangent: tangents[0] },
-    { component: "rear-left", lateral: track, tangent: tangents[1] },
-    { component: "rear-right", lateral: -track, tangent: tangents[1] },
+    { component: "rear-left", lateral: track, tangent: rearTangent },
+    { component: "rear-right", lateral: -track, tangent: rearTangent },
   ];
   let best: SteerGate | null = null, uncertain = false;
   // Test normalized contact velocity even if the authored speed is zero. A parked wheel's

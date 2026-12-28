@@ -268,7 +268,9 @@ function derive(input: Input): Derived {
           gate = checked("steering", pt(abs(step.front)), input.steerLimit, ROAD_NAMES[0]);
         } else {
           const left = sub(ONE, mul(pt(input.halfTrack), g)), right = add(ONE, mul(pt(input.halfTrack), g));
-          const vs = [absAngle(mag(left), mag(f)), absAngle(mag(right), mag(f)), absAngle(mag(left), mag(r)), absAngle(mag(right), mag(r))];
+          // Opposite setpoints have equal tangent magnitudes. Keep front first on an exact tie.
+          const front = mag(f), rear = step.front === -step.rear ? front : mag(r);
+          const vs = [absAngle(mag(left), front), absAngle(mag(right), front), absAngle(mag(left), rear), absAngle(mag(right), rear)];
           gate = limitGate(vs, "steering", ROAD_NAMES, vs.map(() => input.steerLimit));
         }
         result.gates.push({ segment: i, gate });
@@ -324,7 +326,9 @@ function derive(input: Input): Derived {
           if ("wheels" in step || !rec(step.command) || !bounded(step.command.vx) || !bounded(step.command.vy) || !bounded(step.command.w)) return fail("invalid-input");
           ({ vx, vy, w } = { vx: pt(step.command.vx), vy: pt(step.command.vy), w: pt(step.command.w) });
           const s = mul(k, w);
-          rates = [sub(sub(vx, vy), s), add(add(vx, vy), s), sub(add(vx, vy), s), add(sub(vx, vy), s)].map((n) => div(n, r));
+          // A diagonal translation leaves two wheels still. Preserve exact cancellation before widening.
+          const plus = exactSum([step.command.vx, step.command.vy]), minus = exactSum([step.command.vx, -step.command.vy]);
+          rates = [sub(minus, s), add(plus, s), sub(plus, s), add(minus, s)].map((n) => div(n, r));
         } else {
           if (!wheels(step.wheels)) return fail("invalid-input");
           const [fl, fr, rl, rr] = step.wheels;
