@@ -2,7 +2,7 @@ import { slideContactInterval, slideRoundoff } from "./slide-contact";
 import { linkedMoveBounds, type MoveLink } from "./linked-bounds";
 import { modelNamesLink } from "./model-names-link";
 import {
-  copyPoint, copyVector, typicalOf, virtualCopyId, PART_MOUNTS, resolvedColumnSpan, resolvedModelPrisms, type TypicalCopy, type TypicalSpec,
+  copyPlainData, copyPoint, copyVector, typicalOf, virtualCopyId, PART_MOUNTS, resolvedColumnSpan, resolvedModelPrisms, type TypicalCopy, type TypicalSpec,
   memberSectionOutline, readSlabEdgeThickenings, statedBeamDimensions, activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountedGeometry, mountPoint,
   partBaseMm, partToWorld, runOuterSize, sha256HexOf, slabEdgeBodies, wallBodyProfile, type BimElement, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
 } from "@permitzip/bim-kernel";
@@ -393,13 +393,24 @@ export function openScene(model: ModelState, links: readonly MoveLink[]): readon
 
 export const moveKey = (value: unknown): string => sha256HexOf(canonicalJson(value));
 
-/** Only whole supports below the moving body can be excused. Both paths
- * use the same bottom (including rollers) and coordinate rounding. */
-function supportIds(ids: readonly string[] | undefined): Set<string> | null {
-  if (ids !== undefined && (!Array.isArray(ids) || Array.from(ids).some(id => typeof id !== "string" || !id.trim()))) return null;
-  return new Set(ids);
+/** Bind support exclusions and the receipt to the same data. A hidden or
+ * inherited list would otherwise be omitted from the move key. */
+function restingSupports(spec: { readonly restsOn?: readonly string[] }) {
+  if (!("restsOn" in spec)) return { key: spec, ids: new Set<string>() };
+  const { restsOn, ...rest } = Object.getOwnPropertyDescriptors(spec);
+  const base: object = Object.defineProperties({}, rest);
+  const invalid = { key: ["invalid-rests-on", base], ids: null };
+  if (!restsOn?.enumerable || !Object.hasOwn(restsOn, "value")) return invalid;
+  if (restsOn.value === undefined) return { key: base, ids: new Set<string>() };
+  try {
+    const ids = copyPlainData(restsOn.value, () => { throw new Error("invalid-rests-on"); });
+    if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id.trim())) return invalid;
+    return { key: { ...base, restsOn: ids }, ids: new Set<string>(ids) };
+  } catch { return invalid; }
 }
 
+/** Only whole supports below the moving body can be excused. Both paths
+ * use the same bottom (including rollers) and coordinate rounding. */
 export function underfoot(moving: Body, offsetZ: number, slack: number, reachMm: number) {
   const lowestMm = (moving.lowestMm ?? Math.min(...moving.pieces.map(bottomOf))) + offsetZ;
   const bounded = (b: Body) => (b.grade === "exact" || b.grade === "outer") && b.pieces.length > 0;
@@ -416,7 +427,8 @@ export function moveScene(model: ModelState, spec: { readonly partId: string; re
   const read = bodyReader(model, native);
   const moving = movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part");
   const obstacleBodies = bodiesOf(model, native, links, read, spec.partId);
-  const basis:MoveAnswer["basis"]={modelId:model.modelId, revision:Number(model.revision),moveKey:moveKey(spec),
+  const { key, ids: standsOn } = restingSupports(spec);
+  const basis:MoveAnswer["basis"]={modelId:model.modelId, revision:Number(model.revision),moveKey:moveKey(key),
     geometryKey:moveKey([moving,obstacleBodies,links]),contact:"closed",toleranceMm:0};
   // Receipt notes for what is drawn but never swept. Coverage only: they are not geometry, so
   // they stay out of geometryKey (a render asset must not expire a travel answer).
@@ -431,7 +443,6 @@ export function moveScene(model: ModelState, spec: { readonly partId: string; re
   const coverage:MoveAnswer["coverage"]=[{id:spec.partId,grade:moving.grade,reason:note(spec.partId,moving.reason)}];
   // A level, the mover itself and a reference record have no stationary body to stand on.
   // Unknown obstacles already supply their own uncertainty. Keep testing all other bodies.
-  const standsOn = supportIds(spec.restsOn);
   const unresolvedSupports = new Set(standsOn);
   if (unresolvedSupports.size > 0) for (const [id, body] of obstacleBodies) {
     if (body.grade !== "reference") unresolvedSupports.delete(id);

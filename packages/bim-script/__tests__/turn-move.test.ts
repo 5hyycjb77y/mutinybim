@@ -321,6 +321,42 @@ describe("a turn on a named floor", () => {
     }
   });
 
+  it("never reuses a blocked move key for a support hidden from its receipt", () => {
+    const read = jest.fn(() => "deck");
+    const changed = Object.defineProperty(["missing"], "0", { enumerable: true, get: read });
+    const verify = <T extends { restsOn?: readonly string[] }>(ask: T, check: (spec: T) => Pick<TurnMoveAnswer, "state" | "basis" | "unresolved">) => {
+      const plain = check(ask);
+      expect(plain.state).toBe("blocked");
+      for (const spec of [
+        Object.assign(Object.create({ restsOn: ["deck"] }) as object, ask),
+        Object.defineProperty({ ...ask }, "restsOn", { value: ["deck"] }),
+        Object.defineProperty({ ...ask }, "restsOn", { enumerable: true, get: read }),
+        { ...ask, restsOn: changed },
+      ]) {
+        const answer = check(spec);
+        expect(answer.state).toBe("not-proven");
+        expect(isMoveAnswerCurrent(plain, answer)).toBe(false);
+      }
+    };
+    verify<TurnMove>(turn, spec => checkTurnMove(room, spec, []));
+    verify<Parameters<typeof checkStraightMove>[1]>(slide, spec => checkStraightMove(room, spec, []));
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("refuses scripted support getters before they can change the move", async () => {
+    const read = jest.fn(() => ["deck"]);
+    const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx) {
+      await expect(checks.move(ctx, { kind: "turn", partId: "leaf", localAxis: [0, 0, 1],
+        from: deg(0), to: deg(90), get restsOn() { return read(); } })).rejects.toThrow(/restsOn/);
+      await expect(checks.move(ctx, { kind: "slide", partId: "leaf", localAxis: [1, 0, 0],
+        from: units.mm(0), to: units.mm(100), get restsOn() { return read(); } })).rejects.toThrow(/restsOn/);
+      ctx.report("checked", true);
+    } });
+    const out = await runScript(script, { slice: sliceModel(room, { all: true }), values: {}, scriptHash: "sha256:support-fields" });
+    expect(out.report?.[0]?.value).toBe(true);
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it("does not drop a malformed support list on a scripted slide", async () => {
     const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx) {
       ctx.report("slide", await checks.move(ctx, { kind: "slide", partId: "leaf", localAxis: [1, 0, 0],

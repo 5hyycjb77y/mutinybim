@@ -150,13 +150,18 @@ export async function move(ctx: ScriptContext, request: MoveCheckSpec | VehicleP
     if (spec.kind === "joint-path") return checkJointPathMove(model, jointPathMove(spec), links);
     if (spec.kind === "vehicle") return checkVehicleMove(model, vehicleMove(spec), links);
     const { partId, localAxis } = spec;
+    const field = Object.getOwnPropertyDescriptor(spec, "restsOn");
+    if ("restsOn" in spec && (!field?.enumerable || !Object.hasOwn(field, "value"))) {
+      throw new ScriptBuildError("Give restsOn as a list of support ids on the move itself.");
+    }
+    const restsOn = field?.value as readonly string[] | undefined;
     if (spec.kind !== "turn") return checkStraightMove(model, { partId, kind: spec.kind, localAxis,
       fromMm: mm(spec.from), toMm: mm(spec.to),
-      ...(spec.restsOn !== undefined ? { restsOn: spec.restsOn } : {}) }, links);
+      ...(restsOn !== undefined ? { restsOn } : {}) }, links);
     assertKnownOptions(spec, TURN_OPTIONS, "checks.move turn");
     if (![spec.from, spec.to].every(v => v?.kind === "angle" && Number.isFinite(v.value))) throw new ScriptBuildError("Give finite from and to angles in checks.move turn.");
     return checkTurnMove(model, { partId, kind: "turn", localAxis, localPivotMm: pivotMm(spec),
-      ...(spec.restsOn !== undefined ? { restsOn: spec.restsOn } : {}),
+      ...(restsOn !== undefined ? { restsOn } : {}),
       fromDeg: measureIn(spec.from, "deg"), toDeg: measureIn(spec.to, "deg") }, links);
   });
 }
