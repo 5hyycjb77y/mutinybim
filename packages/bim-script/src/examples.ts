@@ -2080,6 +2080,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "foundation", "footing", "strip footing", "combined footing", "plain concrete", "gravity load", "load path", "uplift", "soil bearing", "subgrade reaction", "ASCE 7", "ACI 318", "replace", "residential"],
   },
   {
+    name: "roof-uplift-to-connectors",
+    title: "Roof uplift from the rafters to the footings, and the connectors for it",
+    builds: "A small wood house with rafters, a ridge beam on posts and a window: the gravity path, then two SAMPLE wind uplift cases (one with an edge zone) carried down that path less the dead load allowed against them, with the net force at each rafter end, stud line, window jamb, post and footing. Checks rafter ties, wall straps and sole ties for it, finds the rafter tie short in the edge zone and chooses a stronger one. SAMPLE values throughout.",
+    topics: ["structural", "wood", "roof", "uplift", "wind", "load path", "hurricane tie", "rafter tie", "strap", "hold-down", "connector", "truss", "footing", "residential"],
+  },
+  {
     name: "residential-wood-design",
     title: "Residential wood design: SDPWS shear walls, connectors and fire blocking",
     builds: "Builds a 24 ft x 16 ft wood house (2x6 walls on strip footings, a framed second floor with a stair hole, a stair hall wall framed past the floor) and designs it under its own Codes of Record: shear walls and a floor diaphragm by SDPWS 2021 from a stated panel assembly and nominal unit shear, with aspect ratio, deflection and drift; a library of the engineer's own SAMPLE connectors matched to the reactions at hung headers, tail joists and hold-downs, each chosen explicitly and going stale when a load changes, with the wood at the hold-downs and the anchors in the footing checked beside the product; and fire blocks by IRC 2021 R302.11 where the hall wall's stud spaces pass the floor, saved as parts. Every value is a sample.",

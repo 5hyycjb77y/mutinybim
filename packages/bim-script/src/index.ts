@@ -142,6 +142,7 @@ export type { WoodProductCatalogInfo, WoodProductCatalogSpec, WoodProductChangeI
 export type { SteelDeckInfo, SteelDeckMember, SteelFloorSpec, SteelRoofSpec } from "./kit-steel-deck";
 export type { FoundationColumnSpec, FoundationInfo, FoundationSpec, FoundationWallSpec, LaidFoundation } from "./kit-foundation-layout";
 export type { FoundationDepthInfo, FoundationDepthSpec } from "./kit-foundation-depth";
+export type { RoofUpliftInfo, RoofUpliftSpec, UpliftForceInfo, UpliftJointInfo } from "./kit-roof-uplift";
 export type { MasonryCheckInput, MasonryWallInfo, MasonryWallSpec } from "./kit-masonry";
 export type { SteelProfile, SteelWallInfo, SteelWallSpec } from "./kit-steel-framing";
 export type { FireBlockingInfo, FireBlockingSpec } from "./kit-fire-blocking";

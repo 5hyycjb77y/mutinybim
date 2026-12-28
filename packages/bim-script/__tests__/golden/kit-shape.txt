@@ -1109,6 +1109,9 @@ structural.proposeStudPacks :: proposeStudPacks(ctx: ScriptContext, transfer: st
 structural.reviewGravityTransfer :: reviewGravityTransfer(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.reviewLateralSystem :: reviewLateralSystem(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.roofFraming :: roofFraming(ctx: ScriptContext, idOrRoof: string): RoofFramingInfo
+structural.roofUplift :: roofUplift(ctx: ScriptContext, spec: RoofUpliftSpec): string
+structural.roofUpliftOf :: roofUpliftOf(ctx: ScriptContext, id: string): RoofUpliftInfo
+structural.roofUplifts :: roofUplifts(ctx: ScriptContext): RoofUpliftInfo[]
 structural.saveFireBlocking :: saveFireBlocking(ctx: ScriptContext, id: string): readonly string[]
 structural.saveFloorFraming :: saveFloorFraming(ctx: ScriptContext, idOrFloor: string): { readonly parts: readonly string[]; readonly replaced: number }
 structural.saveRoofFraming :: saveRoofFraming(ctx: ScriptContext, idOrRoof: string): { readonly parts: readonly string[]; readonly replaced: number }
