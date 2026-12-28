@@ -4469,6 +4469,13 @@ export default defineScript({
     topics: ["saved slider", "check travel", "parked pose", "blocked stroke", "travel", "straight slide", "first contact", "moving part", "swept path", "workcell", "motion", "reopen", "rail and shoe", "part collision"],
   },
   {
+    name: "checks.assemblyFireEvidence",
+    summary: "Fire evidence for an engineering handoff, one row per assembly (wall, floor, roof, penetration, glazing, protection or join). Keeps apart the ratings written on the modeled members, the stated requirement and its source pin, the declared assembly performance and the evidence pins. Pins are checked against the digest saved on a drawing underlay (sha256, sha384 or sha512). Runs on a saved revision and edits nothing. A row with anything missing stays unverified and lists what is missing; no row ever passes. Include the members, their types and the source underlays in reads.",
+    signature: "assemblyFireEvidence(ctx: ScriptContext, spec: AssemblyFireEvidenceSpec): AssemblyFireEvidenceReport",
+    example: kitExampleSource("fire-evidence"),
+    topics: ["fire resistance", "fire rating evidence", "assembly evidence", "engineering handoff", "reaction to fire", "fire separation", "missing evidence", "source pin"],
+  },
+  {
     name: "checks.heldTrack",
     summary: "Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn. The range is tan(angle / 2) between 0 and 1. Use millimetres, newtons and newton-metres. Pass { witness } to independently replay a stored receipt against the same declaration. No model search, friction, impact or external loads.",
     signature: "heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }>",
@@ -4490,6 +4497,13 @@ export default defineScript({
     topics: ["scissor lift", "ram limits", "deck clearance", "checks.scissorLift", "G-446"],
   },
   {
+    name: "checks.momentBalance",
+    summary: "Check the opening moment of a hinged deck with a constrained lip over the declared angle and load ranges. Use radians for nonnegative deck and relative lip angles, with their sum at most 72 degrees. Use metres, newtons, newton metres, and newton metres per radian. Pass { witness } to replay. A clear result applies only to this static margin and does not establish stability, actuator capacity or safety.",
+    signature: "momentBalance(input: MomentBalanceInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>",
+    example: kitExampleSource("check-moment-balance"),
+    topics: ["moment balance", "deck hinge", "torsion spring", "checks.momentBalance", "G-446"],
+    },
+    {
     name: "checks.trailerHitch",
     summary: "Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle and its hitch is over the middle of the towing vehicle's rear axle. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven. Pass { witness } to replay a receipt against the current declaration. This is the angle only: no swept path, clearance, tire slip, offset hitch or equipment rating.",
     signature: "trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>",
