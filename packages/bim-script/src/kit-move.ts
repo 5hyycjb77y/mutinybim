@@ -1,5 +1,5 @@
 import { copyPlainData, type ModelState } from "@permitzip/bim-kernel";
-import type { ArticulatedYardInput, ArticulatedYardReceipt, HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, StraightMove, TierCheck, TierFixture, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer, ScissorLiftInput } from "@permitzip/bim-moves";
+import type { ArticulatedYardInput, ArticulatedYardReceipt, HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, StraightMove, TierCheck, TierFixture, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer, ScissorLiftInput, MomentBalanceInput } from "@permitzip/bim-moves";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -301,4 +301,8 @@ async function checkGraph<T>(input: T, replay: { witness: unknown } | undefined,
 
 export function scissorLift(input: ScissorLiftInput, replay?: { witness: unknown }): Promise<GraphResult> {
   return checkGraph(input, replay, moves => ({ prove: moves.proveScissorLift, read: moves.readScissorLiftWitness }));
+}
+
+export function momentBalance(input: MomentBalanceInput, replay?: { witness: unknown }): Promise<GraphResult> {
+  return checkGraph(input, replay, moves => ({ prove: moves.proveMomentBalance, read: moves.readMomentBalanceWitness }));
 }

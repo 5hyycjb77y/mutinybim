@@ -13749,6 +13749,40 @@ export default defineScript({
 });
 ```
 
+## Check a spring against a deck opening moment
+
+Replays the synthetic G-446 spring check. At 60 degrees a 110 N.m preload and 100 N.m per radian stiffness leave enough moment for a 5 N.m margin but too little for 6 N.m. No vehicle loads or moving hardware are inferred.
+
+Run it: `npm run example -- check-moment-balance`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/check-moment-balance.ts`](../../packages/bim-script/examples/check-moment-balance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Static moment at a hinged deck. The lip is held at a declared relative angle. */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare opening moment margins for a hinged deck with a spring." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const angle = units.in_(units.of("angle", 60, "deg"), "rad");
+    for (const limitNm of [5, 6]) {
+      // Isolate the spring by declaring no external load. Its stiffness is 100 N·m per radian.
+      const input = {
+        deckAngleRad: [angle, angle], lipAngleRad: [0, 0], lipDirection: "up",
+        deckLengthM: 1, deckComM: 0.5, lipComM: 0.2, payloadOffsetM: 0.75,
+        deckWeightN: [0, 0], lipWeightN: [0, 0], payloadN: [0, 0],
+        preloadNm: [110, 110], stiffnessNmPerRad: [100, 100], resistanceNm: [0, 0], limitNm, maxDepth: 5,
+      } as const;
+      const { witness } = await checks.momentBalance(input);
+      const { check } = await checks.momentBalance(input, { witness });
+      ctx.report("Margin of " + limitNm + " N.m", check.status === "ok" ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
 ## Check a crate handover between two supports
 
 On G-456, compare declared handover times for the 400 kg CRATE-2. Reports positive overlap and then an instant change with no overlap. Changes nothing.
