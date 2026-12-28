@@ -101,9 +101,10 @@ export type DockLevellerReceipt = ReturnType<typeof sealDockLeveller>;
 // fields remain untyped and are compared against independently replayed values.
 const receiptRecord = z.record(z.string(), z.unknown());
 const receiptDigest = z.string().regex(/^sha384:[0-9a-f]{96}$/u);
-const dockLevellerReceiptSchema = z.strictObject({
+// New producers can attach metadata. Never use envelope extras as evidence.
+const dockLevellerReceiptSchema = z.looseObject({
   schema: z.literal(schema), kind: z.literal(kind), fixture: dockLevellerFixtureSchema,
-  answer: receiptRecord, native: z.strictObject({ walk: receiptRecord, transfer: receiptRecord.nullable() }),
+  answer: receiptRecord, native: z.looseObject({ walk: receiptRecord, transfer: receiptRecord.nullable() }),
   declaredDigest: receiptDigest, storedDigest: receiptDigest,
 });
 

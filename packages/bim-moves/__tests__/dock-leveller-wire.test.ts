@@ -35,8 +35,15 @@ test("a receipt accessor and alternate authored fixture cannot certify a transfe
   expect(readDockLeveller(copy(receipt), dockLevellerFixture({ anchorChartEnd: 1.5 })).status).toBe("rejected");
 });
 
+test("accept envelope metadata but still check the complete stored proof", () => {
+  const extra = { ...copy(receipt), generation: 2, verdict: "short" };
+  expect(readDockLeveller(extra, fixture)).toEqual(readDockLeveller(receipt, fixture));
+  const changedProof = { ...extra, native: { ...extra.native, generation: 2 } };
+  expect(readDockLeveller(changedProof, fixture)).toMatchObject({ status: "rejected", reason: "Error: receipt digest" });
+});
+
 test("reject envelope, fixture and native receipt shapes before interpreting proof", () => {
-  for (const invalid of [null, [], {}, { ...receipt, extra: 0 },
+  for (const invalid of [null, [], {},
     { ...receipt, fixture: { ...fixture, depth: "6" } },
     { ...receipt, fixture: { ...fixture, pivotMu: [.2, .1] } },
     { ...receipt, fixture: { ...fixture, extra: 0 } },
