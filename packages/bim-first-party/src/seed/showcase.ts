@@ -78,6 +78,7 @@ import { gasPressurePair, partInventoryOf, requiredFixturesOf, densityLoads, noT
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { showcaseBillOfMaterials } from "./showcase-bill-of-materials";
 import { showcaseAssetRegister } from "./showcase-asset-register";
+import { showcaseInspectionChecklist } from "./showcase-inspection-checklist";
 import { showcaseCommissioningSheet } from "./showcase-commissioning";
 import { showcaseInstallProgress } from "./showcase-install-progress";
 import { showcaseSpoolSheets } from "./showcase-spool-sheets";
@@ -92,6 +93,7 @@ import { PONDING_GROUP, showcasePonding } from "./showcase-ponding";
 import { showcaseSweptSolids } from "./showcase-swept-solids";
 import { showcaseSweptTerrain } from "./showcase-swept-terrain";
 import { showcaseBucketCuts, showcaseBucketCutSheet, showcaseBucketGround } from "./showcase-bucket-cut";
+import { showcaseRoad } from "./showcase-road";
 import { showcaseSiteYield } from "./showcase-site-yield";
 import { showcaseMassingOptions, showcaseMassingOptionsSheet } from "./showcase-massing-options";
 import { showcaseFeatureLineExchange } from "./showcase-feature-line-exchange";
@@ -253,6 +255,8 @@ import { roomTrimNote } from "./showcase-room-trim";
 import { showcaseRoofDrainage } from "./showcase-roof-drainage";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseDrawingIndex } from "./showcase-drawing-index";
+import { showcaseFinishSchedule } from "./showcase-finish-schedule";
+import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseStructuralStyles } from "./showcase-structural-styles";
 import { showcaseStructuralReinforcement } from "./showcase-structural-reinforcement";
@@ -290,6 +294,7 @@ import { showcaseConcealedSpaces } from "./showcase-concealed-spaces";
 import { showcaseLumberOrder } from "./showcase-lumber-order";
 import { showcaseWoodHouseStatus } from "./showcase-wood-house-status";
 import { showcaseWoodEngineering, showcaseWoodEngineeringChecks, showcaseWoodEngineeringSheets } from "./showcase-wood-engineering";
+import { showcaseStructuralVisuals } from "./showcase-structural-visuals";
 import { showcaseComplexFraming, showcaseComplexFramingSheets } from "./showcase-complex-framing";
 import { showcaseWoodPanels, showcaseWoodPanelsSheets } from "./showcase-wood-panels";
 import { showcaseHouseSetup, showcaseHouseSetupFraming, showcaseHouseSetupSheet } from "./showcase-house-setup";
@@ -346,6 +351,7 @@ import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSimilarSpacesSheet } from "./showcase-similar-spaces";
 import { showcaseRoomConstraintsSheet } from "./showcase-room-constraints";
 import { showcaseBcfTopicsSheet } from "./showcase-bcf-topics";
+import { showcaseMetricsPackageSheet } from "./showcase-metrics-package";
 import { showcaseBcfImportSheet } from "./showcase-bcf-import";
 import { showcaseRecordSet } from "./showcase-record-set";
 import { showcaseFocusedLayout } from "./showcase-focused-layout";
@@ -465,6 +471,7 @@ import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./
 import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittingSheet } from "./showcase-double-fittings";
 import { showcaseCoatingSheet } from "./showcase-coating-quantities";
 import { showcaseWallPaintSheet } from "./showcase-wall-paint";
+import { showcaseWallBandsSheet } from "./showcase-wall-finish-bands";
 import { CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM, showcaseClosetBendRuns, showcaseClosetBendSheet, showcaseClosetBendVents } from "./showcase-closet-bend";
 import { MOVED_STACK_SYSTEM, showcaseMovedStackBranches, showcaseMovedStackIsometrics, showcaseMovedStackMove, showcaseMovedStackRuns, showcaseMovedStackSheet } from "./showcase-moved-stack";
 import { VENT_DEAD_LEG_DRAIN_SYSTEM, VENT_DEAD_LEG_SYSTEM, showcaseVentDeadLegRuns, showcaseVentDeadLegSheet, showcaseVentDeadLegTrim } from "./showcase-vent-dead-leg";
@@ -9061,6 +9068,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseRoofDrainage());
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseSavedSliderSheet());
+  // A-1137: the finishes of the building's own rooms.
+  m = runCmds(m, showcaseFinishSchedule());
+  // P-134: the building's own hot water return, followed.
+  m = runCmds(m, showcaseHotWaterLoop());
   // G-441: parts people use while walking: a trampoline, a panelboard, and a button that opens a gate.
   m = runCmds(m, showcasePlayablePartsSheet());
   // G-442: the built-in avatars people wear in a walk: a site worker, a robot and a dragon.
@@ -9148,6 +9159,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStructuralFrameParts());
   // S-606: prefabricated wood trusses from their shop drawings: a framed bay, their schedule and each named shape.
   m = runCmds(m, showcaseWoodTrusses());
+  // S-660: the structural visual library: a framed slice of a house placed from its pieces, and one of every piece.
+  m = runCmds(m, showcaseStructuralVisuals());
   // S-607: wood wall framing derived from a room's walls: studs, plates, headers, corners and an opening override.
   m = runCmds(m, showcaseWallFraming());
   // S-608: a window header designed and a wall's studs checked from the framing, saved beside it, the header size applied.
@@ -9600,6 +9613,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseMassingOptionsSheet(m));
   // C-112: the C-101 grading feature lines as the IFC file states them, as live 3D curves.
   m = runCmds(m, showcaseFeatureLineExchange());
+  // C-123: a street laid along one centreline.
+  m = runCmds(m, showcaseRoad());
   // M-214: roof exhaust fans curb-mounted over shaft openings in their host cap slabs; a host with an opening is not a host that is gone.
   m = runCmds(m, showcaseFanOverShaft());
   m = runCmds(m, showcaseFanOverShaftSheet());
@@ -10375,6 +10390,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCoatingSheet(m));
   // Sheet A-1116: primer and topcoat for the walls of office 219, from its measured faces and an example recipe.
   m = runCmds(m, showcaseWallPaintSheet(m));
+  // Sheet A-1131: a tile wainscot on the break room side of office 219, against a height the project states.
+  m = runCmds(m, showcaseWallBandsSheet(m));
   m = runCmds(m, showcaseTurningSpace(m));
   // E-203: compare a one-door scenario against the schedule without narrowing the building-wide check.
   const egressGrid = { gridSpacingFt: 2, workplaneHeightIn: 0 };
@@ -10546,6 +10563,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStagedUnitSheet());
   // G-970 (#2263): room 101's equipment as a live asset register, with illustrative warranty and maintenance on three types.
   m = runCmds(m, showcaseAssetRegister(m));
+  m = runCmds(m, showcaseInspectionChecklist(m));
   // M-710 (#2287): live commissioning checklists for the fans and pumps, from two supplied templates.
   m = runCmds(m, showcaseCommissioningSheet());
   // Sheet C-120 (#2283): site safety zones marked on the model, listed live as the GeoJSON zone file writes them.
@@ -10574,6 +10592,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStagedUnit(m));
   // Sheet G-980: the questions as the BCF 3.0 topics the bcf export writes, read from the questions each time it prints.
   m = runCmds(m, showcaseBcfTopicsSheet());
+  // Sheet G-997 (#2298): the starter metric set read from the model each time it prints, with its values digest.
+  m = runCmds(m, showcaseMetricsPackageSheet());
   // Sheet G-982 (#2273): the questions that came back in a BCF file, imported through the preview plan, listed live.
   m = runCmds(m, showcaseBcfImportSheet(m));
   m = runCmds(m, showcaseCo2Control(m));
