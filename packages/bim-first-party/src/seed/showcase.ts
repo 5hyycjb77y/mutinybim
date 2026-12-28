@@ -255,6 +255,7 @@ import { roomTrimNote } from "./showcase-room-trim";
 import { showcaseRoofDrainage } from "./showcase-roof-drainage";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseDrawingIndex } from "./showcase-drawing-index";
+import { showcaseCombustionAir } from "./showcase-combustion-air";
 import { showcaseRatedOpenings } from "./showcase-rated-openings";
 import { showcaseFinishSchedule } from "./showcase-finish-schedule";
 import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
@@ -9073,6 +9074,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseRoofDrainage());
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseSavedSliderSheet());
+  // P-135: the air room 101 gives its gas water heater.
+  m = runCmds(m, showcaseCombustionAir());
   // A-1136: the openings in Level 1's fire-rated walls, checked.
   m = runCmds(m, showcaseRatedOpenings());
   // A-1137: the finishes of the building's own rooms.

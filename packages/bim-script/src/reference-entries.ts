@@ -6665,6 +6665,13 @@ export default defineScript({
     example: kitExampleSource("indirect-waste-review"),
   },
   {
+    name: "plumbing.reviewCombustionAir",
+    summary: "Check whether a room gives its gas appliances enough air to burn. It finds every gas appliance placed in the space, adds up the gas input (input_mbh) of those that burn the room's air, and compares it with the room's volume, with openings to more air, or both. Either way is enough. An appliance whose combustion air collar is piped is not counted. Give the ratios in rule with their source: none is built in. Name rooms open to this one in openTo. Give each louver or opening its free area from its maker. A free area bigger than the hole it is in is a problem. Anything missing gives not_known, never enough. notChecked lists what it never looks at. Read space, room, part, part_type, and the openings. The live sheet block plumbing.combustion_air prints it.",
+    signature: "reviewCombustionAir(ctx: ScriptContext, spec: CombustionAirSpec): CombustionAirReview",
+    topics: ["combustion air opening", "confined space", "louver free area", "mechanical room louver", "gas appliance room", "ifgc 304", "room volume", "P-135"],
+    example: kitExampleSource("combustion-air-review"),
+  },
+  {
     name: "plumbing.reviewHotWaterLoop",
     summary: "Follow one water heater's hot water through the pipe drawn. It says whether a return pipe gets back to the heater or to the cold pipe that feeds it, finds the circulating pump and a check valve on the return, and measures the pipe from each outlet back to the nearest moving hot water, with what that pipe holds. Where nothing moves, it measures from the heater. Give maxLength, maxVolume or both, with source, to find the outlets that are too far. No limit is built in. A pump with a check valve inside counts when its check_valve value is true. notChecked lists what it never looks at, such as loop flow and balancing: size the return with plumbing.sizeSystem. Read part, part_type, run_segment, run_fitting, mep_system and load_point. The live sheet block plumbing.hot_water_loop prints it.",
     signature: "reviewHotWaterLoop(ctx: ScriptContext, spec: HotWaterLoopSpec): HotWaterLoopReview",
