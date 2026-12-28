@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Declared symmetric scissor-lift section, expressed as an existing joint-graph question.
  * Identical rigid stages, equal pin-to-pin arms with midpoint pivots and synchronized angles
- * are assumptions, not solved closure. Angles are degrees from horizontal; all lengths are metres.
+ * are assumptions, not solved closure. Angles are radians from horizontal; all lengths are metres.
  * Only deck-attached and ground rectangles in the same x-z section are checked. No arm sweep,
  * flat/singular pose, ram monotonicity/inverse, actuator force, self-contact or safety rating.
  */
-import { solveGraph } from "./joint-graph";
-import { readGraph, type GraphRead, type GraphRequest, type GraphSummary, type GraphWitness, type JointGraph, type Scalar, type Shape3 } from "./joint-graph-witness";
+import { angleDegrees, declaredGraph, type DeclaredGraphAnswer, type Metres, type Radians, type Range } from "./declared-graph";
+import type { GraphRequest, JointGraph, Scalar, Shape3 } from "./joint-graph-witness";
 
-type Pair = readonly [number, number];
+type Pair = Range<Metres>;
 export interface ScissorLiftSectionRect {
   readonly id: string;
   /** Exact authored centre and positive half extents, [x,z], metres. */
@@ -17,25 +17,23 @@ export interface ScissorLiftSectionRect {
 }
 export interface ScissorLiftInput {
   readonly stages: number;
-  readonly armLengthM: number;
-  readonly baseHeightM: number;
-  readonly deckOffsetM: number;
-  readonly atM: number;
+  readonly armLengthM: Metres;
+  readonly baseHeightM: Metres;
+  readonly deckOffsetM: Metres;
+  readonly atM: Metres;
   /** Whole closed angle interval, strictly above flat and below vertical. No chronological prefix claim. */
-  readonly angleDeg: Pair;
+  readonly angleRad: Range<Radians>;
   readonly ram: {
     readonly baseM: Pair;
-    readonly alongM: number;
-    readonly offM: number;
+    readonly alongM: Metres;
+    readonly offM: Metres;
     readonly lengthM: Pair;
   };
   /** Deck-local and world-ground section rectangles, respectively. Both empty asks ram-only. */
   readonly deck: readonly ScissorLiftSectionRect[];
   readonly obstacles: readonly ScissorLiftSectionRect[];
 }
-export type ScissorLiftAnswer =
-  | { readonly status: "not_proven"; readonly reason: string; readonly witness: null }
-  | { readonly status: "checked"; readonly summary: GraphSummary; readonly witness: GraphWitness };
+export type ScissorLiftAnswer = DeclaredGraphAnswer;
 
 type Obj = Record<string, unknown>;
 function object(v: unknown): v is Obj {
@@ -54,10 +52,10 @@ function rect(v: unknown): v is ScissorLiftSectionRect {
     && pair(v.centerM) && pair(v.halfM) && v.halfM.every(x => x > 0);
 }
 function input(v: unknown): v is ScissorLiftInput {
-  if (!object(v) || !exact(v, ["stages", "armLengthM", "baseHeightM", "deckOffsetM", "atM", "angleDeg", "ram", "deck", "obstacles"])
+  if (!object(v) || !exact(v, ["stages", "armLengthM", "baseHeightM", "deckOffsetM", "atM", "angleRad", "ram", "deck", "obstacles"])
     || !scalar(v.stages) || !Number.isInteger(v.stages) || v.stages < 1 || v.stages > 8
     || !scalar(v.armLengthM) || v.armLengthM <= 0 || !scalar(v.baseHeightM) || !scalar(v.deckOffsetM) || !scalar(v.atM)
-    || !pair(v.angleDeg) || !(v.angleDeg[0] > 0 && v.angleDeg[0] < v.angleDeg[1] && v.angleDeg[1] <= 89)
+    || !pair(v.angleRad) || !(v.angleRad[0] > 0 && v.angleRad[0] < v.angleRad[1])
     || !object(v.ram) || !exact(v.ram, ["baseM", "alongM", "offM", "lengthM"])
     || !pair(v.ram.baseM) || !scalar(v.ram.alongM) || v.ram.alongM < 0 || v.ram.alongM > v.armLengthM
     || !scalar(v.ram.offM) || !pair(v.ram.lengthM) || !(v.ram.lengthM[0] > 0 && v.ram.lengthM[0] <= v.ram.lengthM[1])
@@ -72,8 +70,10 @@ const times = (a: Scalar, b: Scalar): Scalar => ({ op: "*", a, b });
 const box = (b: ScissorLiftSectionRect): Shape3 => ({ kind: "box", center: [b.centerM[0], 0, b.centerM[1]], half: [b.halfM[0], 0.5, b.halfM[1]] });
 
 /** Native box question over every angle, not a timed path. No solver or interval arithmetic duplicated. */
-export function scissorLiftQuestion(authored: unknown): GraphRequest | null {
+function build(authored: unknown): GraphRequest | null {
   if (!input(authored)) return null;
+  const range = angleDegrees(authored.angleRad);
+  if (range[1] > 89 || range[0] >= range[1]) return null;
   const f = authored, a: Scalar = { d: 0 }, s: Scalar = { op: "sin", a }, c: Scalar = { op: "cos", a };
   const height = plus(plus(f.baseHeightM, f.deckOffsetM), times(times(f.stages, f.armLengthM), s));
   const joints: JointGraph["joints"] = [{ id: "deck-height", parent: -1, at: [f.atM, 0, 0], kind: "P", axis: 2, q: [height] }];
@@ -85,27 +85,13 @@ export function scissorLiftQuestion(authored: unknown): GraphRequest | null {
   const ram: Scalar = { op: "sqrt", a: plus({ op: "square", a: px }, { op: "square", a: pz }) };
   return {
     graph: {
-      drivers: [{ id: "declared-arm-angle", range: [f.angleDeg[0], f.angleDeg[1]] }], joints, seed: [], constraints: [], bodies, pairs,
+      drivers: [{ id: "declared-arm-angle", range }], joints, seed: [], constraints: [], bodies, pairs,
       rows: [{ id: "ram-min-length", value: ram, relation: ">=", limit: d.lengthM[0] }, { id: "ram-max-length", value: ram, relation: "<=", limit: d.lengthM[1] }],
       excludeAdjacent: false, maxDepth: 10, maxLeaves: 512,
     },
     motion: { kind: "box" },
   };
 }
-/** A receipt is trusted only against the caller's independently retained declaration. */
-export function readScissorLiftWitness(witness: unknown, expected: ScissorLiftInput): GraphRead {
-  try {
-    const q = scissorLiftQuestion(expected);
-    return q ? readGraph(witness, q) : { status: "rejected", reason: "unsupported scissor declaration" };
-  } catch { return { status: "rejected", reason: "unsupported scissor declaration" }; }
-}
-/** Ask the native graph, then read its own evidence against the authored question. */
-export function proveScissorLift(authored: ScissorLiftInput): ScissorLiftAnswer {
-  try {
-    const q = scissorLiftQuestion(authored);
-    if (!q) return { status: "not_proven", reason: "unsupported scissor declaration", witness: null };
-    const witness = solveGraph(q), result = readGraph(witness, q);
-    if (result.status !== "ok" || result.unpaired.length) return { status: "not_proven", reason: "graph receipt not accepted", witness: null };
-    return { status: "checked", summary: result.summary, witness };
-  } catch { return { status: "not_proven", reason: "graph could not prove the declaration", witness: null }; }
-}
+export const {
+  question: scissorLiftQuestion, read: readScissorLiftWitness, prove: proveScissorLift,
+} = declaredGraph<ScissorLiftInput>("scissor", build);
