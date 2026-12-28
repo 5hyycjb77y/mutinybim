@@ -357,6 +357,7 @@ import { showcaseThermalShell, showcaseThermalShellSheet } from "./showcase-ther
 import { showcaseKeptIfcDataSheet, showcaseKeptIfcWall } from "./showcase-kept-ifc-data";
 import { showcaseIfcHoles, showcaseIfcHolesSheet } from "./showcase-ifc-holes";
 import { showcaseIfcRecordEvidenceSheet } from "./showcase-ifc-record-evidence";
+import { showcaseIfcWorkScheduleSheet } from "./showcase-ifc-work-schedule";
 import { showcaseRecordEvidenceDecision, showcaseRecordEvidenceSheet } from "./showcase-record-evidence";
 import { showcaseQuantityAllowanceSheet } from "./showcase-quantity-allowance";
 import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
@@ -10508,6 +10509,9 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-930: which of four chosen records an IFC export writes as its own object, as a read-only script asks
   // with documents.exportModel({ format: "ifc", recordEvidenceIds }).
   m = runCmds(m, showcaseIfcRecordEvidenceSheet());
+  // Sheet C-116 (#2306): the construction stages as an IFC work schedule, as a read-only script exports them with
+  // documents.exportModel({ format: "ifc", include4d: true }).
+  m = runCmds(m, showcaseIfcWorkScheduleSheet());
   // Sheet G-019 (#2329): every page and cell one decision cites, beside the value each supports, as
   // documents.recordEvidence(ctx, recordId) lists them. Two schedule cells disagree and stay on separate rows.
   m = runCmds(m, [showcaseRecordEvidenceDecision()]);
