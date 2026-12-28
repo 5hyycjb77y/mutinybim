@@ -9865,6 +9865,8 @@ export interface ScriptExportRequest {
   readonly label: string;
   readonly fileName?: string;
   readonly recordEvidenceIds?: readonly string[];
+  /** IFC only. IFC4 requires the whole model and a supported coordination profile. Defaults to IFC4X3_ADD2. */
+  readonly schema?: "IFC4" | "IFC4X3_ADD2";
   readonly detail?: "fine" | "medium" | "coarse";
   readonly centerAtOrigin?: boolean;
   readonly unit?: "m" | "mm" | "in" | "ft";
@@ -9937,6 +9939,8 @@ export interface ExportModelSpec {
   readonly unit?: "m" | "mm" | "in" | "ft";
   readonly upAxis?: "y" | "z";
   readonly recordEvidenceIds?: readonly string[];
+  /** IFC only. IFC4 requires the whole model and a supported coordination profile. Defaults to IFC4X3_ADD2. */
+  readonly schema?: "IFC4" | "IFC4X3_ADD2";
   readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
   readonly mode?: "3d" | "2d";
   /** Package a DWG or DXF sheet or view with its embedded pictures and PDF pages. Defaults to R2018. Extract together before opening. */

@@ -20,6 +20,8 @@ import {
   commandSchema,
   compareElementRemovals,
   compareRegisters,
+  layoutBasisOf,
+  layoutPointToSite,
   repeatingAssemblyTakeoff,
   createTagStyleFromPreset,
   DEFAULT_SETTINGS,
@@ -660,6 +662,42 @@ function runCmds(model: ModelState, commands: readonly Command[]): ModelState {
     cur = { ...res.model, revision: (cur.revision + 1) as Revision };
   }
   return cur;
+}
+
+/** G-938 uses a separate supported model. The campus and its pitched reducer need IFC 4.3. */
+export function ifc4ServiceStudy(): ModelState {
+  return runCmds({ modelId: "g938-survey", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }, [
+    { type: "create_level", levelId: "deck", name: "Service deck", elevationMm: 3200 },
+    { type: "set_true_north", angleDeg: 90 },
+    { type: "set_project_origin", mode: "move_point", position: { x: 2000, y: 1000, z: 500 } },
+    { type: "set_project_origin", mode: "relocate_project", shared: { northSouth: 456000, eastWest: 123000, elevation: 7000 } },
+    { type: "set_site_crs", crs: { crsCode: "LOCAL:SYNTHETIC", linearUnit: "m", gridScaleFactor: 1 } },
+    { type: "route_run", domain: "duct", levelId: "deck", idPrefix: "g938-air", elevationMm: 1000,
+      system: { id: "g938-system", kind: "supply_air", name: "Supply air" },
+      size: { shape: "rect", width: 200, height: 100 }, points: [{ x: 0, y: 0 }, { x: 2400, y: 0 }] },
+  ]);
+}
+
+/** Compare the two IFC port placements with survey control, outside the campus quantities. */
+export function ifc4ServiceNote(study: ModelState): Command {
+  const frame = layoutBasisOf(study);
+  const duct = study.elements["g938-air-s1"];
+  if ("problem" in frame || duct?.kind !== "run_segment") throw new Error("Missing G-938 survey or duct");
+  const deck = study.elements[duct.levelId];
+  if (deck?.kind !== "level") throw new Error("Missing G-938 service deck");
+  const ports = [duct.start, duct.end].map((p) => {
+    const v = layoutPointToSite(frame.basis, { ...p, z: deck.elevationMm + p.z });
+    return [v.easting, v.northing, v.elevation].map((n) => n.toFixed(3)).join(" / ");
+  });
+  return {
+    type: "create_text_note", itemId: "note-g938-ifc4-services", ownerId: "sheet-g938-ifc-pitched-reducer",
+    at: { x: 19, y: 207 }, width: 290, textSize: 2.6,
+    paragraphs: [
+      { runs: [{ text: "IFC4 HANDOFF   |   SUPPLY DUCT   |   SURVEY CHECK (E / N / ELEVATION, m)", bold: true }] },
+      { runs: [{ text: `IfcDuctSegment   |   IfcDistributionPort 1: ${ports[0]}   |   Port 2: ${ports[1]}` }] },
+      { runs: [{ text: "The two port locations use the service study's metre grid. Run ifc-interchange-services-site on a blank model for the IFC4 file with the full offset, water and storm lines, and terrain. The campus reducer above uses IFC 4.3." }] },
+    ],
+  };
 }
 
 /** Keep the G-901 pattern study out of the campus estimate and schedules. */
@@ -10305,6 +10343,7 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet G-938 (#2332): a straight reducer laid along a pitched drain into a manhole's level inlet comes back from IFC as a native reducer.
   m = showcaseIfcPitchedReducer(m);
   m = runCmds(m, showcaseIfcPitchedReducerSheet(m));
+  m = runCmds(m, [ifc4ServiceNote(ifc4ServiceStudy())]);
   // Sheet G-939: a wrapped conical takeoff's insulation in the IFC file, a closed shell on a bare trunk and a named reason on a wrapped one (#2332).
   m = runCmds(m, showcaseIfcTapInsulationRuns());
   m = runCmds(m, showcaseIfcTapInsulationSheet(m));
