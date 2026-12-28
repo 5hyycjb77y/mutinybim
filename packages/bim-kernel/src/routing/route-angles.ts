@@ -240,6 +240,8 @@ export type RouteSnapMode = "90" | "45" | "snap" | "free";
 export interface RunAngleConstraintsInput {
   readonly domain: RunDomain;
   readonly systemKind?: SystemKind | undefined;
+  /** The system's own `design.pipe.planHeadings`. */
+  readonly planHeadings?: "any" | null | undefined;
   readonly size?: RunSize | undefined;
   /** Optional explicit override of discrete elbow turn angles (degrees), e.g. `[45, 90]`. */
   readonly discreteTurnAngles?: readonly number[] | undefined;
@@ -317,14 +319,16 @@ export function legalRunAngles(input: RunAngleConstraintsInput): LegalRunAngles 
   return { ...base, headingsDeg: shiftHeadings(base.headingsDeg, frame), workFrameDeg: frame };
 }
 
-export function arbitraryPipeHeadings(domain: RunDomain, systemKind?: SystemKind): boolean {
-  return domain === "pipe" && !!systemKind && serviceById(systemKind, activeServiceRegistry())?.arbitraryPipeHeadings === true;
+/** True when straight pipe may head any way in plan: the service says so, or this system does. */
+export function arbitraryPipeHeadings(domain: RunDomain, systemKind?: SystemKind, planHeadings?: "any" | null): boolean {
+  if (domain !== "pipe") return false;
+  return planHeadings === "any" || (!!systemKind && serviceById(systemKind, activeServiceRegistry())?.arbitraryPipeHeadings === true);
 }
 
 function modelAxisRunAngles(input: RunAngleConstraintsInput): LegalRunAngles {
   if (input.domain === "profile") return { allowsAnyAngle: false, arbitraryHeadings: true, turnAnglesDeg: [90],
     planStepsDeg: [], headingsDeg: routeSnapHeadings(), maxTurnDeg: 90 };
-  if (arbitraryPipeHeadings(input.domain, input.systemKind)) {
+  if (arbitraryPipeHeadings(input.domain, input.systemKind, input.planHeadings)) {
     const turns = input.discreteTurnAngles ?? pipeTurnAngles(input.systemKind, input.size?.shape === "pipe" ? input.size : undefined);
     return { allowsAnyAngle: false, arbitraryHeadings: true, turnAnglesDeg: turns,
       planStepsDeg: [], headingsDeg: routeSnapHeadings(), maxTurnDeg: Math.max(...turns, 90) };

@@ -11346,6 +11346,7 @@ export interface CommentMarkupSpec {
 /** What routes.legalAngles needs: the run's domain, and its system and size when known. */
 export interface RunAngleConstraintsInput {
   readonly domain: Extract<EditCommand, { type: "route_run" }>["domain"]; readonly systemKind?: string; readonly size?: RunSize;
+  readonly planHeadings?: "any" | null;
   /** Elbow turns to allow instead (degrees), e.g. [45, 90]. */
   readonly discreteTurnAngles?: readonly number[];
   /** Optional working-angle frame in degrees (rotates legal plan headings into the building's rotated axes). */
@@ -11816,6 +11817,8 @@ export interface EaveDrainResult {
 
 export interface PlumbingSystemDesignSpec {
   readonly name?: string; readonly sizingMode?: "check" | "auto" | null;
+  /** Permit arbitrary straight headings only; null restores standard rules. */
+  readonly planHeadings?: "any" | null;
   readonly demandCurve?: "ashrae_a" | "ashrae_b" | "ashrae_c" | "ashrae_d" | "ipc_e_tank" | "ipc_e_valve" | "firm" | "legacy_fit" | null;
   readonly fuel?: "natural" | "natural_gas" | "propane";
   readonly inletPressure?: Measure | number; readonly inletPressureInWc?: number; readonly inletPressurePsi?: number;

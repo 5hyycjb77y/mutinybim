@@ -1966,6 +1966,7 @@ describe("createShowcaseDemoModel", () => {
       "P-133",
       "P-134",
       "P-135",
+      "P-140",
       "P-501",
       "Q-001",
       "Q-005",
@@ -2756,6 +2757,11 @@ describe("createShowcaseDemoModel", () => {
         // One short sanitary branch, its tags and the preview note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p117-pipe-grade")).toBe(true);
         expect(scene.primitives.length).toBeGreaterThan(50);
+      } else if (sh.number === "P-140") {
+        // Native synthetic off-grid spokes: the plan labels are measured from saved segments.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const label of ["10 DEG", "15 DEG", "21.3 DEG"]) expect(printed).toContain(label);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-120") {
         // Two short runs, their tags, one angular dimension and the measurement note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p120-run-ends")).toBe(true);
