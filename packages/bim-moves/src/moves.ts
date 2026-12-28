@@ -405,20 +405,23 @@ export const moveKey = (value: unknown): string => sha256HexOf(canonicalJson(val
 export function motionSnapshot<T extends { partId: string; restsOn?: readonly string[] }>(model: ModelState, request: T, kind: "slide" | "turn") {
   let obstacleId = "", reason = kind === "turn" ? "invalid-turn-axis-or-angle" : "invalid-or-unresolved-move";
   try {
-    const fields = Object.getOwnPropertyDescriptors(request);
-    const id: unknown = fields.partId?.value;
-    if (typeof id === "string") obstacleId = id;
-    // An omitted support list and an explicit undefined mean the same thing.
-    // A supplied pivot, even undefined, must still be checked.
-    if (fields.restsOn?.enumerable && Object.hasOwn(fields.restsOn, "value") && fields.restsOn.value === undefined)
-      delete fields.restsOn;
-    const data: T = Object.create(Object.getPrototypeOf(request), fields);
-    const spec = copyPlainData(data, () => {
-      if ("restsOn" in data && !isPlainData(fields.restsOn?.value)) reason = "invalid-rests-on";
-      else if (kind === "turn" && "localPivotMm" in data && !isPlainData(fields.localPivotMm?.value)) reason = "invalid-turn-pivot";
+    // The kernel validates the prototype (including other realms) and reads each
+    // descriptor once. Only an explicitly undefined support list may be omitted.
+    const spec = copyPlainData(request, () => {
+      // Read reasons from descriptors only on rejection. None of these values
+      // can reach the mover, a contact decision or a successful receipt.
+      const id: unknown = Object.getOwnPropertyDescriptor(request, "partId")?.value;
+      if (typeof id === "string") obstacleId = id;
+      const supports = Object.getOwnPropertyDescriptor(request, "restsOn");
+      if ("restsOn" in request && (!supports?.enumerable || !Object.hasOwn(supports, "value") ||
+          supports.value !== undefined && !isPlainData(supports.value))) reason = "invalid-rests-on";
+      else if (kind === "turn" && "localPivotMm" in request) {
+        const pivot = Object.getOwnPropertyDescriptor(request, "localPivotMm");
+        if (!pivot?.enumerable || !Object.hasOwn(pivot, "value") || !isPlainData(pivot.value)) reason = "invalid-turn-pivot";
+      }
       throw new Error(reason);
-    });
-    if (typeof spec.partId === "string") return { spec };
+    }, undefined, "restsOn");
+    if (typeof spec === "object" && spec !== null && !Array.isArray(spec) && typeof spec.partId === "string") return { spec };
   } catch { /* Unreadable input cannot certify a path. */ }
   const basis: MoveAnswer["basis"] = { modelId: model.modelId, revision: Number(model.revision), contact: "closed",
     toleranceMm: 0, moveKey: moveKey(["unreadable", kind, obstacleId, reason]), geometryKey: moveKey(null) };

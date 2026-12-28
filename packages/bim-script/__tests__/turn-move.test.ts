@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { runInNewContext } from "node:vm";
 import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { checkStraightMove, checkTurnMove, isMoveAnswerCurrent, linkedMoveBounds, type TurnMove, type TurnMoveAnswer } from "@permitzip/bim-moves";
@@ -305,6 +306,34 @@ describe("a turn on a named floor", () => {
     }
     expect(axis).not.toHaveBeenCalled();
     expect(angle).not.toHaveBeenCalled();
+  });
+
+  it("preserves ordinary, frozen, null-prototype and cross-realm move receipts", () => {
+    const equivalent = <T extends object>(request: T) => {
+      const bare = { ...request };
+      Object.setPrototypeOf(bare, null);
+      const foreign: unknown = runInNewContext("({})");
+      if (typeof foreign !== "object" || foreign === null) throw new Error("expected a VM record");
+      return [Object.freeze({ ...request }), bare, Object.assign(foreign, request)];
+    };
+    const supported = { ...slide, restsOn: ["deck"] };
+    for (const entry of equivalent(onFloor)) expect(checkTurnMove(room, entry, [])).toEqual(checkTurnMove(room, onFloor, []));
+    for (const entry of equivalent(supported)) expect(checkStraightMove(room, entry, [])).toEqual(checkStraightMove(room, supported, []));
+  });
+
+  it("refuses unreadable prototypes without invoking inherited getters or losing a bad pivot", () => {
+    const read = jest.fn(() => Object);
+    const hidden = Object.defineProperty({}, "constructor", { get: read });
+    Object.setPrototypeOf(hidden, null);
+    const inherited = { ...onFloor };
+    Object.setPrototypeOf(inherited, hidden);
+    const trap = new Proxy(onFloor, { getPrototypeOf() { throw new Error("unreadable"); } });
+    for (const entry of [inherited, trap]) {
+      expect(checkTurnMove(room, entry, [])).toMatchObject({ state: "not-proven", prefix: { travelDeg: 0 } });
+    }
+    const pivot = Object.freeze({ ...turn, restsOn: undefined, localPivotMm: undefined });
+    expect(checkTurnMove(room, pivot, [])).toMatchObject({ state: "not-proven", unresolvedEvidence: [{ reason: "invalid-turn-pivot" }] });
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("treats explicit undefined support lists as omitted", () => {
