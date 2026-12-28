@@ -5,31 +5,31 @@
  * Only this static scalar inequality is checked; no actuator, hinge reaction,
  * stability, structural strength, dynamics, or lifting safety certification.
  */
-import { solveGraph } from "./joint-graph";
-import { readGraph, type GraphRead, type GraphRequest, type GraphSummary, type GraphWitness, type Scalar } from "./joint-graph-witness";
+import type { SiInput } from "@permitzip/bim-units";
+import { angleDegrees, declaredGraph, type DeclaredGraphAnswer, type Metres, type Newtons, type Radians, type Range, type SpringRate } from "./declared-graph";
+import type { GraphRequest, Scalar } from "./joint-graph-witness";
 
-type Band = readonly [number, number];
+type NewtonMetres = SiInput<"moment", "N.m">;
+type Band = Range<number>;
 export interface MomentBalanceInput {
-  readonly deckAngleDeg: Band;
+  readonly deckAngleRad: Range<Radians>;
   /** Nonnegative angle magnitude relative to the deck, with direction explicit. */
-  readonly lipAngleDeg: Band;
+  readonly lipAngleRad: Range<Radians>;
   readonly lipDirection: "up" | "down";
-  readonly deckLengthM: number;
-  readonly deckComM: number;
-  readonly lipComM: number;
-  readonly payloadOffsetM: number;
-  readonly deckWeightN: Band;
-  readonly lipWeightN: Band;
-  readonly payloadN: Band;
-  readonly preloadNm: Band;
-  readonly stiffnessNmPerRad: Band;
-  readonly resistanceNm: Band;
-  readonly limitNm: number;
+  readonly deckLengthM: Metres;
+  readonly deckComM: Metres;
+  readonly lipComM: Metres;
+  readonly payloadOffsetM: Metres;
+  readonly deckWeightN: Range<Newtons>;
+  readonly lipWeightN: Range<Newtons>;
+  readonly payloadN: Range<Newtons>;
+  readonly preloadNm: Range<NewtonMetres>;
+  readonly stiffnessNmPerRad: Range<SpringRate>;
+  readonly resistanceNm: Range<NewtonMetres>;
+  readonly limitNm: NewtonMetres;
   readonly maxDepth: number;
 }
-export type MomentBalanceAnswer =
-  | { readonly status: "not_proven"; readonly reason: string; readonly witness: null }
-  | { readonly status: "checked"; readonly summary: GraphSummary; readonly witness: GraphWitness };
+export type MomentBalanceAnswer = DeclaredGraphAnswer;
 
 type Obj = Record<string, unknown>;
 function object(v: unknown): v is Obj {
@@ -37,14 +37,14 @@ function object(v: unknown): v is Obj {
   const proto: unknown = Object.getPrototypeOf(v);
   return proto === Object.prototype || proto === null;
 }
-const keys = ["deckAngleDeg", "lipAngleDeg", "lipDirection", "deckLengthM", "deckComM", "lipComM", "payloadOffsetM", "deckWeightN", "lipWeightN", "payloadN", "preloadNm", "stiffnessNmPerRad", "resistanceNm", "limitNm", "maxDepth"];
+const keys = ["deckAngleRad", "lipAngleRad", "lipDirection", "deckLengthM", "deckComM", "lipComM", "payloadOffsetM", "deckWeightN", "lipWeightN", "payloadN", "preloadNm", "stiffnessNmPerRad", "resistanceNm", "limitNm", "maxDepth"];
 const num = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
 function band(v: unknown, max: number): v is Band {
   return Array.isArray(v) && v.length === 2 && Object.keys(v).join(",") === "0,1" && num(v[0], 0, max) && num(v[1], v[0], max);
 }
 function input(v: unknown): v is MomentBalanceInput {
   return object(v) && Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v, k))
-    && band(v.deckAngleDeg, 72) && band(v.lipAngleDeg, 72) && v.deckAngleDeg[1] + v.lipAngleDeg[1] <= 72
+    && band(v.deckAngleRad, 2) && band(v.lipAngleRad, 2)
     && (v.lipDirection === "up" || v.lipDirection === "down")
     && num(v.deckLengthM, 0.01, 10) && num(v.deckComM, 0, v.deckLengthM) && num(v.payloadOffsetM, 0, v.deckLengthM) && num(v.lipComM, 0, 10)
     && [v.deckWeightN, v.lipWeightN, v.payloadN, v.preloadNm, v.stiffnessNmPerRad, v.resistanceNm].every(b => band(b, 1e6))
@@ -55,8 +55,10 @@ const minus = (a: Scalar, b: Scalar): Scalar => ({ op: "-", a, b });
 const times = (a: Scalar, b: Scalar): Scalar => ({ op: "*", a, b });
 
 /** Native graph inequality over the complete declared angle/load box, not a travel proof. */
-export function momentBalanceQuestion(authored: unknown): GraphRequest | null {
+function build(authored: unknown): GraphRequest | null {
   if (!input(authored)) return null;
+  const deck = angleDegrees(authored.deckAngleRad), relative = angleDegrees(authored.lipAngleRad);
+  if (deck[1] + relative[1] > 72) return null;
   const f = authored, q: Scalar = { d: 0 }, l: Scalar = { d: 1 };
   const load = (k: number): Scalar => ({ lash: k });
   const base = plus(plus(times(f.deckComM, load(0)), times(f.deckLengthM, load(1))), times(f.payloadOffsetM, load(2)));
@@ -65,7 +67,7 @@ export function momentBalanceQuestion(authored: unknown): GraphRequest | null {
   const available = minus(load(3), times(load(4), { op: "rad", a: q }));
   return {
     graph: {
-      drivers: [{ id: "deck-angle", range: [...f.deckAngleDeg] }, { id: "lip-relative-angle", range: [...f.lipAngleDeg] }],
+      drivers: [{ id: "deck-angle", range: deck }, { id: "lip-relative-angle", range: relative }],
       joints: [], seed: [], constraints: [], lash: [f.deckWeightN, f.lipWeightN, f.payloadN, f.preloadNm, f.stiffnessNmPerRad, f.resistanceNm].map(b => [b[0], b[1]]),
       bodies: [], pairs: [], excludeAdjacent: false, maxDepth: f.maxDepth, maxLeaves: 1024,
       rows: [{ id: "declared-opening-moment-margin", value: minus(available, demand), relation: ">=", limit: f.limitNm }],
@@ -73,18 +75,6 @@ export function momentBalanceQuestion(authored: unknown): GraphRequest | null {
     motion: { kind: "box" },
   };
 }
-export function readMomentBalanceWitness(witness: unknown, expected: MomentBalanceInput): GraphRead {
-  try {
-    const q = momentBalanceQuestion(expected);
-    return q ? readGraph(witness, q) : { status: "rejected", reason: "unsupported moment-balance declaration" };
-  } catch { return { status: "rejected", reason: "unsupported moment-balance declaration" }; }
-}
-export function proveMomentBalance(authored: MomentBalanceInput): MomentBalanceAnswer {
-  try {
-    const q = momentBalanceQuestion(authored);
-    if (!q) return { status: "not_proven", reason: "unsupported moment-balance declaration", witness: null };
-    const witness = solveGraph(q), result = readGraph(witness, q);
-    if (result.status !== "ok" || result.unpaired.length) return { status: "not_proven", reason: "graph receipt not accepted", witness: null };
-    return { status: "checked", summary: result.summary, witness };
-  } catch { return { status: "not_proven", reason: "graph could not prove the declaration", witness: null }; }
-}
+export const {
+  question: momentBalanceQuestion, read: readMomentBalanceWitness, prove: proveMomentBalance,
+} = declaredGraph<MomentBalanceInput>("moment-balance", build);
