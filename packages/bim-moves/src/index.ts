@@ -31,3 +31,7 @@ export {
   proveLoadedHandover, type LoadHandoverInput, type Holder as LoadHandoverHolder, type Status as LoadedHandoverStatus,
 } from "./geometry/loaded-handover";
 export { checkLoadedHandoverForRequest } from "./geometry/loaded-handover-witness";
+
+// Declared centered-hitch scalar angle enclosure; no vehicle clearance claim.
+export { proveTrailerHitch, type TrailerHitchAnswer } from "./geometry/trailer-hitch";
+export { readTrailerHitchWitness, type TrailerHitchInput, type TrailerHitchSegment, type TrailerHitchWitness, type TrailerHitchRead, type TrailerHitchVerdict } from "./geometry/trailer-hitch-witness";
