@@ -195,6 +195,9 @@ export interface CivilGroundcoverSpec {
 const SITE_PLACEMENT_KEYS = { level: true, at: true, rotationDeg: true, onSlab: true, mark: true, id: true } as const;
 const STORM_DEPTH_OPTIONS = knownOptionKeys<NonNullable<CivilDesignStormSpec["depths"]>[number]>({ durationMin: true, depth: true });
 const DESIGN_STORM_OPTIONS = knownOptionKeys<CivilDesignStormSpec>({ durationMin: true, stepMin: true, returnPeriodYr: true, depths: true });
+const SWEPT_PATH_OPTIONS = knownOptionKeys<CivilSweptPathSpec>({
+  vehicle: true, featureLineId: true, centerlineFt: true, clearanceBufferFt: true, terrain: true, stepFt: true,
+});
 const SITE_DIAGNOSTICS_OPTIONS = knownOptionKeys<CivilSiteDiagnosticsSpec>({ surfaceId: true, minCoverFt: true, minVerticalClearanceIn: true, minHorizontalClearanceFt: true });
 const SITE_UTILITIES_OPTIONS = knownOptionKeys<CivilSiteUtilitiesSpec>({ surfaceId: true, waterCover: true, sewerCover: true, stormCover: true, dryCover: true, minHorizontalSep: true, minVerticalSep: true });
 const PLANT_SPREAD_OPTIONS = knownOptionKeys<CivilPlantSpreadSpec>({ plantIds: true, parcelIds: true });
@@ -419,11 +422,14 @@ export interface CivilSweptPathTerrain extends CivilSweptPathLimits {
 }
 /** Custom read-time vehicle dimensions in feet, steering angle in degrees.
  * Width and wheelbase: 0.1–100 ft. Overhangs: 0–100 ft. Steer: 3–80° inclusive.
- * Trailer kingpin offset is signed (positive forward), ±100 ft. */
+ * Trailer kingpin offset is signed (positive forward), ±100 ft.
+ * trackWidthFt is the wheel spacing, center to center, from 0.1 ft to the body width.
+ * It defaults to 0.88 of the body width. */
 export interface CivilDesignVehicleSpec extends CivilSweptPathLimits {
   readonly id: string;
   readonly name: string;
   readonly widthFt: number;
+  readonly trackWidthFt?: number;
   readonly wheelbaseFt: number;
   readonly frontOverhangFt: number;
   readonly rearOverhangFt: number;
@@ -434,6 +440,7 @@ export interface CivilDesignVehicleSpec extends CivilSweptPathLimits {
     readonly frontOverhangFt: number;
     readonly rearOverhangFt: number;
     readonly widthFt: number;
+    readonly trackWidthFt?: number;
   };
 }
 export interface CivilSweptPathSpec {
@@ -2080,6 +2087,7 @@ export const civil = {
 
   /** Runs kinematic swept-path analysis for a preset or custom vehicle (`civil.swept_path`). */
   sweptPath(ctx: ScriptContext, spec: CivilSweptPathSpec = {}): RunResult {
+    assertKnownOptions(spec, SWEPT_PATH_OPTIONS, "civil.sweptPath");
     return ctx.calc({
       calc: "civil.swept_path",
       inputs: {

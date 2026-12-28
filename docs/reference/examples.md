@@ -5340,6 +5340,57 @@ export default defineScript({
 });
 ```
 
+## Check room coverage on slabs of any outline
+
+Reads unclaimed and overlapping room area on three sample slabs: an L-shaped slab less its stair opening (62 m² net, 4 m² unclaimed, 8 m² claimed twice, the notch room off the slab), a slab with a diagonal edge (92 m², 16 m² unclaimed, 2 m² claimed twice) and a slab sloped 3 in 4 (50 m² in plan, 62.5 m² on its face). With showcase on it reads the saved Level 2 slab, its openings and the four Level 2 spaces on G-468, without editing.
+
+Run it: `npm run example -- floor-room-coverage`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/floor-room-coverage.ts`](../../packages/bim-script/examples/floor-room-coverage.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Which part of a slab no room claims, and where rooms overlap, on slabs that are not boxes:
+// an L-shaped slab with a stair opening, a slab with a diagonal edge and a sloped slab.
+// Set showcase to true to read the saved Level 2 slab, its openings and the four Level 2 spaces on G-468 without editing.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const ring = (points: readonly (readonly [number, number])[]) => points.map(([x, y]) => ({ x: units.mm(x), y: units.mm(y) }));
+const rect = (x0: number, x1: number, y0: number, y1: number) => ring([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { showcase: { type: "boolean", label: "Read the Showcase Level 2 slab without edits", default: false } },
+  run(ctx, { showcase }) {
+    ctx.label("Check room coverage on slabs of any outline");
+    if (showcase) {
+      ctx.report("Level 2 slab, its openings and four spaces", building.floorRoomCoverage(ctx, "slab-l2-main", ["sp-201", "sp-202", "sp-203", "sp-204"]));
+      return;
+    }
+    ctx.note({ publicNote: "Build three sample slabs and their rooms, then read each slab's room coverage." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const t = units.mm(200);
+    // 64 m² L-shaped slab less a 2 m² stair opening. The notch room sits off the slab.
+    const lSlab = building.floor(ctx, { level, thickness: t, points: ring([[0, 0], [10000, 0], [10000, 4000], [6000, 4000], [6000, 8000], [0, 8000]]),
+      holes: [rect(1000, 3000, 5000, 6000)] });
+    const office = building.room(ctx, { level, name: "Office", number: "101", outline: rect(0, 6000, 0, 8000) });
+    const studio = building.room(ctx, { level, name: "Studio", number: "102", outline: rect(4000, 9000, 0, 4000) });
+    const notch = building.room(ctx, { level, name: "Terrace", number: "103", outline: rect(7000, 9000, 5000, 7000) });
+    ctx.report("L-shaped slab with a stair opening", building.floorRoomCoverage(ctx, lSlab, [office, studio, notch]));
+
+    // 92 m² slab with one diagonal edge. The bay is cut by it; the corner room is a triangle.
+    const diagonal = building.floor(ctx, { level, thickness: t, points: ring([[20000, 0], [30000, 0], [30000, 6000], [26000, 10000], [20000, 10000]]) });
+    const corner = building.room(ctx, { level, name: "Corner", number: "104", outline: ring([[20000, 0], [30000, 0], [20000, 10000]]) });
+    const bay = building.room(ctx, { level, name: "Bay", number: "105", outline: rect(24000, 30000, 4000, 10000) });
+    ctx.report("Slab with a diagonal edge", building.floorRoomCoverage(ctx, diagonal, [corner, bay]));
+
+    // 50 m² in plan, rising 3 in 4: every area is 1.25 times larger on the slab face.
+    const ramp = building.floor(ctx, { level, thickness: t, points: rect(40000, 50000, 0, 5000), slope: { directionDeg: 0, pitch: 0.75 } });
+    const landing = building.room(ctx, { level, name: "Ramp room", number: "106", outline: rect(40000, 46000, 0, 5000) });
+    ctx.report("Sloped slab", building.floorRoomCoverage(ctx, ramp, [landing]));
+  },
+});
+```
+
 ## Read IFC revisions on Main
 
 Reports every hosted IFC revision, to pin an edit, clash report, sheet proof or sheet PDF on an open proposal with reads.linkedRevisions. Refresh on Main after any replacement or placement change.
@@ -13639,6 +13690,47 @@ export default defineScript({
 });
 ```
 
+## Replay a changing-articulation yard vehicle beside two posts
+
+G-473 depicts the declared chassis rectangles and alternate posts. Independently checks a clear route and an interior rear-body strike even though both parked ends clear. Reports the actual checked prefix and contact, with separate steady turning requirement. Changes nothing.
+
+Run it: `npm run example -- check-articulated-yard --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-articulated-yard.ts`](../../packages/bim-script/examples/check-articulated-yard.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** G-473: caller-declared rectangles, not inferred model clearance. */
+import { checks, defineScript, type ArticulatedYardInput } from "@permitzip/bim-script";
+
+const chassis = {
+  frontMm: 600, rearMm: 900, front: [140, 950, -150, 150], rear: [-1160, -160, -155, 155],
+  limitMrad: 600, maxDiameterMm: 6000, budget: 256,
+  legs: [
+    { ms: 1500, mrad: [0, 600, 600], mmPerSec: [350, 900, 750] },
+    { ms: 2000, mrad: [600, 600, 600], mmPerSec: [750, 800, 650] },
+    { ms: 1500, mrad: [600, 50, -350], mmPerSec: [650, 450, 0] },
+    { ms: 1000, mrad: [-350, -200, 0], mmPerSec: [0, -600, -450] },
+  ], posts: [],
+} satisfies ArticulatedYardInput;
+export const ARTICULATED_YARD_CASES = [
+  { label: "Left: remote bollard", input: { ...chassis, posts: [{ id: "remote", rect: [-820, -780, 580, 620] }] } },
+  { label: "Right: rear sweep bollard", input: { ...chassis, posts: [{ id: "strike", rect: [-700, -660, -220, -180] }] } },
+] as const satisfies readonly { label: string; input: ArticulatedYardInput }[];
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Replay changing articulation in the declared yard." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    for (const { label, input } of ARTICULATED_YARD_CASES) {
+      const { witness } = await checks.articulatedYard(input);
+      const { check } = await checks.articulatedYard(input, { witness });
+      ctx.report(label, check);
+    }
+  },
+});
+```
+
 ## Check a spring return and its crank pin
 
 On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing.
@@ -18866,6 +18958,54 @@ export default defineScript({
     })));
     const reach = documents.decisionReach(ctx, { questionId: "TRACE-RFI-1" });
     ctx.report("What the RFI reached", { elements: reach.elements, findings: reach.findings.map((f) => f.findingId), determinations: reach.determinations.map((d) => d.label), sheets: reach.sheets.map((s) => s.sheetNumber) });
+  },
+});
+```
+
+## Compare the design record with the as-built, gate to gate
+
+Reads two existing gates without freezing a stage or changing the project. Compares the design record and as-built on Showcase G-963, or the first and last gates in another model. Reports the quantity changes and the live block definition.
+
+Run it: `npm run example -- gate-compare`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/gate-compare.ts`](../../packages/bim-script/examples/gate-compare.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Compare two existing frozen gates without editing the project (#2261).
+ *
+ * On Showcase, G-963 compares the site office as drawn and as built.
+ * Elsewhere this report compares the first and last frozen gates. It needs
+ * at least two. No stage is frozen or advanced, no sheet is added and the
+ * lineage on each gate is a recorded label. It does not create a project copy.
+ *
+ * Run it with npm run example -- gate-compare or on Showcase.
+ */
+import { cost, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Compare two frozen gates");
+    const gates = cost.gates(ctx);
+    ctx.report("Gates", gates.map((g) => ({ id: g.id, label: g.label, stage: g.stageId, copy: g.lineageId, frozenAt: g.frozenAt, frozenBy: g.frozenBy, intact: g.intact })));
+    const design = gates.find((g) => g.id === "gate-g963-design-record");
+    const built = gates.find((g) => g.id === "gate-g963-as-built");
+    const from = design && built ? design : gates[0];
+    const to = design && built ? built : gates[gates.length - 1];
+    if (!from || !to || from.id === to.id) {
+      ctx.report("Gate comparison", "Open a project with two frozen gates or use Showcase sheet G-963.");
+      return;
+    }
+    const ids = { from: from.id, to: to.id };
+    const cmp = cost.compareGates(ctx, ids);
+    ctx.report("Gate comparison", {
+      from: cmp.from.label, to: cmp.to.label, sameCopy: cmp.sameLineage,
+      lines: cmp.lines.map((l) => ({ group: l.label, measure: l.measure, before: l.before, after: l.after, change: l.delta, unit: l.unit })),
+    });
+    // A live block stores just the IDs. Report its definition without placing it.
+    ctx.report("Live block", cost.gateComparisonBlock(ids));
   },
 });
 ```
@@ -24752,6 +24892,127 @@ export default defineScript({
             touches: o.interfaces.filter((g) => g.state !== "unchanged").map((g) => `${g.label}: ${g.state}`), reviewRoles: o.reviewRoles }
         : { id: o.id, title: o.title, notCompared: o.reason }),
     });
+  },
+});
+```
+
+## Draw one saved design option on a draft review sheet
+
+Draws a live Level 1 plan, south elevation, 3D view and reviewed-room schedule on a draft sheet. Set reads.stageAt.at to the saved version name or id. The note records the source at creation and names the save only when the branch still matches it. All sheets follow later edits. After saving again, update the version and choose a new sheet number. Issues, approves and merges nothing.
+
+Run it: `npm run example -- option-review-sheet`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/option-review-sheet.ts`](../../packages/bim-script/examples/option-review-sheet.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * One saved design option on a draft review sheet (#2353): a plan, the south
+ * elevation, a 3D view and an areas schedule of the option, with a draft note
+ * that ties the sheet to the option's saved version.
+ *
+ * Run it on the option's own branch, right after you save the option in the
+ * Versions panel. Put that saved version's exact name or id in reads.stageAt.at
+ * and the reviewed Level 1 room ids in reads.stageAt.ids. For the next save,
+ * update that one version value and choose a new sheet number. The views on
+ * every sheet stay live. The note records only the source at creation.
+ * `branches.current` says which branch and revision the script reads.
+ * `schedule.stageAt` resolves that version through the same Versions panel read,
+ * on this branch only: a version saved on Main or another branch is refused.
+ * The note ties the sheet to the save only when the branch is still at the
+ * saved revision, so what the sheet draws is what was saved. Otherwise, on
+ * Main, or on a host without saved versions, the sheet is still drawn and
+ * the note says, in words, why it is not tied. Nothing is issued, approved,
+ * merged or published. Branches edited by someone else between two saves
+ * are not checked yet.
+ *
+ * `compare-to-base` lists what each option changed against its base. Showcase
+ * G-979 shows this sheet for the model as it stands.
+ *
+ * Run it: npm run example -- option-review-sheet --showcase
+ */
+import { branches, defineScript, documents, drafting, schedule, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+const paper = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  // The host reads these literal values before the script runs.
+  reads: {
+    all: true,
+    stageAt: { ids: ["sp-101", "sp-102", "sp-103", "sp-104"], at: ["West layout for review"] },
+  },
+  notes: { publicNote: "Drew live views on a draft review sheet and recorded the source revision at creation." },
+  parameters: {
+    number: { type: "text", label: "Sheet number", default: "G-983", maxLength: 20 },
+  },
+  run(ctx, { number }) {
+    const review = this.reads?.stageAt;
+    const version = review?.at[0];
+    if (!review || version === undefined) throw new Error("Set the saved version and room ids in reads.stageAt.");
+    const branch = branches.current(ctx);
+    const revision = branch?.revision ?? ctx.model.revision;
+    let tie: { readonly tied: true; readonly name: string; readonly versionId: string } | { readonly tied: false; readonly why: string };
+    if (!branch) {
+      tie = { tied: false, why: "This run reads Main, not an option branch." };
+    } else {
+      try {
+        const saved = schedule.stageAt(ctx, { at: version });
+        if (!saved.versionId) {
+          tie = { tied: false, why: `Revision ${saved.revision} has no saved version. Save the option and redraw.` };
+        } else if (saved.revision !== revision) {
+          tie = { tied: false, why: `The branch is at revision ${revision}, but "${version}" was saved at revision ${saved.revision}. Save the option again and redraw.` };
+        } else {
+          tie = { tied: true, name: saved.name ?? saved.versionId, versionId: saved.versionId };
+        }
+      } catch (err) {
+        tie = { tied: false, why: err instanceof Error ? err.message : String(err) };
+      }
+    }
+
+    const level = ctx.model.levels().find(({ id, name }) => id === "L1" || name === "Level 1");
+    if (!level) {
+      ctx.report("Option sheet not drawn", "This model has no Level 1. Change the reviewed level and the room ids in the script.");
+      return;
+    }
+    const label = branch ? branch.name : "Main";
+    const prefix = `${number} r${revision}`;
+    // The rooms are what is reviewed: their labels stay; tags, part marks and run labels are left off.
+    const plan = documents.planView(ctx, {
+      level: level.id, discipline: "architecture", name: `${prefix} ${level.name}`, scale: 48, crop: { from: at(-6, -5), to: at(62, 34) },
+      hideDeviceMarks: true, showClearanceLabels: false, hideDrafting: ["callouts", "part_marks", "run_labels", "explicit_tags"],
+    });
+    const south = documents.elevationView(ctx, { discipline: "architecture", name: `${prefix} South`, referencingView: plan, markOnSourceOnly: true, from: at(-6, -8), to: at(62, -8), depth: ft(45), scale: 96, crop: { from: at(0, -1), to: at(68, 31) } });
+    // A section drawing can project into a parallel elevation with its own fixed dimensions.
+    // Leave those drawings on their source views. The review elevation shows the live model.
+    const drawings = documents.underlays(ctx).filter((u) => u.hostKind === "view_plane").map((u) => u.id);
+    if (drawings.length) documents.setView(ctx, south, { hideElements: drawings });
+    const rooms = ctx.model.ofKind("space").filter(({ id, levelId }) => levelId === level.id && review.ids.includes(id));
+    // Fitted to the reviewed rooms; a model without them shows all of itself.
+    const model = documents.view3d(ctx, { name: `${prefix} 3D`, lookFrom: "south_east", projection: "orthographic", ...(rooms.length ? { fitElements: rooms.map(({ id }) => id) } : {}), showCropBox: false });
+    documents.setView(ctx, model, { discipline: "architecture", visualStyle: "hidden_line" });
+    // Only the reviewed rooms, by their numbers in this model. With none here, every room on the reviewed level.
+    const numbers = rooms.flatMap(({ number }) => (number ? [number] : []));
+    const areas = documents.schedule(ctx, {
+      name: `${prefix} Areas`, classes: ["gen.space"], levels: [level.name], columns: ["number", "name", "level", "area"], sort: ["number"], totals: true,
+      ...(numbers.length ? { filters: [{ path: "number", op: "in" as const, value: numbers }] } : {}),
+    });
+
+    const sheet = documents.sheet(ctx, { number, name: "DESIGN OPTION REVIEW (DRAFT)" });
+    documents.place(ctx, sheet, plan, paper(240, 160));
+    documents.place(ctx, sheet, south, paper(240, 455));
+    documents.place(ctx, sheet, model, paper(640, 150), 96);
+    documents.place(ctx, sheet, areas, paper(640, 300));
+    drafting.note(ctx, {
+      view: sheet, at: paper(470, 390), width: mm(300),
+      text: tie.tied
+        ? `DRAFT FOR OPTION REVIEW. Not issued or approved.\nLIVE VIEWS change with the branch. The revision below records only the source at creation.\nDrawn from ${label} at revision ${revision}, saved as "${tie.name}" (${tie.versionId}). Redraw on a new sheet after the next save.`
+        : `DRAFT, NOT TIED TO A SAVED OPTION. Not issued or approved.\n${tie.why}\nLIVE VIEWS change with the model. Drawn from ${label} at revision ${revision}. Do not pass it on as an option review.`,
+    });
+
+    ctx.report("Option sheet", { sheet: number, branch: label, revision, ...(tie.tied ? { savedVersion: tie.versionId, savedName: tie.name } : { notTied: tie.why }) });
+    ctx.report("Areas", documents.scheduleRows(ctx, areas).rows.map(({ display }) => display));
+    ctx.label(tie.tied ? `Option ${label} on draft review sheet ${number}, tied to its saved version` : `Draft review sheet ${number}, not tied to a saved option`);
   },
 });
 ```
@@ -31226,7 +31487,7 @@ export default defineScript({
     // This does not change the saved line or assign an engineering design limit.
     if (ctx.model.find("fl-c107-b")) {
       const vehicle = {
-        id: "yard-18", name: "Synthetic yard truck", widthFt: 8, wheelbaseFt: 18,
+        id: "yard-18", name: "Synthetic yard truck", widthFt: 8, trackWidthFt: 6.5, wheelbaseFt: 18,
         frontOverhangFt: 5, rearOverhangFt: 5, maxSteerAngleDeg: 33,
       };
       const result = civil.sweptPath(ctx, { vehicle, featureLineId: "fl-c107-b", terrain: ramp });
@@ -31234,10 +31495,29 @@ export default defineScript({
       const value = (key: string) => result.run.values.find(row => row.key === key)?.value ?? null;
       // Identify the supplied vehicle here. The public CalcRun exposes values and issues.
       ctx.report("C-107 route B · custom yard truck", {
-        vehicleId: vehicle.id, vehicleSource: "custom", surfaceId: ramp.surfaceId,
+        vehicleId: vehicle.id, vehicleSource: "custom", trackWidthFt: vehicle.trackWidthFt, surfaceId: ramp.surfaceId,
         maxGradePct: ramp.maxGradePct, status: value("status"), peakGradePct: value("terrain_peak_grade_pct"),
         firstConflictMm: value("terrain_first_conflict_mm"),
         findings: result.run.issues.filter(issue => issue.severity === "error").map(issue => issue.message),
+      });
+    }
+
+    // Keep identical body and route; only wheel centres differ at the shoulder.
+    if (ctx.model.find("fl-c108-cross")) {
+      const vehicle = {
+        id: "cross-truck", name: "Synthetic SU-30 geometry", widthFt: 8, wheelbaseFt: 20,
+        frontOverhangFt: 4, rearOverhangFt: 6, maxSteerAngleDeg: 31.5,
+      };
+      const terrain = { surfaceId: "gs-c108-cross", maxCrossSlopePct: 3 };
+      const compare = (spec: typeof vehicle & { trackWidthFt?: number }) => {
+        const result = civil.sweptPath(ctx, { vehicle: spec, featureLineId: "fl-c108-cross", terrain });
+        if (!result.ok) throw new Error(result.reason);
+        const value = (key: string) => result.run.values.find(row => row.key === key)?.value ?? null;
+        return { status: value("status"), firstConflictMm: value("terrain_first_conflict_mm") };
+      };
+      ctx.report("C-108 shoulder · measured wheel spacing", {
+        assumed: compare(vehicle),
+        measured: compare({ ...vehicle, trackWidthFt: 1800 / 304.8 }),
       });
     }
 
@@ -47124,8 +47404,9 @@ Run it: `npm run example -- ifc-kept --showcase`, or paste it to an assistant co
  * `ifc.keptSets` lists them; `ifc.keptValue` reads one by set and name.
  * `quantitiesCurrent` says whether the kept quantities still describe the
  * wall: once it is edited or gets a new door, an IFC export leaves them out,
- * and the sizes in its property sets too. On an empty model
- * the wall isn't there, so the script reports that and stops. Makes no edits.
+ * and the sizes in its property sets too. Renaming its level, or
+ * changing its group, phase or construction stage, is no edit of it.
+ * On an empty model the wall isn't there, so the script reports that and stops. Makes no edits.
  */
 import { defineScript, ifc } from "@permitzip/bim-script";
 
