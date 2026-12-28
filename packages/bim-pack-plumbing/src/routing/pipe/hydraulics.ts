@@ -1,4 +1,4 @@
-import { slopeMeets, connectionTypeOf, connectorRoleOf, paramValue, resolveCoefficient, tableSource, type CoefficientQuery, type CoefficientSource, type CoefficientValue, resolveFitting, type ResolvedFitting, len3, segmentAxis, sub3, isSourceNode, isCouplingOutlet, runHeightMm, runNeighbours, type RunGraphNode, gravityOutfallNode, loadPointLoads, loadPointLabel, loadPointQuantities, primaryQuantity, QUANTITIES, frictionFactor, partLabelOf, runLabel, PIPE_DESIGN_DEFAULTS, gasProperties, mergePipeDesign, serviceOf, type PipeDesign, isVerticalLeg, nominalInOf, slopeInPerFt, pipeDims, pipeSizeIssue, specOfSize, accumulateBelow, sumMonoid, typicalEdgeFactor, elementsOfKind, pipeComponent as component, pipeNodeId as idOf, pipePositionOn as positionOn, pipeWalkTree as tree, type PipeWalk as Walk } from "@permitzip/bim-kernel";
+import { fittingFamily, slopeMeets, connectionTypeOf, connectorRoleOf, paramValue, resolveCoefficient, tableSource, type CoefficientQuery, type CoefficientSource, type CoefficientValue, resolveFitting, type ResolvedFitting, len3, segmentAxis, sub3, isSourceNode, isCouplingOutlet, runHeightMm, runNeighbours, type RunGraphNode, gravityOutfallNode, loadPointLoads, loadPointLabel, loadPointQuantities, primaryQuantity, QUANTITIES, frictionFactor, partLabelOf, runLabel, PIPE_DESIGN_DEFAULTS, gasProperties, mergePipeDesign, serviceOf, type PipeDesign, isVerticalLeg, nominalInOf, slopeInPerFt, pipeDims, pipeSizeIssue, specOfSize, accumulateBelow, sumMonoid, typicalEdgeFactor, elementsOfKind, pipeComponent as component, pipeNodeId as idOf, pipePositionOn as positionOn, pipeWalkTree as tree, type PipeWalk as Walk } from "@permitzip/bim-kernel";
 import type { BimElement, ElementId, ModelState, PartInstance, MepSystem, RunFitting, RunSegment, RunSize } from "@permitzip/bim-kernel";
 import { ipcTables } from "@permitzip/bim-calc";
 import { fixtureLoad } from "../../load-points/fixture-load";
@@ -493,8 +493,14 @@ function computePipeReport(elements: Elements, system: MepSystem, anchor: Elemen
   const rootEl = elements[idOf(root)];
   const rootId = (rootEl?.id ?? null) as ElementId | null;
   const rootLabel = labelOf(elements, root);
+  let hasStudyValve = false;
   for (const id of memberIds) {
     const el = elements[id];
+    // Check the family declaration, even if the saved fitting uses its default position.
+    if (!hasStudyValve && service === "water" && el?.kind === "run_fitting" && el.family) {
+      const family = fittingFamily(el.family);
+      hasStudyValve = family?.pipe?.accessory === "valve" && family.params.some((param) => param.key === "valve_state");
+    }
     if (el?.kind === "run_segment" && el.size.shape === "pipe") {
       const issue = pipeSizeIssue(el.size);
       if (issue) warnings.push({ elementId: el.id, message: `${issue}; nominal size used for its bore` });
@@ -503,10 +509,7 @@ function computePipeReport(elements: Elements, system: MepSystem, anchor: Elemen
   const b = (basis: string[]) => base(system, rootId, rootLabel, memberIds, warnings, basis);
   // Study valves carry an authored position. The generic pressure walk has no
   // valve-position topology semantics, so it cannot certify pressure through them.
-  if (service === "water" && memberIds.some((id) => {
-    const el = elements[id];
-    return el?.kind === "run_fitting" && (el.family === "pipe.valve.study_ball" || el.family === "pipe.valve.study_gate");
-  })) {
+  if (hasStudyValve) {
     return { report: { kind: "not_calculated", reason: "This connected component contains a study valve. Generic water pressure reports do not model study valve position. Review the component in a separate hydraulic study.", ...b([]) }, own: lw.own, alsoRead: points.alsoRead as ElementId[], groupIds: lw.groupIds };
   }
   const report = service === "drainage" ? drainage(elements, system, walk, load, design, b) : pressureWalk(elements, system, walk, load, design, service, options, warnings, b, service === "water" ? fixtureFlowCeilings(elements, lw) : null);
