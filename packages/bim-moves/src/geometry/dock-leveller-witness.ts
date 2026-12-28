@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
+import type { UnitInput } from "@permitzip/bim-units";
 /** M132. Physical question binder and seam reader (no solver imports). Pair with
  * joint-graph-witness for the outward arithmetic on all closed cells.
  * Synthetic section in X,Z. Angles in degrees, geometry in metres. */
 type B = readonly [number, number];
 export interface DockLevellerFixture {
-  liftDeg: number;
+  liftDeg: UnitInput<"deg">;
   springNmRad: B;
   pivotMu: B;
   lipWeightN: B;
-  camThroughDeg: number;
+  camThroughDeg: UnitInput<"deg">;
   anchorChartEnd: number;
   footLimitN: number;
   deckSeatLimitN: number;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { qty, to, type InUnit } from "@permitzip/bim-units";
 import { inspectGraph, type Band } from "../src/geometry/joint-graph-witness";
 import { dockLevellerFixture, DOCK_LEVELLER_PRESETS, readDockLeveller, sealDockLeveller, solveDockLeveller, type DockLevellerReceipt } from "../src/geometry/dock-leveller";
 import { readDockLevellerSeat } from "../src/geometry/dock-leveller-witness";
@@ -70,6 +71,23 @@ test("a witnessed overload is on both closed stops, not a first-loss claim", () 
   expect(fail.cell[0]).toBeGreaterThan(short.answer.verified![1]);
   expect(short.answer.transfer!.settled).toBeNull();
 });
+test("takes degree readings for the deck and cam, with explicit conversion of coherent angles", () => {
+  const lift = qty("angle", 12, "deg");
+  const cam = qty("angle", 16, "deg");
+  // @ts-expect-error A coherent angle stores radians, even when constructed from degrees.
+  const wrongLift: typeof met.fixture.liftDeg = lift;
+  // @ts-expect-error Passing the radian value here would truncate the chart at about 0.279 degrees.
+  const wrongCam: typeof met.fixture.camThroughDeg = cam;
+  expect([wrongLift, wrongCam]).toEqual([lift, cam]);
+  const fixture = dockLevellerFixture({ liftDeg: to(lift, "deg"), camThroughDeg: to(cam, "deg") });
+  const checked = solveDockLeveller(fixture);
+  expect(checked.answer.verdict).toBe("met");
+  expect(checked.answer.verified).toEqual(met.answer.verified);
+  expect(readDockLeveller(copy(checked), fixture).status).toBe("ok");
+  const truncated = solveDockLeveller({ ...fixture, camThroughDeg: 8 as InUnit<"deg"> });
+  expect(truncated.answer).toMatchObject({ verdict: "not proven", stop: "guard: cam profile ends °", verified: null });
+});
+
 test("profile truncation, limited anchor chart and depth cap do not invent loads", () => {
   expect(empty.answer).toMatchObject({verdict:"not proven",stop:"guard: cam profile ends °",verified:null,transfer:null});
   expect(partial.answer).toMatchObject({verdict:"not proven",stop:"guard: anchor chart ends",verified:[0,1.5]});
