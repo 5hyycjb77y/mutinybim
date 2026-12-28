@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { checkSteerSlewWitness as checkBound } from "../src/geometry/steering/steer-slew-witness";
-import { proveSteerSlew, sealSteerSlew, STEER_SLEW_PRESETS as P, type SteerSlewWitness } from "../src/geometry/steering/steer-slew";
+import { proveSteerSlew, sealSteerSlew, STEER_SLEW_PRESETS as P, type SteerSlewWitness, type SteerSlewInput } from "../src/geometry/steering/steer-slew";
 
 type Mutable<T> = { -readonly [K in keyof T]: Mutable<T[K]> };
 const copy = (a: SteerSlewWitness): Mutable<SteerSlewWitness> => JSON.parse(JSON.stringify(a)) as Mutable<SteerSlewWitness>;
@@ -146,4 +146,24 @@ test("invalid finite span and duplicated obstacle IDs remain not proven", () => 
     expect(w.obstacles.verdict).toBe("not proven");
     expect(checkBound(w, { receiving: f })).toMatchObject({ ok: true, verdict: "not proven" });
   }
+});
+
+test("reader-gated refinement splits a one-ulp separation disagreement",()=>{
+ const x:SteerSlewInput={axleSpanMm:500,frontBody:[0,1000,-50,50],rearBody:[-500,0,-10,10],hingeLimitRad:.2,legs:[{durationS:1,toRad:.1}],obstacles:[{id:"post",rect:[503.12695378575745,504,-100,100]}]};
+ const w=proveSteerSlew(x);
+ expect(w.obstacles.cells).toEqual([{leg:0,fromRad:0,toRad:.05},{leg:0,fromRad:.05,toRad:.1}]);
+ expect(checkBound(w,{receiving:x})).toEqual({ok:true,verdict:"clear",checkedRange:{leg:0,toRad:.1}});
+});
+test("independent-cell refinement exhausts its existing budget without earning full clear",()=>{
+ const x:SteerSlewInput={axleSpanMm:500,frontBody:[0,1000,-50,50],rearBody:[-500,0,-10,10],hingeLimitRad:.2,
+  legs:Array.from({length:32},(_,i)=>({durationS:1,toRad:i%2===0?.2:0})),obstacles:[{id:"post",rect:[Math.hypot(500,50)+.1,504,-100,100]}]};
+ const w=proveSteerSlew(x);expect(w.obstacles).toMatchObject({verdict:"not proven",stop:"sweep-budget",contact:null});expect(w.obstacles.cells).toHaveLength(1038);expect(w.travel.verifiedRange).toEqual({leg:30,toRad:.17500000000000002});
+ expect(checkBound(w,{receiving:x})).toEqual({ok:true,verdict:"not proven",checkedRange:w.travel.verifiedRange});
+});
+
+test("each receipt owns its assumptions", () => {
+  const first = proveSteerSlew(P.met) as unknown as { assumes: string[] }, second = proveSteerSlew(P.met);
+  first.assumes[0] = "Changed by whoever holds the first receipt.";
+  expect(checkBound(first, { receiving: P.met }).ok).toBe(false);
+  for (const w of [second, proveSteerSlew(P.met)]) expect(checkBound(w, { receiving: P.met })).toMatchObject({ ok: true, verdict: "clear" });
 });

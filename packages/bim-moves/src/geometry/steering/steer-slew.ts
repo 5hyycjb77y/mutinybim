@@ -14,12 +14,13 @@ import { isSteerArray } from "./steer-shape";
 import { add, mul, pt, recip, scale, sub, type I } from "./interval";
 import { steerCos, steerSin } from "./steer-sweep";
 import type { SteerRect } from "./vehicle-steer-types";
+import { checkSlewCellSeparation, checkSlewContact } from "./steer-slew-witness";
 
-export const STEER_SLEW_ASSUMPTIONS = [
+export const STEER_SLEW_ASSUMPTIONS = Object.freeze([
   "Planar ideal non-slip axle centers; fixed front axle at the origin, equal axle-to-hinge spans, initially straight.",
   "Gamma is front yaw minus rear yaw. Each positive-duration leg has constant hinge rate.",
   "Only declared rectangular bodies and static rectangular obstacles. No limiting actuator rates, loads, slip, turning circle, or chassis self-contact claims.",
-] as const;
+] as const);
 export interface SteerSlewInput {
   readonly axleSpanMm: number;
   /** Millimetres, relative to hinge with +x forward and +y left. */
@@ -124,7 +125,7 @@ export function proveSteerSlew(x: SteerSlewInput): SteerSlewWitness {
   const cells: SteerSlewCell[] = [];
   const finish = (hinge: Hinge, stop: Stop, contact: Contact | null) => {
     const last = cells[cells.length - 1];
-    return sealSteerSlew({ schema: "mutiny.spatial/2", kind: "steer-slew", arithmetic: "outward-series-v1", assumes: STEER_SLEW_ASSUMPTIONS,
+    return sealSteerSlew({ schema: "mutiny.spatial/2", kind: "steer-slew", arithmetic: "outward-series-v1", assumes: [...STEER_SLEW_ASSUMPTIONS],
       travel: { input, requestedRange: timeline(input.legs), verifiedRange: last ? { leg: last.leg, toRad: last.toRad } : null, hinge },
       obstacles: { items, verdict: contact ? "blocked" : stop === null ? "clear" : "not proven", stop, cells, contact } });
   };
@@ -145,7 +146,7 @@ export function proveSteerSlew(x: SteerSlewInput): SteerSlewWitness {
   let probeBudget = 2048, exhausted = false;
   const split = (cell: SteerSlewCell, depth: number): boolean => {
     if (--probeBudget < 0) { exhausted = true; return false; }
-    if (separate(x, range(cell.fromRad, cell.toRad))) { cells.push(cell); return true; }
+    if (separate(x, range(cell.fromRad, cell.toRad)) && checkSlewCellSeparation(x, items, cell.fromRad, cell.toRad)) { cells.push(cell); return true; }
     const m = mid(cell.fromRad, cell.toRad);
     if (depth >= 16 || m === cell.fromRad || m === cell.toRad) return false;
     return split({ ...cell, toRad: m }, depth + 1) && split({ ...cell, fromRad: m }, depth + 1);
@@ -159,7 +160,7 @@ export function proveSteerSlew(x: SteerSlewInput): SteerSlewWitness {
       const g = range(leg.fromRad, leg.toRad);
       if (q < g[0] || q > g[1]) continue;
       const c = strictContact(x, leg.leg, q);
-      if (c) return finish(hinge, "contact", c);
+      if (c && checkSlewContact(x, items, c, reachable)) return finish(hinge, "contact", c);
     }
   }
   return finish(hinge, exhausted ? "sweep-budget" : "overlap-unresolved", null);

@@ -53,7 +53,7 @@ function poses(x: Input, g: Iv) {
   const h = rotate([pt(-x.axleSpanMm), ZERO], theta);
   return { h, front: theta, rear: back };
 }
-function separated(x: Input, obs: readonly Obs[], a: number, b: number): boolean {
+export function checkSlewCellSeparation(x: Input, obs: readonly Obs[], a: number, b: number): boolean {
   const p = poses(x, [min(a, b), max(a, b)]);
   for (const body of ["front", "rear"] as const) {
     const [l, r, d, u] = body === "front" ? x.frontBody : x.rearBody;
@@ -69,7 +69,7 @@ function separated(x: Input, obs: readonly Obs[], a: number, b: number): boolean
   return true;
 }
 
-function hit(x: Input, items: readonly Obs[], c: Obj, ranges: readonly Cell[]): boolean {
+export function checkSlewContact(x: Input, items: readonly Obs[], c: Obj, ranges: readonly Cell[]): boolean {
   if (!number(c.leg, 32) || !Number.isInteger(c.leg) || !number(c.atRad, 1.25) || !Array.isArray(c.pointMm) ||
       c.pointMm.length !== 2 || !c.pointMm.every(q => number(q, 1e7)) ||
       (c.body !== "front" && c.body !== "rear")) return false;
@@ -136,7 +136,7 @@ export function checkSteerSlewWitness(value: unknown, options?: { readonly recei
     if (!segment || !rec(cell) || !slewKeys(cell, ["leg","fromRad","toRad"]) || cell.leg !== nextLeg || cell.fromRad !== cursor ||
         !number(cell.toRad, 1.25) || !between(cell.toRad, cursor, segment.toRad) ||
         (cursor === cell.toRad && cursor !== segment.toRad)) return bad("physics");
-    if (!separated(x, items, cursor, cell.toRad)) return bad("physics");
+    if (!checkSlewCellSeparation(x, items, cursor, cell.toRad)) return bad("physics");
     checkedRange = { leg: nextLeg, toRad: cell.toRad };
     cursor = cell.toRad;
     if (cursor === segment.toRad) { nextLeg++; cursor = ranges[nextLeg]?.fromRad ?? cursor; }
@@ -144,7 +144,7 @@ export function checkSteerSlewWitness(value: unknown, options?: { readonly recei
   if (!same(travel.verifiedRange, checkedRange)) return bad("physics");
   const full = nextLeg === ranges.length;
   if (contact !== null) {
-    if (o.verdict !== "blocked" || o.stop !== "contact" || full || !hit(x, items, contact, ranges)) return bad("physics");
+    if (o.verdict !== "blocked" || o.stop !== "contact" || full || !checkSlewContact(x, items, contact, ranges)) return bad("physics");
   } else if (full) {
     if (rejected === null ? o.verdict !== "clear" || o.stop !== null : o.verdict !== "not proven" || o.stop !== "hinge-stop") return bad("physics");
   } else if (o.verdict !== "not proven" || (o.stop !== "overlap-unresolved" && o.stop !== "sweep-budget")) return bad("physics");

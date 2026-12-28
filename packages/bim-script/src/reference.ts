@@ -9675,6 +9675,18 @@ export interface SectionalDuctCheck {
 export interface SavedSliderRead {
   readonly status: SavedSliderStatus; readonly basis: { readonly modelId: string; readonly revision: number }; readonly check: SliderCheck | null;
 }
+export interface SteerSlewInput {
+  readonly axleSpanMm: number;
+  /** Millimetres, relative to hinge with +x forward and +y left. */
+  readonly frontBody: readonly [number, number, number, number];
+  readonly rearBody: readonly [number, number, number, number];
+  readonly hingeLimitRad: number;
+  readonly legs: readonly { readonly toRad: number; readonly durationS: number }[];
+  readonly obstacles: readonly { readonly id: string; readonly rect: readonly [number, number, number, number] }[];
+}
+export type SteerSlewCheck =
+  | { readonly ok: true; readonly verdict: "clear" | "blocked" | "not proven"; readonly checkedRange: { readonly leg: number; readonly toRad: number } | null }
+  | { readonly ok: false; readonly reason: "shape" | "seal" | "physics" | "receiving" };
 export interface HeldTrackInput {
   /** Dimensionless tangent-half-angle, not degrees. Supported quarter-turn from 0 to 1. */
   readonly range: readonly [number, number];

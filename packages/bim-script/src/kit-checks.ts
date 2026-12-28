@@ -81,6 +81,9 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Point3Spec } from "./kit-documents";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
+import { steerSlew, type SteerSlewCheck } from "./kit-steer-slew";
+export type { SteerSlewCheck };
+export type { SteerSlewInput } from "@permitzip/bim-moves";
 import { routedTension } from "./kit-routed-tension";
 export type { RoutedTensionFixture } from "@permitzip/bim-moves";
 import { heldTrack, loadedHandover, scissorLift, drivenMotion, move, uses } from "./kit-move";
@@ -1630,6 +1633,7 @@ export function runClashCheck(ctx: ScriptContext, spec: ClashCheckSpec, checked?
 }
 
 export const checks = {
+  steerSlew,
   heldTrack,
   loadedHandover,
   scissorLift,
