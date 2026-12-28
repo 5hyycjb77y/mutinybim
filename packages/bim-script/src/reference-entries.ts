@@ -4530,6 +4530,13 @@ export default defineScript({
     signature: "momentBalance(input: MomentBalanceInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>",
     example: kitExampleSource("check-moment-balance"),
     topics: ["moment balance", "deck hinge", "torsion spring", "checks.momentBalance", "G-446"],
+    },
+    {
+    name: "checks.trailerHitch",
+    summary: "Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle and its hitch is over the middle of the towing vehicle's rear axle. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven. Pass { witness } to replay a receipt against the current declaration. This is the angle only: no swept path, clearance, tire slip, offset hitch or equipment rating.",
+    signature: "trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>",
+    example: kitExampleSource("check-trailer-hitch"),
+    topics: ["trailer", "hitch angle", "jackknife", "reversing", "back up a trailer", "checks.trailerHitch", "G-477"],
   },
   {
     name: "checks.drivenMotion",

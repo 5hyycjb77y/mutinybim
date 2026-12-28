@@ -13,6 +13,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.loadedHandover`](#checksloadedhandover): Check declared holder intervals and capacities in newtons.
 - [`checks.scissorLift`](#checksscissorlift): Check a declared symmetric scissor lift over the entire angle interval.
 - [`checks.momentBalance`](#checksmomentbalance): Check the opening moment of a hinged deck with a constrained lip over the declared angle and load ranges.
+- [`checks.trailerHitch`](#checkstrailerhitch): Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock.
 - [`checks.drivenMotion`](#checksdrivenmotion): Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees.
 - [`checks.move`](#checksmove): Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes.
 - [`checks.routedTension`](#checksroutedtension): Check a cord through eyes or rollers, or an open belt, over declared motion.
@@ -373,6 +374,49 @@ export default defineScript({
       const { witness } = await checks.momentBalance(input);
       const { check } = await checks.momentBalance(input, { witness });
       ctx.report("Margin of " + limitNm + " N.m", check.status === "ok" ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
+</details>
+
+## checks.trailerHitch
+
+Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle and its hitch is over the middle of the towing vehicle's rear axle. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven. Pass { witness } to replay a receipt against the current declaration. This is the angle only: no swept path, clearance, tire slip, offset hitch or equipment rating.
+
+```ts
+trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>
+```
+
+Topics: trailer, hitch angle, jackknife, reversing, back up a trailer, checks.trailerHitch, G-477
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** The declared paths on G-477: how far a centered trailer folds at its hitch. The angle only, not what the trailer sweeps. */
+import { checks, defineScript, type TrailerHitchInput } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check how far a trailer folds at its hitch." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const forward: TrailerHitchInput = {
+      trailerAxleDistanceM: 8, initialAngleRad: [0.1, 0.1], limitRad: 0.3,
+      segments: [{ signedLengthM: 10, curvaturePerM: 0 }],
+    };
+    const cases: readonly (readonly [string, TrailerHitchInput])[] = [
+      ["Pull forward", forward],
+      ["Back up, then pull forward", { ...forward, segments: [{ signedLengthM: -12, curvaturePerM: 0 }, { signedLengthM: 12, curvaturePerM: 0 }] }],
+      ["Start at the limit", { ...forward, initialAngleRad: [0.3, 0.3] }],
+    ];
+    for (const [name, input] of cases) {
+      const { witness } = await checks.trailerHitch(input);
+      const { check } = await checks.trailerHitch(input, { witness });
+      ctx.report(name, check.status === "accepted" ? check.verdict : check.reason);
     }
   },
 });

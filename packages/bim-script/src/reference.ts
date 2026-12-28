@@ -9847,6 +9847,15 @@ export interface LoadHandoverInput {
 export type LoadedHandoverCheck =
   | { readonly accepted: true; readonly verdict: "met" | "short" | "not_proven"; readonly stop: string | null }
   | { readonly accepted: false; readonly reason: string | null };
+export interface TrailerHitchInput {
+  readonly trailerAxleDistanceM: number;
+  readonly initialAngleRad: readonly [number, number];
+  readonly limitRad: number;
+  readonly segments: readonly { readonly signedLengthM: number; readonly curvaturePerM: number }[];
+}
+export type TrailerHitchCheck =
+  | { readonly status: "accepted"; readonly verdict: "within_declared_limit" | "outside_declared_limit" | "not_proven"; readonly endRad: readonly [number, number]; readonly rangeRad: readonly [number, number] }
+  | { readonly status: "rejected"; readonly reason: string };
 type TierRange = readonly [number, number];
 type TierPoint = readonly [number, number, number];
 type TierAxis = 0 | 1 | 2;
