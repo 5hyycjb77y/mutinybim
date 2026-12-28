@@ -7265,6 +7265,14 @@ export default defineScript({
     topics: ["ifc", "import", "imported", "fitting", "IfcDuctFitting", "IfcPipeFitting", "end cap", "cap", "tap", "takeoff", "branch", "tap offset", "elbow", "transition"],
   },
   {
+    name: "ifc.fittingInsulation",
+    summary: "How an IFC export writes each fitting's insulation: `shell` is `radius_elbow` (a smooth radius duct elbow's one continuous tube) or `conical_tap` (a conical tap on a flat face of a bare rectangular trunk, the cone and its collar offset square to their own surfaces between the tap's own trim planes); null when the file keeps the covering's thickness and material with no shape, and `reason` then says why in the words the export's warning for that fitting ends with (\"the trunk wrap is exported without a cutout for this tap\", \"the layer would fold over the inside of this bend\", …). Each read also gives `fittingType`, `family` and `insulation` (`kind`, `thicknessMm`). With a fitting id, that fitting (a bare one reads as an empty list); with none, every insulated fitting this script reads, by id. Include `run_fitting` and `run_segment` in `reads.kinds`. Read-only.",
+    signature: "fittingInsulation(ctx: ScriptContext, fittingId?: string): readonly IfcFittingInsulationRead[]",
+    example: kitExampleSource("ifc-tap-insulation"),
+    searchPhrases: ["why has this fitting's insulation no shape in the IFC file", "insulation shell on a conical tap", "fitting insulation missing from the IFC export", "does the IFC export draw the duct wrap around a tap", "IfcCovering insulation with no body"],
+    topics: ["ifc", "export", "insulation", "duct wrap", "liner", "IfcCovering", "covering", "conical tap", "tap", "takeoff", "elbow", "fitting insulation", "round trip", "G-939"],
+  },
+  {
     name: "ifc.profileRun",
     summary: "Read a native tray or busway straight after IFC import. Returns its system, file GlobalId (null if drawn here), width, height, open wall thickness (null for a closed envelope) and full axis in mm, with z relative to the level. Returns null for a different element kind or domain.",
     signature: "profileRun(ctx: ScriptContext, runId: string): IfcProfileRunRead | null",
