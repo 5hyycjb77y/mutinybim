@@ -1917,6 +1917,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "sheathing", "panel", "plywood", "nails", "fasteners", "purchase", "price", "quote", "takeoff", "CSV", "house", "residential"],
   },
   {
+    name: "wood-pieces",
+    title: "List and draw the pieces to cut for a hip roof and its walls",
+    builds: "A framed 30 ft x 22 ft building with a hip roof, then the pieces a shop cuts (structural.woodPieces): marks, saw angles for plumb, cheek and seat cuts, hip backing, and the stick each comes from; one register of members, sheathing and the rest (structural.woodSchedulesOf); an issue, and what it says when a rafter size changes. SAMPLE lumber.",
+    topics: ["structural", "wood", "fabrication", "shop drawing", "cut list", "birdsmouth", "plumb cut", "cheek cut", "hip roof", "jack rafter", "piece mark", "schedule", "revision", "residential"],
+  },
+  {
+    name: "residential-whole-house",
+    title: "Take one wood house through every stage, then change it",
+    builds: "A two-story 40 ft x 24 ft house with a wing, a stair, I-joists, a cross gable on valley rafters and a trussed garage: framing, gravity and stud packs, wind and seismic by SDPWS, connectors, fire blocking, services and other ways for them, lumber, panels, one purchase list and pieces to cut, issued. Then a wider window, a heavier girder truss and a new rafter spacing, and what is out of date. SAMPLE values.",
+    topics: ["structural", "wood", "house", "residential", "whole house", "framing", "load path", "shear wall", "connector", "fire blocking", "services", "purchase", "cut list", "status", "stale"],
+  },
+  {
     name: "wood-house-status",
     title: "Where a wood house stands, and what it is built from",
     builds: "A 24 ft x 12 ft room of 2x6 walls, then structural.woodHouseStatus: the framing passes and every stage not started says so. With a lumber order, structural.woodTakeoff counts the lumber and the faces to sheathe and lists what it can't count. Saved wall parts turn stale when the window is widened.",

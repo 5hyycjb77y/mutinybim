@@ -1066,6 +1066,7 @@ structural.gravityTransfer :: gravityTransfer(ctx: ScriptContext, spec: GravityT
 structural.gravityTransferOf :: gravityTransferOf(ctx: ScriptContext, id: string): GravityTransferInfo
 structural.gravityTransfers :: gravityTransfers(ctx: ScriptContext): GravityTransferInfo[]
 structural.holeRules :: holeRules(ctx: ScriptContext, framing: string, rules: readonly HoleRuleSpec[]): void
+structural.issueWoodPieces :: issueWoodPieces(ctx: ScriptContext, id: string, as: { readonly revision: string; readonly date: string; readonly note?: string }): void
 structural.lateralSystem :: lateralSystem(ctx: ScriptContext, spec: LateralSystemSpec): string
 structural.lateralSystemOf :: lateralSystemOf(ctx: ScriptContext, id: string): LateralSystemInfo
 structural.lateralSystems :: lateralSystems(ctx: ScriptContext): LateralSystemInfo[]
@@ -1152,6 +1153,8 @@ structural.woodHoleRules :: woodHoleRules(ctx: ScriptContext, values: unknown, m
 structural.woodHouseStatus :: woodHouseStatus(ctx: ScriptContext, options: WoodHouseOptions): WoodHouseStatusInfo
 structural.woodPanels :: woodPanels(ctx: ScriptContext, spec: WoodPanelsSpec): string
 structural.woodPanelsOf :: woodPanelsOf(ctx: ScriptContext, id: string): WoodPanelsInfo
+structural.woodPieces :: woodPieces(ctx: ScriptContext, spec: WoodPiecesSpec): string
+structural.woodPiecesOf :: woodPiecesOf(ctx: ScriptContext, id: string): WoodPiecesInfo
 structural.woodPrices :: woodPrices(ctx: ScriptContext, id: string, prices: WoodPricesSpec): void
 structural.woodPricesFromCsv :: woodPricesFromCsv(ctx: ScriptContext, csv: string): { readonly rows: WoodPricesSpec["rows"]; readonly refused: readonly { readonly row: number; readonly why: string }[] }
 structural.woodProductCatalog :: woodProductCatalog(ctx: ScriptContext, spec: WoodProductCatalogSpec): string
@@ -1161,6 +1164,7 @@ structural.woodProductRecords :: woodProductRecords(ctx: ScriptContext, csv: str
 structural.woodProductValues :: woodProductValues(ctx: ScriptContext, record: { readonly catalog: string; readonly record: string }): Readonly<Record<string, unknown>> & { readonly from: { readonly catalog: string; readonly record: string; readonly digest: string } }
 structural.woodPurchase :: woodPurchase(ctx: ScriptContext, spec: WoodPurchaseSpec): string
 structural.woodPurchaseOf :: woodPurchaseOf(ctx: ScriptContext, id: string): WoodPurchaseInfo
+structural.woodSchedulesOf :: woodSchedulesOf(ctx: ScriptContext, id: string): WoodSchedulesInfo
 structural.woodTakeoff :: woodTakeoff(ctx: ScriptContext, options: WoodHouseOptions): WoodTakeoffInfo
 thermal.applyScenario :: applyScenario(ctx: ScriptContext, overlay: ScenarioOverlay): ApplyScenarioResult
 thermal.compareMeasured :: compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison
