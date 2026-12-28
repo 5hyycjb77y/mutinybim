@@ -2257,6 +2257,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["fp_minimum_demand", "fire protection", "sprinkler", "K factor", "minimum pressure", "FP-601"],
   },
   {
+    name: "fp-wet-tree",
+    title: "Connected wet sprinkler tree",
+    builds: "Connects two rated sprinklers through a hosted tee and reports synthetic flow, entry pressure and the governing outlet with plumbing.wetTree. See Showcase FP-602. Tee losses omitted.",
+    topics: ["fire_protection.hydraulic_schedule", "plumbing.wetTree", "sprinkler", "hydraulic schedule", "FP-602"],
+  },
+  {
     name: "fuel-gas-hybrid-pressure",
     title: "Fuel gas (hybrid 2 psi / 7 in. w.c.)",
     builds: "A commercial kitchen and mechanical room supplied at 2 psi natural gas through a line pressure regulator to 7 in. w.c. appliances, with shutoff valve, drip leg, combustion exhaust/intake venting, IFGC 2021 zone-by-zone gas sizing, and a plan, live riser diagram, and gas schedules on sheet P-401.",

@@ -6848,6 +6848,15 @@ export default defineScript({
     example: kitExampleSource("indirect-waste-open-end"),
   },
   {
+    name: "plumbing.wetTree",
+    summary: "Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Tee losses omitted. No supply or compliance assessment. Rerun after edits or saving.",
+    signature: "wetTree(ctx: ScriptContext, systemId: string): WetTreeReport",
+    // Exact read IDs stay in the summary for search. As topic aliases they
+    // would shadow the native reads on models with the fire protection add-on.
+    topics: ["fire protection", "sprinkler", "wet tree", "hydraulic schedule", "hydraulic pin", "FP-602"],
+    example: kitExampleSource("fp-wet-tree"),
+  },
+  {
     name: "plumbing.reviewIndirectWaste",
     summary: "Compare an open indirect waste or condensate pipe end with the clear rectangular opening centred on a selected receptor. Width and depth follow local axes. Supply rimOffset above the part insertion point. Reports the bare outlet’s lowest edge above the rim and projected edge margin (negative outside), both as lengths. Optional minimumGap and maximumGap are project limits. Missing receptor or dimensions are unverified. For unlisted pipe, supply the bare outlet outsideDiameter as a positive length for this review only. Otherwise a downward vertical outlet gives only the elevation gap, without a margin or limit check. Omit outsideDiameter for listed sizes. A full projection reports outsideDiameter and diameterSource (catalog or supplied). A review (not measured) lists its reasons: outside_opening (the pipe\u2019s outer edge crosses the opening), at_or_below_rim (the lowest edge is not above the rim), below_minimum and above_maximum (the gap is outside your limits), and verify_direction (the selected end is not a plumb drop: it is level, rises or leans, so the end face is not at one elevation and the projection does not show where it discharges; check that outlet by hand or redraw it as a vertical drop). verify_direction never clears a review and no option waives it. Check angled discharge, capture, splashing and applicable rules separately. Include levels, run_segment, mep_system, part, part_type and all load_point rows. See indirect-waste-review.",
     signature: "reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview",
