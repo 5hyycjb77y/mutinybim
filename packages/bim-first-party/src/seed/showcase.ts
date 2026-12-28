@@ -512,6 +512,7 @@ import { showcaseOptionVsBaseSheet } from "./showcase-option-vs-base";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseClearVisionNote } from "./showcase-clear-vision";
 import { showcasePlantSpreadNote } from "./showcase-plant-spread";
+import { showcasePlantList } from "./showcase-plant-list";
 import { showcaseSlopeTieIn, showcaseSlopeTieInLine } from "./showcase-slope-tie-in";
 import { showcasePlantingLayout } from "./showcase-planting-layout";
 import { showcasePlantingMix } from "./showcase-planting-mix";
@@ -9329,6 +9330,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseProjectMaterialsSheet(m));
   // A-1135: boards and tile boxes for the A-501 pavilion, as a live block.
   m = runCmds(m, showcaseLayerPackages());
+  // C-124: a planted bed, counted and compared with its plant list.
+  m = runCmds(m, showcasePlantList());
   // C-126: a pad sloped out to climbing ground.
   m = runCmds(m, showcaseSlopeTieIn());
   m = runCmds(m, showcaseSlopeTieInLine(m));
