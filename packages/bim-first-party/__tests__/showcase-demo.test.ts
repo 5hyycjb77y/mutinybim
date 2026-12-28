@@ -1741,6 +1741,7 @@ describe("createShowcaseDemoModel", () => {
       "G-977",
       "G-978",
       "G-980",
+      "G-982",
       "G-985",
       "G-988",
       "G-995",
@@ -2700,6 +2701,10 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(120);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("NOT COMPARED OR NOT SHOWN, AND WHY");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-982") {
+        // One live schedule: the questions that came in from BCF files (showcase-bcf-import.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(30);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g982-bcf-import")).toBe(true);
       } else if (sh.number === "G-985") {
         // One live block: the as-built record set check of A-101 and A-106 (showcase-record-set.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
