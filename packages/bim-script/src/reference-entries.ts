@@ -4469,6 +4469,13 @@ export default defineScript({
     topics: ["saved slider", "check travel", "parked pose", "blocked stroke", "travel", "straight slide", "first contact", "moving part", "swept path", "workcell", "motion", "reopen", "rail and shoe", "part collision"],
   },
   {
+    name: "checks.articulatedYard",
+    summary: "Check a caller-declared articulated chassis with changing hinge and signed front-axle speed. Coordinates and axle spans in mm, hinge controls in milliradians, leg duration in ms, speed controls in mm/s. Quadratic Bernstein controls are not interpolated samples. Front axle starts at (0,0), +X; rectangles are relative to the hinge, each in its own frame. Both lateral midpoint guards constrain the independent steady turning-circle proof. Pass { witness } to replay the stored SHA-384 receipt against the same declaration; an invalid/stale receipt is rejected and never freshly solved. Reports the checked prefix and witnessed contact, not first contact or actual site clearance, load, traction, equipment safety or steering actuator limits. No model/terrain/link read.",
+    signature: "articulatedYard(input: ArticulatedYardInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: ArticulatedYardCheck }>",
+    example: kitExampleSource("check-articulated-yard"),
+    topics: ["articulated loader", "unequal axle spans", "changing hinge", "yard vehicle", "swept clearance", "turning circle", "checks.articulatedYard", "G-473", "replay"],
+  },
+  {
     name: "checks.assemblyFireEvidence",
     summary: "Fire evidence for an engineering handoff, one row per assembly (wall, floor, roof, penetration, glazing, protection or join). Keeps apart the ratings written on the modeled members, the stated requirement and its source pin, the declared assembly performance and the evidence pins. Pins are checked against the digest saved on a drawing underlay (sha256, sha384 or sha512). Runs on a saved revision and edits nothing. A row with anything missing stays unverified and lists what is missing; no row ever passes. Include the members, their types and the source underlays in reads.",
     signature: "assemblyFireEvidence(ctx: ScriptContext, spec: AssemblyFireEvidenceSpec): AssemblyFireEvidenceReport",

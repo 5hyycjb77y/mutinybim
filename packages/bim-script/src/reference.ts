@@ -9757,6 +9757,19 @@ export interface SectionalDuctCheck {
 export interface SavedSliderRead {
   readonly status: SavedSliderStatus; readonly basis: { readonly modelId: string; readonly revision: number }; readonly check: SliderCheck | null;
 }
+/** Declared planar chassis. Coordinates and spans are mm, speed controls mm/s, hinge mrad, leg duration ms. */
+export interface ArticulatedYardInput {
+  readonly frontMm: number; readonly rearMm: number;
+  readonly front: readonly [number, number, number, number]; readonly rear: readonly [number, number, number, number];
+  readonly limitMrad: number; readonly maxDiameterMm: number; readonly budget: number;
+  readonly legs: readonly { readonly ms: number; readonly mrad: readonly [number, number, number]; readonly mmPerSec: readonly [number, number, number] }[];
+  readonly posts: readonly { readonly id: string; readonly rect: readonly [number, number, number, number] }[];
+}
+export type ArticulatedYardCheck =
+  | { readonly ok: true; readonly verdict: "Clear" | "Blocked" | "Not proven"; readonly clearMs: readonly number[] | null;
+      readonly turning: "met" | "short" | "not proven"; readonly minimumMm: readonly [number, number];
+      readonly hit: { readonly ms: number; readonly body: "front" | "rear"; readonly post: string; readonly pointMm: readonly [number, number] } | null }
+  | { readonly ok: false; readonly reason: "shape" | "rejected" };
 export interface HeldTrackInput {
   /** Dimensionless tangent-half-angle, not degrees. Supported quarter-turn from 0 to 1. */
   readonly range: readonly [number, number];
