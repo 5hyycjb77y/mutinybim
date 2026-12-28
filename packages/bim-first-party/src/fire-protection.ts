@@ -10,6 +10,8 @@
  * (round 14: round 13's kernel rows byte for byte).
  */
 import { DISCIPLINE_POINT, LINKED_PLAN_DISPLAY_POINT, SERVICES_REGISTRY_FEATURE, SERVICE_LINE_CODE_POINT, SERVICE_POINT, type DisciplineDef, type DisciplineGroup, type LinkedPlanDisplayRow, type ServiceLineCodeDef, type ServiceRow } from "@permitzip/bim-kernel";
+import { FORM_SCHEDULE_POINT } from "@permitzip/bim-kernel";
+import { FP_MINIMUM } from "./fp-minimum";
 import { FIRE_PROTECTION_MANIFEST, contribute, definePack, type Pack } from "@permitzip/bim-kernel/packs";
 
 const MEP: DisciplineGroup = { id: "mep", label: "MEP" };
@@ -40,6 +42,7 @@ export const FIRE_PROTECTION_LINKED_PLAN_DISPLAY: readonly LinkedPlanDisplayRow[
 ];
 
 export const FIRE_PROTECTION_PACK: Pack = definePack(FIRE_PROTECTION_MANIFEST, [
+  contribute(FORM_SCHEDULE_POINT, [FP_MINIMUM]),
   contribute(DISCIPLINE_POINT, FIRE_PROTECTION_DISCIPLINES),
   contribute(SERVICE_POINT, FIRE_PROTECTION_SERVICE_ROWS),
   contribute(SERVICE_LINE_CODE_POINT, FIRE_PROTECTION_SERVICE_LINE_CODES),
