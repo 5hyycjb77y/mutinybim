@@ -382,6 +382,9 @@ export class SyncHub {
           this.pendingSenders.set(revision, sender);
           this.addPending(this.pendingBySender, sender, revision);
         }
+      } else {
+        // A serial commit is saved before this broadcast. Its durable callback runs afterwards.
+        this.durable = Math.max(this.durable, revision);
       }
       // Schedules are evaluated here, on the server: a lost client broadcast (drill) does not skip them.
       this.schedules?.onCommit(changeset);
@@ -1126,6 +1129,7 @@ export class SyncHub {
   private async sendWelcome(conn: HubConnection, authorizeStarted: number, { join = false, recovery = false } = {}): Promise<void> {
     const headStarted = performance.now();
     let head: ModelState | undefined;
+    let copyGeneration: string | undefined;
     try {
       for (let attempt = 0; attempt < MAX_WELCOME_READS; attempt++) {
         const startedEpoch = this.headEpoch;
@@ -1156,6 +1160,7 @@ export class SyncHub {
         }
         if (snapshot.model.revision < latest) continue;
         head = snapshot.model;
+        copyGeneration = snapshot.copyGeneration;
         break;
       }
     } catch (err) {
@@ -1193,9 +1198,14 @@ export class SyncHub {
     const durableRevision = Math.min(this.sequencer.durableRevision(head.revision), head.revision);
     const branch = this.options.branches?.current() ?? null;
     const principal = this.principals.get(conn.id);
+    const baseProtocol = copyGeneration ? this.protocol
+      : { ...this.protocol, features: this.protocol.features.filter(feature => feature !== PROTOCOL_FEATURES.exactBatchCopyGeneration) };
     const protocol = this.wantsSavedSnapshot(conn)
-      ? { ...this.protocol, features: [...this.protocol.features, PROTOCOL_FEATURES.savedSnapshotReceipts] } : this.protocol;
+      ? { ...baseProtocol, features: [...baseProtocol.features, PROTOCOL_FEATURES.savedSnapshotReceipts] } : baseProtocol;
+    const sendsCopyGeneration = copyGeneration && peerHas(protocol, PROTOCOL_FEATURES.exactBatchCopyGeneration)
+      && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.exactBatchCopyGeneration);
     const welcome = { type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol,
+      ...(sendsCopyGeneration ? { copyGeneration } : {}),
       ...(principal?.canonicalActor ? { actor: principal.canonicalActor } : {}),
       ...visibleAccess(principal, this.peers.get(conn.id)),
       ...(branch ? { branch } : {}) } satisfies ServerMessage;

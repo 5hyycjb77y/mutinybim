@@ -6,12 +6,18 @@ Views, sheets, schedules, tags, notes, dimensions and the rest of a drawing set.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`documents.designMetrics`](#documentsdesignmetrics): Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind and, when you bind one, a cost. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: "ft2" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words.
+- [`documents.designMetricsChange`](#documentsdesignmetricschange): What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind and cost.
+- [`documents.designMetricsSchedule`](#documentsdesignmetricsschedule): Create a live design metrics schedule view, read from the model each time it prints: gross area total, by use and by level, the floors left out with their ids, and the most common element kinds.
 - [`documents.assetRegisterSchedule`](#documentsassetregisterschedule): Create a live asset register schedule view: one row per placed part the filter takes, with mark, equipment, level, space by location, system, manufacturer, model, warranty end, life, maintenance and what each row lacks.
+- [`documents.checklist`](#documentschecklist): Inspection or quality checklist read from the model: a template (name, filter of element classes with optional families and levels, checks in words) expands to one row per matching element per check, each with the element's tag, level, room by location and the sheet that locates it (a plan that shows it or a detail linked to it, its own discipline first).
+- [`documents.checklistSchedule`](#documentschecklistschedule): Create a live checklist schedule view from the same template: one row per element it takes, with tag, element, type, level, room and sheet, a box column per check to tick on paper or a tablet, and an initials / date column.
 - [`documents.commissioningChecklist`](#documentscommissioningchecklist): Commissioning checklist for any equipment from supplied templates (never bundled).
 - [`documents.commissioningChecklistBlock`](#documentscommissioningchecklistblock): A live commissioning checklist for a sheet (Showcase M-710).
 - [`documents.installSequence`](#documentsinstallsequence): Read an assembly's install sequence against the model.
 - [`documents.installSheet`](#documentsinstallsheet): One new sheet per assembly (Showcase M-730): the install sequence as a live block (each step's title, instruction and parts list with quantities, then CHECK rows for unknown, unassigned, repeated, missing and unreadable elements) and, unless pictures: false, one isometric per step showing the assembly once that step is done (later steps hidden).
 - [`documents.billOfMaterialsSchedule`](#documentsbillofmaterialsschedule): Create a live bill of materials schedule view: one row per part type (family and type) with its count, product or "Generic, not selected", model, a linked cut sheet column, the stored lead time and its source, and LONG LEAD over longLeadOver.
+- [`documents.spoolSheets`](#documentsspoolsheets): Draw one shop sheet per prefab pipe spool, numbered up from firstSheet ("M-601", "M-602", ...), each with a live block printing the spool's cut list, fittings, joints and checks (the {spool_sheet.SP_101} field, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system.
 - [`documents.componentCatalogDigest`](#documentscomponentcatalogdigest): Pin one retained component catalog.
 - [`documents.reviewComponentRatings`](#documentsreviewcomponentratings): Compare exactly matching variant and measured conditions.
 - [`documents.censusSpecReferences`](#documentscensusspecreferences): Census section references in a spec_sheet against a table of contents with explicit coverage (complete, partial or stale) and freshness checks.
@@ -81,7 +87,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.assignTagStyle`](#documentsassigntagstyle): Batch-assigns (or clears with `null`) a named Tag Style across one or many existing tags in a single script.
 - [`documents.moveTag`](#documentsmovetag): Move a tag and optionally toggle its leader.
 - [`documents.planLabels`](#documentsplanlabels): Returns every rendered text label on a plan view (paper mm coordinates and bounding boxes) plus any overlapping pairs, so scripts can verify legibility and move colliding tags.
-- [`documents.spotElevation`](#documentsspotelevation): Read a length above project zero.
+- [`documents.spotElevation`](#documentsspotelevation): Measure height above project zero.
 - [`documents.dimension`](#documentsdimension): A dimension between two points in a view, tied to elements with refs so it follows them; returns its id.
 - [`documents.updateDimensionText`](#documentsupdatedimensiontext): Moves an existing dimension's text or gives it an opaque background, keeping what it measures. `textMove` is on paper: `along` the dimension line (right, or up for a vertical one) and `off` away from it, or a list with one move per measurement of a chain, in the order they read; it replaces the moves the dimension stores, and `null` puts its text back. `mask: true` hides the grid lines and other linework behind the text, on screen, in the PDF and in CAD. `documents.dimension` and `drafting.dimension` take the same `textMove` and `mask`; `documents.autoDimension` takes `mask`.
 - [`documents.tagStylePresets`](#documentstagstylepresets): Lists starter tag style presets registered by active add-ons (`general.space_occupancy`, `general.space`, `general.room_area`, `mechanical.duct_size_cfm`, `mechanical.terminal_pill_mark_cfm`, `plumbing.pipe_size`, `electrical.circuit`, …).
@@ -90,6 +96,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.tagStyle`](#documentstagstyle): Creates a project tag style either from a starter `preset` (e.g. `{ preset: "mechanical.terminal_pill_mark_cfm" }` or `{ preset: "general.space_occupancy", defaultFor: ["space"] }` from `documents.tagStylePresets(ctx)`, with optional overrides) or custom `name` + `lines` (or side-by-side `columns: ["{mark}", "{cfm}"]` with a full-height vertical divider), `box` (`"box" | "none" | "rounded" | "pill" | "circle" | "hexagon" | "diamond"`), orientation, `appliesTo`, `defaultFor`, and `arrow`; returns its id.
 - [`documents.setTagStyle`](#documentssettagstyle): Changes a tag style's look: lines, box, orientation, applies-to, mask, textStyleId or its arrow (`arrow: "none"` removes it).
 - [`documents.deleteTagStyle`](#documentsdeletetagstyle): Deletes an unused project tag style by id.
+- [`documents.setPrintCapitals`](#documentssetprintcapitals): Chooses project-wide capital lettering for drawings in the editor, PDF, SVG and CAD.
 - [`documents.textStyle`](#documentstextstyle): Creates a model-wide Text Type (font family, paper cap height, bold/italic/uppercase, opaque or transparent background mask, default drawing roles) so part marks, circuit labels, tags, dimensions, room labels and view titles on sheets stay unified and readable over crossing lines.
 - [`documents.setTextStyle`](#documentssettextstyle): Updates an existing model-wide Text Type (size, font family, bold/italic/uppercase, opaque background mask, color, or default drawing roles).
 - [`documents.deleteTextStyle`](#documentsdeletetextstyle): Deletes a model-wide Text Type by id.
@@ -123,6 +130,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.exportModel`](#documentsexportmodel): Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }).
 - [`documents.layoutPoints`](#documentslayoutpoints): Named layout points on one level for a total station or robotic layout tool: every grid intersection (`A-3`, lettered grid first), both ends of named walls at their base (`<wall>-S`, `<wall>-E`, code wall) and the centre of every wall sleeve (a plain wall opening, named by its mark).
 - [`documents.bcfTopics`](#documentsbcftopics): Preview one BCF 3.0 topic per question with its status, public discussion, assumptions, drawing references, pinned coordinates, subject elements and first saved 3D camera.
+- [`documents.metricsPackage`](#documentsmetricspackage): Compute an agreed metric set on the saved revision the script opened, for performance-based or integrated-delivery contracts.
+- [`documents.previewBcfImport`](#documentspreviewbcfimport): Read a BCF 3.0 file back and preview what it would do, changing nothing.
+- [`documents.applyBcfImport`](#documentsapplybcfimport): Queue what documents.previewBcfImport shows as ordinary edits for approval: a new question per topic to create (on its matched elements, keeping the topic GUID so a later import finds it, with GlobalIds not in this model written into its text) and a reply per new comment, naming the BCF author and date.
 - [`documents.underlays`](#documentsunderlays): Read kinds: ["drawing_underlay"] for saved CAD, PDF and image links. hostLevelId identifies the level for plan tracing or is null for other planes. externalDrawingCount counts declared CAD references, not files opened.
 - [`documents.linkCad`](#documentslinkcad): Links scaled CAD (DWG/DXF) or vector PDF to a level, reference plane, section/elevation or explicit 3D plane.
 - [`documents.reloadCad`](#documentsreloadcad): Reload a linked CAD drawing from model files in place.
@@ -153,6 +163,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.designValue`](#documentsdesignvalue): A design value report, read-only: for each design decision you pick, what it changed.
 - [`documents.placeDesignValue`](#documentsplacedesignvalue): Puts the design value report on a sheet as a live calculation block: up to four decisions are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), and each time the sheet is drawn the report is read from the model as it stands.
 - [`documents.placeOptionComparison`](#documentsplaceoptioncomparison): Puts design options side by side on a sheet as a live calculation block: up to four `ScenarioOverlay` options are stored on the block (each at most 400 characters as JSON, so use selectors such as `where: { classId }`), and each time the sheet is drawn the comparison runs on the model as it stands.
+- [`documents.placeMeasuredEnergy`](#documentsplacemeasuredenergy): Puts one meter's measured series on a sheet as a live calculation block against the model's analytical annual estimate: each month's predicted, measured, difference and percent in kWh, the totals of the months compared, black-on-white text bars, the weather check, the months not compared and why, and the source of every reading.
 - [`documents.planVisibility`](#documentsplanvisibility): Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view crop or view range, a roof, trim or framing above the cut plane, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow host range filters, but annotation can extend beyond the model crop); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`, `overhead_framing_left_out`, `overhead_parts_drawn`) with the view property or class that changes it.
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and formatted display strings, on the model as the script has it so far: `rows[i].cells` (quantities in canonical SI by default, or converted into each column's resolved display unit when `{ units: "display" }` is passed), `rows[i].display` (formatted display-unit strings), `columns[i].unit` (resolved display unit), grand `totals` and formatted `displayTotals`, and `totalRows`.
 - [`documents.editScheduleCells`](#documentseditschedulecells): Edits cells on a list schedule through each column's field writer — including type-scoped `part_type` `typeParams` columns and grouped (`itemize: false`) rows.
@@ -214,6 +225,338 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.formSchedule`](#documentsformschedule): A form schedule view (panel, switchboard, feeder, lighting_controls, pipe_insulation, gas_equipment, gas_connections…) with the add-on's built-in form, filled live from the model; pass `element` or `elementId` (an element id string or `{ id }` handle) for bound schedules, optional `rules` (a load read's rules.id) for code demand factors, and optional `graphics` (`SheetTableGraphics`) for border, dividers, headerFill, zebraStripe, and titleAlign.
 - [`documents.detailView`](#documentsdetailview): Creates a 2D CAD drafting detail view (default scale 16 = 3/4" = 1'-0").
 - [`documents.profileView`](#documentsprofileview): Creates a station-elevation profile view with differential horizontal and vertical scales (e.g. `horizontalScale: 600, verticalScale: 60` for `1" = 50' H, 1" = 5' V`), ground/HGL series, multi-invert structure shafts, sloped pipe runs, projected crossing ellipses, and bottom data bands.
+
+## documents.designMetrics
+
+Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind and, when you bind one, a cost. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: "ft2" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. A use or group with no price is named in unpriced, never priced as zero. The cost basis is yours and is never written to the model. The same read as the editor's metrics strip; it carries edit by edit, measuring only the floors an edit touched. Needs reads: { all: true }; refuses a level or zone slice.
+
+```ts
+designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: DesignMetricsCostInput }): DesignMetricsRead
+```
+
+Topics: design metrics, gross area, gfa, gsf, area by use, area by level, element counts, live cost, cost per area, price list, massing, feasibility
+
+Search phrases: gross floor area
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Live design metrics: area and cost before and after an edit.
+ *
+ * The script draws four floors on two levels, clear of anything else in the
+ * model: a residential floor and an office floor on each level, except that
+ * one office floor has no use yet. It reads the design metrics (gross area by
+ * use and by level, element counts) priced with placeholder rates per area,
+ * grows the Level 2 residential floor by 1,000 sf, reads them again and prints
+ * the change. Then it makes a live design metrics schedule.
+ *
+ * The floor with no use counts in the gross area and by level, never by use,
+ * and has no price: the cost names it under unpriced, never as zero. The rates
+ * are PLACEHOLDERS and stay in this script: they are never written to the
+ * model. The editor's metrics strip shows the same figures as you edit.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- design-metrics`.
+ */
+import { building, defineScript, documents, units, type DesignMetricsRead } from "@permitzip/bim-script";
+
+const { ft } = units;
+const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
+// Plan in feet, far from anything else in the model.
+const at = (x: number, y: number) => ({ x: ft(-3000 + x), y: ft(-3000 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+// PLACEHOLDER rates per area, for illustration only: the pro forma's uses[use].hardCost shape.
+const RATES = {
+  currency: "USD",
+  uses: {
+    residential: { hardCost: { amount: usd(210), per: "ft2" } },
+    office_space: { hardCost: { amount: usd(245), per: "ft2" } },
+  },
+};
+
+const sf = (m: { readonly value: number }) => Math.round(units.in_(m as Parameters<typeof units.in_>[0], "ft2"));
+
+function summary(m: DesignMetricsRead) {
+  return {
+    revision: m.basis.revision,
+    gross_sf: sf(m.grossArea.total),
+    by_use_sf: Object.fromEntries(m.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+    no_use: `${m.grossArea.untagged.count} floor(s), ${sf(m.grossArea.untagged.area)} sf`,
+    by_level_sf: Object.fromEntries(m.grossArea.byLevel.map((l) => [l.level ?? "no level", sf(l.area)])),
+    cost: m.cost.state === "priced" ? { total: m.cost.total, coverage: m.cost.coverage, unpriced: m.cost.unpriced.map((u) => `${u.what}: ${u.reason}`) } : m.cost.message,
+    slabs: m.counts.byKind.slab ?? 0,
+  };
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: live design metrics (area by use and level, cost under placeholder rates) before and after growing one floor." },
+  run(ctx) {
+    const levels = [0, 1].map((i) => {
+      const name = `Level ${i + 1}`;
+      const found = ctx.model.levels().find((l) => l.name === name);
+      return found ? found.id : building.level(ctx, { name, elevation: ft(i * 12) });
+    });
+    const l1 = levels[0]!;
+    const l2 = levels[1]!;
+    building.floor(ctx, { level: l1, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l1, points: rect(0, 50, 100, 80), thickness: units.in(10), occupancy: "office_space" }); // 3,000 sf
+    const res2 = building.floor(ctx, { level: l2, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l2, points: rect(0, 50, 100, 80), thickness: units.in(10) }); // 3,000 sf, no use yet
+
+    const before = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("Before", summary(before));
+
+    // Grow the Level 2 residential floor to 100 x 60 ft: +1,000 sf.
+    // Kernel commands take plain millimetres.
+    const mm = rect(0, 0, 100, 60).map((p) => ({ x: units.in_(p.x, "mm"), y: units.in_(p.y, "mm") }));
+    // Keep the floor's own placement (level, offset, which face) and give it the new outline.
+    const placed = ctx.model.find(res2) as { readonly placement?: object } | undefined;
+    ctx.edit({ type: "set_element_placement", elementId: res2, placement: { ...placed?.placement, kind: "area", levelId: l2, outline: mm } as never });
+    const after = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("After", summary(after));
+
+    const change = documents.designMetricsChange(before, after);
+    ctx.report("Change", {
+      gross_sf: "withheld" in change.grossArea ? change.grossArea.withheld : sf(change.grossArea.total),
+      by_use_sf: "withheld" in change.grossArea ? null : Object.fromEntries(change.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+      cost: "withheld" in change.cost ? change.cost.withheld : change.cost.amount,
+    });
+    // Without a cost basis the cost says so in words.
+    ctx.report("Without rates", documents.designMetrics(ctx).cost);
+
+    // A live schedule: it reads the model each time it prints, and never shows cost.
+    documents.designMetricsSchedule(ctx, { name: "Design metrics (example)" });
+  },
+});
+```
+
+</details>
+
+## documents.designMetricsChange
+
+What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind and cost. It checks like with like first: two models, two use keys, a different cost basis (other rates or price list) or a different set of unpriced work withholds that figure with the reason instead of subtracting. Needs no model.
+
+```ts
+designMetricsChange(before: DesignMetricsRead, after: DesignMetricsRead): DesignMetricsChange
+```
+
+Topics: design metrics, change, delta, before and after, area change, cost change
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Live design metrics: area and cost before and after an edit.
+ *
+ * The script draws four floors on two levels, clear of anything else in the
+ * model: a residential floor and an office floor on each level, except that
+ * one office floor has no use yet. It reads the design metrics (gross area by
+ * use and by level, element counts) priced with placeholder rates per area,
+ * grows the Level 2 residential floor by 1,000 sf, reads them again and prints
+ * the change. Then it makes a live design metrics schedule.
+ *
+ * The floor with no use counts in the gross area and by level, never by use,
+ * and has no price: the cost names it under unpriced, never as zero. The rates
+ * are PLACEHOLDERS and stay in this script: they are never written to the
+ * model. The editor's metrics strip shows the same figures as you edit.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- design-metrics`.
+ */
+import { building, defineScript, documents, units, type DesignMetricsRead } from "@permitzip/bim-script";
+
+const { ft } = units;
+const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
+// Plan in feet, far from anything else in the model.
+const at = (x: number, y: number) => ({ x: ft(-3000 + x), y: ft(-3000 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+// PLACEHOLDER rates per area, for illustration only: the pro forma's uses[use].hardCost shape.
+const RATES = {
+  currency: "USD",
+  uses: {
+    residential: { hardCost: { amount: usd(210), per: "ft2" } },
+    office_space: { hardCost: { amount: usd(245), per: "ft2" } },
+  },
+};
+
+const sf = (m: { readonly value: number }) => Math.round(units.in_(m as Parameters<typeof units.in_>[0], "ft2"));
+
+function summary(m: DesignMetricsRead) {
+  return {
+    revision: m.basis.revision,
+    gross_sf: sf(m.grossArea.total),
+    by_use_sf: Object.fromEntries(m.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+    no_use: `${m.grossArea.untagged.count} floor(s), ${sf(m.grossArea.untagged.area)} sf`,
+    by_level_sf: Object.fromEntries(m.grossArea.byLevel.map((l) => [l.level ?? "no level", sf(l.area)])),
+    cost: m.cost.state === "priced" ? { total: m.cost.total, coverage: m.cost.coverage, unpriced: m.cost.unpriced.map((u) => `${u.what}: ${u.reason}`) } : m.cost.message,
+    slabs: m.counts.byKind.slab ?? 0,
+  };
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: live design metrics (area by use and level, cost under placeholder rates) before and after growing one floor." },
+  run(ctx) {
+    const levels = [0, 1].map((i) => {
+      const name = `Level ${i + 1}`;
+      const found = ctx.model.levels().find((l) => l.name === name);
+      return found ? found.id : building.level(ctx, { name, elevation: ft(i * 12) });
+    });
+    const l1 = levels[0]!;
+    const l2 = levels[1]!;
+    building.floor(ctx, { level: l1, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l1, points: rect(0, 50, 100, 80), thickness: units.in(10), occupancy: "office_space" }); // 3,000 sf
+    const res2 = building.floor(ctx, { level: l2, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l2, points: rect(0, 50, 100, 80), thickness: units.in(10) }); // 3,000 sf, no use yet
+
+    const before = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("Before", summary(before));
+
+    // Grow the Level 2 residential floor to 100 x 60 ft: +1,000 sf.
+    // Kernel commands take plain millimetres.
+    const mm = rect(0, 0, 100, 60).map((p) => ({ x: units.in_(p.x, "mm"), y: units.in_(p.y, "mm") }));
+    // Keep the floor's own placement (level, offset, which face) and give it the new outline.
+    const placed = ctx.model.find(res2) as { readonly placement?: object } | undefined;
+    ctx.edit({ type: "set_element_placement", elementId: res2, placement: { ...placed?.placement, kind: "area", levelId: l2, outline: mm } as never });
+    const after = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("After", summary(after));
+
+    const change = documents.designMetricsChange(before, after);
+    ctx.report("Change", {
+      gross_sf: "withheld" in change.grossArea ? change.grossArea.withheld : sf(change.grossArea.total),
+      by_use_sf: "withheld" in change.grossArea ? null : Object.fromEntries(change.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+      cost: "withheld" in change.cost ? change.cost.withheld : change.cost.amount,
+    });
+    // Without a cost basis the cost says so in words.
+    ctx.report("Without rates", documents.designMetrics(ctx).cost);
+
+    // A live schedule: it reads the model each time it prints, and never shows cost.
+    documents.designMetricsSchedule(ctx, { name: "Design metrics (example)" });
+  },
+});
+```
+
+</details>
+
+## documents.designMetricsSchedule
+
+Create a live design metrics schedule view, read from the model each time it prints: gross area total, by use and by level, the floors left out with their ids, and the most common element kinds. Never cost: cost assumptions stay in the session. Place it on a sheet with documents.placeView. Returns the view id.
+
+```ts
+designMetricsSchedule(ctx: ScriptContext, input?: { name?: string; id?: string }): string
+```
+
+Topics: design metrics, schedule, gross area, area by use, area by level, sheet
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Live design metrics: area and cost before and after an edit.
+ *
+ * The script draws four floors on two levels, clear of anything else in the
+ * model: a residential floor and an office floor on each level, except that
+ * one office floor has no use yet. It reads the design metrics (gross area by
+ * use and by level, element counts) priced with placeholder rates per area,
+ * grows the Level 2 residential floor by 1,000 sf, reads them again and prints
+ * the change. Then it makes a live design metrics schedule.
+ *
+ * The floor with no use counts in the gross area and by level, never by use,
+ * and has no price: the cost names it under unpriced, never as zero. The rates
+ * are PLACEHOLDERS and stay in this script: they are never written to the
+ * model. The editor's metrics strip shows the same figures as you edit.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- design-metrics`.
+ */
+import { building, defineScript, documents, units, type DesignMetricsRead } from "@permitzip/bim-script";
+
+const { ft } = units;
+const usd = (dollars: number) => ({ minor: Math.round(dollars * 100), currency: "USD" });
+// Plan in feet, far from anything else in the model.
+const at = (x: number, y: number) => ({ x: ft(-3000 + x), y: ft(-3000 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+// PLACEHOLDER rates per area, for illustration only: the pro forma's uses[use].hardCost shape.
+const RATES = {
+  currency: "USD",
+  uses: {
+    residential: { hardCost: { amount: usd(210), per: "ft2" } },
+    office_space: { hardCost: { amount: usd(245), per: "ft2" } },
+  },
+};
+
+const sf = (m: { readonly value: number }) => Math.round(units.in_(m as Parameters<typeof units.in_>[0], "ft2"));
+
+function summary(m: DesignMetricsRead) {
+  return {
+    revision: m.basis.revision,
+    gross_sf: sf(m.grossArea.total),
+    by_use_sf: Object.fromEntries(m.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+    no_use: `${m.grossArea.untagged.count} floor(s), ${sf(m.grossArea.untagged.area)} sf`,
+    by_level_sf: Object.fromEntries(m.grossArea.byLevel.map((l) => [l.level ?? "no level", sf(l.area)])),
+    cost: m.cost.state === "priced" ? { total: m.cost.total, coverage: m.cost.coverage, unpriced: m.cost.unpriced.map((u) => `${u.what}: ${u.reason}`) } : m.cost.message,
+    slabs: m.counts.byKind.slab ?? 0,
+  };
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: live design metrics (area by use and level, cost under placeholder rates) before and after growing one floor." },
+  run(ctx) {
+    const levels = [0, 1].map((i) => {
+      const name = `Level ${i + 1}`;
+      const found = ctx.model.levels().find((l) => l.name === name);
+      return found ? found.id : building.level(ctx, { name, elevation: ft(i * 12) });
+    });
+    const l1 = levels[0]!;
+    const l2 = levels[1]!;
+    building.floor(ctx, { level: l1, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l1, points: rect(0, 50, 100, 80), thickness: units.in(10), occupancy: "office_space" }); // 3,000 sf
+    const res2 = building.floor(ctx, { level: l2, points: rect(0, 0, 100, 50), thickness: units.in(10), occupancy: "residential" }); // 5,000 sf
+    building.floor(ctx, { level: l2, points: rect(0, 50, 100, 80), thickness: units.in(10) }); // 3,000 sf, no use yet
+
+    const before = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("Before", summary(before));
+
+    // Grow the Level 2 residential floor to 100 x 60 ft: +1,000 sf.
+    // Kernel commands take plain millimetres.
+    const mm = rect(0, 0, 100, 60).map((p) => ({ x: units.in_(p.x, "mm"), y: units.in_(p.y, "mm") }));
+    // Keep the floor's own placement (level, offset, which face) and give it the new outline.
+    const placed = ctx.model.find(res2) as { readonly placement?: object } | undefined;
+    ctx.edit({ type: "set_element_placement", elementId: res2, placement: { ...placed?.placement, kind: "area", levelId: l2, outline: mm } as never });
+    const after = documents.designMetrics(ctx, { cost: RATES });
+    ctx.report("After", summary(after));
+
+    const change = documents.designMetricsChange(before, after);
+    ctx.report("Change", {
+      gross_sf: "withheld" in change.grossArea ? change.grossArea.withheld : sf(change.grossArea.total),
+      by_use_sf: "withheld" in change.grossArea ? null : Object.fromEntries(change.grossArea.byUse.map((u) => [u.use, sf(u.area)])),
+      cost: "withheld" in change.cost ? change.cost.withheld : change.cost.amount,
+    });
+    // Without a cost basis the cost says so in words.
+    ctx.report("Without rates", documents.designMetrics(ctx).cost);
+
+    // A live schedule: it reads the model each time it prints, and never shows cost.
+    documents.designMetricsSchedule(ctx, { name: "Design metrics (example)" });
+  },
+});
+```
+
+</details>
 
 ## documents.assetRegisterSchedule
 
@@ -322,6 +665,184 @@ export default defineScript({
     ctx.report("Problems", reg.problems);
 
     const view = documents.assetRegisterSchedule(ctx, { name: "Plant room P-01 asset register", spaces: [plant] });
+    ctx.report("Schedule", view);
+  },
+});
+```
+
+</details>
+
+## documents.checklist
+
+Inspection or quality checklist read from the model: a template (name, filter of element classes with optional families and levels, checks in words) expands to one row per matching element per check, each with the element's tag, level, room by location and the sheet that locates it (a plan that shows it or a detail linked to it, its own discipline first). An element with no room or sheet reads null and is counted in the summary; one on no level while the filter names levels is reported in problems, never dropped; parts not placed yet are listed in notPlaced. Needs reads: { all: true }.
+
+```ts
+checklist(ctx: ScriptContext, template: ChecklistTemplate): Checklist
+```
+
+Topics: checklist, inspection, quality, qa/qc, punch, close-in, above ceiling, fire damper, field verification, site walk
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * An inspection checklist read from the model.
+ *
+ * Before a ceiling closes, someone walks the floor checking each damper. The
+ * script places two fire dampers and a volume damper on Level 1 (the volume
+ * damper outside the corridor) and one damper on Level 2, draws a mechanical
+ * plan of Level 1 on a sheet, then reads an "above-ceiling" checklist for
+ * Level 1's dampers and makes a live schedule of it.
+ *
+ * A checklist template is data: a name, a filter (element classes, and
+ * optionally families and levels) and the checks in plain words. The read
+ * gives one row per damper per check, each with the damper's tag, level,
+ * room and the sheet that locates it. Where the model has no room or sheet
+ * the row says so; nothing is guessed. The schedule lists the same dampers
+ * with a box per check to tick on paper or a tablet. Edit the model and both
+ * follow: nothing but the schedule's definition is stored.
+ *
+ * The checks are illustrative wording, not copied from any standard.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- inspection-checklist`.
+ */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: an above-ceiling damper checklist read from the model, and a live schedule of it." },
+  run(ctx) {
+    const l1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const l2 = building.level(ctx, { name: "Level 2", elevation: units.mm(4000) });
+    building.space(ctx, { level: l1, number: "110", name: "Corridor", outline: [at(0, 0), at(12000, 0), at(12000, 3000), at(0, 3000)] });
+
+    const fire = parts.part("Fire damper", { category: "duct_accessory", type: "12x12, illustrative" });
+    fire.box({ length: units.mm(350), width: units.mm(350), height: units.mm(300) });
+    const volume = parts.part("Volume damper", { category: "duct_accessory", type: "8 in round, illustrative" });
+    volume.box({ length: units.mm(250), width: units.mm(250), height: units.mm(200) });
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.fire-damper", definition: fire.build() },
+      { typeId: "example.volume-damper", definition: volume.build() },
+    ] });
+
+    equipment.place(ctx, { level: l1, type: "example.fire-damper", at: at(2000, 1500), mark: "FD-1" });
+    equipment.place(ctx, { level: l1, type: "example.fire-damper", at: at(8000, 1500), mark: "FD-2" });
+    // Outside the corridor: its row says it is in no room.
+    equipment.place(ctx, { level: l1, type: "example.volume-damper", at: at(6000, 6000), mark: "VD-1" });
+    // On Level 2: the Level 1 checklist leaves it out.
+    equipment.place(ctx, { level: l2, type: "example.fire-damper", at: at(2000, 1500), mark: "FD-3" });
+
+    // A mechanical plan of Level 1 on a sheet: the checklist names the sheet that shows each damper.
+    const sheet = documents.sheet(ctx, { number: "M-101", name: "LEVEL 1 MECHANICAL PLAN", discipline: "mechanical" });
+    const plan = documents.planView(ctx, { level: l1, name: "Level 1 mechanical", discipline: "mechanical" });
+    documents.place(ctx, sheet, plan, at(200, 140));
+
+    const template = {
+      name: "Level 1 above-ceiling checklist",
+      filter: { classes: ["mep.duct_accessory"], levels: ["Level 1"] },
+      items: ["Installed as shown", "Access door within reach", "Blade moves freely"],
+    };
+    const list = documents.checklist(ctx, template);
+    ctx.report("Checklist rows", list.rows.map((r) => ({ tag: r.tag, check: r.item, level: r.level, room: r.room ?? "NO ROOM", sheet: r.sheet ?? "NO SHEET" })));
+    ctx.report("Summary", list.summary);
+    ctx.report("Problems", list.problems);
+
+    const view = documents.checklistSchedule(ctx, template);
+    ctx.report("Schedule", view);
+  },
+});
+```
+
+</details>
+
+## documents.checklistSchedule
+
+Create a live checklist schedule view from the same template: one row per element it takes, with tag, element, type, level, room and sheet, a box column per check to tick on paper or a tablet, and an initials / date column. A value the model doesn't hold prints NO TAG, NO ROOM or NO SHEET. Lists the same elements in the same order as documents.checklist and reads back with documents.scheduleRows. Returns the view id.
+
+```ts
+checklistSchedule(ctx: ScriptContext, input: ChecklistScheduleInput): string
+```
+
+Topics: checklist, inspection, quality, schedule, close-in, field, tablet, print
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * An inspection checklist read from the model.
+ *
+ * Before a ceiling closes, someone walks the floor checking each damper. The
+ * script places two fire dampers and a volume damper on Level 1 (the volume
+ * damper outside the corridor) and one damper on Level 2, draws a mechanical
+ * plan of Level 1 on a sheet, then reads an "above-ceiling" checklist for
+ * Level 1's dampers and makes a live schedule of it.
+ *
+ * A checklist template is data: a name, a filter (element classes, and
+ * optionally families and levels) and the checks in plain words. The read
+ * gives one row per damper per check, each with the damper's tag, level,
+ * room and the sheet that locates it. Where the model has no room or sheet
+ * the row says so; nothing is guessed. The schedule lists the same dampers
+ * with a box per check to tick on paper or a tablet. Edit the model and both
+ * follow: nothing but the schedule's definition is stored.
+ *
+ * The checks are illustrative wording, not copied from any standard.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- inspection-checklist`.
+ */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: an above-ceiling damper checklist read from the model, and a live schedule of it." },
+  run(ctx) {
+    const l1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const l2 = building.level(ctx, { name: "Level 2", elevation: units.mm(4000) });
+    building.space(ctx, { level: l1, number: "110", name: "Corridor", outline: [at(0, 0), at(12000, 0), at(12000, 3000), at(0, 3000)] });
+
+    const fire = parts.part("Fire damper", { category: "duct_accessory", type: "12x12, illustrative" });
+    fire.box({ length: units.mm(350), width: units.mm(350), height: units.mm(300) });
+    const volume = parts.part("Volume damper", { category: "duct_accessory", type: "8 in round, illustrative" });
+    volume.box({ length: units.mm(250), width: units.mm(250), height: units.mm(200) });
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "example.fire-damper", definition: fire.build() },
+      { typeId: "example.volume-damper", definition: volume.build() },
+    ] });
+
+    equipment.place(ctx, { level: l1, type: "example.fire-damper", at: at(2000, 1500), mark: "FD-1" });
+    equipment.place(ctx, { level: l1, type: "example.fire-damper", at: at(8000, 1500), mark: "FD-2" });
+    // Outside the corridor: its row says it is in no room.
+    equipment.place(ctx, { level: l1, type: "example.volume-damper", at: at(6000, 6000), mark: "VD-1" });
+    // On Level 2: the Level 1 checklist leaves it out.
+    equipment.place(ctx, { level: l2, type: "example.fire-damper", at: at(2000, 1500), mark: "FD-3" });
+
+    // A mechanical plan of Level 1 on a sheet: the checklist names the sheet that shows each damper.
+    const sheet = documents.sheet(ctx, { number: "M-101", name: "LEVEL 1 MECHANICAL PLAN", discipline: "mechanical" });
+    const plan = documents.planView(ctx, { level: l1, name: "Level 1 mechanical", discipline: "mechanical" });
+    documents.place(ctx, sheet, plan, at(200, 140));
+
+    const template = {
+      name: "Level 1 above-ceiling checklist",
+      filter: { classes: ["mep.duct_accessory"], levels: ["Level 1"] },
+      items: ["Installed as shown", "Access door within reach", "Blade moves freely"],
+    };
+    const list = documents.checklist(ctx, template);
+    ctx.report("Checklist rows", list.rows.map((r) => ({ tag: r.tag, check: r.item, level: r.level, room: r.room ?? "NO ROOM", sheet: r.sheet ?? "NO SHEET" })));
+    ctx.report("Summary", list.summary);
+    ctx.report("Problems", list.problems);
+
+    const view = documents.checklistSchedule(ctx, template);
     ctx.report("Schedule", view);
   },
 });
@@ -859,6 +1380,84 @@ export default defineScript({
 
     const view = documents.billOfMaterialsSchedule(ctx, { name: "Bill of materials", longLeadOver: { weeks: 12 } });
     ctx.report("Schedule", view);
+  },
+});
+```
+
+</details>
+
+## documents.spoolSheets
+
+Draw one shop sheet per prefab pipe spool, numbered up from firstSheet ("M-601", "M-602", ...), each with a live block printing the spool's cut list, fittings, joints and checks (the {spool_sheet.SP_101} field, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system. Nothing is typed in: move a segment or change a fitting and the sheet follows at the next print. Refuses a spool no segment carries and a sheet number already used.
+
+```ts
+spoolSheets(ctx: ScriptContext, spec: SpoolSheetsSpec): SpoolSheets
+```
+
+Topics: spool, spools, prefab, prefabrication, shop drawing, spool sheet, cut length, cut list, pipe fabrication, take-out, field joint, shop weld, spool schedule, live sheet, field block
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Prefab pipe spools, one shop sheet per spool with cut lengths.
+ *
+ * The script routes a 4 in. steel chilled water header (20 ft, an elbow, then
+ * 10 ft) with a 2 in. branch off a tee, then asks for spools no longer than
+ * 32 ft that split at branches. The header and its tee and elbow become one
+ * spool; the branch is its own, joined to the header's tee in the field. It
+ * stores them, reads each spool's cut list (centre to centre, less each
+ * fitting's take-out), and draws a sheet per spool plus a spool schedule.
+ *
+ * Nothing on the sheets is typed in: each block reads the model at every
+ * print, so stretching a leg or swapping a fitting changes the cut list.
+ *
+ * Outside the building in the Showcase demo, on a separate synthetic system.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- spool-sheets`.
+ */
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["level", "run_segment", "run_fitting", "mep_system", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Worked example: prefab pipe spools with live cut lists, one sheet per spool." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const ft = (x: number, y: number) => ({ x: units.ft(700 + x), y: units.ft(700 + y) });
+    const system = { id: ctx.id("spool-chws"), kind: "chilled_water_supply" as const, name: "Spool example CHWS" };
+    const header = routes.along(ctx, {
+      level, domain: "pipe", height: units.mm(2500), system, id: "spool-example-header",
+      size: routes.pipe(units.in(4), "steel"), points: [ft(0, 0), ft(20, 0), ft(20, 10)],
+    });
+    const branch = routes.branch(ctx, {
+      level, domain: "pipe", system, id: "spool-example-branch", trunk: header.segment(1),
+      size: routes.pipe(units.in(2), "steel"), points: [ft(10, 0), ft(10, -5)],
+    });
+
+    const proposal = routes.proposeSpools(ctx, [header.segment(1), header.segment(2), branch.segment(1)], {
+      maxLength: units.ft(32), startNumber: "EX-101",
+    });
+    ctx.report("Proposed spools", proposal.spools.map((s) => ({ number: s.number, segments: s.segmentIds, fittings: s.fittingIds, centrelineFt: +(s.centrelineMm / 304.8).toFixed(2) })));
+    ctx.report("Problems", proposal.problems);
+    routes.makeSpools(ctx, proposal.spools);
+
+    for (const s of proposal.spools) {
+      const t = routes.spoolTakeoff(ctx, s.number);
+      ctx.report(`Spool ${s.number}`, {
+        pieces: t.pieces.map((p) => ({ mark: p.mark, size: p.size, segment: p.segmentId, piece: p.piece, cutIn: +(p.cutLengthMm / 25.4).toFixed(2) })),
+        fittings: t.fittings.map((f) => `${f.label} ${f.size}`),
+        joints: { shop: t.joints.shop, field: t.joints.field, open: t.joints.open },
+        problems: t.problems.map((p) => p.message),
+      });
+    }
+
+    const sheets = documents.spoolSheets(ctx, { spools: proposal.spools.map((s) => s.number), firstSheet: "X-601", scheduleSheet: "X-600" });
+    ctx.report("Sheets", sheets);
+    ctx.label("Spool the example header and draw its shop sheets");
   },
 });
 ```
@@ -3105,13 +3704,13 @@ export default defineScript({
 
 ## documents.schedule
 
-Creates a schedule view and returns its id. Choose a `template` id from documents.scheduleTemplates(ctx) or pass `classes` (any class from `documents.scheduleFields(ctx)`, e.g. `mep.system`, `mep.riser`, `mep.pipe`, `mep.load_point`) with `columns` as field paths or `ScheduleColumn` objects (wrap formula paths in curly braces `{field}`; `align: "left"` or `"right"` lines the column's text up on that side on paper, example `drawing-index`), OR `category` + string `columns`. A value stored on the elements under your own name (`values: { "demo.source": "A" }`) is a column, filter, sort or group too, and its row follows the element (example `schedule-stored-values`). `filters` keep the rows that pass every one: `{ path, op, value }`, with `op: "in"` / `"not_in"` and a list of values to pick several (example `schedule-pick-values`). Supports `graphics` (`SheetTableGraphics`) and `footerNotes`. `itemize: false` combines rows (one per group with `groups`, e.g. one per piece mark with a count): a column with a total (`totals: true` gives one to every field that adds, such as `qto.volume`) shows the aggregate of its row's elements, other columns their shared value or `<varies>` (example `piece-mark-schedule`). Set `showAutoCount: false` to omit the automatic Count column without losing grouping or totals. Explicit count fields stay visible. Place with `documents.place`; edit with `documents.editSchedule`. With `totals: true`, string columns inherit field or quantity defaults such as sum for area. Set `total: false` on a full column to opt out.
+Creates a schedule view and returns its id. Choose a `template` id from documents.scheduleTemplates(ctx) or pass `classes` (any class from `documents.scheduleFields(ctx)`, e.g. `mep.system`, `mep.riser`, `mep.pipe`, `mep.load_point`) with `columns` as field paths or `ScheduleColumn` objects (wrap formula paths in curly braces `{field}`; `align: "left"` or `"right"` lines the column's text up on that side on paper), OR `category` + string `columns`. A value stored on the elements under your own name (`values: { "demo.source": "A" }`) is a column, filter, sort or group too, and its row follows the element (example `schedule-stored-values`). For a drawing index, list `doc.sheet`: `sort: ["set_order"]` lists the sheets in the order the set prints, and `groups: ["discipline"]` prints a heading for each discipline (example `drawing-index`). `filters` keep the rows that pass every one: `{ path, op, value }`, with `op: "in"` / `"not_in"` and a list of values to pick several (example `schedule-pick-values`). Supports `graphics` (`SheetTableGraphics`) and `footerNotes`. `itemize: false` combines rows (one per group with `groups`, e.g. one per piece mark with a count): a column with a total (`totals: true` gives one to every field that adds, such as `qto.volume`) shows the aggregate of its row's elements, other columns their shared value or `<varies>` (example `piece-mark-schedule`). Set `showAutoCount: false` to omit the automatic Count column without losing grouping or totals. Explicit count fields stay visible. Place with `documents.place`; edit with `documents.editSchedule`. With `totals: true`, string columns inherit field or quantity defaults such as sum for area. Set `total: false` on a full column to opt out.
 
 ```ts
 schedule(ctx: ScriptContext, spec: { template: string; name: string; filters?: readonly ScheduleFilter[]; id?: string } | { name: string; category: ScheduleCategory; columns: readonly (string | { field: string; heading?: string; align?: "left" | "center" | "right" })[]; title?: string; itemize?: boolean; showAutoCount?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string } | { name: string; classes: readonly string[]; columns: readonly (string | ScheduleColumn)[]; levels?: readonly string[]; filters?: readonly ScheduleFilter[]; sort?: readonly (string | { path: string; direction: "asc" | "desc" })[]; groups?: readonly (string | { path: string; header?: boolean; footer?: boolean; totals?: boolean })[]; totals?: boolean; itemize?: boolean; showAutoCount?: boolean; includeSubclasses?: boolean; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; footerNotes?: readonly string[]; id?: string }): string
 ```
 
-Topics: schedule, make a schedule, schedule columns, schedule formula, formula column, curly braces, room schedule, space schedule, equipment schedule, table, classes, mep.system, table graphics, zebra stripe, header fill, border, itemize, grouped rows, hide count column, showAutoCount, piece mark, summed column, align, left align, sheet list, drawing index, filter, several values, in, not_in
+Topics: schedule, make a schedule, schedule columns, schedule formula, formula column, curly braces, room schedule, space schedule, equipment schedule, table, classes, mep.system, table graphics, zebra stripe, header fill, border, itemize, grouped rows, hide count column, showAutoCount, piece mark, summed column, align, left align, sheet list, drawing index, sheet order, set order, set_order, discipline headings, filter, several values, in, not_in
 
 <details><summary>Example script</summary>
 
@@ -3405,13 +4004,13 @@ export default defineScript({
 
 ## documents.spotElevation
 
-Read a length above project zero. Pipe and duct segments and walls default to the midpoint, fittings and parts use insertion. A wall reads its base there, and its label goes on a plan or a detail. Include levels, target elements and any existing label view in reads. Supply label to draw an associated dimension with the head in view coordinates. The dimension follows the anchor. On a plan, one tied to a linked model's element reads that element's height in this project: a floor's top, a level pipe or duct's center, otherwise the underside. It prints `EL. ?` when the height isn't known: a grid line, a linked roof, stair, beam or sloping run, or a link that isn't loaded. An existing one also prints `EL. ?` in a section or elevation that no longer shows the room or space it is tied to. Floor-relative height tags are unchanged.
+Measure height above project zero. Pipe and duct segments and walls default to the midpoint. Fittings, parts, columns and openings use insertion. A wall or column reads its base, a door its threshold and a window its sill. Include the target, its level, the host wall for an opening and any label view in reads. Supply label to place the head in view coordinates. A wall, column or opening takes a label on a plan or detail. A plan spot tied to a linked element reads a floor top, a level pipe or duct center or the underside where known. An untied spot or one tied to a room reads the floor under the arrow, the roof on a roof plan or the ceiling on a ceiling plan. With no slab it can read the room floor outside shafts. At grade it can read ground beyond the building. Unknown heights print `EL. ?`. Floor-relative tags are unchanged.
 
 ```ts
 spotElevation(ctx: ScriptContext, spec: SpotElevationSpec): Measure
 ```
 
-Topics: spot elevation, project datum, pipe elevation, duct elevation, part insertion, run midpoint, wall base, linked model elevation, project zero, elevation label
+Topics: spot elevation, project datum, pipe elevation, duct elevation, part insertion, run midpoint, wall base, column base, sill height, door threshold, room floor elevation, linked model elevation, project zero, elevation label
 
 <details><summary>Example script</summary>
 
@@ -3654,6 +4253,32 @@ export default defineScript({
   run(ctx) {
     const style = documents.tagStyle(ctx, { name: "Temp tag style", lines: ["{mark}"] });
     documents.deleteTagStyle(ctx, style);
+  },
+});
+```
+
+</details>
+
+## documents.setPrintCapitals
+
+Chooses project-wide capital lettering for drawings in the editor, PDF, SVG and CAD. The default preserves existing lettering. Capitals retain symbols such as mA and kPa. The original text stays in the model. Check wrapping and fit before issue.
+
+```ts
+setPrintCapitals(ctx: ScriptContext, capitals: boolean): void
+```
+
+Topics: capitals, uppercase, lettering, print
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    documents.setPrintCapitals(ctx, true);
   },
 });
 ```
@@ -4526,13 +5151,13 @@ export default defineScript({
 
 ## documents.exportModel
 
-Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }). For one combined PDF in list order use `scope: { sheets: ["M-201", "M-101"] }` with unique saved sheet IDs or numbers. Print up to 32 PDF sheets per run at their own paper sizes. See export-sheet-set-pdf. Format `bcf` writes the questions as a BCF 3.0 file (`questions`: ids or numbers, omitted for every question; see documents.bcfTopics and questions-bcf). Also queues a 3D mesh, BIM, or CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a sheet (`{ sheet }`). In DWG and DXF a sheet opens as a layout ready to plot, with one viewport to scale per view over full-size views in model space (an `AC1015` DWG and any schedule or diagram are drawn on the sheet at printed size instead); views and sheets keep dimensions that measure, notes that wrap, hatches, dashes, lineweights and a layer per kind of element. For embedded PNGs, JPEGs and placed PDF pages add `zip: true` (R2018 by default). Extract the ZIP together before opening. Crops are visual, not redaction. Workspace-only pictures and external URLs are omitted with a warning. See export-sheet-dwg. An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly. A scope the format can't write is named and refused at the preview, before any edit is saved: IFC writes the whole model or chosen slabs and run segments (`scope: { elements: [...] }`, see campus-ifc), not one level. An IFC 4.3 file (`format: "ifc"`) lists each kind of record it left out (views, sheets, types...) with count and reason in `metadata.skipped`. See export-ifc. For a full or selected IFC export, `recordEvidenceIds` lists 1–32 exact native record IDs; `metadata.record_evidence` gives each one's GlobalId in the file (`checked`) or why it has none (`not_checked`, `not_found`, `not_read`, `unsupported`). It does not check the IFC schema, geometry, properties or links. Public records outside the selection are `not_checked`. See ifc-record-evidence. A run's PDFs share 2 minutes and 2 GB on the host; past that no file is written, and export_note says why: print fewer sheets in one run, or give the 3D views on them a tighter crop box.
+Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }). For one combined PDF in list order use `scope: { sheets: ["M-201", "M-101"] }` with unique saved sheet IDs or numbers. Print up to 32 PDF sheets per run at their own paper sizes. See export-sheet-set-pdf. Format `bcf` writes the questions as a BCF 3.0 file (`questions`: ids or numbers, omitted for every question; see documents.bcfTopics and questions-bcf). Format `metrics-json` writes a metrics package computed on the saved revision (`metrics`: the metric set; see documents.metricsPackage and metrics-package). Also queues a 3D mesh, BIM, or CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a sheet (`{ sheet }`). In DWG and DXF a sheet opens as a layout ready to plot, with one viewport to scale per view over full-size views in model space (an `AC1015` DWG and any schedule or diagram are drawn on the sheet at printed size instead); views and sheets keep dimensions that measure, notes that wrap, hatches, dashes, lineweights and a layer per kind of element. For embedded PNGs, JPEGs and placed PDF pages add `zip: true` (R2018 by default). Extract the ZIP together before opening. Crops are visual, not redaction. Workspace-only pictures and external URLs are omitted with a warning. See export-sheet-dwg. An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly. A scope the format can't write is named and refused at the preview, before any edit is saved: IFC writes the whole model or chosen slabs and run segments (`scope: { elements: [...] }`, see campus-ifc), not one level. An IFC 4.3 file (`format: "ifc"`) lists each kind of record it left out (views, sheets, types...) with count and reason in `metadata.skipped`. See export-ifc. For a full or selected IFC export, `recordEvidenceIds` lists 1–32 exact native record IDs; `metadata.record_evidence` gives each one's GlobalId in the file (`checked`) or why it has none (`not_checked`, `not_found`, `not_read`, `unsupported`). It does not check the IFC schema, geometry, properties or links. Public records outside the selection are `not_checked`. See ifc-record-evidence. A run's PDFs share 2 minutes and 2 GB on the host; past that no file is written, and export_note says why: print fewer sheets in one run, or give the 3D views on them a tighter crop box.
 
 ```ts
 exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest
 ```
 
-Topics: export, pdf, print pdf, sheet set PDF, combined PDF, multiple sheets, multipage PDF, merge sheets, print set, vector PDF, one PDF, print sheet, sheet pdf, export pdf, export 3d, glb, gltf, obj, stl, ifc, dwg, dxf, DWG sheet, DXF sheet, CAD export, CAD ZIP, paper space, editable dimensions, DWG viewport, DXF layout, sketchup, blender, rhino, cad, mesh, part, download, pdf time limit, export_note, export ifc, ifc 4.3, skipped, left out, bcf, bcf 3.0, questions, record evidence, globalid, recordEvidenceIds, ifc-record-evidence
+Topics: export, pdf, print pdf, sheet set PDF, combined PDF, multiple sheets, multipage PDF, merge sheets, print set, vector PDF, one PDF, print sheet, sheet pdf, export pdf, export 3d, glb, gltf, obj, stl, ifc, dwg, dxf, DWG sheet, DXF sheet, CAD export, CAD ZIP, paper space, editable dimensions, DWG viewport, DXF layout, sketchup, blender, rhino, cad, mesh, part, download, pdf time limit, export_note, export ifc, ifc 4.3, skipped, left out, bcf, bcf 3.0, questions, metrics-json, metrics package, record evidence, globalid, recordEvidenceIds, ifc-record-evidence, IFC manhole, storm structures, ifc-storm-parts
 
 Search phrases: DWG with images, DXF with images, DWG with PDF, DXF with PDF, CAD with attachments, export CAD layers, drawing zip, package a drawing, send a DXF, sheet with pictures, DWG references
 
@@ -4610,6 +5235,94 @@ export default defineScript({
     const topics = documents.bcfTopics(ctx);
     ctx.report("BCF topics", topics.map((t) => ({ topic: t.title, status: t.topicStatus, comments: t.comments.length, viewpoint: t.viewpoint?.viewName ?? t.viewpointProblem })));
     if (topics.length) documents.exportModel(ctx, { format: "bcf", questions: topics.map((t) => t.questionId), fileName: "questions.bcf" });
+  },
+});
+```
+
+</details>
+
+## documents.metricsPackage
+
+Compute an agreed metric set on the saved revision the script opened, for performance-based or integrated-delivery contracts. A metric set is data: { id, label?, metrics: [{ id, read, label?, ...the read's options }] }. Reads: quantity.total (kinds, measure: the takeoff total of a measure such as "qto.area" over those element kinds; not_available, naming them, when any element of those kinds gives no such measure), elements.count (kinds), questions.count (statuses, omitted for every question; an empty list is refused) and analysis.value (subject, analysis, quantity, key?, mode?: a value of a saved analysis result, not_available when there is none, it is out of date or several values match). Each value comes back with its unit, source and state; a value the model can't give is not_available with the reason, never filled in. The package carries the model id, revision, the set's own sha512 digest, valuesDigest over the set digest and the values, and digest over all of it: two parties computing the same set on the same revision get the same digest. Unknown reads and options, duplicate ids and unknown measure keys are refused. revision, when given, must be the revision the script opened. Needs reads: { all: true } (no level or zone filter) and no staged edits. Write it as a JSON file with documents.exportModel(ctx, { format: "metrics-json", metrics: set }); the host computes the file on the saved revision. G-997 on Showcase prints the starter set live. See metrics-package.
+
+```ts
+metricsPackage(ctx: ScriptContext, spec: MetricsPackageSpec): MetricsPackage
+```
+
+Topics: metrics package, metrics, kpi, key performance indicators, performance-based contract, integrated project delivery, ipd, shared savings, milestone report, agreed metrics, digest, sha512, reproducible, metrics-json, gross area, open questions, energy use intensity, eui, documents.metricsPackage, G-997
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const set = { id: "ipd-2027", metrics: [
+      { id: "slab_area", read: "quantity.total" as const, kinds: ["slab"], measure: "qto.area" },
+      { id: "open_rfis", read: "questions.count" as const, statuses: ["open" as const] },
+    ] };
+    const pkg = documents.metricsPackage(ctx, { set });
+    ctx.report("Metrics", { revision: pkg.revision, digest: pkg.digest, values: pkg.values });
+    documents.exportModel(ctx, { format: "metrics-json", metrics: set, fileName: "ipd-2027.json" });
+  },
+});
+```
+
+</details>
+
+## documents.previewBcfImport
+
+Read a BCF 3.0 file back and preview what it would do, changing nothing. Pass the file's bytes, its base64 or a data: URI with base64 (at most 8 MB). Each topic maps to an existing question by GUID (the one an earlier import stored, or the one the bcf export gave it) or becomes a new question on the elements its IFC GlobalIds match, by the IFC export's GlobalId rules. GlobalIds no element has are named in unmatchedGlobalIds; one two elements claim is named and used for neither. Comments already in a thread are named, not repeated. A status the file changed is reported in differences, never applied. A topic with no matched element can't become a question and says why. Damaged entries, unsafe paths, DTDs, bad GUIDs and dates are listed in problems. projectId names the project the exports used (default: the model id). Read all. Apply with documents.applyBcfImport. See bcf-import and G-982.
+
+```ts
+previewBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts?: { projectId?: string }): BcfImportPlan
+```
+
+Topics: bcf import, import bcf, read bcf, bcf 3.0, bcfzip, coordination issues, issues back, topic guid, unmatched globalids, ifc globalid, solibri, navisworks, bimcollab, revizto, documents.previewBcfImport, G-982
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const bcf = "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="; // the .bcf file's base64 (this one is an empty ZIP)
+    const plan = documents.previewBcfImport(ctx, bcf);
+    ctx.report("BCF import", plan.topics.map((t) => ({ topic: t.title, action: t.action, question: t.question?.number ?? "new", unmatched: t.unmatchedGlobalIds, why: t.why })));
+  },
+});
+```
+
+</details>
+
+## documents.applyBcfImport
+
+Queue what documents.previewBcfImport shows as ordinary edits for approval: a new question per topic to create (on its matched elements, keeping the topic GUID so a later import finds it, with GlobalIds not in this model written into its text) and a reply per new comment, naming the BCF author and date. A matched question's text, status and subjects are never changed. topics limits it to some topic GUIDs; an empty or unknown list is refused. Returns the plan, the topics created, the replies queued and the topics left with why. Read all. See bcf-import.
+
+```ts
+applyBcfImport(ctx: ScriptContext, file: Uint8Array | string, opts?: { projectId?: string; topics?: readonly string[] }): BcfImportApplied
+```
+
+Topics: bcf import, apply bcf, import bcf topics, bcf replies, bcf comments, new questions from bcf, documents.applyBcfImport, G-982
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const bcf = "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="; // the .bcf file's base64 (this one is an empty ZIP)
+    const applied = documents.applyBcfImport(ctx, bcf);
+    ctx.report("BCF import", { created: applied.created, replies: applied.replies, left: applied.left });
   },
 });
 ```
@@ -6284,6 +6997,117 @@ export default defineScript({
     documents.placeOptionComparison(ctx, sheet, { options, at: { x: mm(40), y: mm(30) } });
     const triple = table.rows.find((r) => r.option === "triple");
     ctx.label(`Triple glazing: ${triple?.cost ? usd(triple.cost.deltaMinor) : "cost not compared"} first cost; special window: cost ${table.rows.find((r) => r.option === "special")?.cost ? "compared" : "not compared"}`);
+  },
+});
+```
+
+</details>
+
+## documents.placeMeasuredEnergy
+
+Puts one meter's measured series on a sheet as a live calculation block against the model's analytical annual estimate: each month's predicted, measured, difference and percent in kWh, the totals of the months compared, black-on-white text bars, the weather check, the months not compared and why, and the source of every reading. The readings are stored on the block (a month with no reading is left out and printed as not compared); the prediction is read from the model each time the sheet is drawn, so an edit reprints it and an undo prints it as before. Compare a run's own results with `thermal.compareMeasured`. Returns the block id.
+
+```ts
+placeMeasuredEnergy(ctx: ScriptContext, sheetRef: string, spec: PlaceMeasuredEnergySpec): string
+```
+
+Topics: measured energy sheet, measured vs predicted sheet, utility bills on a sheet, monthly energy table, bar chart, calc block, live comparison table
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Measured energy against predicted, month by month: one small office unit,
+ * a named EnergyPlus run's monthly results, and a year of utility bills.
+ *
+ * `thermal.compareMeasured` lines each meter up against the prediction per
+ * fuel: predicted, measured, difference and percent for each month in kWh
+ * (therms and GJ are converted), and the totals of the months both sides
+ * have. Every reading carries its source: a bill page, or an export file and
+ * its sha384 digest. The run and the bills here are made up and labelled as
+ * synthetic.
+ *
+ * April's electricity bill is missing, so April is skipped and named, never
+ * read as zero. The run used typical-year weather and the bills are from
+ * 2026, so the report flags the weather mismatch. Nothing is adjusted for
+ * weather and nothing is written to the model.
+ *
+ * `documents.placeMeasuredEnergy` puts the electricity meter on a sheet as a
+ * live block against the model's own analytical estimate, drawn from the
+ * model each time the sheet is.
+ *
+ * Run it: `npm run example -- measured-energy`.
+ */
+import { building, defineScript, documents, thermal, units, type MeasuredSeries, type PredictedRun } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Clear of the building in the Showcase demo.
+const at = (x: number, y: number) => ({ x: mm(250000 + x), y: mm(260000 + y) });
+
+/** A synthetic run's monthly results, as read from its meter output. */
+const run: PredictedRun = {
+  run: "eplus-run-2026-08 (synthetic)",
+  weatherFile: "USA_NY_New.York-JFK.TMY3.epw",
+  weatherYear: "typical",
+  fuels: [
+    { fuel: "electricity", unit: "kWh", months: [1180, 1050, 1100, 1060, 1190, 1420, 1610, 1580, 1300, 1120, 1090, 1170] },
+    { fuel: "natural_gas", unit: "therm", months: [96, 82, 61, 30, 12, 6, 5, 5, 9, 28, 58, 90] },
+  ],
+};
+
+const BILL_DIGEST = `sha384:${"3c".repeat(48)}`;
+const months = (values: readonly (number | null)[]) => Object.fromEntries(values.map((v, i) => [`2026-${String(i + 1).padStart(2, "0")}`, v]));
+
+/** A synthetic year of bills. April's electricity bill is missing. */
+const measured: MeasuredSeries[] = [
+  {
+    meter: "EM-1 (synthetic)",
+    fuel: "electricity",
+    unit: "kWh",
+    source: { ref: "utility-export-2026.csv (synthetic)", digest: BILL_DIGEST },
+    months: { ...months([1250, 1120, 1160, null, 1240, 1530, 1780, 1700, 1390, 1180, 1150, 1260]), "2026-02": { value: 1120, source: "bill-2026-02.pdf#p2 (synthetic)" } },
+  },
+  {
+    meter: "GM-1 (synthetic)",
+    fuel: "natural_gas",
+    unit: "therm",
+    source: "gas-bills-2026.pdf (synthetic)",
+    months: months([104, 90, 66, 35, 14, 6, 5, 5, 10, 31, 63, 99]),
+  },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare a synthetic year of utility bills with a synthetic energy run, month by month, and put the electricity meter on a sheet against the model's own estimate." });
+    // Only seed an unlocated model.
+    const site = building.siteLocation(ctx);
+    if (!site.climate && !site.location) building.setSiteLocation(ctx, { climate: { climateZone: "4A" } });
+    const level = building.level(ctx, { name: "Measured energy level", elevation: mm(0) });
+    const outline = [at(0, 0), at(9000, 0), at(9000, 7000), at(0, 7000)];
+    const walls = building.walls(ctx, { level, points: outline, closed: true, thickness: mm(278), height: mm(3000), values: { "material.layer_set": "architecture.ext_wall_stucco_r20", "architecture.is_external": true } });
+    building.roof(ctx, { level, form: "flat", baseOffset: mm(3000), points: outline, values: { "material.layer_set": "architecture.roof_standing_seam_r30" } });
+    for (const along of [1500, 4500, 7500]) building.window(ctx, { wall: walls.element(1), along: mm(along), width: mm(1800), height: mm(1500), sill: mm(900) });
+    building.spaceInWalls(ctx, { level, inside: at(4500, 3500), number: "101", name: "Office" });
+
+    const cmp = thermal.compareMeasured(ctx, { predicted: run, measured });
+    const kwh = (v: number) => Math.round(v);
+    ctx.report("Measured against predicted", {
+      measuredYear: cmp.measuredYear,
+      weatherMismatch: cmp.weatherMismatch?.reason ?? null,
+      annual: cmp.annual.map((a) => ({ fuel: a.fuel, predictedKwh: kwh(a.predictedKwh), measuredKwh: kwh(a.measuredKwh), percent: a.percent, monthsCompared: a.monthsCompared })),
+      skipped: cmp.skippedMonths.map((s) => `${s.month} ${s.fuel} ${s.meter ?? ""}: ${s.reason}`.replace(/\s+:/, ":")),
+      january: cmp.months.filter((m) => m.month === "2026-01").map((m) => ({ fuel: m.fuel, predictedKwh: kwh(m.predictedKwh), measuredKwh: kwh(m.measuredKwh), percent: m.percent, source: m.sources[0]?.ref })),
+    });
+
+    const sheet = documents.sheet(ctx, { number: "M-297", name: "Measured against predicted energy" });
+    const [electricity] = measured;
+    if (electricity) documents.placeMeasuredEnergy(ctx, sheet, { measured: electricity, at: { x: mm(40), y: mm(30) } });
+    const elec = cmp.annual.find((a) => a.fuel === "electricity");
+    ctx.label(`Electricity ${elec?.percent ?? "—"}% over ${elec?.monthsCompared ?? 0} months; ${cmp.skippedMonths.length} month skipped; weather ${cmp.weatherMismatch ? "differs" : "matches"}`);
   },
 });
 ```
@@ -8146,7 +8970,7 @@ A form schedule view (panel, switchboard, feeder, lighting_controls, pipe_insula
 formSchedule(ctx: ScriptContext, spec: FormScheduleSpec): string
 ```
 
-Topics: panel schedule, form schedule, switchboard schedule, lighting controls schedule, controls schedule, pipe insulation schedule, insulation schedule, schedule a panel, table graphics
+Topics: panel schedule, form schedule, switchboard schedule, lighting controls schedule, controls schedule, pipe insulation schedule, insulation schedule, schedule a panel, table graphics, fp_minimum_demand, sprinkler schedule
 
 <details><summary>Example script</summary>
 

@@ -36,6 +36,42 @@ import { faceHoldsUp, isRoofSlab, surfaceFaceKinds, surfaceFaceRow, type FacePai
  * comes from the space index.
  */
 
+/** A straight service segment fitted to its linked faces in host millimetres. */
+export interface LinkedStraightBody {
+  readonly from: readonly [number, number, number];
+  readonly to: readonly [number, number, number];
+  readonly shape: "round" | "rect";
+  /** The outside diameter, or the section along `side`. */
+  readonly widthMm: number;
+  /** The outside diameter again, or the section the other way. */
+  readonly heightMm: number;
+  /** A rectangular section's width direction. */
+  readonly side?: readonly [number, number, number];
+}
+
+/**
+ * Bounds for queries against a linked solid. A faceted mesh can stop short
+ * of its fitted circle. Keep the observed extent too, including fit error.
+ * Project the end disks onto each world axis without lengthening the ends.
+ */
+export function linkedBodyBounds({ box, straight }: Pick<LinkedSurfaceElement, "box" | "straight">): LinkedSurfaceElement["box"] {
+  if (straight?.shape !== "round") return box;
+  const { from: a, to: b, widthMm } = straight;
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+  const length = Math.hypot(dx, dy, dz);
+  if (!(length >= 1e-6 && widthMm > 0 && Number.isFinite(length) && Number.isFinite(widthMm))) return box;
+  const scale = widthMm / (2 * length);
+  const x = scale * Math.hypot(dy, dz), y = scale * Math.hypot(dx, dz), z = scale * Math.hypot(dx, dy);
+  return [
+    Math.min(box[0], Math.min(a[0], b[0]) - x),
+    Math.min(box[1], Math.min(a[1], b[1]) - y),
+    Math.min(box[2], Math.min(a[2], b[2]) - z),
+    Math.max(box[3], Math.max(a[0], b[0]) + x),
+    Math.max(box[4], Math.max(a[1], b[1]) + y),
+    Math.max(box[5], Math.max(a[2], b[2]) + z),
+  ];
+}
+
 /** A linked model's element as the host indexes it (bim-lint `LinkedElement` fits as is). */
 export interface LinkedSurfaceElement {
   readonly globalId: string;
@@ -50,6 +86,8 @@ export interface LinkedSurfaceElement {
   readonly hull?: readonly number[];
   /** All faces of this occurrence in the host frame, nine coordinates per triangle. Missing means bounds only. */
   readonly trianglesMm?: readonly number[];
+  /** A service run's own axis and outside size, where its faces are one straight prism. Missing means its bounds are all that is known. */
+  readonly straight?: LinkedStraightBody;
   /** Host-mm exterior segments [x1,y1,x2,y2,...] at a known plan cut. */
   readonly wallCuts?: readonly { readonly zMm: number; readonly segments: readonly number[] }[];
   // What the linked file states about this occurrence. Every field below is
@@ -371,6 +409,30 @@ function* nativeFacesAt(model: Pick<ModelState, "elements">, point: Vec2, includ
     const face = f.row.faceAt(f.el, model.elements, point);
     if (face) yield { f, face, opening };
   }
+}
+
+/** A floor or roof with its top at a plan point, or with a hole there. */
+export interface StandingTop {
+  readonly element: BimElement;
+  readonly topMm: number;
+  /** The point is in one of its openings, so nothing is at `topMm` there. */
+  readonly opening: boolean;
+}
+
+/**
+ * This model's floors, decks and roofs at a plan point that start at or under
+ * `reachMm`: what someone looking down from there can be standing on. One that
+ * is over it everywhere (a roof drawn on the floor below it) is left out, and a
+ * ramp that climbs past it isn't.
+ */
+export function standingTopsAt(model: Pick<ModelState, "elements">, point: Vec2, reachMm: number): StandingTop[] {
+  const out: StandingTop[] = [];
+  for (const { f, face, opening } of nativeFacesAt(model, point, true)) {
+    if (f.row.bindingOnly) continue;
+    const starts = face.top <= reachMm || f.outline.some((p) => (f.row.faceAt(f.el, model.elements, p)?.top ?? Infinity) <= reachMm);
+    if (starts) out.push({ element: f.el, topMm: face.top, opening });
+  }
+  return out;
 }
 
 /** The structure over a point as `surfacesAt` finds it in this model: the face, what it is and the element that offers it. */
