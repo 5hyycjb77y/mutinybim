@@ -3031,6 +3031,22 @@ export interface ProofSheetReport {
   /** sha384: of the native drawing as it prints. Not the model revision, linked backgrounds or host picture bytes. */
   readonly printHash: string;
 }
+/** Where a mark prints: the sheet, the plan placed on it, and the tag (null: the plan prints the door's or window's own mark). */
+export interface TagAuditPlacement { readonly sheetId: string; readonly sheetNumber: string; readonly viewId: string; readonly tagId: string | null }
+export interface TagAuditReport {
+  readonly schedules: readonly { readonly scheduleId: string; readonly name: string; readonly placedOn: readonly string[]; readonly rows: number; readonly instanceRows: boolean }[];
+  /** Each row's mark (null: none) and every placed plan that prints its mark. */
+  readonly rows: readonly { readonly elementId: string; readonly mark: string | null; readonly scheduleId: string; readonly placements: readonly TagAuditPlacement[] }[];
+  readonly rowsTruncated: boolean;
+  /** Rows whose mark prints on no placed plan. */
+  readonly scheduledNotTagged: readonly string[];
+  /** Rows whose mark prints only as a plan's own door or window mark, with no placed tag. */
+  readonly markedByPlanOnly: readonly string[];
+  readonly taggedNotScheduled: readonly { readonly elementId: string; readonly mark: string | null; readonly placements: readonly TagAuditPlacement[] }[];
+  readonly duplicateMarks: readonly { readonly scheduleId: string; readonly mark: string; readonly elementIds: readonly string[] }[];
+  readonly noMark: readonly string[];
+  readonly counts: { readonly rows: number; readonly tagged: number; readonly scheduledNotTagged: number; readonly markedByPlanOnly: number; readonly taggedNotScheduled: number; readonly duplicateMarks: number; readonly noMark: number };
+}
 /** The zoning controls a site summary lists, in print order. */
 export type SiteSummaryControl = "far" | "impervious" | "openSpace" | "parking" | "ada" | "setbacks" | "easements";
 /** Where a control's limit comes from. Only verified: true prints as checked. */
@@ -17632,6 +17648,21 @@ export type ImportDecision =
   | { readonly kind: "pipe_size"; readonly product: string; readonly nominalMm: number; readonly outsideMm: number; readonly drawnMm: number };
 /** What a person chose for an imported element, as ifc.importChoices reads it. Empty choices: it came in as the file says. */
 export interface IfcImportChoicesRead { readonly elementId: string; readonly ifcGlobalId: string | null; readonly choices: readonly ImportDecision[] }
+/** One IFC class in ifc.exportReport's coverage: products written as that class, and how many carry a property set or a quantity set of their own (not their type's). */
+export interface ExportClassCoverage { readonly elements: number; readonly withPropertySet: number; readonly withQuantitySet: number }
+/** What an IFC export of the whole model would write, as ifc.exportReport reads it from the writer: no file is written. */
+export interface IfcExportReportRead {
+  readonly revision: number; readonly schema: string; readonly summary: string;
+  /** The export answer's counts: elements, openings, storeys, spaces, zones, systems, types, propertySets, quantitySets… */
+  readonly counts: Readonly<Record<string, number>>;
+  /** What the file holds by IFC entity name ("IfcWall": 12). */
+  readonly byEntity: Readonly<Record<string, number>>;
+  /** What stays out of the file, by kind, and why. */
+  readonly skipped: readonly { readonly kind: string; readonly label: string; readonly count: number; readonly reason: string }[];
+  readonly coverage: Readonly<Record<string, ExportClassCoverage>>;
+  /** The writer's own words, unchanged. */
+  readonly warnings: readonly string[]; readonly notes: readonly string[];
+}
 /** What an IFC file says of one object, for ifc.importChecks: its entity, the storey GlobalId of one explicit containment, the one system GlobalId it is assigned to directly, and a flat slab's bottom and thickness (mm). Leave out what it doesn't say unambiguously. */
 export interface IfcImportFileReads { readonly entity?: string | null; readonly storeyId?: string | null; readonly systemId?: string | null; readonly slabBottomMm?: number | null; readonly slabThicknessMm?: number | null }
 /** One check: preserved (kept), changed (another value), unread (the file didn't say it), not_carried (the record carries none). file and landed: an IFC entity, a GlobalId or mm. */

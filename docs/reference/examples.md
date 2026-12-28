@@ -8735,9 +8735,9 @@ Run it: `npm run example -- railing-pieces`, or paste it to an assistant connect
  *
  * A part type's simple geometry can hold several solids, each pushed along
  * its own direction (`parts.pieceAlong`): upright posts, a level or sloped
- * rail, balusters. An IFC railing the file draws as separate solids comes in
- * the same way, one part of all its exact pieces (or stays linked, saying
- * which piece isn't one). The 3D view, sections, clash, mesh export and IFC
+ * rail, balusters. An IFC railing the file draws as up to 64 separate solids
+ * comes in the same way, one part of all its exact pieces (or stays linked,
+ * saying why). The 3D view, sections, clash, mesh export and IFC
  * export all read each piece where it is, never the box around the railing.
  *
  * This script saves a stair railing that climbs 30° over 3 m (two posts, a
@@ -19797,6 +19797,57 @@ export default defineScript({
     ctx.report("Page register", first);
     ctx.report("Recheck", documents.pageRevisionSet(first.latest, [documents.proofSheet(ctx, sheet)]));
     ctx.report(`Sheet ${proof.sheetNumber} print hash`, proof.printHash);
+  },
+});
+```
+
+## Audit door tags against the door schedule
+
+Four doors, a schedule that filters one out, and a plan on a sheet that tags three of them. documents.tagAudit finds a scheduled door on no placed plan, a printed tag on a door no row lists, and one mark on two doors. Showcase sheet G-035 shows the same audit.
+
+Run it: `npm run example -- tag-audit`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/tag-audit.ts`](../../packages/bim-script/examples/tag-audit.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Tag audit across the set: is every door in the schedule tagged on a plan that prints?
+ * Four doors in one wall. The schedule lists three of them: TA-9 is filtered out. Two doors share mark TA-2.
+ * The plan on the sheet tags TA-1, the first TA-2 and TA-9. The audit finds the second TA-2 on no placed plan,
+ * a printed tag on TA-9 that no schedule row lists, and mark TA-2 on two rows. It reports and fixes nothing.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+// Clear of the Showcase building and of the other examples.
+const pt = (x: number, y: number) => ({ x: units.ft(2300 + x), y: units.ft(1600 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Audit door tags against the door schedule");
+    ctx.note({ publicNote: "Check that every scheduled door is tagged on a placed plan, that no printed tag points at an unscheduled door, and that no two doors share a mark." });
+    const level = building.level(ctx, { name: "Tag Audit Level", elevation: units.ft(0) });
+    const wall = building.walls(ctx, { level, points: [pt(0, 0), pt(40, 0)], thickness: units.in(6), height: units.ft(9) });
+    const door = (along: number, mark: string) => building.door(ctx, { wall: wall.element(1), along: units.ft(along), width: units.in(36), mark });
+    const ta1 = door(5, "TA-1");
+    const ta2 = door(15, "TA-2");
+    door(25, "TA-2");
+    const ta9 = door(35, "TA-9");
+    // TA-9 is of the schedule's kind, but its filter leaves it out.
+    const schedule = documents.schedule(ctx, { name: "Sample tag audit doors", classes: ["arch.door"], columns: ["mark", "width", "height"], levels: ["Tag Audit Level"], filters: [{ path: "mark", op: "not_equals", value: "TA-9" }], sort: ["mark"] });
+    // Leave off each door's own mark, so a door's mark prints only where a tag labels it.
+    const plan = documents.planView(ctx, { level, name: "Sample tag audit plan", scale: 48, crop: { from: pt(-2, -6), to: pt(42, 8) }, categoryOverrides: { opening_tags: { visible: false } } });
+    for (const [element, x] of [[ta1, 5], [ta2, 15], [ta9, 35]] as const) documents.tag(ctx, { view: plan, element, template: "mark", at: pt(x, 5), leader: true });
+    const sheet = documents.sheet(ctx, { number: "A-952", name: "TAG AUDIT SAMPLE", discipline: "architecture" });
+    documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(200) });
+    documents.place(ctx, sheet, schedule, { x: units.mm(300), y: units.mm(400) });
+    // Only the tags that print on this sheet count. Leave `sheets` out to read the whole set.
+    const audit = documents.tagAudit(ctx, { schedule, sheets: [sheet] });
+    ctx.report(
+      `${audit.counts.tagged} of ${audit.counts.rows} scheduled doors tagged; ${audit.counts.scheduledNotTagged} not found on a placed plan, ${audit.counts.taggedNotScheduled} tag(s) with no row, ${audit.counts.duplicateMarks} duplicate mark(s)`,
+      audit,
+    );
   },
 });
 ```
@@ -44212,6 +44263,61 @@ export default defineScript({
       undated: undated.map((s) => s.id),
     });
     documents.exportModel(ctx, { format: "ifc", include4d: true, fileName: "model-4d.ifc" });
+  },
+});
+```
+
+## Read what an IFC export would write
+
+Runs the IFC writer without writing a file and reports its schema, counts, what it leaves out, and coverage by IFC class: which classes carry property and quantity sets of their own. Showcase G-932 shows it. Makes no edits.
+
+Run it: `npm run example -- ifc-export-report`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ifc-export-report.ts`](../../packages/bim-script/examples/ifc-export-report.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Read what an IFC export of the model would write, before any file exists.
+ *
+ * `ifc.exportReport` runs the same IFC writer as
+ * `documents.exportModel(ctx, { format: "ifc" })` on the model as this
+ * script has it, drops the file and keeps the writer's report: the schema,
+ * the counts, the file's entities by name, what it leaves out and why, and
+ * coverage by IFC class (how many elements of each class carry a property set
+ * and a quantity set of their own).
+ *
+ * The script prints the coverage as a table per IFC class, and names the
+ * walls, slabs, beams, columns and footings that would leave with no quantity
+ * set. On Showcase, sheet G-932 shows the same coverage for ten classes. Run
+ * it: `npm run example -- ifc-export-report --showcase`. Writes no file and
+ * makes no edit.
+ */
+import { defineScript, ifc } from "@permitzip/bim-script";
+
+const TAKEOFF_CLASSES = ["IfcWall", "IfcSlab", "IfcBeam", "IfcColumn", "IfcFooting"];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    // It walks the whole model like an export, so read it once and keep it.
+    const r = ifc.exportReport(ctx);
+    ctx.report("IFC export", {
+      schema: r.schema, summary: r.summary, elements: r.counts.elements ?? 0,
+      propertySets: r.counts.propertySets ?? 0, quantitySets: r.counts.quantitySets ?? 0, warnings: r.warnings.length,
+    });
+    const classes = Object.entries(r.coverage);
+    if (classes.length === 0) {
+      ctx.report("Coverage by IFC class", "Nothing to write yet: draw a wall or a slab, or run with --showcase.");
+      return;
+    }
+    ctx.report("Coverage by IFC class", classes.map(([ifcClass, c]) => ({ ifcClass, ...c })));
+    const short = TAKEOFF_CLASSES.flatMap((name) => {
+      const c = r.coverage[name];
+      return c && c.withQuantitySet < c.elements ? [`${name}: ${c.elements - c.withQuantitySet} of ${c.elements} with no quantity set`] : [];
+    });
+    ctx.report("Building elements with no quantity set", short.length > 0 ? short : "none");
+    ctx.report("Left out of the file", r.skipped.slice(0, 5).map((s) => `${s.count} ${s.label}: ${s.reason}`));
   },
 });
 ```
