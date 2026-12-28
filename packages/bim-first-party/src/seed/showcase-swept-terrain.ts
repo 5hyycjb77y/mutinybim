@@ -64,7 +64,7 @@ export function showcaseSweptTerrain(): readonly Command[] {
     note("route", 78, 3.5, "Both routes run east from the flat approach. Station zero is the starting front axle. The heavy outline shows the first conflict or the final pose."),
     note("method", 510, 3.5, "Grade is the rise between axles divided by the wheelbase. The marker identifies the first failing sample. Short features can fall between samples."),
     note("replay", 527, 3.5, "Grade only   /   Run civil-swept-terrain on Showcase to compare both SU-30 routes and a read-time custom truck on route B. Saved lines are unchanged."),
-    note("pads", 94, 3.5, "Pads   /   The west pad's top is flush with the ground. The east pad's is 6 in. above it. Both show over the ground in 3D views and stills."),
+    note("pads", 94, 3.5, "Pads   /   The west pad's top is flush with the ground. The east pad rises 152 mm above it. Both show over the ground in 3D views and stills."),
     ...clearanceCases(),
   ];
 }
@@ -133,7 +133,7 @@ function clearanceCases(): readonly Command[] {
     note("title", 42, "SU-30   /   Measured conflicts and missing ground", true),
     note("top", 65, "Top row   /   The 5% slope between assumed wheel centers exceeds the 3% limit. At 1800 mm measured spacing both wheels stay level. The crest rises 304.8 mm against 250 mm clearance."),
     note("middle", 84, "Second row   /   The 10% grade exceeds the 5% limit. The 2% grade does not. Both have a 100 mm gap with unknown ground."),
-    note("trench", 103, "Third row   /   The 880 mm trench falls between 5 ft stations. A 5 ft request and the default 300 mm check flag the 6% grade limit at 3.6 m."),
+    note("trench", 103, "Third row   /   The 880 mm trench falls between stations 1524 mm apart. Both that request and the default 300 mm check flag the 6% grade limit at 3.6 m."),
     note("bottom", 510, "Bottom row   /   A 20% slope beyond each end of the vehicle tests the front and rear overhangs independently."),
     note("replay", 528, "Synthetic limits. Heavy outlines show the first conflict from the front axle start. Run civil-swept-terrain and verify ground between samples."),
   ];

@@ -12,10 +12,11 @@ import example from "../examples/civil-swept-terrain";
 installFirstPartyAddOns();
 const FEATURES = [...new Set([...Object.values(PROTOCOL_FEATURES), ...gatedRecordFeatures()])];
 
-function trialRoute() {
+function trialRoute(metric = false) {
   const log = twoLevels("track-width");
   log.ok({ type: "create_element_type", typeId: "type-slab-civil-concrete", name: "Site concrete", forKinds: ["slab"], values: { "material.id": CIVIL_MATERIAL.concreteSidewalk } });
   for (const command of showcaseSweptTerrain()) log.ok(command);
+  if (metric) log.ok({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
   return log.head;
 }
 
@@ -33,7 +34,9 @@ test("actual C-107/C-108 seed and runnable script expose measured spacing, not j
   const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-c108", { projectName: "Showcase" })).replace(/\u00a0/g, " ");
   expect(svg).toContain("1800 mm measured spacing both wheels stay level");
   expect(svg).toContain("CROSS SLOPE EXCEEDED");
-  expect(sheetProof(model, "sheet-c108").findings).toEqual([]);
+  for (const project of [model, trialRoute(true)]) {
+    for (const id of ["sheet-c107", "sheet-c108"]) expect(sheetProof(project, id).findings).toEqual([]);
+  }
 
   // Same script-kit boundary used by the real example, not only direct calc calls.
   const bad: readonly unknown[] = ["7", null, true, -1, 0, 0.01, Infinity, NaN, 9];
