@@ -185,7 +185,7 @@ describe("A new seal cannot make bad evidence true", () => {
     expect(w.storedDigest).not.toBe(receipt.storedDigest);
     const { digest, storedDigest, ...record } = w;
     const { travel, obstacles, ...header } = record;
-    const hash = (value: unknown) => "sha256:" + createHash("sha256").update(canonicalJson(value)).digest("hex");
+    const hash = (value: unknown) => "sha384:" + createHash("sha384").update(canonicalJson(value)).digest("hex");
     expect([digest, storedDigest, w.travelDigest]).toEqual([hash(header), hash(record), hash(travel)]);
     expect(failed.travelDigest).toBe(receipt.travelDigest);
     expect(failed.obstacleDigest).not.toBe(receipt.obstacleDigest);
