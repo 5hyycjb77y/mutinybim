@@ -80,7 +80,7 @@ function directInputs(elements: Elements, incoming: ReadonlyMap<string, readonly
   const seen = new Set<string>();
   for (const { link, memberPort } of rows) {
     if (linkAdapterId(link) !== "electrical" || isDemolished(elements, link) || (link.role !== "branch" && link.role !== "feeder") ||
-        !ports.includes(memberPort) || seen.has(memberPort) || linkServing(elements, part.id, memberPort)?.id !== link.id) return bad();
+        (link.role === "feeder" && link.members.length !== 1) || !ports.includes(memberPort) || seen.has(memberPort) || linkServing(elements, part.id, memberPort)?.id !== link.id) return bad();
     seen.add(memberPort);
   }
   for (const [port, linkId] of Object.entries(part.served ?? {})) {

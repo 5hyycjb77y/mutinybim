@@ -31,6 +31,22 @@ function radial(): Building {
 const branch = (b: Building, sourceId: string) =>
   b.ok({ type: "create_service_link", linkId: "branch", sourceId, positions: [1, 3, 5], members: [{ elementId: "L" }] });
 
+it("rejects a shared feeder in either order for both intermediate and named panels", () => {
+  const b = radial();
+  branch(b, "P");
+  const one = b.el("one"), two = b.el("two"), q = b.el("Q"), m = b.el("M");
+  if (one.kind !== "service_link" || two.kind !== "service_link" || q.kind !== "part" || m.kind !== "part") throw Error("bad fixture");
+  const { two: removed, ...rest } = b.head.elements;
+  expect(removed).toBe(two);
+  for (const members of [[...one.members, ...two.members], [...two.members, ...one.members]]) {
+    const model = { ...b.head, elements: { ...rest, M: { ...m, feeds: [one.id] }, one: { ...one, role: "feeder" as const, members },
+      Q: { ...q, served: { [two.members[0]!.connector]: one.id } } } };
+    for (const [source, load] of [["M", "P"], ["M", "Q"], ["M", "L"], ["P", "L"]] as const) {
+      expect(paths(model, source, load)).toMatchObject({ status: "unassessed", reason: "inconsistent_link" });
+    }
+  }
+});
+
 it("distinguishes all six native revisions, preserves outage delta, and reopens identical witnesses", () => {
   const b = radial();
   const save = (expected: readonly string[] | null, lost: readonly boolean[]) => {
