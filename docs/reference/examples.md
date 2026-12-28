@@ -18969,6 +18969,54 @@ export default defineScript({
 });
 ```
 
+## Compare the design record with the as-built, gate to gate
+
+Reads two existing gates without freezing a stage or changing the project. Compares the design record and as-built on Showcase G-963, or the first and last gates in another model. Reports the quantity changes and the live block definition.
+
+Run it: `npm run example -- gate-compare`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/gate-compare.ts`](../../packages/bim-script/examples/gate-compare.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Compare two existing frozen gates without editing the project (#2261).
+ *
+ * On Showcase, G-963 compares the site office as drawn and as built.
+ * Elsewhere this report compares the first and last frozen gates. It needs
+ * at least two. No stage is frozen or advanced, no sheet is added and the
+ * lineage on each gate is a recorded label. It does not create a project copy.
+ *
+ * Run it with npm run example -- gate-compare or on Showcase.
+ */
+import { cost, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Compare two frozen gates");
+    const gates = cost.gates(ctx);
+    ctx.report("Gates", gates.map((g) => ({ id: g.id, label: g.label, stage: g.stageId, copy: g.lineageId, frozenAt: g.frozenAt, frozenBy: g.frozenBy, intact: g.intact })));
+    const design = gates.find((g) => g.id === "gate-g963-design-record");
+    const built = gates.find((g) => g.id === "gate-g963-as-built");
+    const from = design && built ? design : gates[0];
+    const to = design && built ? built : gates[gates.length - 1];
+    if (!from || !to || from.id === to.id) {
+      ctx.report("Gate comparison", "Open a project with two frozen gates or use Showcase sheet G-963.");
+      return;
+    }
+    const ids = { from: from.id, to: to.id };
+    const cmp = cost.compareGates(ctx, ids);
+    ctx.report("Gate comparison", {
+      from: cmp.from.label, to: cmp.to.label, sameCopy: cmp.sameLineage,
+      lines: cmp.lines.map((l) => ({ group: l.label, measure: l.measure, before: l.before, after: l.after, change: l.delta, unit: l.unit })),
+    });
+    // A live block stores just the IDs. Report its definition without placing it.
+    ctx.report("Live block", cost.gateComparisonBlock(ids));
+  },
+});
+```
+
 ## Check rule settings
 
 Two rooms whose labels print on the same spot, then a project setting that makes that check an error and loosens one tolerance. Lists the changed rules with their defaults and the values in force. The setting is one staged edit kept in the model.
@@ -22555,6 +22603,107 @@ export default defineScript({
 });
 ```
 
+## Check a submittal log against the design: what has a submittal, what doesn't, what is still open
+
+Two fan coils, a pump and an exhaust fan, and a submittal with two revisions. The read finds the exhaust fan with no submittal, a resent fan coil pending again, a sent-back fan coil the resubmittal dropped, and an item naming a deleted type.
+
+Run it: `npm run example -- submittal-coverage`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/submittal-coverage.ts`](../../packages/bim-script/examples/submittal-coverage.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check a submittal log against the design: which products have a
+ * submittal, which don't, and which items are still open.
+ *
+ * The script places two fan coil units, a pump and an exhaust fan, each of
+ * its own type. A contractor's first submittal (revision 1) offers both fan
+ * coils and the pump. The reviewer approves fan coil 1 and the pump as noted,
+ * and sends fan coil 2 back. Revision 2 supersedes it but resends only fan
+ * coil 1, so fan coil 2 is dropped. Revision 2 also offers a duct heater
+ * whose type is then deleted, so that item names nothing in the model.
+ *
+ * documents.submittalCoverage reads it from a stated scope (the three
+ * equipment types and one requirement key): the exhaust fan has no submittal,
+ * fan coil 1 is pending again on revision 2 (it never inherits the earlier
+ * approval), the pump keeps its approval because nobody resent it, and fan
+ * coil 2 shows up as dropped. It reads only and never sets a review state.
+ * Sheet M-154 shows the same read for the data hall's mechanical equipment.
+ *
+ * Products, revisions and reviews are illustrative only.
+ *
+ * Run: npm run example -- submittal-coverage
+ */
+import { building, defineScript, documents, equipment, parts, units, type SubmittalCoverage } from "@permitzip/bim-script";
+
+// Clear of anything else in the model.
+const at = (x: number, y: number) => ({ x: units.mm(760_000 + x), y: units.mm(640_000 + y) });
+const brief = (c: SubmittalCoverage) => ({
+  totals: c.totals,
+  notSubmitted: c.notSubmitted.map((e) => e.label),
+  notInDesign: c.notInDesign.map((n) => n.words),
+  notReviewed: c.notReviewed.map((n) => `${n.label} (revision ${n.revision})`),
+  droppedOnResubmittal: c.droppedOnResubmittal.map((d) => `${d.label}: ${d.lastState} on revision ${d.fromRevision}, missing from revision ${d.toRevision}`),
+});
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Worked example: which equipment has a submittal, which doesn't, and which items are open or dropped on a resubmittal." },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const box = (name: string, type: string) => {
+      const p = parts.part(name, { category: "mechanical_equipment", type });
+      p.box({ length: units.mm(900), width: units.mm(600), height: units.mm(500) });
+      return p.build();
+    };
+    const fcuType = ctx.id("example-fan-coil");
+    const pumpType = ctx.id("example-pump");
+    const fanType = ctx.id("example-exhaust-fan");
+    const heaterType = ctx.id("example-duct-heater");
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: fcuType, definition: box("Fan coil unit", "Horizontal, illustrative") },
+      { typeId: pumpType, definition: box("Circulating pump", "Inline, illustrative") },
+      { typeId: fanType, definition: box("Exhaust fan", "Roof, illustrative") },
+      { typeId: heaterType, definition: box("Duct heater", "Electric, illustrative") },
+    ] });
+    const fcu1 = equipment.place(ctx, { level, type: fcuType, at: at(0, 0), mark: "FCU-1" });
+    const fcu2 = equipment.place(ctx, { level, type: fcuType, at: at(3000, 0), mark: "FCU-2" });
+    equipment.place(ctx, { level, type: pumpType, at: at(6000, 0), mark: "P-1" });
+    equipment.place(ctx, { level, type: fanType, at: at(9000, 0), mark: "EF-1" });
+
+    // Revision 1: both fan coils and the pump.
+    const rev1 = documents.addSubmittal(ctx, {
+      id: ctx.id("sub-23-01-r1"), title: "SUB 23-01 Fan coils and pump", revision: "1", typeIds: [fcuType, pumpType], requirementRefs: ["CSI 23 82 19"],
+      items: [
+        { id: "fcu-1", label: "Fan coil FCU-1", offeredFor: { elementIds: [fcu1.id] } },
+        { id: "fcu-2", label: "Fan coil FCU-2", offeredFor: { elementIds: [fcu2.id] } },
+        { id: "pump", label: "Pump P-1", offeredFor: { typeIds: [pumpType] } },
+      ],
+    });
+    ctx.edit({ type: "review_submittal", submittalId: rev1, itemId: "fcu-1", state: "approved" });
+    ctx.edit({ type: "review_submittal", submittalId: rev1, itemId: "fcu-2", state: "revise_and_resubmit", notes: "Coil rows don't match the schedule." });
+    ctx.edit({ type: "review_submittal", submittalId: rev1, itemId: "pump", state: "approved_as_noted" });
+
+    // Revision 2 resends fan coil 1 only, and adds a duct heater.
+    const rev2 = documents.addSubmittal(ctx, {
+      id: ctx.id("sub-23-01-r2"), title: "SUB 23-01 Fan coils and pump", revision: "2", typeIds: [fcuType], requirementRefs: ["CSI 23 82 19"],
+      items: [
+        { id: "fcu-1", label: "Fan coil FCU-1, new coil", offeredFor: { elementIds: [fcu1.id] } },
+        { id: "heater", label: "Duct heater DH-1", offeredFor: { typeIds: [heaterType] } },
+      ],
+    });
+    documents.linkRecords(ctx, rev2, { target: { kind: "submittal", id: rev1 }, relation: "supersedes", note: "Revision 2 of SUB 23-01" });
+    // The duct heater leaves the design; the submittal item still names it.
+    ctx.edit({ type: "delete_elements", ids: [heaterType], policy: "disconnect" });
+
+    const coverage = documents.submittalCoverage(ctx, { scope: { typeIds: [fcuType, pumpType, fanType], requirementRefs: ["CSI 23 82 19"] } });
+    ctx.report("Submittal coverage", brief(coverage));
+    ctx.report("Rows", coverage.entries.map((e) => ({ item: e.label, covered: e.covered, approved: e.approved, states: e.submittals.map((n) => `${n.state} (rev ${n.revision})`) })));
+  },
+});
+```
+
 ## Name fire compartments and check their walls
 
 Three sample rooms in two named fire compartments, a report of their walls and doors against hours you give, before and after a door is rated, and a live block that lists them on a new sheet.
@@ -24851,6 +25000,127 @@ export default defineScript({
             touches: o.interfaces.filter((g) => g.state !== "unchanged").map((g) => `${g.label}: ${g.state}`), reviewRoles: o.reviewRoles }
         : { id: o.id, title: o.title, notCompared: o.reason }),
     });
+  },
+});
+```
+
+## Draw one saved design option on a draft review sheet
+
+Draws a live Level 1 plan, south elevation, 3D view and reviewed-room schedule on a draft sheet. Set reads.stageAt.at to the saved version name or id. The note records the source at creation and names the save only when the branch still matches it. All sheets follow later edits. After saving again, update the version and choose a new sheet number. Issues, approves and merges nothing.
+
+Run it: `npm run example -- option-review-sheet`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/option-review-sheet.ts`](../../packages/bim-script/examples/option-review-sheet.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * One saved design option on a draft review sheet (#2353): a plan, the south
+ * elevation, a 3D view and an areas schedule of the option, with a draft note
+ * that ties the sheet to the option's saved version.
+ *
+ * Run it on the option's own branch, right after you save the option in the
+ * Versions panel. Put that saved version's exact name or id in reads.stageAt.at
+ * and the reviewed Level 1 room ids in reads.stageAt.ids. For the next save,
+ * update that one version value and choose a new sheet number. The views on
+ * every sheet stay live. The note records only the source at creation.
+ * `branches.current` says which branch and revision the script reads.
+ * `schedule.stageAt` resolves that version through the same Versions panel read,
+ * on this branch only: a version saved on Main or another branch is refused.
+ * The note ties the sheet to the save only when the branch is still at the
+ * saved revision, so what the sheet draws is what was saved. Otherwise, on
+ * Main, or on a host without saved versions, the sheet is still drawn and
+ * the note says, in words, why it is not tied. Nothing is issued, approved,
+ * merged or published. Branches edited by someone else between two saves
+ * are not checked yet.
+ *
+ * `compare-to-base` lists what each option changed against its base. Showcase
+ * G-979 shows this sheet for the model as it stands.
+ *
+ * Run it: npm run example -- option-review-sheet --showcase
+ */
+import { branches, defineScript, documents, drafting, schedule, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+const paper = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  // The host reads these literal values before the script runs.
+  reads: {
+    all: true,
+    stageAt: { ids: ["sp-101", "sp-102", "sp-103", "sp-104"], at: ["West layout for review"] },
+  },
+  notes: { publicNote: "Drew live views on a draft review sheet and recorded the source revision at creation." },
+  parameters: {
+    number: { type: "text", label: "Sheet number", default: "G-983", maxLength: 20 },
+  },
+  run(ctx, { number }) {
+    const review = this.reads?.stageAt;
+    const version = review?.at[0];
+    if (!review || version === undefined) throw new Error("Set the saved version and room ids in reads.stageAt.");
+    const branch = branches.current(ctx);
+    const revision = branch?.revision ?? ctx.model.revision;
+    let tie: { readonly tied: true; readonly name: string; readonly versionId: string } | { readonly tied: false; readonly why: string };
+    if (!branch) {
+      tie = { tied: false, why: "This run reads Main, not an option branch." };
+    } else {
+      try {
+        const saved = schedule.stageAt(ctx, { at: version });
+        if (!saved.versionId) {
+          tie = { tied: false, why: `Revision ${saved.revision} has no saved version. Save the option and redraw.` };
+        } else if (saved.revision !== revision) {
+          tie = { tied: false, why: `The branch is at revision ${revision}, but "${version}" was saved at revision ${saved.revision}. Save the option again and redraw.` };
+        } else {
+          tie = { tied: true, name: saved.name ?? saved.versionId, versionId: saved.versionId };
+        }
+      } catch (err) {
+        tie = { tied: false, why: err instanceof Error ? err.message : String(err) };
+      }
+    }
+
+    const level = ctx.model.levels().find(({ id, name }) => id === "L1" || name === "Level 1");
+    if (!level) {
+      ctx.report("Option sheet not drawn", "This model has no Level 1. Change the reviewed level and the room ids in the script.");
+      return;
+    }
+    const label = branch ? branch.name : "Main";
+    const prefix = `${number} r${revision}`;
+    // The rooms are what is reviewed: their labels stay; tags, part marks and run labels are left off.
+    const plan = documents.planView(ctx, {
+      level: level.id, discipline: "architecture", name: `${prefix} ${level.name}`, scale: 48, crop: { from: at(-6, -5), to: at(62, 34) },
+      hideDeviceMarks: true, showClearanceLabels: false, hideDrafting: ["callouts", "part_marks", "run_labels", "explicit_tags"],
+    });
+    const south = documents.elevationView(ctx, { discipline: "architecture", name: `${prefix} South`, referencingView: plan, markOnSourceOnly: true, from: at(-6, -8), to: at(62, -8), depth: ft(45), scale: 96, crop: { from: at(0, -1), to: at(68, 31) } });
+    // A section drawing can project into a parallel elevation with its own fixed dimensions.
+    // Leave those drawings on their source views. The review elevation shows the live model.
+    const drawings = documents.underlays(ctx).filter((u) => u.hostKind === "view_plane").map((u) => u.id);
+    if (drawings.length) documents.setView(ctx, south, { hideElements: drawings });
+    const rooms = ctx.model.ofKind("space").filter(({ id, levelId }) => levelId === level.id && review.ids.includes(id));
+    // Fitted to the reviewed rooms; a model without them shows all of itself.
+    const model = documents.view3d(ctx, { name: `${prefix} 3D`, lookFrom: "south_east", projection: "orthographic", ...(rooms.length ? { fitElements: rooms.map(({ id }) => id) } : {}), showCropBox: false });
+    documents.setView(ctx, model, { discipline: "architecture", visualStyle: "hidden_line" });
+    // Only the reviewed rooms, by their numbers in this model. With none here, every room on the reviewed level.
+    const numbers = rooms.flatMap(({ number }) => (number ? [number] : []));
+    const areas = documents.schedule(ctx, {
+      name: `${prefix} Areas`, classes: ["gen.space"], levels: [level.name], columns: ["number", "name", "level", "area"], sort: ["number"], totals: true,
+      ...(numbers.length ? { filters: [{ path: "number", op: "in" as const, value: numbers }] } : {}),
+    });
+
+    const sheet = documents.sheet(ctx, { number, name: "DESIGN OPTION REVIEW (DRAFT)" });
+    documents.place(ctx, sheet, plan, paper(240, 160));
+    documents.place(ctx, sheet, south, paper(240, 455));
+    documents.place(ctx, sheet, model, paper(640, 150), 96);
+    documents.place(ctx, sheet, areas, paper(640, 300));
+    drafting.note(ctx, {
+      view: sheet, at: paper(470, 390), width: mm(300),
+      text: tie.tied
+        ? `DRAFT FOR OPTION REVIEW. Not issued or approved.\nLIVE VIEWS change with the branch. The revision below records only the source at creation.\nDrawn from ${label} at revision ${revision}, saved as "${tie.name}" (${tie.versionId}). Redraw on a new sheet after the next save.`
+        : `DRAFT, NOT TIED TO A SAVED OPTION. Not issued or approved.\n${tie.why}\nLIVE VIEWS change with the model. Drawn from ${label} at revision ${revision}. Do not pass it on as an option review.`,
+    });
+
+    ctx.report("Option sheet", { sheet: number, branch: label, revision, ...(tie.tied ? { savedVersion: tie.versionId, savedName: tie.name } : { notTied: tie.why }) });
+    ctx.report("Areas", documents.scheduleRows(ctx, areas).rows.map(({ display }) => display));
+    ctx.label(tie.tied ? `Option ${label} on draft review sheet ${number}, tied to its saved version` : `Draft review sheet ${number}, not tied to a saved option`);
   },
 });
 ```
@@ -31325,7 +31595,7 @@ export default defineScript({
     // This does not change the saved line or assign an engineering design limit.
     if (ctx.model.find("fl-c107-b")) {
       const vehicle = {
-        id: "yard-18", name: "Synthetic yard truck", widthFt: 8, wheelbaseFt: 18,
+        id: "yard-18", name: "Synthetic yard truck", widthFt: 8, trackWidthFt: 6.5, wheelbaseFt: 18,
         frontOverhangFt: 5, rearOverhangFt: 5, maxSteerAngleDeg: 33,
       };
       const result = civil.sweptPath(ctx, { vehicle, featureLineId: "fl-c107-b", terrain: ramp });
@@ -31333,10 +31603,29 @@ export default defineScript({
       const value = (key: string) => result.run.values.find(row => row.key === key)?.value ?? null;
       // Identify the supplied vehicle here. The public CalcRun exposes values and issues.
       ctx.report("C-107 route B · custom yard truck", {
-        vehicleId: vehicle.id, vehicleSource: "custom", surfaceId: ramp.surfaceId,
+        vehicleId: vehicle.id, vehicleSource: "custom", trackWidthFt: vehicle.trackWidthFt, surfaceId: ramp.surfaceId,
         maxGradePct: ramp.maxGradePct, status: value("status"), peakGradePct: value("terrain_peak_grade_pct"),
         firstConflictMm: value("terrain_first_conflict_mm"),
         findings: result.run.issues.filter(issue => issue.severity === "error").map(issue => issue.message),
+      });
+    }
+
+    // Keep identical body and route; only wheel centres differ at the shoulder.
+    if (ctx.model.find("fl-c108-cross")) {
+      const vehicle = {
+        id: "cross-truck", name: "Synthetic SU-30 geometry", widthFt: 8, wheelbaseFt: 20,
+        frontOverhangFt: 4, rearOverhangFt: 6, maxSteerAngleDeg: 31.5,
+      };
+      const terrain = { surfaceId: "gs-c108-cross", maxCrossSlopePct: 3 };
+      const compare = (spec: typeof vehicle & { trackWidthFt?: number }) => {
+        const result = civil.sweptPath(ctx, { vehicle: spec, featureLineId: "fl-c108-cross", terrain });
+        if (!result.ok) throw new Error(result.reason);
+        const value = (key: string) => result.run.values.find(row => row.key === key)?.value ?? null;
+        return { status: value("status"), firstConflictMm: value("terrain_first_conflict_mm") };
+      };
+      ctx.report("C-108 shoulder · measured wheel spacing", {
+        assumed: compare(vehicle),
+        measured: compare({ ...vehicle, trackWidthFt: 1800 / 304.8 }),
       });
     }
 
@@ -32111,6 +32400,102 @@ export default defineScript({
       throw new Error("The synthetic site checks no longer match their expressly authored criteria: " + JSON.stringify(receipt.rows));
     }
     ctx.report("Pinned synthetic site review", receipt);
+  },
+});
+```
+
+## Ground along a pipe, drawn as a profile
+
+Imports a sloped TIN with a 2 m strip missing and lays an 8" sanitary pipe under it. Reads ground, crown and invert at 1 m stations with civil.utilityGroundProfile, then draws a profile view whose ground line breaks at the gap and whose data band prints NO GROUND there.
+
+Run it: `npm run example -- utility-ground-profile`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/utility-ground-profile.ts`](../../packages/bim-script/examples/utility-ground-profile.ts).
+
+```ts
+/**
+ * Ground above a sanitary pipe, read from the terrain: a sloped TIN with a 2 m strip
+ * missing, one 8" PVC pipe under it, and the ground, crown and invert at 1 m stations.
+ * The stations then draw a profile view: the ground line breaks where the surface has
+ * no face, and the data band prints "NO GROUND" there. All geometry is synthetic.
+ *
+ * Run: npm run example -- utility-ground-profile
+ */
+import { building, civil, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const m = units.m;
+// LandXML points are northing, easting, elevation. Two patches, east 0-4 m and 6-10 m: no faces in between.
+const TIN = `<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces>
+  <Surface name="Sample Ground"><Definition surfType="TIN"><Pnts>
+    <P id="1">0 0 5.0</P><P id="2">2 0 5.0</P><P id="3">2 4 5.4</P><P id="4">0 4 5.4</P>
+    <P id="5">0 6 5.6</P><P id="6">2 6 5.6</P><P id="7">2 10 6.0</P><P id="8">0 10 6.0</P>
+  </Pnts><Faces><F>1 2 3</F><F>1 3 4</F><F>5 6 7</F><F>5 7 8</F></Faces></Definition></Surface>
+</Surfaces></LandXML>`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["run_segment", "civil.grading_surface"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Ground along a sanitary pipe");
+    ctx.note({ publicNote: "Build a sample terrain with a gap and a sanitary pipe under it, then draw the pipe's profile from ground sampled at stations." });
+    const level = building.level(ctx, { name: "Profile datum", elevation: m(0) });
+    civil.importLandXml(ctx, { landXml: TIN, level, roles: { "Sample Ground": "existing" } });
+    const run = routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(units.in(8), "pvc"),
+      system: { id: "sample-sanitary", kind: "sanitary", name: "Sample sanitary" },
+      height: m(3.5), slope: { rise: m(0.02), per: m(1) }, flow: "with_points",
+      points: [{ x: m(0.5), y: m(1) }, { x: m(9.5), y: m(1) }],
+    });
+    const pipeId = run.segment(1);
+
+    const read = civil.utilityGroundProfile(ctx, { surface: "gs-sample-ground", segments: [pipeId], spacing: m(1) });
+    const pipe = read.segments[0];
+    if (pipe?.state !== "read") throw new Error(`The pipe was not read: ${pipe?.state === "not_read" ? pipe.message : "missing"}`);
+
+    // One ground series per stretch with ground: a gap starts a new piece, so the line never bridges it.
+    const pieces: { station: number; elevation: number }[][] = [];
+    let current: { station: number; elevation: number }[] = [];
+    for (const s of pipe.samples) {
+      if (s.breakBefore || s.groundMm === null) {
+        if (current.length > 1) pieces.push(current);
+        current = [];
+      }
+      if (s.groundMm !== null) current.push({ station: s.stationMm, elevation: s.groundMm });
+    }
+    if (current.length > 1) pieces.push(current);
+    const first = pipe.samples[0];
+    const last = pipe.samples[pipe.samples.length - 1];
+    if (!first || !last) throw new Error("No stations.");
+
+    const view = documents.profileView(ctx, {
+      name: "Sample sanitary under the ground",
+      horizontalScale: 50, verticalScale: 10,
+      startStation: units.mm(0), endStation: units.mm(pipe.lengthMm),
+      minElevation: m(3), maxElevation: m(6.5),
+      stationMajorStep: m(1), elevationMajorStep: m(0.5), stationStyle: "metric",
+      series: pieces.map((points, i) => ({
+        id: `ground-${i + 1}`, label: "GROUND (SAMPLED)",
+        points: points.map((p) => ({ station: units.mm(p.station), elevation: units.mm(p.elevation) })),
+      })),
+      runs: [{
+        id: "sample-sanitary-run", label: "NPS 8 PVC",
+        startStation: units.mm(first.stationMm), startInvert: units.mm(first.invertMm),
+        endStation: units.mm(last.stationMm), endInvert: units.mm(last.invertMm),
+        diameter: units.mm(pipe.outerDiameterMm), slopeLabel: "2.00%",
+      }],
+      bands: [{
+        label: "GROUND",
+        values: pipe.samples.map((s) => ({ station: units.mm(s.stationMm), ...(s.groundMm === null ? { text: "NO GROUND" } : { elevation: units.mm(s.groundMm) }) })),
+      }],
+    });
+
+    ctx.report("Ground along the pipe", {
+      view,
+      pipe: pipeId,
+      invertBasis: pipe.invertBasis,
+      coverage: pipe.coverage,
+      groundPieces: pieces.length,
+      note: read.note,
+    });
   },
 });
 ```

@@ -1671,6 +1671,7 @@ describe("createShowcaseDemoModel", () => {
       "C-133",
       "C-301",
       "C-302",
+      "C-303",
       "E-001",
       "E-101",
       "E-102",
@@ -1800,11 +1801,13 @@ describe("createShowcaseDemoModel", () => {
       "G-955",
       "G-957",
       "G-962",
+      "G-963",
       "G-965",
       "G-970",
       "G-975",
       "G-977",
       "G-978",
+      "G-979",
       "G-980",
       "G-982",
       "G-985",
@@ -1816,6 +1819,7 @@ describe("createShowcaseDemoModel", () => {
       "M-101",
       "M-152",
       "M-153",
+      "M-154",
       "M-201",
       "M-202",
       "M-203",
@@ -2761,6 +2765,10 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["2A, two bedrooms", "52.7", "Not calculated", "Not supported"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m408-basis")).toBe(true);
+      } else if (sh.number === "M-154") {
+        // One note: the coverage read for the data hall's mechanical equipment (showcase-submittal-coverage-m154.test.ts).
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("1 not submitted");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-m154-submittal-coverage")).toBe(true);
       } else if (sh.number === "E-153") {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
@@ -2878,6 +2886,10 @@ describe("createShowcaseDemoModel", () => {
         // A small plan of one duct and beam and three live log blocks (showcase-finding-trace.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-963") {
+        // A small site office plan and the live gate comparison block (showcase-gate-compare.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(40);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "C-112") {
         const svg = sceneToSvg(scene);
         expect(svg).toContain("C-101 GRADING LINES AS 3D CURVES (LIVE FROM THE MODEL)");
@@ -2928,6 +2940,13 @@ describe("createShowcaseDemoModel", () => {
         // A few street lines on their own, with their names and credit (showcase-street-reference-c114.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("not surveyed");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "C-303") {
+        // One profile drawn from sampled ground stations, the gap marked, and a note (showcase-pipe-ground.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(150);
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["NO GROUND", "GROUND (SAMPLED)", "INVERT"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-c303-pipe-ground")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-119") {
         // One elevation of four vents, each labeled where it ends, and what the check says (showcase-vent-open-ends.test.ts).
