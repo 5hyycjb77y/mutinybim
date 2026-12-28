@@ -1418,6 +1418,7 @@ describe("createShowcaseDemoModel", () => {
       "C-109",
       "C-110",
       "C-111",
+      "C-112",
       "C-118",
       "C-120",
       "C-301",
@@ -2468,6 +2469,10 @@ describe("createShowcaseDemoModel", () => {
         // A small plan of one duct and beam and three live log blocks (showcase-finding-trace.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "C-112") {
+        const svg = sceneToSvg(scene);
+        expect(svg).toContain("C-101 GRADING LINES AS 3D CURVES (LIVE FROM THE MODEL)");
+        expect(svg).toContain(">South Drainage Swale<");
       } else if (sh.number === "C-120") {
         // One live table: the site safety zones as the GeoJSON zone file writes them (showcase-site-safety-zones.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
