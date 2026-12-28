@@ -3414,7 +3414,11 @@ describe("createShowcaseDemoModel", () => {
         expect(plain).toContain("STA 0+00.00 ft  /  GRADE EXCEEDED");
         expect(plain).toContain("SU-30  /  2% grade + gap  /  TERRAIN NOT EVALUATED");
         expect(plain).toContain("STA 0+00.00 ft  /  OFF SURFACE");
-        expect(plain.match(/TERRAIN NOT EVALUATED/g)).toHaveLength(1);
+        expect(plain).toContain("SU-30  /  Low first  /  TERRAIN CONFLICT");
+        expect(plain).toContain("SU-30  /  High first  /  TERRAIN CONFLICT");
+        expect(plain).toContain("SU-30  /  Exact step  /  TERRAIN NOT EVALUATED");
+        expect(plain).toContain("SU-30  /  Equal heights  /  TERRAIN PASS");
+        expect(plain.match(/TERRAIN NOT EVALUATED/g)).toHaveLength(2);
       }
       if (sh.number === "C-109") {
         const plain = svg.replace(/\u00a0/g, " ");
