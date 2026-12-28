@@ -1524,6 +1524,8 @@ export interface SheetSpec {
    * name and sheet title), then shrinks to no less than 1.8 mm text. The SVG and the PDF print the same lines at the
    * same size. A value that still does not fit prints cut short with "…", and `documents.proofSheet` reports it as
    * `title_block_overflow`. The sheet's `name` (its printed title) fits the same way.
+   * `page_order: "3"` binds the sheet as page 3 of the set, whatever its number: the sheet browser, the print dialogs
+   * and the printed set list those sheets first, by page, then the rest by number.
    */
   readonly fields?: CreateSheet["fields"];
   /** Discipline id for sidebar grouping (`"architecture"`, `"structure"`, `"mechanical"`, `"electrical"`, `"plumbing"`, `"civil"`, `"general"`, …): the same ids a view takes, and an id this model doesn't know is refused with the closest ones (`"structural"` → `"structure"`). */
@@ -3508,7 +3510,7 @@ export const documents = {
   inspectSheet(ctx: ScriptContext, sheetRef: string): SheetSummary {
     return onWorking(ctx, "documents.inspectSheet", (model) => sheetSummaryOf(model, resolveSheetElement(ctx, model, sheetRef)));
   },
-  /** Report order honors explicit ranks first. Choose number order to match the sheet browser and printed set. */
+  /** Report order honors explicit ranks first. Choose number order to match the sheet browser and printed set: a `page_order` field first, then the sheet number. */
   sheets(ctx: ScriptContext, options?: { readonly order: "report" | "number" }): readonly SheetSummary[] {
     return onWorking(ctx, "documents.sheets", (model) =>
       elementsOfKind(model.elements, "sheet")
