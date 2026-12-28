@@ -44,7 +44,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.alignmentGuides`](#documentsalignmentguides): Get visible title block alignment guides for snapping on a sheet in paper mm.
 - [`documents.titleBlocksInUse`](#documentstitleblocksinuse): The title blocks this model's sheets print with, most used first, each with the `sheetNumbers` that carry it.
 - [`documents.sheet`](#documentssheet): Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, title block `fields`, optional `discipline`, `group`, `sortOrder`); returns its id.
-- [`documents.setSheet`](#documentssetsheet): Updates a sheet's number, name, `titleBlock`, `titleBlockRow` (`null` clears custom row), fields, revisions, or `discipline` / `group` / `sortOrder`.
+- [`documents.setSheet`](#documentssetsheet): Renumbering requires reads.all and updates explicit citations like `Sheet A-1` or `See A-1 note 4` in editable part instance text.
 - [`documents.inspectSheet`](#documentsinspectsheet): Returns normalized `SheetSummary` metadata for one sheet looked up by id, number, or title, reading `sheet.props` cleanly (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock`, `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`). `titleBlock` is the title block the sheet prints with: an attached library or custom title block's name (`titleBlockSource: "library"`, with its `titleBlockRow` id and revision), else the built-in id such as `arch_d_mutinybim`.
 - [`documents.issuedAgain`](#documentsissuedagain): Lists the next issue of each sheet from the hosted Files page on Main.
 - [`documents.sheets`](#documentssheets): Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet.
@@ -2603,13 +2603,13 @@ export default defineScript({
 
 ## documents.alignmentGuides
 
-Get visible title block alignment guides for snapping on a sheet in paper mm. Returns null when hidden. Set alignmentGuides on documents.titleBlockDefinition (columns, rows, centerlines and optional headerOffsetMm), then showAlignmentGuides on documents.sheet or documents.setSheet. Built-in default is four columns and two rows. Use any pair of boundaries for a multi-column span. Guides never print.
+Get visible title block alignment guides for snapping on a sheet in paper mm. Returns null when hidden. Set alignmentGuides on documents.titleBlockDefinition (columns, rows, centerlines and optional headerOffsetMm), then showAlignmentGuides on documents.sheet or documents.setSheet. Built-in default is four columns and two rows. On four-column ARCH D sheets, clearColumns gives the left and right margins of each 7-inch clear span. It is empty on other layouts or if the spans do not fit with margins. Use columns for full grid boundaries. Guides never print.
 
 ```ts
-alignmentGuides(ctx: ScriptContext, sheet: string): { columns: readonly number[]; rows: readonly number[]; columnCenters: readonly number[]; rowCenters: readonly number[]; headerRows: readonly number[] } | null
+alignmentGuides(ctx: ScriptContext, sheet: string): { columns: readonly number[]; clearColumns: readonly { readonly left: number; readonly right: number }[]; rows: readonly number[]; columnCenters: readonly number[]; rowCenters: readonly number[]; headerRows: readonly number[] } | null
 ```
 
-Topics: alignment guides, sheet guides, column boundaries, column centerlines, four columns, snap to guides, hide guides, title block guides
+Topics: alignment guides, sheet guides, column boundaries, column centerlines, four columns, snap to guides, hide guides, title block guides, column margins, 7 inch columns, clear column width, align details and schedules
 
 <details><summary>Example script</summary>
 
@@ -2625,15 +2625,19 @@ export default defineScript({
     const titleBlockRow = documents.titleBlockDefinition({
       // Permanent printed rules are independent of the nonprinting guide grid.
       borderStyles: { left: "dashed", top: "hidden", right: "hidden", bottom: "hidden", strip: "dashed" },
-      alignmentGuides: { columns: 4, rows: 3, centerlines: true },
+      alignmentGuides: { columns: 4, rows: 3, centerlines: true, headerOffsetMm: 12 },
       slots: [{ kind: "revisions" }, { kind: "sheet_id", heightMm: 30, titleCapMm: 3, numberCapMm: 9 }],
     });
     const sheet = documents.sheet(ctx, { number: "G-GRID", name: "Layout", titleBlockRow, showAlignmentGuides: true });
     const grid = documents.alignmentGuides(ctx, sheet);
     if (!grid) throw new Error("Show alignment guides on the sheet.");
-    const x = grid.columns[1]!;
-    drafting.note(ctx, { view: sheet, at: { x: mm(x), y: mm(grid.rows[1]!) }, width: mm(grid.columns[3]! - x), text: "TWO COLUMN NOTE" });
+    const first = grid.clearColumns[1];
+    const last = grid.clearColumns[2];
+    if (!first || !last) throw new Error("Use a four-column ARCH D sheet with room for margins.");
+    const x = first.left;
+    drafting.note(ctx, { view: sheet, at: { x: mm(x), y: mm(grid.rows[1]!) }, width: mm(last.right - x), text: "TWO COLUMN NOTE" });
     ctx.report("Column boundaries", grid.columns);
+    ctx.report("Clear columns (mm)", grid.clearColumns);
     ctx.note({ publicNote: "Demonstrate the sheet layout on a synthetic example." });
     ctx.label("Place a note across two columns");
   },
@@ -2707,10 +2711,10 @@ export default defineScript({
 
 ## documents.setSheet
 
-Updates a sheet's number, name, `titleBlock`, `titleBlockRow` (`null` clears custom row), fields, revisions, or `discipline` / `group` / `sortOrder`. A new `discipline` must be an id the model may store (`structure`, not `structural`); a sheet keeps a discipline it already carries.
+Renumbering requires reads.all and updates explicit citations like `Sheet A-1` or `See A-1 note 4` in editable part instance text. Note numbers stay unchanged. Use `coordinateCitations: false` for a sheet-only edit. Updates a sheet's number, name, `titleBlock`, `titleBlockRow` (`null` clears custom row), fields, revisions, or `discipline` / `group` / `sortOrder`. A new `discipline` must be an id the model may store (`structure`, not `structural`); a sheet keeps a discipline it already carries.
 
 ```ts
-setSheet(ctx: ScriptContext, sheetId: string, changes: { number?: string; name?: string; titleBlock?: TitleBlock; showAlignmentGuides?: boolean; titleBlockRow?: TitleBlockDefinitionRef | null; fields?: Record<string, string>; fieldReplace?: Record<string, readonly TextReplaceOp[]>; revisions?: readonly { number: string; date: string; description: string }[]; revisionPatch?: { upsert?: readonly { number: string; date: string; description: string }[]; remove?: readonly string[]; replace?: readonly { number: string; replace: readonly TextReplaceOp[] }[] }; discipline?: string | null; group?: string | null; sortOrder?: number | null }): void
+setSheet(ctx: ScriptContext, sheetId: string, changes: { number?: string; coordinateCitations?: boolean; name?: string; titleBlock?: TitleBlock; showAlignmentGuides?: boolean; titleBlockRow?: TitleBlockDefinitionRef | null; fields?: Record<string, string>; fieldReplace?: Record<string, readonly TextReplaceOp[]>; revisions?: readonly { number: string; date: string; description: string }[]; revisionPatch?: { upsert?: readonly { number: string; date: string; description: string }[]; remove?: readonly string[]; replace?: readonly { number: string; replace: readonly TextReplaceOp[] }[] }; discipline?: string | null; group?: string | null; sortOrder?: number | null }): void
 ```
 
 Topics: sheet, rename, title block fields, sheet group, sort order, change sheet discipline, sheet discipline, discipline id
@@ -4151,7 +4155,7 @@ export default defineScript({
 
 ## documents.tagStyles
 
-Lists both built-in (`builtIn: true`) and saved project (`builtIn: false`) tag styles (`id`, `name`, `builtIn`, `lines`, `columns`, `box`, `appliesTo`, `defaultFor`, `units`, `arrow`) so scripts can inspect, reuse, or update them.
+Lists both built-in (`builtIn: true`) and saved project (`builtIn: false`) tag styles (`id`, `name`, `builtIn`, `lines`, `columns`, `box`, `appliesTo`, `defaultFor`, `units`, `arrow`) so scripts can inspect, reuse, or update them. Beams, columns, foundations and slabs have built-in defaults (size and camber; mark and section; type mark; slab or steel deck note). A project style with the same `defaultFor` replaces one. To print beam or column piece marks instead, make a style with `lines: ["{mark}"]` and name it when tagging. A steel deck's note reads `struct.deck_profile`, `struct.deck_gauge`, `struct.deck_type`, `struct.deck_reference` and `struct.deck_instructions` from the deck.
 
 ```ts
 tagStyles(ctx: ScriptContext): readonly TagStyleSummary[]
@@ -8467,10 +8471,10 @@ export default defineScript({
 
 ## documents.autoTag
 
-Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`, and members tagged by mark: `beam`, `column`, `wall`, `slab`, `footing`) in a view as movable `DrawingItem` tags placed clear of linework, section cuts and other tags, and on a plan clear of the words the plan prints on its own (an equipment mark, a panel's NEC 110.26 working space name, a member's or a run's size, a room name, a grid bubble): a tag that would sit on them moves to the next clear spot, and with a leader (`leaders` "always" or "when_away") further off on its leader; one with nowhere clear to go stays and lists the words in `crossing`. Members print their mark (`values.mark`, e.g. a precast piece mark); a beam or wall tag sits at midspan, clear of the members beside it, horizontal unless its tag style turns text `along` the member. A deck member wide enough on paper to hold its tag (a precast double tee drawn as one beam, whose neighbours abut it) carries the tag on itself at midspan. A placed tag replaces the plan's own label for its element (a beam's size, a footing's mark and size), so tag members on a piece-mark or erection plan, not on the plan that shows the sizes; Tag all leaves members alone. `dedupeBy: "mark"` gives each piece one tag when several elements share a mark (a double tee's flange and two stems). The new tags make room for each other: one left without a spot may push one or two of them to another clear spot. `skipped` says why each was left out and what crowds it (`code: "no_mark"` for a member with no mark, `"same_piece"` for a piece already tagged); `crossing` lists any tag that had to sit across a grid line or section cut (their ids) or the plan's own words (`the plan's label "…"`). See the discipline-plan-labels example. A locked saved 3D view is tagged too (`equipment`, `part`, `fixture`, `air_terminal`, `duct`, `pipe` and members it draws): each tag goes beside its body in the picture, clear of the view's notes and dimensions; a part drawn in front of or behind others is tagged just outside that group, its leader ending on a face the camera sees (annotated-3d-detail example).
+Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`, and members tagged by mark: `beam`, `column`, `wall`, `slab`, `footing`) in a view as movable `DrawingItem` tags placed clear of linework, section cuts and other tags, and on a plan clear of the words the plan prints on its own (an equipment mark, a panel's NEC 110.26 working space name, a member's or a run's size, a room name, a grid bubble): a tag that would sit on them moves to the next clear spot, and with a leader (`leaders` "always" or "when_away") further off on its leader; one with nowhere clear to go stays and lists the words in `crossing`. Members print their mark (`values.mark`, e.g. a precast piece mark); a beam or wall tag sits at midspan, clear of the members beside it, horizontal unless its tag style turns text `along` the member. A deck member wide enough on paper to hold its tag (a precast double tee drawn as one beam, whose neighbours abut it) carries the tag on itself at midspan. A plan already prints a key for a steel beam, a steel column, a foundation and a concrete slab, so without a `styleId` those are skipped (`code: "plan_key"`) rather than labeled twice; Tag all leaves members alone. `dedupeBy: "mark"` gives each piece one tag when several elements share a mark (a double tee's flange and two stems). The new tags make room for each other: one left without a spot may push one or two of them to another clear spot. `skipped` says why each was left out and what crowds it (`code: "no_mark"` for a member with no mark, `"same_piece"` for a piece already tagged, `"plan_key"` for one the plan labels itself); `crossing` lists any tag that had to sit across a grid line or section cut (their ids) or the plan's own words (`the plan's label "…"`). See the discipline-plan-labels example. A locked saved 3D view is tagged too (`equipment`, `part`, `fixture`, `air_terminal`, `duct`, `pipe` and members it draws): each tag goes beside its body in the picture, clear of the view's notes and dimensions; a part drawn in front of or behind others is tagged just outside that group, its leader ending on a face the camera sees (annotated-3d-detail example).
 
 ```ts
-autoTag(ctx: ScriptContext, spec: { view: string; categories: readonly AutoTagCategory[]; leaders?: "always" | "never" | "when_away"; includeTagged?: boolean; only?: readonly string[]; textHeight?: Measure; styleId?: string; dedupeBy?: string }): { tagged: number; skipped: readonly { elementId: string; reason: string; code?: "no_mark" | "same_piece" }[]; crossing: readonly { elementId: string; crosses: readonly string[] }[] }
+autoTag(ctx: ScriptContext, spec: { view: string; categories: readonly AutoTagCategory[]; leaders?: "always" | "never" | "when_away"; includeTagged?: boolean; only?: readonly string[]; textHeight?: Measure; styleId?: string; dedupeBy?: string }): { tagged: number; skipped: readonly { elementId: string; reason: string; code?: "no_mark" | "same_piece" | "plan_key" }[]; crossing: readonly { elementId: string; crosses: readonly string[] }[] }
 ```
 
 Topics: auto tag, tag all, tag every duct, tags, annotate, tag beams, tag columns, piece mark, working space, 110.26, tag overlaps label, tag clear of labels, leader, keep tags off text, precast, double tee, framing plan tags, structural tags, one tag per mark, dedupe, mark tag, beam mark, column mark, footing mark, tag 3d view, tag isometric, locked 3d view

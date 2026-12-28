@@ -20,7 +20,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`parts.rect`](#partsrect): A rectangle profile (width along the view's first axis, height along its second), centred unless center moves it; corners filleted or chamfered.
 - [`parts.circle`](#partscircle): A circle profile of a diameter, centred unless center moves it.
 - [`parts.polygon`](#partspolygon): Any closed polygon profile of fixed corners (wound either way); corners filleted or chamfered.
-- [`parts.pieceAlong`](#partspiecealong): One solid of a simple part type pushed from one point to another in the part's own frame, with its section across the push (centred on the line): a level or sloped rail, a raked baluster, a post.
+- [`parts.pieceAlong`](#partspiecealong): Push a section between two points in the part's own frame to form a post, rail or baluster.
 - [`parts.views`](#partsviews): The views a profile is drawn in: plan (x right, y up; bodies go up), front (y right, z up; bodies go toward the front, +x), side (x right, z up; bodies go left, +y).
 - [`parts.skinFiles`](#partsskinfiles): The characters, animals and other surfaces that bend which were drawn in another program and brought into this model: each file's id, maker and licence, its bones (name, the one each hangs from, where it turns in millimetres), its materials, its own movements (name, seconds, ground covered), box and size.
 - [`parts.skinRing`](#partsskinring): An outline drawn flat, stood in the part as a ring for PartBuilder.skin: at is where its origin goes, facing the way the surface runs through it (up unless you say), and toward the way the outline's first axis points.
@@ -31,7 +31,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`parts.starterTypes`](#partsstartertypes): Search the starter library before authoring a custom type.
 - [`parts.refreshBuiltins`](#partsrefreshbuiltins): Upgrades stale built-in part types already pinned in an existing model to the latest library symbols and missing wall hosting (`mode: "symbols"`, default) or full definitions (`mode: "full"`) as one atomic edit, leaving placed parts and custom types untouched.
 - [`parts.connectorAt`](#partsconnectorat): Reads one connector of a placed part in model terms: its centre (`x`, `y` in plan, `z` above the part's level, `elevation` above project zero), the unit `direction` it faces with its plan `headingDeg` (null facing up or down), its `size` (and, for a rectangular opening, the unit `widthAxis` its width lies along as placed), `domain`, `systemKind`, what it is `joinedTo`, and the part's placement (`part.base` is the base height above the level).
-- [`parts.connectorFit`](#partsconnectorfit): Checks that one named connector on a placed part lands on another and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are.
+- [`parts.connectorFit`](#partsconnectorfit): Checks that one named connector on a placed part lands on another connector or a run end and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are.
 - [`parts.placement`](#partsplacement): Reads where a placed part stands: `x`, `y` (insertion point in plan), `base` (its base height above its level: `equipment.place`'s `height`, stored as `offsetMm`), `levelId`, `levelElevation`, `baseElevation` above project zero, `rotationDeg` counter-clockwise from east, `typeId` and `mark`.
 - [`parts.hosting`](#partshosting): Reads what a part type in the model mounts on as drawn. `mode` is `free`, `wall_face`, `ceiling`, `floor`, `suspended` (hung on rods or cables, such as a pendant), `ceiling_space` (above the ceiling, such as a VAV box or an inline fan) or null. `from` tells you which source supplied it.
 - [`parts.setConnectorDisposition`](#partssetconnectordisposition): Marks one connector on a placed part as intentionally open (`open_as_designed`, `capped`, or `future`) with an optional reason.
@@ -850,7 +850,7 @@ export default defineScript({
 
 ## parts.pieceAlong
 
-One solid of a simple part type pushed from one point to another in the part's own frame, with its section across the push (centred on the line): a level or sloped rail, a raked baluster, a post. Pushed straight up it is an upright extrusion; any other way an oriented_extrusion (section x level and square across the push, y the rest of the frame). Put several in one part type's geometry (up to 64): 3D, sections, clash, mesh and IFC export read each where it is. An IFC railing drawn as separate solids comes in as these.
+Push a section between two points in the part's own frame to form a post, rail or baluster. A vertical push makes an upright extrusion. Other directions make an oriented_extrusion with the section's x axis horizontal and perpendicular to the push. The 3D view, sections, clash checks, mesh and IFC export use each solid's actual position. A part can have up to 256 simple solids when the server and all connected pages support parts:extended_geometry. Otherwise the limit is 64. Each section needs 3 to 64 corners. IFC railing import still accepts at most 64 solids.
 
 ```ts
 pieceAlong(from: { x: Length; y: Length; z: Length }, to: { x: Length; y: Length; z: Length }, section: [Length, Length][], opts?: { material?: string }): PiecePrimitive
@@ -1224,7 +1224,7 @@ connectorAt(ctx: ScriptContext, partId: string, connectorId: string): PartConnec
 
 Topics: connector position, connector world position, connector location, connector direction, connector facing, connector heading, connector height, connector elevation, where is the connector, rotated part connector, turned unit, square to the unit, base height, offset above level, hook up pipe, connect pipe to rotated equipment, condensate, ahead, leg runs at, skewed building
 
-Search phrases: connector world position, where is a part's connector, pipe a rotated unit, connector position and direction
+Search phrases: connector world position, where is a part's connector, pipe a rotated unit, connector position and direction, check exhaust fan connection
 
 <details><summary>Example script</summary>
 
@@ -1291,15 +1291,15 @@ export default defineScript({
 
 ## parts.connectorFit
 
-Checks that one named connector on a placed part lands on another and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are. Pass `facing: "same"` for a plug's mouth and the opening it comes out through, or `"opposed"` for two ports that meet. Turn, mount, height and level are applied. Too close to a limit to say, a part, connector or level that isn't there, or a connector whose position is missing or whose formula cannot be evaluated, is `unknown` with a `reason`, never a pass. It never picks a pair, joins anything, or checks service, size or roll: `equipment.reviewSubsystem` checks service, size and the saved join of ports that meet. Read the part, part_type and level kinds.
+Checks that one named connector on a placed part lands on another connector or a run end and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are. Pass `facing: "same"` for a plug's mouth and the opening it comes out through, or `"opposed"` for two ports that meet. Turn, mount, height and level are applied. Too close to a limit to say, a part, connector or level that isn't there, or a connector whose position is missing or whose formula cannot be evaluated, is `unknown` with a `reason`, never a pass. It never picks a pair, joins anything, or checks service, size or roll: `equipment.reviewSubsystem` checks service, size and the saved join of ports that meet. Read the part, part_type and level kinds. For a rigid segment or fitting, also read run_segment or run_fitting and pass `to: routes.atRunEnd(id, port)` with `start`, `end` or a fitting port ID. Flexible segments return unknown. Check the part's saved link separately with `parts.connectorAt` (example `fan-duct-alignment`).
 
 ```ts
 connectorFit(ctx: ScriptContext, input: ConnectorFitInput): ConnectorFitRead
 ```
 
-Topics: connector alignment, plug, socket, opening, enclosure, equipment fit, turned around, line up, circuit board, port
+Topics: connector alignment, fan duct alignment, pipe end alignment, run end alignment, plug, socket, opening, enclosure, equipment fit, turned around, line up, circuit board, port
 
-Search phrases: does the plug line up with its opening, do two connectors line up
+Search phrases: does the plug line up with its opening, do two connectors line up, does the fan line up with the duct, check pipe end alignment, check exhaust fan connection
 
 <details><summary>Example script</summary>
 

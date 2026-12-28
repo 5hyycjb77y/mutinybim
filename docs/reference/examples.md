@@ -609,7 +609,7 @@ export default defineScript({
 
 ## Foundation types, type-based schedules and concrete quantity summary
 
-Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, and creates the tag style that prints the type mark. The Pad, Continuous, Pedestal and Pier schedules show one row per type; the Concrete Quantity Summary sums every placed instance.
+Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type, a pile cap type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, draws one pad with no type that takes its own (F4.0), and creates the tag style that prints the type mark. The Pad, Continuous, Pile Cap, Pedestal, and Pier and Pile schedules show one row per type; the Concrete Quantity Summary sums every placed instance.
 
 Run it: `npm run example -- foundation-types`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/foundation-types.ts`](../../packages/bim-script/examples/foundation-types.ts).
 
@@ -630,7 +630,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["component", "element_type"] },
   parameters: {},
-  notes: { publicNote: "Demonstrate type-based foundation schedules on synthetic footings: F5.0 and its alternate F5.0A, one continuous footing and one pier." },
+  notes: { publicNote: "Demonstrate type-based foundation schedules on synthetic footings: F5.0 and its alternate F5.0A, one continuous footing, one pile cap, one pier and a pad that takes its type by itself." },
   run(ctx) {
     const level = building.level(ctx, { id: "EXAMPLE-FND-L1", name: "Foundation types example", elevation: units.ft(0) });
     // F5.0 and its alternate F5.0A share a plan size and differ in thickness and bottom bars: two types, so two rows.
@@ -647,10 +647,13 @@ export default defineScript({
     footing("EXAMPLE-FND-C", 24, 0, 60, 60, f5a.id);
     footing("EXAMPLE-FND-S", 0, 14, 240, 36, cf.id, "struct.footing");
     ctx.edit({ type: "create_element", elementId: "EXAMPLE-FND-PIER", kind: "component", category: "pedestal", classId: "struct.pedestal", levelId: level, typeId: p1.id, placement: { kind: "point", position: at(36, 0) }, size: { widthMm: mm(24), depthMm: mm(24) } });
-    // One tag style for every foundation element: the type's mark, or the mark typed on an element with no type.
-    ctx.edit({ type: "create_tag_style", styleId: "EXAMPLE-FND-TAG", name: "Foundation type mark", box: "none", lines: ["{fnd.tag_mark}"] });
-    ctx.report("Foundation types", { note: "Footings A and B print F5.0 and C prints F5.0A. Renaming the type F5.0 renames both tags. The Pad Footing Schedule has two rows for three footings." });
-    ctx.label("Define foundation types, place footings that name them and add the mark tag style");
+    const pc = building.foundationType(ctx, { id: "EXAMPLE-FND-PC", family: "pile_cap", width: units.ft(6), depth: units.ft(6), thickness: units.in(36), bottomReinf: '#8 @ 12" OC EW' });
+    footing("EXAMPLE-FND-CAP", 36, 14, 72, 72, pc.id, "struct.pile_cap");
+    // Drawn with no type: it takes a type of its own size (F4.0) in the same edit, so it is never left out of the schedule.
+    ctx.edit({ type: "create_element", elementId: "EXAMPLE-FND-D", kind: "component", category: "footing", classId: "struct.footing_pad", levelId: level, placement: { kind: "point", position: at(48, 0) }, size: { widthMm: mm(48), depthMm: mm(48) }, values: { "struct.footing_thickness_mm": mm(16) } });
+    // No tag to place: a structural plan prints each one's mark over its top elevation by itself.
+    ctx.report("Foundation types", { note: "Footings A and B print F5.0 and C prints F5.0A. Renaming the type F5.0 renames both tags. The Pad Footing Schedule has three rows for four pads: footing D was drawn with no type and took F4.0." });
+    ctx.label("Define foundation types, and place footings that name them");
   },
 });
 ```
@@ -1147,7 +1150,8 @@ export default defineScript({
       const x0 = inMm(ft(DOOR_X)), jambX = x0 + inMm(made.holeWidth) / 2;
       const jamb = documents.planView(ctx, { id: "shop-jamb", level, name: "Jamb in the wall", scale: 1, detailLevel: "fine", hideDrafting: ["callouts", "part_marks"], crop: { from: { x: mm(jambX - 85), y: mm(-inMm(made.depth) / 2 - 8) }, to: { x: mm(jambX + 122), y: mm(inMm(made.depth) / 2 + 8) } } });
       jambDimensions(ctx, jamb, jambX, inMm(wall), made);
-      const front = documents.elevationView(ctx, { id: "shop-door-front", name: `${MARK}, from outside`, referencingView: plan, from: at(DOOR_X - 2.5, -3), to: at(DOOR_X + 2.5, -3), scale: 12, crop: { from: at(0, -0.3), to: at(5, 7.8) }, hideElements: [level, steelLevel], detailLevel: "fine" });
+      const front = documents.elevationView(ctx, { id: "shop-door-front", name: `${MARK}, from outside`, referencingView: plan, from: at(DOOR_X - 2.5, -3), to: at(DOOR_X + 2.5, -3), scale: 12, crop: { from: at(0, -0.3), to: at(5, 7.8) } });
+      documents.setView(ctx, front, { hideElements: [level, steelLevel], detailLevel: "fine" });
       const flat = documents.planView(ctx, { id: "shop-flats", level, name: "Laid flat, visible side up", scale: 10, detailLevel: "fine", hideDrafting: ["callouts", "part_marks"], crop: { from: { x: mm(inMm(ft(YARD.x)) + 80), y: mm(inMm(ft(YARD.y)) + 250) }, to: { x: mm(inMm(ft(YARD.x)) + 5200), y: mm(inMm(ft(YARD.y + YARD.depth)) - 60) } } });
       const { members, loose } = laidOut(made);
       // One live tag over the first of each kind.
@@ -2318,20 +2322,21 @@ export default defineScript({
       routes.along(ctx, { level: on, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(15, 2), at(15, 22)] });
     }
 
-    const grouped = checks.groupedClashReport(ctx);
+    const group = { rule, level };
+    const grouped = checks.groupedClashReport(ctx, { page: { group, limit, includeNext: true } });
     ctx.report("Groups", {
       total: grouped.total,
       groups: grouped.groups.map((g) => ({ rule: g.rule, level: g.level, count: g.count })),
       notListed: grouped.omittedGroups,
     });
 
-    const group = { rule, level };
-    const first = checks.groupedClashReport(ctx, { page: { group, limit } }).page;
+    const first = grouped.page;
     if (first?.status !== "available") return ctx.report("First page", first);
     ctx.report("First page", { total: first.total, ids: first.findings.map((f) => f.id), more: first.next !== undefined });
     if (!first.next) return;
     // The cursor holds the revision and the last finding read, so this page carries on exactly where the first stopped.
-    const second = checks.groupedClashReport(ctx, { page: { group, limit, after: first.next } }).page;
+    // Larger pages need a separate request.
+    const second = grouped.nextPage ?? checks.groupedClashReport(ctx, { page: { group, limit, after: first.next } }).page;
     if (second?.status !== "available") return ctx.report("Second page", second);
     ctx.report("Second page", { offset: second.offset, ids: second.findings.map((f) => f.id), more: second.next !== undefined });
   },
@@ -2375,6 +2380,44 @@ export default defineScript({
     // The totals count only the rows that name one of these elements.
     const group = checks.clashReport(ctx, { types: ["hard"], scope: "all", idPrefix: prefix });
     ctx.report(`Naming ${prefix}...`, { total: group.total, pairs: group.findings?.map((f) => f.elementIds) });
+  },
+});
+```
+
+## Does the fan line up with the duct?
+
+Checks the gap and angle between EF-1's discharge and each end of its duct on M-201. Reports the saved link separately from the alignment.
+
+Run it: `npm run example -- fan-duct-alignment --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/fan-duct-alignment.ts`](../../packages/bim-script/examples/fan-duct-alignment.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Compare the two ends of EF-1's discharge duct on Showcase sheet M-201.
+// Run with npm run example -- fan-duct-alignment --showcase
+import { defineScript, parts, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { ids: ["ef-1", "ea-disch-s1"] },
+  parameters: {},
+  run(ctx) {
+    const partId = "ef-1", connectorId = "discharge", duct = "ea-disch-s1";
+    if (!ctx.model.find(partId) || !ctx.model.find(duct)) {
+      ctx.report("Open Showcase", "Use the fan and discharge duct on M-201 or supply your own IDs.");
+      return;
+    }
+    // A geometric match alone can't establish a connection.
+    const link = parts.connectorAt(ctx, partId, connectorId).joinedTo;
+    for (const port of ["start", "end"]) {
+      const fit = parts.connectorFit(ctx, {
+        from: { partId, connectorId }, to: routes.atRunEnd(duct, port),
+        facing: "opposed", within: units.mm(1), withinDeg: 1,
+      });
+      ctx.report("EF-1 discharge to duct " + port, {
+        alignment: fit.result, gapMm: fit.offBy && units.in_(fit.offBy, "mm"), turnedDeg: fit.turnedDeg,
+        fanLinksToEnd: link?.elementId === duct && link.port === port, reason: fit.reason,
+      });
+    }
   },
 });
 ```
@@ -11258,6 +11301,79 @@ export default defineScript({
 });
 ```
 
+## Check a tankless heater's vent against its maker's limits
+
+A sample condensing water heater with its exhaust and combustion air pipes routed out. The first review finds the exhaust drawn level where the maker's rule asks for a rise. The second heater's exhaust rises, and its review is clean. The result goes on a new sheet as a live block.
+
+Run it: `npm run example -- appliance-vent-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/appliance-vent-review.ts`](../../packages/bim-script/examples/appliance-vent-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- appliance-vent-review
+ * Checks the exhaust and combustion air pipes of two sample condensing water heaters, then prints one on a sheet.
+ * The limits are made up. Take yours from the instructions of the heater you are using.
+ */
+import { building, defineScript, documents, equipment, parts, plumbing, routes, units, type ApplianceVentRule } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const inch = units.in;
+const RULE: ApplianceVentRule = {
+  source: "Example only: heater instructions, vent table",
+  maxLength: ft(40), diameter: inch(3), elbows: [{ angleDeg: 90, counts: ft(5) }],
+  minRise: { rise: inch(0.25), per: ft(1) },
+};
+
+const TYPE = "example.condensing-heater";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "P-137", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Place two sample condensing water heaters, vent them, and check the pipes against example limits." });
+    const level = building.level(ctx, { name: "Appliance vent study", elevation: ft(360), buildingStory: false });
+
+    const heater = parts.part("Sample condensing heater", { category: "mechanical_equipment", type: "3 in. pipe collars" });
+    heater.box({ length: inch(18), width: inch(12), height: inch(26) });
+    for (const [id, label, x] of [["flue", "Exhaust", -4], ["intake", "Combustion air", 4]] as const) {
+      heater.connector("top", { id, label, domain: "pipe", systemKind: "vent", offset: [inch(x), inch(0)], shape: "round", diameter: inch(3), flowDirection: id === "flue" ? "out" : "in" });
+    }
+    ctx.edit({ type: "save_part_types", label: "Sample condensing heater", types: [{ typeId: TYPE, definition: heater.build() }] });
+
+    const vented = (mark: string, x: number, rises: boolean) => {
+      const placed = equipment.place(ctx, { level, type: TYPE, at: { x: ft(x), y: ft(0) }, height: ft(4), mark });
+      const pipe = (connector: "flue" | "intake", side: number, out: number, rise: boolean) => routes.along(ctx, {
+        level, domain: "pipe", size: routes.pipe(inch(3), "pvc"), from: placed.connector(connector),
+        system: { id: `${mark}-${connector}`, kind: "vent", name: `${mark} ${connector === "flue" ? "exhaust" : "combustion air"}` },
+        height: ft(9), points: [{ x: ft(x + side / 12), y: ft(0), height: ft(9) }, { x: ft(x + side / 12), y: ft(out), height: ft(9) }],
+        // It falls back toward the heater, so it rises on its way out.
+        ...(rise ? { slope: { rise: inch(0.25), per: ft(1) }, flow: "against_points" as const } : {}),
+      });
+      pipe("flue", -4, 20, rises);
+      pipe("intake", 4, 23, false);
+      return placed.id;
+    };
+    const tell = (title: string, appliance: string) => {
+      const r = plumbing.reviewApplianceVent(ctx, { appliance, rule: RULE, minSeparation: ft(3) });
+      ctx.report(title, {
+        runs: r.runs.map((x) => ({ kind: x.kind, countedFt: x.equivalentLength === null ? null : Math.round(units.in_(x.equivalentLength, "ft") * 10) / 10, status: x.status })),
+        problems: r.problems.map((p) => p.problem),
+      });
+    };
+    tell("Exhaust drawn level", vented("WH-V1", 0, false));
+    const good = vented("WH-V2", 10, true);
+    tell("Exhaust rising on its way out", good);
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "APPLIANCE VENT" });
+    documents.placeCalcBlock(ctx, sheet, "plumbing.appliance_vent", { x: mm(20), y: mm(20) }, {
+      subjectId: good, title: "WH-V2: VENT", options: { source: RULE.source, maxLengthFt: 40, diameterIn: 3, elbow90Ft: 5, minRiseInPerFt: 0.25, minSeparationFt: 3 },
+    });
+    ctx.label("Appliance vents checked against their limits");
+  },
+});
+```
+
 ## Check the air a gas appliance's room gives it
 
 A sample heater room with a gas water heater and two louvers. The first review finds the room too small on its own. The second counts the louvers. The result goes on a new sheet as a live block.
@@ -19081,6 +19197,37 @@ export default defineScript({
 });
 ```
 
+## Coordinate citations on sheet renumber
+
+Previews a sheet renumber and the corresponding note citation in a sample part.
+
+Run it: `npm run example -- sheet-citations --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/sheet-citations.ts`](../../packages/bim-script/examples/sheet-citations.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, documents, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Demonstrate a sheet renumber and its part note in one preview." },
+  run(ctx) {
+    const levelId = ctx.model.levels().find(level => level.id === "L1")?.id ?? ctx.model.levels()[0]?.id
+      ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const sheet = documents.sheet(ctx, { number: "DEMO-102", name: "Reference notes" });
+    const partId = ctx.id("sample");
+    const sample = parts.part("Sample", { type: "Reference", category: "duct_accessory" });
+    sample.box({ length: units.in(12), width: units.in(6), height: units.in(10) });
+    sample.instanceParam("basis", { kind: "text", label: "Basis" });
+    ctx.edit({ type: "place_part", partId, typeId: ctx.id("sample-type"), partType: sample.build(),
+      position: { x: 330000, y: 0 }, levelId, values: { basis: "See DEMO-102 note 03." } });
+    documents.setSheet(ctx, sheet, { number: "DEMO-201" });
+    ctx.report("Inspect updated citation", { partId, sheet });
+  },
+});
+```
+
 ## Check sheet values in a generator
 
 Read the G-025 cover on Showcase and report an assumed margin. Remove the ASSUMED comment to see the warning.
@@ -19344,7 +19491,7 @@ export default defineScript({
 
 ## Use a four-column title block grid
 
-Places a two-column note using nonprinting alignment guides.
+Aligns a two-column note to the margins of 7-inch clear columns on ARCH D.
 
 Run it: `npm run example -- sheet-guides`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-guides.ts`](../../packages/bim-script/examples/sheet-guides.ts).
 
@@ -19360,15 +19507,19 @@ export default defineScript({
     const titleBlockRow = documents.titleBlockDefinition({
       // Permanent printed rules are independent of the nonprinting guide grid.
       borderStyles: { left: "dashed", top: "hidden", right: "hidden", bottom: "hidden", strip: "dashed" },
-      alignmentGuides: { columns: 4, rows: 3, centerlines: true },
+      alignmentGuides: { columns: 4, rows: 3, centerlines: true, headerOffsetMm: 12 },
       slots: [{ kind: "revisions" }, { kind: "sheet_id", heightMm: 30, titleCapMm: 3, numberCapMm: 9 }],
     });
     const sheet = documents.sheet(ctx, { number: "G-GRID", name: "Layout", titleBlockRow, showAlignmentGuides: true });
     const grid = documents.alignmentGuides(ctx, sheet);
     if (!grid) throw new Error("Show alignment guides on the sheet.");
-    const x = grid.columns[1]!;
-    drafting.note(ctx, { view: sheet, at: { x: mm(x), y: mm(grid.rows[1]!) }, width: mm(grid.columns[3]! - x), text: "TWO COLUMN NOTE" });
+    const first = grid.clearColumns[1];
+    const last = grid.clearColumns[2];
+    if (!first || !last) throw new Error("Use a four-column ARCH D sheet with room for margins.");
+    const x = first.left;
+    drafting.note(ctx, { view: sheet, at: { x: mm(x), y: mm(grid.rows[1]!) }, width: mm(last.right - x), text: "TWO COLUMN NOTE" });
     ctx.report("Column boundaries", grid.columns);
+    ctx.report("Clear columns (mm)", grid.clearColumns);
     ctx.note({ publicNote: "Demonstrate the sheet layout on a synthetic example." });
     ctx.label("Place a note across two columns");
   },
@@ -21913,6 +22064,138 @@ export default defineScript({
 });
 ```
 
+## Check a furniture schedule and a supplier's list against the model
+
+A meeting room with a table, chairs, two cabinets and a furniture schedule. The check finds a missing chair, a doubled chair and a cabinet with no mark, then passes once they are fixed.
+
+Run it: `npm run example -- furniture-list`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/furniture-list.ts`](../../packages/bim-script/examples/furniture-list.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check a furniture schedule and a supplier's list against what is placed.
+ *
+ * Builds a meeting room with a table, chairs of one type and two cabinets, and
+ * a furniture schedule that prints only marked pieces. Then it compares the
+ * model with a made-up supplier's list: one chair is missing, one cabinet has
+ * no mark so the schedule leaves it out, and two chairs stand on one spot. It
+ * fixes those and compares again. Sheet A-1157 shows the schedule beside a
+ * live block of the check.
+ *
+ * Run: npm run example -- furniture-list
+ */
+import { building, defineScript, documents, units, type FurnitureListResult } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Clear of anything else in the model.
+const X = 700_000, Y = 320_000;
+const at = (x: number, y: number) => ({ x: mm(X + x), y: mm(Y + y) });
+const brief = (r: FurnitureListResult) => ({ pieces: r.quantity, toSortOut: r.problems.map((p) => p.message) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Check a furniture schedule and a supplier's list against the pieces placed." });
+    const level = building.level(ctx, { name: "Furniture list sample", elevation: mm(0) });
+    const space = building.space(ctx, { level, number: "FUR-1", name: "Meeting", outline: [at(0, 0), at(6000, 0), at(6000, 4000), at(0, 4000)] });
+    const type = (typeId: string, name: string, manufacturer: string, model: string) => ctx.edit({ type: "create_element_type", typeId, name, forKinds: ["component"], values: { manufacturer, model } });
+    type("fur-table", "Meeting table", "Sample Co.", "T200");
+    type("fur-chair", "Meeting chair", "Sample Co.", "C100");
+    type("fur-cabinet", "Storage cabinet", "Example Works", "S45");
+    const piece = (id: string, label: string, mark: string | null, typeId: string, x: number, y: number, w: number, d: number, h: number) =>
+      building.furniture(ctx, { id, level, label, typeId, at: at(x, y), width: mm(w), depth: mm(d), height: mm(h), ...(mark ? { values: { mark } } : {}) });
+    piece("fur-t1", "Meeting table", "T-1", "fur-table", 3000, 2000, 2400, 1100, 740);
+    piece("fur-c1", "Meeting chair", "C-1", "fur-chair", 2400, 1100, 500, 500, 820);
+    piece("fur-c2", "Meeting chair", "C-1", "fur-chair", 3600, 1100, 500, 500, 820);
+    piece("fur-c3", "Meeting chair", "C-1", "fur-chair", 3600, 1100, 500, 500, 820);
+    piece("fur-s1", "Storage cabinet", "S-1", "fur-cabinet", 700, 3700, 900, 450, 1100);
+    piece("fur-s2", "Storage cabinet", null, "fur-cabinet", 1700, 3700, 900, 450, 1100);
+
+    const schedule = documents.schedule(ctx, {
+      name: "Meeting room furniture", classes: ["arch.component"], columns: ["mark", "type", "count"], itemize: false, groups: ["mark"], showAutoCount: false,
+      filters: [{ path: "mark", op: "in", value: ["T-1", "C-1", "S-1"] }],
+    });
+    // A made-up supplier's list.
+    const expected = [{ mark: "T-1", quantity: 1, product: "Sample Co. T200" }, { mark: "C-1", quantity: 4, product: "Sample Co. C100" }, { mark: "S-1", quantity: 2, product: "Example Works S45" }];
+    const before = building.furnitureList(ctx, { rooms: [space], expected, schedule });
+    ctx.report("Before", brief(before));
+
+    // Move the doubled chair to its own place, add the missing one, and mark the cabinet.
+    ctx.edit({ type: "move_elements", ids: ["fur-c3"], delta: { x: -1200, y: 1800 } });
+    piece("fur-c4", "Meeting chair", "C-1", "fur-chair", 3600, 2900, 500, 500, 820);
+    ctx.edit({ type: "set_element_values", elementIds: ["fur-s2"], values: { mark: "S-1" } });
+    const after = building.furnitureList(ctx, { rooms: [space], expected, schedule });
+    ctx.report("After", brief(after));
+
+    const sheet = documents.sheet(ctx, { number: "A-1157", name: "FURNITURE CHECK", discipline: "architecture" });
+    documents.place(ctx, sheet, schedule, { x: mm(90), y: mm(60) });
+    documents.placeCalcBlock(ctx, sheet, "architecture.furniture_list", { x: mm(182), y: mm(20) }, {
+      title: "FURNITURE CHECK", options: { spaceIds: space, expected: expected.map((l) => `${l.mark} = ${l.quantity} = ${l.product}`).join("; ") },
+    });
+  },
+});
+```
+
+## Name fire compartments and check their walls
+
+Three sample rooms in two named fire compartments, a report of their walls and doors against hours you give, before and after a door is rated, and a live block that lists them on a new sheet.
+
+Run it: `npm run example -- fire-compartments`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fire-compartments.ts`](../../packages/bim-script/examples/fire-compartments.ts).
+
+```ts
+/**
+ * Two fire compartments over three rooms, and what their walls and doors still need, before and after a door is rated.
+ *
+ * You say which room goes in which compartment, and the hours to compare with. Neither is guessed. The report reads
+ * the ratings on the walls and doors as they are modeled. It knows no code, and says so on the sheet.
+ *
+ * Run it: `npm run example -- fire-compartments`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { mm, ft } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    sheet: { type: "text", label: "Number of the new sheet", default: "A-1146", maxLength: 20 },
+    wallHours: { type: "number", label: "Hours the walls must have, from your code analysis", default: 1 },
+    doorHours: { type: "number", label: "Hours the doors must have", default: 0.75 },
+  },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Group three sample rooms into two fire compartments and list what their walls and doors still need." });
+    const level = building.level(ctx, { name: "Compartment sample level", elevation: ft(520) });
+    building.level(ctx, { name: "Compartment sample roof", elevation: mm(158_496 + 3000) });
+    ctx.edit({ type: "create_element_type", typeId: "compartment-wall-1h", name: "Sample 1-hour wall", forKinds: ["wall"], values: { "arch.fire_resistance": 1 } });
+    building.walls(ctx, { id: "fc-shell", level, points: [at(0, 0), at(12_000, 0), at(12_000, 5000), at(0, 5000)], closed: true, height: mm(3000) });
+    // The wall between the compartments is rated. The one inside the first is not, and needn't be.
+    const divider = building.wall(ctx, { id: "fc-divider", level, from: at(8000, 0), to: at(8000, 5000), height: mm(3000), typeId: "compartment-wall-1h", label: "W-1" });
+    building.wall(ctx, { id: "fc-inner", level, from: at(4000, 0), to: at(4000, 5000), height: mm(3000) });
+    const door = building.door(ctx, { id: "fc-door", wall: divider, along: mm(2500), width: mm(915), height: mm(2135), mark: "D-1" });
+    const room = (number: string, x: number) => building.spaceInWalls(ctx, { id: `fc-room-${number}`, level, inside: at(x, 2500), number, name: "SAMPLE" });
+    const [office, meeting, store] = [room("1", 2000), room("2", 6000), room("3", 10_000)];
+    const ids = [
+      building.compartment(ctx, { id: "fc-a", name: "Offices", rooms: [office, meeting] }),
+      building.compartment(ctx, { id: "fc-b", name: "Storage", rooms: [store] }),
+    ];
+    const tell = (title: string) => {
+      const read = building.compartmentReport(ctx, { ids, wallHours: params.wallHours, openingHours: params.doorHours, skipOutside: true });
+      ctx.report(title, read.compartments.map((c) => ({ name: c.name, rooms: c.roomIds.length, sides: c.sides.map((s) => ({ wall: s.name, hours: s.hours, issues: s.issues, doors: s.openings.map((d) => ({ door: d.name, hours: d.hours, issues: d.issues })) })) })));
+    };
+    tell("Before the door is rated");
+    ctx.edit({ type: "set_element_values", elementIds: [door], values: { "arch.fire_rating": "45 min" } });
+    tell("After");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "FIRE COMPARTMENTS", discipline: "architecture" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.compartments", { x: mm(20), y: mm(20) }, { title: "SAMPLE COMPARTMENTS", options: { ids: ids.join(", "), wallHours: params.wallHours, openingHours: params.doorHours, skipOutside: true } });
+  },
+});
+```
+
 ## Material quantities by layer
 
 Draws four 6 × 4 m walls with a four-layer cedar assembly and one door, then reports the area and volume of each layer. A fifth wall 60 mm too thick for its layers keeps its areas and loses its volumes, and one with no layers is listed as not measured.
@@ -23428,9 +23711,10 @@ export default defineScript({
     const bare = markups.list(ctx, sheet).filter((m) => !m.note).map((m) => m.id);
     markups.setNote(ctx, bare, "Confirm this duct size against the schedule.");
 
-    const after = markups.list(ctx, sheet);
+    const after = markups.list(ctx, sheet, { includePaperPoints: true });
     ctx.report("Review markups and their notes", {
       strokes: after.length,
+      firstStrokeMm: after.find(m => m.id === "note-x-1")?.paperPointsMm,
       strokesThatHadNoNote: bare,
       strokesStillWithoutNote: after.filter((m) => !m.note).map((m) => m.id),
       notes: [...new Set(after.map((m) => m.note))],
@@ -24113,6 +24397,12 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * ] });
  * This keeps the parent's first element and this branch's second element.
  *
+ * An `up_to_date` preview means this merge would change nothing. For G-708
+ * step 8, merge "Facade rework (storefront)" into "Unified construction set".
+ * Set `conflictId` to "wall-g708-storefront" and `choose` to "ours" to keep
+ * the target's wall. After applying, clear `conflictId` and preview the same
+ * merge again. Compare the storefront wall on both branches.
+ *
  * The answer can also list `not_deleted`: records the source deleted that the
  * target still has, where the history can't show the target got them from the
  * source. The merge leaves those. Look at each one on the target and delete it
@@ -24326,6 +24616,43 @@ export default defineScript({
     if (step === "reply") pullRequests.reply(ctx, { threadId: thread, body: text });
     if (step === "finding") pullRequests.finding(ctx, { body: text, anchor: { kind: "revision", id: String(pull.branchHead), revision: pull.branchHead } });
     if (step === "request") pullRequests.requestReview(ctx, { body: text });
+  },
+});
+```
+
+## Compare merge clashes with the target
+
+Reviews an incoming copy of CRAH-1 on G-711 and separates new, inherited and resolved hard clashes.
+
+Run it: `npm run example -- merge-clash-comparison --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/merge-clash-comparison.ts`](../../packages/bim-script/examples/merge-clash-comparison.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true, linked: true },
+  parameters: {},
+  run(ctx) {
+    // Model the single incoming addition from G-711 without saving it.
+    const unit = ctx.model.find("dc-crah-1");
+    if (!unit) {
+      ctx.report("G-711 hard clashes", "Open the Showcase model to compare the incoming unit with CRAH-1.");
+      return;
+    }
+    const id = ctx.id("review-crah") as typeof unit.id;
+    const report = checks.mergeBranches(ctx, {
+      base: {}, theirs: { [id]: { ...unit, id } }, changedOnTheirs: [id], changedOnOurs: [], compareClashes: "writes",
+    });
+    if (report.clashComparisonWarning) ctx.report("Check coverage", report.clashComparisonWarning);
+    const delta = report.clashComparison;
+    if (delta) ctx.report("G-711 hard clashes involving the incoming unit", {
+      introduced: delta.native.introduced.map(f => f.elementIds),
+      inherited: delta.native.inherited.length, resolved: delta.native.resolved.length,
+      linked: delta.linked?.introduced.length ?? "Linked clashes were not compared",
+      unreadLinks: delta.linkedUnread, unloadedModelIds: delta.unloadedModelIds,
+    });
   },
 });
 ```
@@ -25427,6 +25754,71 @@ export default defineScript({
 
     const graded = routes.slope(ctx, grade);
     ctx.label(`Graded ${graded.length} pieces; the drainage end held, the far end rose ${Math.round(preview.chain.fall.after.value * 1000)} mm`);
+  },
+});
+```
+
+## Measure between run ends, and an angular plan dimension
+
+Two cold water runs at different heights that don't meet, one with a 45 degree offset: routes.measureEnds gives the 3D distance, plan length, height difference and angle between the two run ends from the saved model (and says not measured for runs the script only just drew), and drafting.dimension with kind "angular" dimensions the offset in plan. With showcase on, it measures the runs on Showcase P-120.
+
+Run it: `npm run example -- run-end-measure`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/run-end-measure.ts`](../../packages/bim-script/examples/run-end-measure.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Measure between two run ends, then draw an angular dimension at a 45 degree offset.
+ *
+ * `routes.measureEnds` gives what the editor's 3D run-end measurement shows:
+ * the straight 3D distance, its length in plan and the height between the two
+ * ends, each at its own level's height, and for two straight runs the angle
+ * between the directions from each end into its run. It reads the saved
+ * model, so measure before the script edits anything: after an edit it says
+ * `not_measured` with the reason `script_has_edits`.
+ *
+ * `drafting.dimension` with `kind: "angular"` takes three points: the vertex,
+ * then a point on each arm. It prints the angle between the arms.
+ *
+ * With showcase on, it measures the two cold water runs on Showcase P-120 and
+ * draws the offset angle on a new plan. Off, it draws two runs of its own
+ * with the dimension, and shows that the same read refuses runs the script
+ * only just drew. Centreline numbers, not clearance.
+ * Run it: `npm run example -- run-end-measure`.
+ */
+import { building, defineScript, documents, drafting, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Measure between two run ends, then dimension a 45 degree offset in plan." },
+  reads: { all: true },
+  parameters: {
+    showcase: { type: "boolean", label: "Measure the runs on Showcase P-120", default: false },
+  },
+  run(ctx, { showcase }) {
+    if (showcase) {
+      // Measure first: this read is of the saved model, before any edit below.
+      const m = routes.measureEnds(ctx, { from: { segment: "p120-cw-a-s3", end: "end" }, to: { segment: "p120-cw-b-s1", end: "start" } });
+      ctx.report("Low run's open end to the high run's start", m);
+      const level = ctx.model.levels().find((l) => l.name === "Level 1")?.id ?? "L1";
+      const at = (x: number, y: number) => ({ x: units.mm(1_320_000 + x * 304.8), y: units.mm(1_320_000 + y * 304.8) });
+      const plan = documents.planView(ctx, { level, name: "Run end measure (script)", scale: 24, discipline: "plumbing", crop: { from: at(-3, -3), to: at(27, 9) } });
+      drafting.dimension(ctx, { view: plan, kind: "angular", points: [at(6, 0), at(9, 0), at(8, 2)], offset: units.in(0.5), id: "dim-run-end-measure-offset" });
+      ctx.label(m.status === "measured" ? `Measured ${Math.round(m.distance.value * 1000)} mm between the ends; dimensioned the offset` : `Not measured: ${m.message}`);
+      return;
+    }
+    const level = building.level(ctx, { name: "Run End Example", elevation: units.m(30) });
+    const system = { id: "run-end-example-cw", kind: "domestic_cold_water", name: "Cold water (run-end example)" } as const;
+    const size = routes.pipe(units.in(1), "copper");
+    const low = routes.along(ctx, { level, domain: "pipe", size, system, height: ft(9), points: [{ x: ft(900), y: ft(900) }, { x: ft(906), y: ft(900) }, { x: ft(910), y: ft(904) }, { x: ft(916), y: ft(904) }] });
+    const high = routes.along(ctx, { level, domain: "pipe", size, system, height: ft(11), points: [{ x: ft(918), y: ft(905.5) }, { x: ft(924), y: ft(905.5) }] });
+    const plan = documents.planView(ctx, { level, name: "Run end example plan", scale: 24, discipline: "plumbing" });
+    drafting.dimension(ctx, { view: plan, kind: "angular", points: [{ x: ft(906), y: ft(900) }, { x: ft(909), y: ft(900) }, { x: ft(908), y: ft(902) }], offset: units.in(0.5) });
+    // These runs are only staged, so the read refuses them and says why. Apply first, then measure them in a new run.
+    const staged = routes.measureEnds(ctx, { from: { segment: low.segment(3), end: "end" }, to: { segment: high.segment(1), end: "start" } });
+    ctx.report("Measuring runs this script just drew", staged);
+    ctx.label("Drew two cold water runs and dimensioned the 45 degree offset");
   },
 });
 ```
@@ -28942,6 +29334,81 @@ export default defineScript({
 });
 ```
 
+## Bring OpenStreetMap streets in as reference linework
+
+Places a made-up street extract in OpenStreetMap form around the site, cut to a circle, with its credit and date on the plan. Leaves out a proposed street, reads the streets back, moves the site to show they go out of date, and lists them on sheet C-115. Runs offline.
+
+Run it: `npm run example -- street-reference`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/street-reference.ts`](../../packages/bim-script/examples/street-reference.ts).
+
+```ts
+/**
+ * Streets around a site from an OpenStreetMap export, as reference linework.
+ *
+ * The extract here is made up, in the form OpenStreetMap exports GeoJSON. It
+ * stands in for a file you export yourself, so the example runs offline and
+ * gives the same answer each time. For real data, credit "© OpenStreetMap
+ * contributors", give the license "ODbL 1.0" and the day you exported it.
+ *
+ * It places the streets within 1,000 ft of the site, reads them back, then
+ * corrects the site's longitude to show that the streets go out of date, and
+ * places them again. The street list prints on sheet C-115.
+ *
+ * It sets the site's location, so run it on a blank model or a copy.
+ *
+ * Run: npm run example -- street-reference
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+/** Made-up streets near 40° N, 75° W. One is only proposed. */
+const EXTRACT = {
+  type: "FeatureCollection",
+  features: [
+    { type: "Feature", id: "way/1001", properties: { highway: "primary", name: "Sample Avenue" }, geometry: { type: "LineString", coordinates: [[-75.006, 40.0015], [-74.9995, 40.0015], [-74.994, 40.0018]] } },
+    { type: "Feature", id: "way/1002", properties: { highway: "residential", name: "Example Street" }, geometry: { type: "LineString", coordinates: [[-74.9985, 40.0015], [-74.9985, 39.996]] } },
+    { type: "Feature", id: "way/1003", properties: { highway: "service" }, geometry: { type: "LineString", coordinates: [[-74.9985, 39.9992], [-74.9995, 39.9992]] } },
+    { type: "Feature", id: "way/1004", properties: { highway: "proposed", name: "Future Way" }, geometry: { type: "LineString", coordinates: [[-75.001, 40.001], [-75.001, 39.999]] } },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "sheet", "civil.street_reference"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Place streets from an OpenStreetMap export as reference linework and list where they came from." });
+    const level = building.level(ctx, { name: "Site", elevation: ft(0) });
+    const site = { latitudeDeg: 40, longitudeDeg: -75, elevation: ft(100), timeZoneOffsetHours: -5, label: "Sample site" };
+    building.setSiteLocation(ctx, { location: site });
+
+    const streets = {
+      id: "sample-streets", name: "Streets around the site", geoJson: EXTRACT, level, radius: ft(1000),
+      source: { attribution: "Sample streets, made up for this example", license: "Apache-2.0", extractedOn: "2026-12-01" },
+    };
+    const id = civil.importStreetReference(ctx, streets);
+    const read = () => civil.streetReferences(ctx).find((s) => s.id === id);
+    const placed = read();
+    ctx.report("Placed", {
+      streets: placed?.streets.map((s) => ({ id: s.sourceId, name: s.name, class: s.roadClass, feet: Math.round(units.in_(s.length, "ft")) })),
+      leftOut: placed?.leftOut, surveyed: placed?.surveyed,
+    });
+
+    building.setSiteLocation(ctx, { location: { ...site, longitudeDeg: -75.0002 } });
+    const moved = read();
+    civil.importStreetReference(ctx, { ...streets, replace: true });
+    const again = read();
+    ctx.report("After correcting the longitude", { before: moved?.status, afterImportingAgain: again?.status });
+
+    const plan = documents.planView(ctx, { level, name: "Streets around the site", scale: 4800, discipline: "civil",
+      crop: { from: { x: ft(-1050), y: ft(-1050) }, to: { x: ft(1050), y: ft(1050) } } });
+    const sheet = documents.sheet(ctx, { number: "C-115", name: "STREETS AROUND THE SITE", discipline: "civil" });
+    documents.place(ctx, sheet, plan, { x: units.mm(95), y: units.mm(110) });
+    civil.placeStreetReference(ctx, sheet, { x: units.mm(182), y: units.mm(20) }, id, { textSize: units.mm(1.8) });
+  },
+});
+```
+
 ## Drape a georeferenced aerial on the site and print it
 
 Places the site on the earth, imports a small DEM as existing ground, adds context massing, anchors a public-domain USDA NAIP aerial by its WGS84 box with its credit (draped on the terrain in 3D), and switches it on as a 70% halftone underlay under a 1" = 100' site context plan placed on sheet C-001, which prints it with the credit line.
@@ -29264,6 +29731,165 @@ export default defineScript({
     ctx.report("Touching", review.touching);
     ctx.report("Over the property line", review.boundary.crossings);
     ctx.report("Unassessed", review.unassessed);
+  },
+});
+```
+
+## Check a plant list against the plants
+
+A small bed of grass and a palm, a count of what is planted with what each plant is missing, the blanks filled in, and the list as a live block on a new sheet.
+
+Run it: `npm run example -- plant-list`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plant-list.ts`](../../packages/bim-script/examples/plant-list.ts).
+
+```ts
+/**
+ * Count a small bed's plants, find what its plant list is missing, fix it, and print the list as a live block.
+ *
+ * `civil.plantList` reads what each placed plant states. A blank stays blank: it never takes a species or size from the
+ * drawn symbol. `expected` is the script's own list to compare with.
+ *
+ * Run it: `npm run example -- plant-list`.
+ */
+import { building, civil, defineScript, documents, units, type CivilPlantList } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "C-125", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Count a sample bed's plants and print the plant list on a new sheet." });
+    const level = building.level(ctx, { name: "Planting level", elevation: ft(400) });
+    const bed = civil.groundcover(ctx, { level, id: "list-bed", species: "Mulch", points: [at(0, 0), at(24, 0), at(24, 9), at(0, 9)] });
+    const grass = civil.plantingLayout(ctx, {
+      bed, plant: { species: "ornamental_grass", plantHeight: ft(3), mark: "MC" }, spacing: ft(3), edgeSetback: ft(1.5), pattern: "square",
+      exclusions: [[at(9, 0), at(15, 0), at(15, 9), at(9, 9)]], schedule: { container: "#3 Cont." }, create: true,
+    }).created;
+    const palm = civil.plant(ctx, { species: "foxtail_palm", level, at: at(12, 4.5), onSlab: bed, mark: "FP" }).id;
+
+    const tell = (title: string, list: CivilPlantList) => ctx.report(title, {
+      plants: list.rows.map((r) => `${r.key ?? "no key"}: ${r.quantity} ${r.botanicalName ?? "(no botanical name)"}`),
+      toSortOut: list.problems.map((p) => p.message),
+    });
+    const ask = { beds: [bed], expected: { MC: 18, FP: 1 } };
+    tell("As placed", civil.plantList(ctx, ask));
+
+    // How tall a plant is drawn isn't the size it's bought at, so the list asks for that too.
+    ctx.edit({ type: "set_element_values", elementIds: [...grass], values: { "civil.plant_height_ft": 2 } });
+    // A plant placed on its own has no class yet, and only a plant's class has these values.
+    ctx.edit({ type: "set_element_class", elementIds: [palm], classId: "civil.plant" });
+    ctx.edit({ type: "set_element_values", elementIds: [palm], values: { "civil.botanical_name": "Wodyetia bifurcata", "civil.common_name": "Foxtail Palm", "civil.plant_height_ft": 14, "civil.plant_container": "B&B" } });
+    tell("With the blanks filled in", civil.plantList(ctx, ask));
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "PLANT LIST", discipline: "civil" });
+    documents.placeCalcBlock(ctx, sheet, "civil.plant_list", { x: mm(20), y: mm(20) }, { title: "SAMPLE BED: PLANTS", options: { beds: bed, expected: "MC=18, FP=1" } });
+  },
+});
+```
+
+## Plant a bed with a weighted mix of plants
+
+A small planting bed filled with three plants by weight, in groups, each with its own plant schedule entry.
+
+Run it: `npm run example -- planting-mix`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/planting-mix.ts`](../../packages/bim-script/examples/planting-mix.ts).
+
+```ts
+/**
+ * Fill one bed with three plants by weight, in groups of three, and list them in a plant schedule.
+ *
+ * `civil.plantingLayout` works out the places for the whole bed at one spacing, then shares them out: each plant gets
+ * the whole number nearest its weight. The weights, spacing and group size are the script's own. Nothing here knows
+ * which plants grow well together.
+ *
+ * Run it: `npm run example -- planting-mix`.
+ */
+import { civil, defineScript, building, units, type CivilPlantingLayoutSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    plant: { type: "boolean", default: true, label: "Place the plants (off: preview only)" },
+  },
+  run(ctx, p) {
+    ctx.note({ publicNote: "Lay out a mixed bed of three plants by weight." });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const bed = civil.groundcover(ctx, { level, id: "mixed-bed", species: "Mulch", points: [at(0, 0), at(30, 0), at(30, 9), at(0, 9)] });
+    const layout: CivilPlantingLayoutSpec = {
+      bed,
+      mix: [
+        { plant: { species: "ornamental_grass", plantHeight: ft(3), mark: "MC" }, weight: 50, schedule: { container: "#3 Cont." } },
+        { plant: { species: "tropical_shrub", plantHeight: ft(4), mark: "TS" }, weight: 30, schedule: { container: "#7 Cont." } },
+        { plant: { species: "ornamental_grass", plantHeight: ft(1.5), mark: "LG" }, weight: 20, schedule: { botanicalName: "Liriope muscari", commonName: "Lilyturf", container: "#1 Cont." } },
+      ],
+      groupSize: 3,
+      spacing: ft(3),
+      edgeSetback: ft(1.5),
+      pattern: "square",
+    };
+    const preview = civil.plantingLayout(ctx, layout);
+    ctx.report("Preview", { places: preview.count, mix: preview.mix });
+    if (!p.plant) return;
+    const planted = civil.plantingLayout(ctx, { ...layout, create: true });
+    const again = civil.plantingLayout(ctx, { ...layout, create: true });
+    ctx.report("Planted", { placed: planted.created.length, mix: planted.mix, placedByASecondRun: again.created.length });
+  },
+});
+```
+
+## Slope a pad out to existing ground
+
+A sample pad above level ground, its slopes out to the ground, the daylight line where they land, the graded surface and its fill, and a live table on a new sheet.
+
+Run it: `npm run example -- slope-tie-in`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/slope-tie-in.ts`](../../packages/bim-script/examples/slope-tie-in.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Slope a pad's edge out to existing ground, see where it lands, then draw the daylight line, build the slopes and
+ * count the fill.
+ *
+ * The pad is 10 x 10 m and stands 1 m above level ground, with 2:1 slopes. By hand: 100 m3 under the pad, 40 under four
+ * straight slopes, and 3.8 at the corners (four, each two triangles of 2 x 2 x sin 45 / 2 m2, a third of 1 m high).
+ * That is 143.8 m3.
+ *
+ * Run it: `npm run example -- slope-tie-in`.
+ */
+import { building, civil, defineScript, documents, units, type CivilSlopeTieIn } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+const at = (x: number, y: number, z: number) => ({ x: m(1000 + x), y: m(460 + y), elevation: m(z) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "C-127", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Slope a sample pad out to level ground, draw where it lands and count the fill." });
+    const level = building.level(ctx, { name: "Tie-in ground", elevation: m(0) });
+    const ground = civil.buildGradingSurface(ctx, { id: "tie-in-ground", name: "Tie-in ground", role: "existing", linearUnit: "m", level, featureLineIds: [], spotPoints: [at(-10, -10, 0), at(20, -10, 0), at(20, 20, 0), at(-10, 20, 0)] });
+    const pad = civil.featureLine(ctx, { id: "tie-in-pad", name: "Pad edge", role: "building_pad", closed: true, level, vertices: [at(0, 0, 1), at(10, 0, 1), at(10, 10, 1), at(0, 10, 1)] });
+
+    // Drawn counterclockwise, so the ground is on the right.
+    const spec = { line: pad, surface: ground, side: "right", cutSlope: 3, fillSlope: 2 } as const;
+    const tell = (title: string, t: CivilSlopeTieIn) => ctx.report(title, { lands: t.points.filter((p) => p.to).length, of: t.points.length, furthestFillMm: Math.round(t.furthestFillMm), toSortOut: t.problems.map((p) => p.message) });
+    // Too short a reach leaves every slope open, and says so.
+    tell("Looking 1.5 m out", civil.slopeTieIn(ctx, { ...spec, maxDistance: m(1.5) }));
+    const tie = civil.slopeTieIn(ctx, { ...spec, maxDistance: m(10), draw: true, level });
+    tell("Looking 10 m out", tie);
+
+    const lands = (tie.runs[0]?.points ?? []).map((p) => ({ x: mm(p.x), y: mm(p.y) }));
+    const graded = civil.buildGradingSurface(ctx, { id: "tie-in-graded", name: "Pad and slopes", role: "proposed", linearUnit: "m", level, featureLineIds: [pad, ...tie.createdIds], outerBoundary: lands });
+    const volume = civil.earthwork(ctx, { existingId: ground, proposedId: graded, cutShrinkFactor: 1, fillSwellFactor: 1 });
+    ctx.report("Earthwork", volume.ok ? volume.run.values.filter((v) => ["compacted_fill_m3", "bank_cut_m3"].includes(v.key)).map((v) => `${v.label}: ${typeof v.value === "number" ? v.value.toFixed(2) : v.value} ${v.unit}`) : volume.reason);
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "SLOPE TIE-IN", discipline: "civil" });
+    documents.placeCalcBlock(ctx, sheet, "civil.slope_tie_in", { x: mm(20), y: mm(20) }, { subjectId: pad, title: "PAD EDGE: SLOPES", options: { surfaceId: ground, side: "right", cutRun: 3, fillRun: 2, maxDistanceMm: 10_000 } });
   },
 });
 ```
@@ -30326,6 +30952,66 @@ export default defineScript({
     documents.place(ctx, sheet, section, { x: mm(100), y: mm(160) });
     // Live: moving the centreline or changing a strip redraws the table.
     documents.placeCalcBlock(ctx, sheet, "civil.road_quantities", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "MILL LANE QUANTITIES", options: { road, station: 20_000 } });
+  },
+});
+```
+
+## Grade a road into sloping ground
+
+A street over a slope, a graded surface to the underside of its layers with side slopes, and a sheet with contours and the live cut and fill at each station. It checks the total against the triangle-to-triangle earthwork calculation.
+
+Run it: `npm run example -- road-grading`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/road-grading.ts`](../../packages/bim-script/examples/road-grading.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-grading
+ * Lays a street over sloping ground, grades the ground to the underside of its layers with side slopes, and puts the
+ * contours and the live cut and fill on a sheet. The ground, widths, falls and slopes are made up.
+ */
+import { building, civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-132", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Lay a street over sloping ground, grade it in, and list its cut and fill on a new sheet." });
+    const level = building.level(ctx, { name: "Grading study", elevation: m(200) });
+    // The ground climbs to the north and east.
+    const ground = civil.buildGradingSurface(ctx, {
+      name: "Grading study ground", role: "existing", level, featureLineIds: [],
+      spotPoints: ([[-20, -40, 198], [110, -40, 200.5], [110, 40, 203], [-20, 40, 200.5]] as const).map(([x, y, z]) => ({ x: m(x), y: m(y), elevation: m(z) })),
+    });
+    const alignment = civil.alignment(ctx, {
+      name: "Bank Lane", level, points: [{ x: m(0), y: m(0) }, { x: m(90), y: m(0) }],
+      profile: [{ station: m(0), elevation: m(0.4) }, { station: m(90), elevation: m(0.4) }],
+    });
+    const road = civil.road(ctx, {
+      alignment, name: "Bank Lane",
+      both: [
+        { use: "lane", width: m(3), fall: 2, depth: mm(300), material: "civil.asphalt_paving" },
+        { use: "shoulder", width: m(1), fall: 4, depth: mm(300), material: "civil.asphalt_paving" },
+      ],
+    });
+
+    const slopes = { cut: 2, fill: 3, maxDistance: m(20) };
+    const graded = civil.gradeRoad(ctx, { road, ground, name: "Bank Lane subgrade", slopes });
+    const read = civil.roadGround(ctx, { road, ground, slopes });
+    // The same volumes from the triangles of the two surfaces, which shares no code with the sections.
+    const check = civil.earthwork(ctx, { existingId: ground, proposedId: graded });
+    ctx.report("Cut and fill", {
+      cutM3: read.cutM3?.toFixed(1), fillM3: read.fillM3?.toFixed(1), notCompared: read.notCompared.map((n) => n.message), surfaces: read.surfaces.map((s) => `${s.name}: ${s.fits ? "fits" : "out of date"}`),
+      byTriangles: check.ok ? ["bank_cut_m3", "compacted_fill_m3"].map((key) => `${key}: ${Number(check.run.values.find((v) => v.key === key)?.value).toFixed(1)}`) : check.reason,
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Bank Lane grading plan", scale: 500, discipline: "civil", crop: { from: { x: m(0), y: m(-18) }, to: { x: m(75), y: m(18) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "BANK LANE GRADING", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(97), y: mm(60) });
+    // Live: moving the street or changing the ground redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_ground", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "BANK LANE CUT AND FILL", options: { ground, cutRun: slopes.cut, fillRun: slopes.fill, maxDistance: 20_000 } });
   },
 });
 ```
@@ -31494,6 +32180,32 @@ export default defineScript({
     const plates = Object.entries(meets).flatMap(([joint, on]) => on.map((id) => ({ joint, member: id, capacity_lb: 2400, source: "SAMPLE plate value, not a maker's" })));
     const analysis = structural.woodEngineering(ctx, { ...spec, revision: "A", level: l2, input: truss(plates) });
     ctx.report("4. With stated plate values", { ...say(analysis), reactions: structural.woodEngineeringOf(ctx, analysis).reactions });
+    // This is a layout example only. A real handoff needs the actual end cuts,
+    // plate placement and matching external design records for this revision.
+    // For the 6:12 sample, cut horizontal seats over the bottom chord and a plumb ridge.
+    const halfChord = 5.5 / 2, heel = halfChord * Math.sqrt(5);
+    const cut = (member: string, start: number, end: number, a: number, b: number) => ({
+      member, start_inset_in: start, end_inset_in: end, start_angle_deg: Math.atan(a) * 180 / Math.PI, end_angle_deg: Math.atan(b) * 180 / Math.PI,
+    });
+    const fabrication = structural.woodEngineering(ctx, {
+      kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
+      input: {
+        analysis: truss(plates),
+        pieces: [
+          cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
+          cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),
+          cut("W2", halfChord, heel / 2 + 1.75 / 2, 0, 0),
+          cut("W3", 3 * Math.sqrt(5), halfChord / 0.8, -2, -0.75),
+        ],
+        plates: Object.keys(meets).flatMap((joint) => (["near", "far"] as const).map((face) => ({
+          joint, face, product: "SAMPLE plate", source: "SAMPLE layout", width_in: 16, height_in: 12, dx_in: 0, dy_in: 0, angle_deg: 0,
+        }))),
+      },
+    });
+    ctx.report("4. Fabrication without external design records", {
+      status: structural.woodEngineeringOf(ctx, fabrication).status,
+      schedule: structural.trussFabricationSchedule(ctx, fabrication),
+    });
     const type = building.woodTruss(ctx, {
       mark: "T1", configuration: "king_post", span: ft(24), pitch: 6, heel: inch(6), spacing: inch(24),
       lumber: { topChord: { size: "2x6" }, bottomChord: { size: "2x6" }, webs: { size: "2x4" } }, plates: [],
@@ -37185,7 +37897,7 @@ export default defineScript({
       material: "civil.pvc_sdr26",
       pipeRole: "lateral",
     });
-    const siteUtilities = civil.siteUtilities(ctx);
+    const siteUtilities = civil.siteUtilities(ctx, { surfaceId: proposedId, sewerCover: ft(4) });
     const landXmlExport = civil.exportLandXml(ctx, { linearUnit: "foot", includeSurfaces: true });
 
     ctx.report("Civil engineering summary", {
@@ -40208,17 +40920,17 @@ Run it: `npm run example -- library-use-loads`, or paste it to an assistant conn
  * room, and rates your library gives, come first.
  *
  * This draws three sample rooms when no room has the use to link, reads what
- * each one takes, then links that use. Showcase sheet M-306 prints the same.
+ * each one takes, then links that use. Showcase M-306 also uses the school table.
  * On your own model, set `use_name` and `builtin_use`.
  */
-import { building, defineScript, mechanical, units } from "@permitzip/bim-script";
+import { building, defineScript, units, type SpaceLoadAssumption } from "@permitzip/bim-script";
 
 const LIBRARY = "example-code-table";
 
 export default defineScript({
   kind: "layout",
   notes: { publicNote: "Linked a use from a firm's code table to a built-in use, so its rooms take that use's people, lights and equipment heat." },
-  reads: { all: true, levels: true, calc: ["mech.building_envelope_summary"] },
+  reads: { all: true, levels: true },
   parameters: {
     use_name: { type: "text", label: "Name of the use to link", default: "Seminar room" },
     builtin_use: { type: "text", label: "Built-in use it stands for (an id from building.spaceUses)", default: "classroom_9_plus" },
@@ -40241,16 +40953,16 @@ export default defineScript({
     }
 
     const read = (label: string) => {
-      const { ok, issues, spaceAssumptions } = mechanical.envelopeSchedule(ctx);
-      if (!ok) throw new Error(issues[0]?.message ?? "The load assumptions can't be read.");
+      type Load = Pick<SpaceLoadAssumption, "spaceNumber" | "use" | "lpdWPerFt2" | "lightingSource" | "epdWPerFt2" | "equipmentSource"> & { wattsPerPerson: number };
+      const rows = ctx.read<readonly Load[]>("mechanical.library_use_loads");
       ctx.report(
         label,
-        spaceAssumptions.filter((r) => r.use && !("matchedBy" in r.use && r.use.matchedBy === "id")).map(({ spaceNumber, use, gains, lpdWPerFt2, lightingSource, epdWPerFt2, equipmentSource }) => ({
+        rows.map(({ spaceNumber, use, wattsPerPerson, lpdWPerFt2, lightingSource, epdWPerFt2, equipmentSource }) => ({
           room: spaceNumber,
           use: use?.name,
           follows: use && "builtinUseId" in use ? `${use.builtinName} (${use.matchedBy})` : null,
           problem: use && "problem" in use ? use.problem : null,
-          wattsPerPerson: gains.people.heatW.value,
+          wattsPerPerson,
           lightsWPerFt2: lpdWPerFt2,
           lightsFrom: lightingSource,
           equipmentWPerFt2: epdWPerFt2,
@@ -40261,7 +40973,9 @@ export default defineScript({
 
     read("Before the link");
     for (const space of toLink()) {
-      if (space.use && space.use.builtinUseId !== builtin_use) building.editSpace(ctx, space.id, { use: { ...space.use, name: use_name, builtinUseId: builtin_use } });
+      if (!space.use || space.use.builtinUseId === builtin_use) continue;
+      const { rates, ...use } = space.use;
+      building.editSpace(ctx, space.id, { use: { ...use, ...(rates ? { rates: [...rates] } : {}), name: use_name, builtinUseId: builtin_use } });
     }
     read("With the link");
   },
@@ -42476,6 +43190,35 @@ export default defineScript({
 });
 ```
 
+## Check damper placeholders
+
+Previews an FSD frame with a text reference to a duct on M-204 and no physical connection.
+
+Run it: `npm run example -- damper-placeholder --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/damper-placeholder.ts`](../../packages/bim-script/examples/damper-placeholder.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, checks, defineScript, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Review a temporary frame with a text-only duct reference." },
+  run(ctx) {
+    const levelId = ctx.model.levels().find(level => level.id === "L1")?.id ?? ctx.model.levels()[0]?.id
+      ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const partId = ctx.id("frame");
+    const frame = parts.part("FSD frame", { type: "Coordination only", category: "duct_accessory" });
+    frame.box({ length: units.in(18), width: units.in(6), height: units.in(12) });
+    frame.instanceParam("duct_ref", { kind: "text", label: "Duct reference" });
+    ctx.edit({ type: "place_part", partId, typeId: ctx.id("frame-type"), partType: frame.build(),
+      position: { x: 320000, y: 0 }, levelId, values: { duct_ref: "m204-branch-s1" } });
+    ctx.report("Frames for review", checks.clashes(ctx, { ids: [partId], onlyRules: ["duct-damper-placeholder"], includeLinked: false }));
+  },
+});
+```
+
 ## Duct-mounted registers
 
 Mounts air terminals directly on round, rectangular and flat oval exposed ducts. The connector meets the duct skin without a branch segment.
@@ -43608,7 +44351,7 @@ export default defineScript({
 
 ## A duct out through the low end of a sloped ceiling
 
-An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: ["ceiling"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.
+An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: ["ceiling"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one clears an opening marked open to structure.
 
 Run it: `npm run example -- duct-under-sloped-ceiling`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-under-sloped-ceiling.ts`](../../packages/bim-script/examples/duct-under-sloped-ceiling.ts).
 
@@ -43659,7 +44402,10 @@ export default defineScript({
     const through = duct(0);
     ctx.report("Out through the low end", check([through]));
 
-    ceiling(12, [rect(6, 10.75, 15.5, 13.25)]);
+    const opening = rect(6, 10.75, 15.5, 13.25);
+    ceiling(12, [opening]);
+    // The exposed area marks the plan. There is no ceiling board at its height.
+    building.ceiling(ctx, { level, form: "open_to_structure", height: inch(115), outline: opening });
     ctx.report("Through an opening", check([duct(12)]));
 
     // The finding says the top clears at 8'-11 1/2": down 1'-0 1/2" from 10 ft.
@@ -44201,6 +44947,42 @@ export default defineScript({
 });
 ```
 
+## Structural sheet set in reading order
+
+Lays out a structural set for a synthetic two-level building with structural.sheetSet: general notes, a structure-only 3D view, plans from the foundation to the roof, frame elevations, foundation details, CMU and cold-formed steel, then steel from the base plates up. Sheets already numbered are left alone. The detail sheets start empty.
+
+Run it: `npm run example -- structural-sheet-set`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-sheet-set.ts`](../../packages/bim-script/examples/structural-sheet-set.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lay out the structural drawing set in its reading order: general notes, a
+ * structure-only 3D view, plans from the foundation to the roof, elevations,
+ * foundation details, masonry and cold-formed steel, then steel from the base
+ * plates up. A sheet whose number is taken is left as it is.
+ *
+ * The building here is synthetic. The detail sheets start empty.
+ *
+ * Run it: `npm run example -- structural-sheet-set`.
+ */
+import { building, defineScript, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["view", "sheet", "viewport"] },
+  parameters: {},
+  run(ctx) {
+    const ground = building.level(ctx, { name: "Sheet set foundation", elevation: units.ft(0) });
+    const roof = building.level(ctx, { name: "Sheet set roof", elevation: units.ft(14) });
+    building.column(ctx, { level: ground, at: { x: units.ft(0), y: units.ft(0) }, section: "W10X33", height: units.ft(14) });
+
+    const set = structural.sheetSet(ctx, { levels: [ground, roof], materials: ["cmu", "cfs", "steel"] });
+    ctx.report("Structural sheet set", set.sheets.map((s) => `${s.number} ${s.name}${s.created ? "" : " (already there)"}`));
+    ctx.label("Lay out the structural sheet set");
+  },
+});
+```
+
 ## Structural tag styles: beam section and camber
 
 Draws two steel beams, one with a 3/4 in. camber, starts a tag style from the structural preset "Beam size and camber", and tags both beams with it. The cambered beam reads W14X22 C=3/4"; the other reads W16X26, with no gap or dash where the camber would be. Only these two tags take the style.
@@ -44242,9 +45024,9 @@ export default defineScript({
 });
 ```
 
-## Compact structural annotation: reactions, studs, moment ends, reference TOS
+## Structural keys: reactions, studs, moment ends, reference TOS
 
-Two steel beams and a column on a framing plan set to compact notation with a reference top of steel. G-1 prints W18X35 24 ST C=3/4" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its mark, section and base plate. Everything printed was entered; nothing is calculated.
+Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated.
 
 Run it: `npm run example -- structural-annotation`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-annotation.ts`](../../packages/bim-script/examples/structural-annotation.ts).
 
@@ -44252,12 +45034,13 @@ Run it: `npm run example -- structural-annotation`, or paste it to an assistant 
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
 /**
- * Compact structural annotation on a framing plan: what each beam and column prints, read from values the engineer entered.
+ * Structural keys on a framing plan: what each beam and column prints, read from values the engineer entered.
  *
- * `documents.structuralAnnotation` turns the compact notation on for a plan and places a reference top of steel.
+ * `documents.structuralAnnotation` places a reference top of steel on a plan.
  * `building.annotateBeam` enters what the beam key prints: reactions in kips at the physical start and end, a stud
  * count, a typed grade note, and which ends are moment connections (a filled triangle at that end only).
- * `building.annotateColumn` enters the base plate and a typed grade note; the footing comes from the footing under the column.
+ * `building.annotateColumn` enters the base plate and a typed grade note after it; the footing prints its own key.
+ * `building.annotateDeck` names a steel deck and turns it: the symbol's lines run the way the deck spans.
  *
  * Nothing here is calculated. A reaction, stud count or grade note that is not entered prints nothing. A camber of 0
  * stays in the model and prints nothing; a camber above zero prints `C=3/4"`. The top of steel prints as an offset
@@ -44276,13 +45059,14 @@ export default defineScript({
     const col = building.column(ctx, { level, at: p(0, 0), section: "W8X31", mark: "C-1", width: units.in(8), depth: units.in(8), height: units.ft(12) });
     const plan = documents.planView(ctx, { level, name: "Framing plan", scale: 96 });
     documents.structuralAnnotation(ctx, plan, {
-      notation: "compact",
       references: [{ id: "tos-typ", at: p(-6, 10), level, offset: units.in(0), label: "Typical TOS" }],
     });
     building.annotateBeam(ctx, b1, { reactionStart: 15, reactionEnd: 12.5, studs: 24, gradeNote: "65 KSI", startConnection: "moment", endConnection: "moment" });
     building.annotateBeam(ctx, b2, { reactionStart: 8, reactionEnd: 9, endConnection: "moment" });
-    building.annotateColumn(ctx, col, { basePlate: "BP1", basePlateSize: 'PL 14"X14"X1"' });
-    ctx.report("Annotated", { beams: [b1, b2], column: col, view: plan });
+    building.annotateColumn(ctx, col, { basePlate: "BP1", basePlateSize: 'PL 14"X14"X1"', gradeNote: "65 KSI" });
+    const deck = building.floor(ctx, { level, points: [p(0, 0), p(30, 0), p(30, 20), p(0, 20)], thickness: units.in(1.5), classId: "struct.roof_deck", spanDirectionDeg: 0 });
+    building.annotateDeck(ctx, deck, { profile: "1.5B", gauge: "22", reference: "S0.02" });
+    ctx.report("Annotated", { beams: [b1, b2], column: col, deck, view: plan });
     ctx.label("Annotate framing plan");
   },
 });
@@ -46144,6 +46928,65 @@ export default defineScript({
 });
 ```
 
+## Read classification codes the way an IFC export writes them
+
+Draws two partitions of one wall type and a third wall, codes the type 09 21 16 in the firm's CSI list, gives one partition its own 09 22 16 and the third wall a firm cost code, then reads each wall's codes with building.classification: its own or its type's, and the list name, edition and title an IFC export writes. With showcase set to true, reads the coded data hall equipment on Showcase G-933 and makes no edits.
+
+Run it: `npm run example -- ifc-classification`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/ifc-classification.ts`](../../packages/bim-script/examples/ifc-classification.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Classification codes, as an IFC export writes them (#2145). Draws two partitions of one type and a third wall,
+ * codes the type in the firm's CSI list, gives one partition its own code in the same list, codes the third wall in
+ * the firm's cost codes, then reads each wall's codes back with building.classification: where each code comes from
+ * (its own or its type's), and the list name, edition and title an IFC export writes. With showcase set to true,
+ * reads the data hall equipment on Showcase G-933 instead and makes no edits.
+ *
+ * Run it: `npm run example -- ifc-classification`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "element_type", "component", "part"] },
+  parameters: { showcase: { type: "boolean", label: "Read the Showcase's coded equipment (G-933) instead", default: false } },
+  notes: { publicNote: "Code a wall type and its walls, then read each wall's codes the way an IFC export writes them." },
+  run(ctx, { showcase }) {
+    const show = (label: string, id: string) => {
+      const read = building.classification(ctx, id);
+      ctx.report(label, read.codes.map((c) => ({
+        list: c.systemLabel, edition: c.systemVersion, code: c.code, title: c.title, from: c.from,
+        // An IFC export puts a type's code on the type object and an element's own on the element.
+        inIfcOn: c.from === "type" ? "type object" : "element",
+      })));
+    };
+    if (showcase) {
+      for (const id of ["wh-1", "rpz-1", "rtu-1", "ef-1"]) if (ctx.model.find(id)) show(`Showcase ${id}`, id);
+      return;
+    }
+    // Away from anything else, so it also runs on a model that already has a building.
+    const X = 1200, Y = -300;
+    const level = building.level(ctx, { name: "IC Level 1", elevation: ft(0) });
+    ctx.edit({ type: "create_element_type", typeId: "ic.partition", name: "Partition A", forKinds: ["wall"] });
+    const wall = (y: number, typeId?: string) =>
+      building.wall(ctx, { level, from: { x: ft(X), y: ft(Y + y) }, to: { x: ft(X + 20), y: ft(Y + y) }, thickness: inch(5), height: ft(10), ...(typeId ? { typeId } : {}) });
+    const a = wall(0, "ic.partition");
+    const b = wall(10, "ic.partition");
+    const c = wall(20);
+    ctx.edit({ type: "set_classification", elementIds: ["ic.partition"], system: "firm:csi_2018", code: "09 21 16" });
+    ctx.edit({ type: "set_classification", elementIds: [b], system: "firm:csi_2018", code: "09 22 16" });
+    ctx.edit({ type: "set_classification", elementIds: [c], system: "firm:cost_codes", code: "PL-01" });
+    show("Partition, its type's code", a);
+    show("Partition, its own code wins", b);
+    show("Wall, firm cost code", c);
+    ctx.label("Classification codes on a wall type and its walls");
+  },
+});
+```
+
 ## Read the height and floor offset of rooms brought in from an IFC file
 
 Reads the three imported rooms on Showcase G-916: each room's floor offset from its level (450 mm above, 400 mm below, on it) and its height as its IFC space's body drew it, the body an IFC export writes back. Makes no edits.
@@ -46397,6 +47240,66 @@ export default defineScript({
     const { roofs, notMeasured } = cost.roofEdges(ctx, { roofIds });
     for (const r of roofs) ctx.report(`Roof ${r.roofId}, mm`, { ...r.totalsMm, unclassified: r.unclassifiedMm, stepsInPlan: r.stepPlanMm, takenOutByOpenings: r.edges.reduce((sum, e) => sum + (e.openingsMm ?? 0), 0), roofsNearby: r.roofsNearby });
     ctx.report("Not measured", notMeasured);
+  },
+});
+```
+
+## Order and cut a room's trim
+
+A sample office with a door and an opening, the baseboard and crown lengths to buy with what to cut from each, and the same list as a live block on a new sheet. It then widens the door and lists it again.
+
+Run it: `npm run example -- trim-stock`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/trim-stock.ts`](../../packages/bim-script/examples/trim-stock.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- trim-stock
+ * Fits a room's baseboard and crown into lengths you can buy, puts the list on a sheet as a live block, then widens
+ * the door. The stock lengths, saw cut and allowance are examples. Use your supplier's lengths and your own saw.
+ */
+import { building, cost, defineScript, documents, units } from "@permitzip/bim-script";
+
+const STOCK_MM = [2400, 3600, 4800, 6000];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "A-1145", maxLength: 20 } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Build a sample office and list its trim to buy and cut on a new sheet." });
+    const level = building.level(ctx, { name: "Trim stock level", elevation: units.m(100) });
+    const walls = building.walls(ctx, {
+      level, height: units.mm(3000), thickness: units.mm(200), closed: true,
+      points: [{ x: units.m(0), y: units.m(0) }, { x: units.m(6), y: units.m(0) }, { x: units.m(6), y: units.m(4) }, { x: units.m(0), y: units.m(4) }],
+    });
+    const door = building.door(ctx, { wall: walls.element(1), along: units.m(2), width: units.mm(900), height: units.mm(2100) });
+    building.opening(ctx, { wall: walls.element(3), along: units.m(4), width: units.mm(1000), height: units.mm(3000) });
+    const room = building.spaceInWalls(ctx, { level, inside: { x: units.m(3), y: units.m(2) }, number: "101", name: "Office" });
+
+    const tell = (title: string) => {
+      const t = cost.trimStock(ctx, {
+        spaceIds: [room], baseboardHeight: units.mm(100), crown: { top: units.mm(2700), height: units.mm(90) },
+        stockLengths: STOCK_MM.map((x) => units.mm(x)), kerf: units.mm(3), allowance: units.mm(20),
+      });
+      ctx.report(title, { complete: t.complete, trim: t.lines.map((l) => ({
+        trim: l.trim,
+        buy: l.buy.map((b) => `${b.count} at ${b.stockMm} mm`),
+        cut: l.plan.sticks.map((s) => `${s.stockMm}: ${s.pieces.map((p) => `${p.key} ${Math.round(p.lengthMm)}`).join(", ")}`),
+        leastForTheseCuts: l.plan.least,
+      })) });
+    };
+    tell("With a 900 mm door");
+
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "TRIM TO BUY AND CUT" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.trim_stock", { x: units.mm(20), y: units.mm(20) }, {
+      subjectId: room, title: "OFFICE 101: TRIM TO BUY AND CUT",
+      options: { baseboardHeightMm: 100, crownTopMm: 2700, crownHeightMm: 90, stockMm: STOCK_MM.join(", "), kerfMm: 3, allowanceMm: 20 },
+    });
+
+    // The block on the sheet follows this. Nothing on it is typed again.
+    building.resizeOpening(ctx, door, { width: units.mm(1800) });
+    tell("With an 1800 mm door");
+    ctx.label("Office trim to buy and cut");
   },
 });
 ```
@@ -49277,7 +50180,8 @@ export default defineScript({
     const sheet = documents.sheet(ctx, { number: "E-900", name: "SAMPLE LIGHTING" });
     documents.place(ctx, sheet, plan, { x: mm(200), y: mm(250) });
 
-    const check = () => checks.clashes(ctx, { onlyRules: [RULE] }).filter((f) => f.elementIds.includes(sheet));
+    // The check needs every room and light, but only this sheet needs drawing.
+    const check = () => checks.clashes(ctx, { onlyRules: [RULE], ids: [sheet], involving: true });
     const before = check();
     ctx.report("Lighting sheet: before", before.map((f) => f.message));
 

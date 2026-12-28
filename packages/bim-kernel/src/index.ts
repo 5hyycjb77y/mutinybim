@@ -1,6 +1,7 @@
 export * from "./types";
 export * from "./store";
 export * from "./geometry";
+export * from "./placement-counts";
 export * from "./display-units";
 export { lengthLabelSchema, lengthLabelText, type LengthLabel } from "./length-label";
 export * from "./model";
@@ -67,6 +68,7 @@ export * from "./drawing/svg";
 export { drawingCaps, drawingText, unitSymbolRanges, withDrawingCapitals } from "./annotation/drawing-caps";
 export { printedScene } from "./drawing/printed-scene";
 export * from "./documents";
+export * from "./documents/sheet-citations";
 export * from "./section-cut";
 export * from "./documents/component-catalog";
 export * from "./documents/spec-census";
@@ -233,6 +235,7 @@ export * from "./work-frame";
 export * from "./commands/site";
 export * from "./drawing/north";
 export * from "./drawing/set-order";
+export { availableViewName } from "./drawing/view-name";
 export * from "./view-mapping";
 export * from "./connections";
 export * from "./fields";
@@ -301,7 +304,7 @@ export * from "./spaces";
 export { previewWallGapRepair, type WallGapEnd, type WallGapRepairPreview } from "./spaces/wall-gap-repair";
 export * from "./surfaces";
 export * from "./placement/slab-edge-thickening";
-export { flatSlabTopOffsetMm, footprintOverOpening, inSlabOpening, slabIsSloped, slabSlopeGradient, slabTop, slabTopAt, slabTopRange, type FootprintOverOpening, type SlabTop } from "./placement/slab-top";
+export { flatSlabTopOffsetMm, footprintOverOpening, inSlabOpening, readableSlab, slabIsSloped, slabSlopeGradient, slabTop, slabTopAt, slabTopRange, type FootprintOverOpening, type SlabTop } from "./placement/slab-top";
 export * from "./blocks";
 export * from "./questions";
 export * from "./submittals";
@@ -403,7 +406,7 @@ export { OPENING_KEEP_OUT_RULE, openingKeepOutZones } from "./opening-keep-out";
 // Contract 1.13.0 (round 15, A15): bodies by class (`kernel.class_solids`), with a see-through `glazing` look.
 export * from "./kinds/class-solids-point";
 // Round 15 (A15): the live plan draws the same plan graphics the printed drawing draws.
-export { planGraphicsOf, planGraphicsContext, graphicSegments, rectCorners } from "./drawing/plan-graphics";
+export { planGraphicsOf, planGraphicsContext, planKeyOf, graphicSegments, rectCorners } from "./drawing/plan-graphics";
 // Contract 1.13.0 (round 15 wave 0): connect into a run, the solid program (part model schema 2),
 // sheet sets, schedule edit steps, library views and the round's peer feature ids.
 export * from "./routing/connect-into";
@@ -426,6 +429,7 @@ export { surfaceBindingSchema, toBinding } from "./elements/create";
 export { joinLinesInBox } from "./joins/solve";
 // Nov 7 follow-ups: starter element types an add-on ships, adopted by the drawing that names one.
 export * from "./elements/starter-types";
+export * from "./elements/completion";
 // Nov 7 follow-ups: drag one end of a wall (or any joinable line); the lines joined at that end follow.
 export { lineEndCommandSchemas, isLineEndCommand, type LineEndCommand } from "./joins/end-commands";
 export { joinedEndFollowers, carryJoinedEndsOfReshape } from "./joins/carry";
@@ -547,6 +551,7 @@ export { joinPlanPieces, wholePlates } from "./placement/join-pieces";
 export { coverFace, type CoveredFace } from "./drawing/cap-triangles";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
 export { insetPlanOutline, type InsetResult as PlanInsetResult } from "./placement/outline-inset";
+export { mixPoints, type MixKind, type MixPoint, type MixPointsResult } from "./placement/mix-points";
 export { fillPoints, type FillPoint, type FillPointsResult, type FillPointsSpec } from "./placement/fill-points";
 export { planAreaCoverage, planUnionAreaMm2, type PlanAreaCoverage } from "./placement/plan-coverage";
 export { convexPlanUnionRings, sweptPlanRings } from "./placement/convex-plan-union";

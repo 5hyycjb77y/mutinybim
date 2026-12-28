@@ -25,10 +25,10 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
     inspectDecision insulationFit insulationPenetration mergeBranches move openEnds orphanRuns partInventory rebaseCommands routingZones rules
     stairArrival whichChanged`,
   civil: `
-    buildGradingSurface detentionRouting earthwork escTakeoff exportLandXml featureLine fireFlow gradingDiagnostics hec22Hgl importLandXml
-    importLandXmlPipeNetworks inletCapacity landscapeCompliance placeInletChart pressureHydraulics sanitaryHydraulics setZoningRequirements
-    siteCompliance siteConstraints siteDiagnostics siteStatistics siteUtilities siteZone spotElevation stormHydraulics stormNetwork sweptPath
-    terrainWallContact timeOfConcentration utilityDemand`,
+    buildGradingSurface detentionRouting earthwork escTakeoff exportLandXml featureLine gradingDiagnostics hec22Hgl importLandXml
+    importLandXmlPipeNetworks inletCapacity landscapeCompliance placeInletChart sanitaryHydraulics setZoningRequirements
+    siteCompliance siteConstraints siteStatistics siteZone spotElevation stormHydraulics stormNetwork sweptPath
+    terrainWallContact timeOfConcentration`,
   controls: `
     addPoints link pointsList setPoint starterPoints`,
   cost: `
@@ -56,7 +56,7 @@ export const UNCHECKED_OPTIONS: Readonly<Record<string, string>> = {
   fireAlarm: `
     addCircuit`,
   markups: `
-    add arrow attachRevision callout clear cloud comment highlight list markAddressed renderAllMarkedSheets renderSheet resolve setRevisionStatus
+    add arrow attachRevision callout cloud comment highlight list markAddressed renderAllMarkedSheets renderSheet resolve setRevisionStatus
     sheetsWithMarkups`,
   mechanical: `
     airBalance connectDiffusers createSchematicView designDayLoads ductAcoustics energyCodeCheck envelopeSchedule fabricDuct fabricDuctOutlets

@@ -60,8 +60,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Creates one synthetic W16×26 beam, sets explicit type defaults and a member-level Cb override through set_element_values, and reports both. Values are illustrative; the script runs no design calculation.",
     topics: ["structural", "member settings", "struct.section_behavior", "struct.boundary_condition", "unbraced length", "Lb", "Cb", "serviceability", "type defaults", "member override", "set_element_values"] },
   { name: "foundation-types", title: "Foundation types, type-based schedules and concrete quantity summary",
-    builds: "Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, and creates the tag style that prints the type mark. The Pad, Continuous, Pedestal and Pier schedules show one row per type; the Concrete Quantity Summary sums every placed instance.",
-    topics: ["foundation type", "pad footing schedule", "continuous footing schedule", "pier schedule", "pedestal schedule", "concrete quantity summary", "struct.foundation_type", "struct.fnd_mark", "struct.fnd_top_reinf", "fnd.tag_mark", "alternate type", "F5.0A", "create_element_type"] },
+    builds: "Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type, a pile cap type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, draws one pad with no type that takes its own (F4.0), and creates the tag style that prints the type mark. The Pad, Continuous, Pile Cap, Pedestal, and Pier and Pile schedules show one row per type; the Concrete Quantity Summary sums every placed instance.",
+    topics: ["foundation type", "pad footing schedule", "continuous footing schedule", "pier schedule", "pedestal schedule", "pile cap schedule", "concrete quantity summary", "struct.foundation_type", "struct.fnd_mark", "struct.fnd_top_reinf", "fnd.tag_mark", "alternate type", "F5.0A", "create_element_type"] },
   { name: "structural-visual-assets", title: "Structural pieces drawn in detail, placed from the library",
     builds: "Lists the structural visual library by category, then frames one synthetic floor bay from it: a glulam beam on two posts with post bases, and I-joists in hangers. Saves a wider hanger as its own type, attaches the library's detail to it, and shows a post cap's detail refused on a hanger. Generic illustrations; nothing is designed.",
     topics: ["visual asset", "structural", "framing", "joist hanger", "post base", "glulam", "i-joist", "hold-down", "detailed model", "connector", "S-660", "rendering.visualAssets", "rendering.attachLibraryAsset", "equipment.place"] },
@@ -131,6 +131,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "clash-pages", title: "Read every clash of a large model", fixture: "showcase",
     builds: "Reads every hard clash 100 at a time with offset, lists the elements named most, then reads only the rows that name S-604's elements by id prefix. It changes nothing.",
     topics: ["next page of findings", "all findings", "more than 100 findings", "offset", "next_offset", "id prefix", "idPrefix", "max_findings", "clash report", "checks.clashReport", "S-604"] },
+  { name: "fan-duct-alignment", title: "Does the fan line up with the duct?", fixture: "showcase",
+    builds: "Checks the gap and angle between EF-1's discharge and each end of its duct on M-201. Reports the saved link separately from the alignment.",
+    topics: ["fan duct alignment", "exhaust fan", "duct end", "pipe end alignment", "parts.connectorFit", "routes.atRunEnd", "M-201"] },
   { name: "equipment-interface-registration", title: "Does the plug line up? Equipment fit by connector position and direction", fixture: "showcase",
     builds: "Checks named connectors on a placed part against their places in its enclosure: how far off each one lands, and how far it is turned from the way it should face. By default it checks the two circuit boards on Showcase sheet G-457, where one went in turned around and its power plug lands 72 mm from its opening. What fails comes first. Changes nothing. It doesn't check the wiring, how deep a plug goes in, tolerances or room under the lid.",
     topics: ["connector position", "connector direction", "plug", "socket", "port", "opening", "cutout", "circuit board", "PCB", "KiCad", "enclosure", "equipment fit", "turned around", "backwards", "alignment", "parts.connectorFit", "G-457", "does the plug line up with its opening", "connector alignment", "plug alignment"] },
@@ -491,6 +494,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Two unit heaters share a type whose airflow drives their discharge flow. Before the type's airflow is raised, it lists both heaters and what each would read differently.",
     topics: ["part type", "type parameter", "instance impact", "shared type", "every instance", "typeChangeImpact", "airflow", "unit heater"] },
   { name: "expansion-tank-review", title: "Check an expansion tank against its water heater", builds: "A sample water heater and expansion tank behind a backflow preventer. The first review finds the tank at its factory air charge, which makes it too small. The second gives the charge it was set to on site. The result goes on a new sheet as a live block.", topics: ["expansion tank", "thermal expansion", "precharge", "water heater", "closed system", "backflow preventer", "live block", "P-132"] },
+  { name: "appliance-vent-review", title: "Check a tankless heater's vent against its maker's limits", builds: "A sample condensing water heater with its exhaust and combustion air pipes routed out. The first review finds the exhaust drawn level where the maker's rule asks for a rise. The second heater's exhaust rises, and its review is clean. The result goes on a new sheet as a live block.", topics: ["vent length", "equivalent length", "flue", "direct vent", "condensing", "tankless", "combustion air", "slope", "live block", "P-133"] },
   { name: "combustion-air-review", title: "Check the air a gas appliance's room gives it", builds: "A sample heater room with a gas water heater and two louvers. The first review finds the room too small on its own. The second counts the louvers. The result goes on a new sheet as a live block.", topics: ["combustion air", "confined space", "louver free area", "gas appliance", "water heater", "mechanical room", "live block", "P-135"] },
   { name: "hot-water-loop-review", title: "Check a hot water return and the pipe to each tap", builds: "A sample water heater, two lavatories and a hot main. The first review measures the pipe from the heater to each tap. Then a return with a pump and a check valve is added, and the second review measures from the moving water. The result goes on a new sheet as a live block.", topics: ["recirculation", "hot water return", "dead leg", "circulating pump", "check valve", "hot water", "live block", "P-134"] },
   { name: "roof-drainage-review", title: "Check a roof's drains against the roof", builds: "A sample low-slope roof with a primary and an overflow drain. The first review finds no roof area on the drain and no overflow. It enters the area, adds an overflow drain on its own system, reviews the roof again and puts the result on a new sheet as a live block.", topics: ["roof drain", "overflow drain", "scupper", "tributary area", "storm", "rainfall", "secondary drainage", "live block", "P-131"] },
@@ -719,6 +723,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["door", "pocket door", "cased opening", "trim", "passage", "no leaf", "sliding", "schedule"],
   },
   {
+    name: "sheet-citations",
+    title: "Coordinate citations on sheet renumber",
+    fixture: "showcase",
+    builds: "Previews a sheet renumber and the corresponding note citation in a sample part.",
+    topics: ["documents.setSheet", "renumber", "citations"],
+  },
+  {
     name: "sheet-values",
     title: "Check sheet values in a generator",
     builds: "Read the G-025 cover on Showcase and report an assumed margin. Remove the ASSUMED comment to see the warning.",
@@ -758,7 +769,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "sheet-guides",
     title: "Use a four-column title block grid",
-    builds: "Places a two-column note using nonprinting alignment guides.",
+    builds: "Aligns a two-column note to the margins of 7-inch clear columns on ARCH D.",
     topics: ["documents.alignmentGuides", "sheet guides", "column span"],
   },
   {
@@ -1018,6 +1029,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
   { name: "tile-layout", title: "Lay out floor tile", builds: "A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.", topics: ["tile layout", "cut tiles", "floor tile", "tile boxes", "waste", "setting out", "live block", "A-1141"] },
   { name: "countertop", title: "Draw a countertop with a sink cutout", builds: "Three base cabinets, a quartz top over them with a sink cutout, a report of the top before and after the sink goes in, and a live block that lists it on a new sheet.", topics: ["countertop", "sink cutout", "casework", "kitchen", "vanity top", "overhang", "live block", "A-1143"] },
+  { name: "furniture-list", title: "Check a furniture schedule and a supplier's list against the model", builds: "A meeting room with a table, chairs, two cabinets and a furniture schedule. The check finds a missing chair, a doubled chair and a cabinet with no mark, then passes once they are fixed.", topics: ["furniture schedule", "casework schedule", "FF&E", "furniture count", "duplicate furniture", "live block", "A-1158"] },
+  { name: "fire-compartments", title: "Name fire compartments and check their walls", builds: "Three sample rooms in two named fire compartments, a report of their walls and doors against hours you give, before and after a door is rated, and a live block that lists them on a new sheet.", topics: ["fire compartment", "fire area", "fire rating", "rated wall", "rated door", "separation", "live block", "A-1156"] },
   {
     name: "layer-takeoff",
     title: "Material quantities by layer",
@@ -1262,6 +1275,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["model PR", "pull requests", "review discussion", "merge conflicts", "conflicting fields", "comment", "thread", "request review", "finding"],
   },
   {
+    name: "merge-clash-comparison",
+    title: "Compare merge clashes with the target",
+    fixture: "showcase",
+    builds: "Reviews an incoming copy of CRAH-1 on G-711 and separates new, inherited and resolved hard clashes.",
+    topics: ["checks.mergeBranches", "linked", "merge", "clashes"],
+  },
+  {
     name: "merge-proposal-checks",
     title: "Automated checks on a merge proposal",
     builds: "Reports source branch checks and the base and target revisions when available. Rebase and refresh to include target changes. Lists branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step \"propose\" previews current branch checks in proposal.check_results before submission on hosted MutinyBIM. The target branch can require complete checks with no errors on the latest revision.",
@@ -1363,6 +1383,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Pipe grade with a fixed end",
     builds: "A level vent header in two pieces: the invert at both ends before and after a 1/4 in. per ft grade with the drainage end held, read with plumbing.previewPipeGrade, then the same grade made with routes.slope.",
     topics: ["plumbing", "pipe grade", "slope", "invert", "fixed end", "preview"],
+  },
+  {
+    name: "run-end-measure",
+    title: "Measure between run ends, and an angular plan dimension",
+    builds: "Two cold water runs at different heights that don't meet, one with a 45 degree offset: routes.measureEnds gives the 3D distance, plan length, height difference and angle between the two run ends from the saved model (and says not measured for runs the script only just drew), and drafting.dimension with kind \"angular\" dimensions the offset in plan. With showcase on, it measures the runs on Showcase P-120.",
+    topics: ["routing", "measure", "run ends", "pipe ends", "gap", "offset", "height difference", "angle", "angular dimension", "plan dimension", "plumbing"],
   },
   {
     name: "signed-drain-fall",
@@ -1682,6 +1708,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["dem", "terrain", "grid spacing", "elevation", "site context", "existing ground", "ridge"],
   },
   {
+    name: "street-reference",
+    title: "Bring OpenStreetMap streets in as reference linework",
+    builds: "Places a made-up street extract in OpenStreetMap form around the site, cut to a circle, with its credit and date on the plan. Leaves out a proposed street, reads the streets back, moves the site to show they go out of date, and lists them on sheet C-115. Runs offline.",
+    topics: ["openstreetmap", "osm", "street", "centerline", "geojson", "site context", "vicinity", "attribution"],
+  },
+  {
     name: "site-aerial-drape",
     title: "Drape a georeferenced aerial on the site and print it",
     builds: "Places the site on the earth, imports a small DEM as existing ground, adds context massing, anchors a public-domain USDA NAIP aerial by its WGS84 box with its credit (draped on the terrain in 3D), and switches it on as a 70% halftone underlay under a 1\" = 100' site context plan placed on sheet C-001, which prints it with the credit line.",
@@ -1705,6 +1737,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A parcel with five trees: two whose spreads overlap, two that just touch, one that reaches over the property line, and a palm with no stored spread, reported as unassessed.",
     topics: ["landscape", "planting", "plant spread", "canopy", "mature spread", "overlap", "parcel boundary", "property line", "civil.plantSpread"],
   },
+  { name: "plant-list", title: "Check a plant list against the plants", builds: "A small bed of grass and a palm, a count of what is planted with what each plant is missing, the blanks filled in, and the list as a live block on a new sheet.", topics: ["plant list", "count plants", "plant schedule", "landscape", "missing plant data", "duplicate plants", "live block", "C-124"] },
+  { name: "planting-mix", title: "Plant a bed with a weighted mix of plants", builds: "A small planting bed filled with three plants by weight, in groups, each with its own plant schedule entry.", topics: ["planting mix", "mixed planting", "species mix", "plant palette", "drifts", "percent of each plant", "plant spacing", "groundcover", "C-128"] },
+  { name: "slope-tie-in", title: "Slope a pad out to existing ground", builds: "A sample pad above level ground, its slopes out to the ground, the daylight line where they land, the graded surface and its fill, and a live table on a new sheet.", topics: ["daylight", "daylight line", "tie-in", "side slope", "embankment", "grading", "earthwork", "pad", "live block", "C-126"] },
   {
     name: "planting-layout",
     title: "Fill a planting bed at a set spacing",
@@ -1781,6 +1816,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.yieldStudy", "site yield", "yield study", "zoning envelope", "far", "lot coverage", "height cap", "units", "parking", "C-118"],
   },
   { name: "road-corridor", title: "Lay a street along a centreline", builds: "A centreline with a curve and a height profile, lanes, curbs, sidewalks and a cycle lane on one side, and a sheet with its plan, a section and live quantities. The cycle lane has no depth, and the report says so.", topics: ["civil.alignment", "civil.road", "civil.roadReport", "road", "street", "corridor", "cross-section", "road quantities", "stationing", "live block", "C-123"] },
+  { name: "road-grading", title: "Grade a road into sloping ground", builds: "A street over a slope, a graded surface to the underside of its layers with side slopes, and a sheet with contours and the live cut and fill at each station. It checks the total against the triangle-to-triangle earthwork calculation.", topics: ["civil.roadGround", "civil.gradeRoad", "civil.earthwork", "civil.road", "road", "grading", "cut and fill", "earthwork", "side slopes", "live block", "C-131"] },
   {
     name: "site-yield-sheet",
     title: "Live site yield block on a sheet (C-118)",
@@ -2283,7 +2319,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "library-use-loads",
     title: "Load defaults for uses from your own code table",
     builds: "Draws three sample rooms whose uses come from a firm's code table, reads which built-in use each follows for heat per person, lights and equipment, then links the one nothing matched with builtinUseId. On your own model, set use_name and builtin_use to link every room with that use.",
-    topics: ["space use", "library", "code table", "custom use", "builtinUseId", "use not recognized", "heat per person", "lighting power", "plug load", "load assumptions", "defaults", "gym", "building.editSpace", "mechanical.envelopeSchedule", "M-306"],
+    topics: ["space use", "library", "code table", "custom use", "builtinUseId", "use not recognized", "heat per person", "lighting power", "plug load", "load assumptions", "defaults", "gym", "building.editSpace", "mechanical.envelopeSchedule", "mechanical.library_use_loads", "M-306"],
   },
   {
     name: "keep-saved-loads",
@@ -2463,6 +2499,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["radial connector", "angled connector", "revolved end cap", "connector warnings", "widthAxis", "power connector", "motor horsepower", "connectorAt", "parametric part"],
   },
   {
+    name: "damper-placeholder",
+    title: "Check damper placeholders",
+    fixture: "showcase",
+    builds: "Previews an FSD frame with a text reference to a duct on M-204 and no physical connection.",
+    topics: ["duct-damper-placeholder", "checks.clashes", "damper", "duct_ref"],
+  },
+  {
     name: "duct-registers",
     title: "Duct-mounted registers",
     builds: "Mounts air terminals directly on round, rectangular and flat oval exposed ducts. The connector meets the duct skin without a branch segment.",
@@ -2568,8 +2611,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "duct-under-sloped-ceiling",
     title: "A duct out through the low end of a sloped ceiling",
-    builds: "An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: [\"ceiling\"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.",
-    topics: ["sloped ceiling", "duct through ceiling", "duct above ceiling", "duct under ceiling", "ceiling clearance", "duct-ceiling-clearance", "soffit", "stepped ceiling", "ceiling opening", "vaulted ceiling", "worst place", "clash"],
+    builds: "An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: [\"ceiling\"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one clears an opening marked open to structure.",
+    topics: ["sloped ceiling", "open to structure duct", "duct through ceiling", "duct above ceiling", "duct under ceiling", "ceiling clearance", "duct-ceiling-clearance", "soffit", "stepped ceiling", "ceiling opening", "vaulted ceiling", "worst place", "clash"],
   },
   {
     name: "hung-panel-clearance",
@@ -2632,6 +2675,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["perpendicular tag", "straight leader", "equipment tag", "face normal", "documents.moveTag"],
   },
   {
+    name: "structural-sheet-set",
+    title: "Structural sheet set in reading order",
+    builds: "Lays out a structural set for a synthetic two-level building with structural.sheetSet: general notes, a structure-only 3D view, plans from the foundation to the roof, frame elevations, foundation details, CMU and cold-formed steel, then steel from the base plates up. Sheets already numbered are left alone. The detail sheets start empty.",
+    topics: ["structural", "sheet set", "drawing set", "sheet order", "general notes", "framing plan", "structural details", "overall 3D view"],
+  },
+  {
     name: "structural-tag-styles",
     title: "Structural tag styles: beam section and camber",
     builds: "Draws two steel beams, one with a 3/4 in. camber, starts a tag style from the structural preset \"Beam size and camber\", and tags both beams with it. The cambered beam reads W14X22 C=3/4\"; the other reads W16X26, with no gap or dash where the camber would be. Only these two tags take the style.",
@@ -2639,8 +2688,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "structural-annotation",
-    title: "Compact structural annotation: reactions, studs, moment ends, reference TOS",
-    builds: "Two steel beams and a column on a framing plan set to compact notation with a reference top of steel. G-1 prints W18X35 24 ST C=3/4\" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6\"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its mark, section and base plate. Everything printed was entered; nothing is calculated.",
+    title: "Structural keys: reactions, studs, moment ends, reference TOS",
+    builds: "Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4\" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6\"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated.",
     topics: ["structural annotation", "compact beam key", "reaction", "stud count", "grade note", "moment connection", "moment triangle", "reference TOS", "top of steel", "relative offset", "base plate", "column annotation", "building.annotateBeam", "building.annotateColumn", "documents.structuralAnnotation", "struct.reaction_start", "struct.connection_start", "camber", "structure"],
   },
   {
@@ -2874,6 +2923,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall finish", "tile", "paint", "room finish", "net area", "quantity takeoff", "interior", "shared wall", "room wall finishes", "net wall area", "A-1106", "paint quantity", "finish areas", "opening deduction", "room side"],
   },
   {
+    name: "ifc-classification",
+    title: "Read classification codes the way an IFC export writes them",
+    builds: "Draws two partitions of one wall type and a third wall, codes the type 09 21 16 in the firm's CSI list, gives one partition its own 09 22 16 and the third wall a firm cost code, then reads each wall's codes with building.classification: its own or its type's, and the list name, edition and title an IFC export writes. With showcase set to true, reads the coded data hall equipment on Showcase G-933 and makes no edits.",
+    topics: ["ifc", "export", "classification", "cost code", "CSI", "MasterFormat", "UniFormat", "IfcClassification", "IfcClassificationReference", "IfcRelAssociatesClassification", "element type", "type code", "G-933", "round trip"],
+  },
+  {
     name: "room-body",
     title: "Read the height and floor offset of rooms brought in from an IFC file",
     builds: "Reads the three imported rooms on Showcase G-916: each room's floor offset from its level (450 mm above, 400 mm below, on it) and its height as its IFC space's body drew it, the body an IFC export writes back. Makes no edits.",
@@ -2904,6 +2959,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Draws a gable, a hip and a shed roof and reports the length of each kind of edge along the slope. With showcase set to true, measures the gable on Showcase A-1109 with its skylight taken out of the ridge.",
     topics: ["roof", "ridge", "hip", "valley", "eave", "rake", "roof edges", "quantity takeoff"],
   },
+  { name: "trim-stock", title: "Order and cut a room's trim", builds: "A sample office with a door and an opening, the baseboard and crown lengths to buy with what to cut from each, and the same list as a live block on a new sheet. It then widens the door and lists it again.", topics: ["baseboard", "crown molding", "trim cut list", "stock length", "saw kerf", "offcut", "cutting plan", "millwork order", "live block", "A-1134"] },
   {
     name: "room-trim",
     title: "Measure baseboard and crown by room",

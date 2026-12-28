@@ -33,8 +33,10 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`civil.create_feature_line`](#civilcreate_feature_line) | add-on |
 | [`civil.create_spot_elevation`](#civilcreate_spot_elevation) | add-on |
 | [`civil.create_terrain_wall_contact`](#civilcreate_terrain_wall_contact) | add-on |
+| [`civil.grade_road`](#civilgrade_road) | add-on |
 | [`civil.import_landxml_pipe_networks`](#civilimport_landxml_pipe_networks) | add-on |
 | [`civil.import_landxml_surfaces`](#civilimport_landxml_surfaces) | add-on |
+| [`civil.import_street_reference`](#civilimport_street_reference) | add-on |
 | [`civil.layout_road`](#civillayout_road) | add-on |
 | [`civil.layout_storm`](#civillayout_storm) | add-on |
 | [`clear_classification`](#clear_classification) | kernel |
@@ -535,6 +537,17 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - to: { xMm: number; yMm: number }
 - gradeLineId?: string
 
+## civil.grade_road
+
+- surfaceId: string
+- name: string
+- roadId: string
+- groundId: string
+- at?: "underside"|"finish"
+- everyMm?: number
+- slopes?: { cutRun: number; fillRun: number; maxDistanceMm: number }
+- replace?: boolean
+
 ## civil.import_landxml_pipe_networks
 
 - landXml: string
@@ -547,6 +560,17 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - landXml: string
 - roles?: object
 - levelId?: string
+
+## civil.import_street_reference
+
+- id: string
+- name: string
+- geoJson: string
+- source: { attribution: string; license: string; extractedOn: string }
+- radiusMm: number
+- roadClasses?: string[]
+- levelId?: string
+- replace?: boolean
 
 ## civil.layout_road
 
@@ -823,13 +847,13 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - textSizeMm?: number
 - leader?: boolean
 - box?: "box"|"none"|"rounded"|"circle"|"hexagon"|"diamond"|"pill"
-- defaultFor?: "duct"|"pipe"|"air_terminal"|"equipment"|"fixture"|"part"|"room"|"space"|"beam"|"column"|"footing"[]
+- defaultFor?: "duct"|"pipe"|"air_terminal"|"equipment"|"fixture"|"part"|"room"|"space"|"beam"|"column"|"footing"|"slab"[]
 - prefix?: string
 - suffix?: string
 - orientation?: "horizontal"|"along"
 - units?: "ft_in"|"ft"|"in"|"mm"|"m"
 - leaderEnd?: "dot"|"arrow"|"tick"|"none"
-- appliesTo?: "duct"|"pipe"|"air_terminal"|"equipment"|"fixture"|"part"|"room"|"space"|"beam"|"column"|"footing"[]
+- appliesTo?: "duct"|"pipe"|"air_terminal"|"equipment"|"fixture"|"part"|"room"|"space"|"beam"|"column"|"footing"|"slab"[]
 - arrow?: "none"|"down_slope"|"up_slope"
 - mask?: boolean
 - textStyleId?: string
@@ -2432,13 +2456,13 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - textSizeMm?: number
 - leader?: boolean
 - box?: "box"|"none"|"rounded"|"circle"|"hexagon"|"diamond"|"pill"
-- defaultFor?: "duct"|"pipe"|"air_terminal"|"equipment"|"fixture"|"part"|"room"|"space"|"beam"|"column"|"footing"[]
+- defaultFor?: "duct"|"pipe"|"air_terminal"|"equipment"|"fixture"|"part"|"room"|"space"|"beam"|"column"|"footing"|"slab"[]
 - prefix?: string
 - suffix?: string
 - orientation?: "horizontal"|"along"
 - units?: "ft_in"|"ft"|"in"|"mm"|"m"
 - leaderEnd?: "dot"|"arrow"|"tick"|"none"
-- appliesTo?: "duct"|"pipe"|"air_terminal"|"equipment"|"fixture"|"part"|"room"|"space"|"beam"|"column"|"footing"[]
+- appliesTo?: "duct"|"pipe"|"air_terminal"|"equipment"|"fixture"|"part"|"room"|"space"|"beam"|"column"|"footing"|"slab"[]
 - arrow?: "none"|"down_slope"|"up_slope"
 - mask?: boolean
 - textStyleId?: string
