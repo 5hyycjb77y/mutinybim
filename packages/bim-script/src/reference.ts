@@ -5405,8 +5405,15 @@ export interface DeliverableRequirement {
   readonly id: string; readonly label: string; readonly kind: DeliverableKind; readonly requiredStanding: DeliverableTarget; readonly sheetId?: string;
 }
 export interface BeamAnnotationSpec {
-  readonly reactionStart?: number | null; readonly reactionEnd?: number | null; readonly reactionSource?: string | null; readonly studs?: number | null; readonly gradeNote?: string | null;
+  readonly reactionStart?: number | null; readonly reactionEnd?: number | null; readonly reactionSource?: string | null; readonly studs?: number | null; readonly camber?: Measure | null; readonly gradeNote?: string | null;
   readonly startConnection?: "moment" | "shear" | null; readonly endConnection?: "moment" | "shear" | null; readonly tosReference?: string | null;
+}
+export interface SlabAnnotationSpec {
+  readonly tag?: "full" | "short" | "mark"; readonly barSize?: string | null; readonly barSpacing?: Measure | null; readonly barDirection?: "EW" | "N-S" | "E-W" | null; readonly barLayer?: "top" | "bottom" | "both" | null;
+  readonly reference?: string | null; readonly notes?: string | null; readonly instructions?: string | null; readonly onGrade?: boolean | null;
+}
+export interface DeckAnnotationSpec {
+  readonly spanDirectionDeg?: number; readonly profile?: string | null; readonly gauge?: string | null; readonly deckType?: string | null; readonly reference?: string | null; readonly instructions?: string | null;
 }
 export interface ColumnAnnotationSpec {
   readonly footing?: string | null; readonly basePlate?: string | null; readonly basePlateSize?: string | null; readonly note?: string | null; readonly gradeNote?: string | null;
@@ -5653,12 +5660,12 @@ export interface ComponentFootprintsSpec {
   readonly casework?: boolean;
 }
 export interface FoundationTypeSpec {
-  readonly family: "pad" | "continuous" | "pedestal" | "pier"; readonly mark?: string;
+  readonly family: "pad" | "continuous" | "pedestal" | "pier" | "pile_cap"; readonly mark?: string;
   readonly width?: Measure; readonly depth?: Measure; readonly thickness?: Measure; readonly height?: Measure; readonly penetration?: Measure;
   readonly topReinf?: string; readonly bottomReinf?: string; readonly vertReinf?: string; readonly ties?: string; readonly notes?: string; readonly id?: string;
 }
 export interface FoundationTypeProposal {
-  readonly family: "pad" | "continuous" | "pedestal" | "pier"; readonly mark: string; readonly values: Readonly<Record<string, string | number>>;
+  readonly family: "pad" | "continuous" | "pedestal" | "pier" | "pile_cap"; readonly mark: string; readonly values: Readonly<Record<string, string | number>>;
   readonly instanceIds: readonly string[]; readonly currentMarks: readonly string[];
 }
 export interface StructuralAnnotationSpec {
