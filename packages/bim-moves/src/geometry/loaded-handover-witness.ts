@@ -43,15 +43,18 @@ type Band = readonly [number, number];
 const obj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 const known = (v: Obj, keys: readonly string[]) => Object.keys(v).every(k => keys.includes(k));
 const exact = (v: Obj, keys: readonly string[]) => Object.keys(v).length === keys.length && known(v, keys);
-function json(v: unknown): boolean {
+export function handoverData(v: unknown): boolean {
   if (v === null || typeof v === "string" || typeof v === "boolean") return true;
   if (typeof v === "number") return Number.isFinite(v);
+  // The writer and reader must see the same data, including on the original JS input.
+  if (typeof v !== "object" || "toJSON" in v) return false;
+  if (Object.keys(v).some(k => !Object.hasOwn(Object.getOwnPropertyDescriptor(v, k) ?? {}, "value"))) return false;
   if (Array.isArray(v)) {
     const keys = Object.keys(v);
-    return keys.length === v.length && keys.every((k, i) => k === String(i)) && v.every(json);
+    return keys.length === v.length && keys.every((k, i) => k === String(i)) && v.every(handoverData);
   }
   return obj(v) && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null)
-    && Object.values(v).every(json);
+    && Object.values(v).every(handoverData);
 }
 const requestKeys = ["domain", "loadN", "holders"];
 const holderKeys = ["id", "engages", "releases", "capacityN"];
@@ -84,7 +87,7 @@ export function checkLoadedHandoverWitness(value: unknown): { accepted: boolean;
   const pass = { accepted: true, reason: null };
   const fail = (reason: string) => ({ accepted: false, reason });
   try {
-    if (!json(value)) return fail("shape");
+    if (!handoverData(value)) return fail("shape");
     const parsed = z.union([envelope, unsupported]).safeParse(value);
     if (!parsed.success) return fail("shape");
     const { schema, kind, request, result, travelDigest, obstacleDigest, digest, storedDigest } = parsed.data;
@@ -156,7 +159,7 @@ export function checkLoadedHandoverWitness(value: unknown): { accepted: boolean;
  * Supply the current declaration separately to prevent a stale receipt being treated as current. */
 export function checkLoadedHandoverForRequest(value: unknown, expected: unknown): { accepted: boolean; reason: string | null } {
   try {
-    if (!json(expected) || !obj(value) || !eq(value.request, expected)) return { accepted: false, reason: "request-mismatch" };
+    if (!handoverData(expected) || !obj(value) || !eq(value.request, expected)) return { accepted: false, reason: "request-mismatch" };
     return checkLoadedHandoverWitness(value);
   } catch { return { accepted: false, reason: "malformed" }; }
 }

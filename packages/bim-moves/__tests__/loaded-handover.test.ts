@@ -134,6 +134,21 @@ test("tiny positive overlap is ordered by endpoints, not the padded numeric encl
   expect(read(w).accepted).toBe(true);
 });
 
+test("handover never checks a different load or drops a named declaration from an array", () => {
+  const serialize = jest.fn(() => [95, 100]);
+  for (const input of [
+    { ...met, loadN: Object.assign([200, 200] as const, { toJSON: serialize }) },
+    { ...met, holders: Object.assign([...met.holders], { forceSharing: true }) },
+    { ...met, loadN: Object.defineProperty([200, 200] as const, "toJSON", { value: serialize }) },
+  ]) {
+    const proof = proveLoadedHandover(input);
+    expect(proof.result).toMatchObject({ verdict: "not_proven", stop: "unsupported_input", verified: null });
+    expect(read(proof).accepted).toBe(true);
+    expect(checkLoadedHandoverForRequest(proveLoadedHandover(met), input).accepted).toBe(false);
+  }
+  expect(serialize).not.toHaveBeenCalled();
+});
+
 test("non-JSON values fail closed rather than coercing into admissible declarations", () => {
   const cyclic: { cycle?: unknown } = {};
   cyclic.cycle = cyclic;
