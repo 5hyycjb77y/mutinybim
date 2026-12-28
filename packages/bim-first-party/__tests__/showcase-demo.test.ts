@@ -1621,6 +1621,7 @@ describe("createShowcaseDemoModel", () => {
       "P-115",
       "P-116",
       "P-117",
+      "P-118",
       "P-119",
       "P-501",
       "Q-001",
@@ -2321,6 +2322,9 @@ describe("createShowcaseDemoModel", () => {
         // One short sanitary branch, its tags and the preview note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p117-pipe-grade")).toBe(true);
         expect(scene.primitives.length).toBeGreaterThan(50);
+      } else if (sh.number === "P-118") {
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("CW-118");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-116") {
         // Three short mains and their note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p116-open-ends")).toBe(true);
