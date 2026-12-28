@@ -38,6 +38,7 @@ function page(wallIs: object = {}) {
   let thickness: number | null = 124
   const watching = new Set<() => void>()
   const edit: WalkEdit = {
+    reserve: () => ({ active: () => true, release: nothing }),
     wall: jest.fn((id: string, mm: number) => hollowMetalWallChange(model({ thickness, ...wallIs }), id, mm)), submit,
     thickness: () => thickness, onChange: (listen) => { watching.add(listen); return () => { watching.delete(listen) } },
   }
@@ -262,6 +263,33 @@ it('hears from the session once how its edit ended, whoever answers', () => {
   expect(heard).toEqual(['This wall is locked.', null])
   // Who asked says it, so the page doesn't say it too.
   expect(onActivity).not.toHaveBeenCalled()
+})
+
+it.each(['saved', 'refused', 'cancelled', 'changed', 'reset'] as const)('holds an earlier door edit from release through paint until %s', (outcome) => {
+  const { session, submit } = live()
+  session['undoStack'] = [{ revision: 7, label: 'move the door', seq: 1 }]
+  const { Page, edit, editor, now, said } = page()
+  const { rerender } = render(<Page edit={{
+    ...edit, reserve: () => session.reservePendingEdit(),
+    submit: (cmd, label, settled) => outcome === 'refused' ? 'Locked' : session.submitCommand(cmd, label, settled),
+  }} />)
+  act(() => editor().edit('w', 134, nothing, 124))
+  expect(said()).toMatch(/^Saving/)
+  expect(session.undo()).toMatch(/still saving/)
+  expect(session.redo()).toMatch(/still saving/)
+  expect(session.undoState().undo).toBe('move the door')
+  expect(submit).not.toHaveBeenCalled()
+  if (outcome === 'cancelled') rerender(<Page edit={null} />)
+  if (outcome === 'changed') now(150)
+  if (outcome === 'reset') session['answerAll']('Model reset')
+  act(() => { jest.advanceTimersByTime(PAINT_MS) })
+  if (outcome === 'saved') {
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect(session.undo()).toMatch(/still saving/)
+    act(() => session['tellHearer']('k1', null))
+  } else expect(submit).not.toHaveBeenCalled()
+  expect(session.undo()).toBeNull()
+  expect(submit).toHaveBeenLastCalledWith({ type: 'undo', revision: 7 })
 })
 
 it('undoes nothing while an edit is still saving, and never the edit before it', () => {

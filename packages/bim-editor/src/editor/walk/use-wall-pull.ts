@@ -13,6 +13,8 @@ export interface WalkEdit {
   thickness(wallId: string): number | null
   /** Hear each time that model changes. Returns an unsubscribe. */
   onChange(listener: () => void): () => void
+  /** Reserve undo until submission takes over, or the pending edit is cancelled. */
+  reserve(): { active(): boolean; release(): void } | null
   /** The editor's own way to send an edit. Returns why it wasn't sent. `settled` hears null once the server has it, or why it doesn't. */
   submit(command: Parameters<SubmitCommand>[0], label: string, settled: (refused: string | null) => void): string | null
 }
@@ -106,33 +108,44 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
           return say(change.problems.join(' '), REFUSED_MS)
         }
         const label = change.command.label ?? 'Wall thickness'
+        const queued = edit.reserve()
+        if (!queued) {
+          done()
+          return say(CHANGED, REFUSED_MS)
+        }
         saving = true
         say(`Saving. ${label}.`)
         // Working an edit into the picture of a big model holds the page, so they read that first.
         // A queued change belongs to this editing session, even if Edit comes back before paint.
         cancelQueued = () => {
+          queued.release()
           done()
           ended('Not saved. Editing ended before the change was sent.', REFUSED_MS)
         }
         afterPaint(() => {
           if (over) return
           cancelQueued = undefined
-          // Someone may have set a frame in this wall since. This edit would change the wall and leave their frame as it was.
-          const still = edit.wall(wallId, thicknessMm)
-          // A bare wall command holds only the destination. Check its starting size as well.
-          if (!same(edit.thickness(wallId), was) || !still.ok || canonicalJson(still.command) !== canonicalJson(change.command)) {
+          try {
+            if (!queued.active()) return ended(CHANGED, REFUSED_MS)
+            // Someone may have set a frame in this wall since. This edit would change the wall and leave their frame as it was.
+            const still = edit.wall(wallId, thicknessMm)
+            // A bare wall command holds only the destination. Check its starting size as well.
+            if (!same(edit.thickness(wallId), was) || !still.ok || canonicalJson(still.command) !== canonicalJson(change.command)) {
+              return ended(CHANGED, REFUSED_MS)
+            }
+            const unsent = edit.submit(change.command, label, (refused) => {
+              const now = edit.thickness(wallId)
+              if (refused === null) ended(`Saved. ${label}. Ctrl+Z puts it back.`, SAVED_MS, { wallId, mm: thicknessMm })
+              else if (now === null || same(now, was)) ended(`Not saved. ${refused}`, REFUSED_MS)
+              else if (same(now, thicknessMm)) ended(`Someone else just made this wall ${fineLengthText(now, 'metric')}.`, REFUSED_MS, { wallId, mm: now })
+              else ended(`Someone else changed this wall first. It is ${fineLengthText(now, 'metric')} now. Try again.`, REFUSED_MS, { wallId, mm: now })
+            })
+            if (unsent !== null) ended(`Not saved. ${unsent}`, REFUSED_MS)
+          } finally {
+            // A sent command is now protected by its acknowledgement listener.
+            queued.release()
             done()
-            return ended(CHANGED, REFUSED_MS)
           }
-          const unsent = edit.submit(change.command, label, (refused) => {
-            const now = edit.thickness(wallId)
-            if (refused === null) ended(`Saved. ${label}. Ctrl+Z puts it back.`, SAVED_MS, { wallId, mm: thicknessMm })
-            else if (now === null || same(now, was)) ended(`Not saved. ${refused}`, REFUSED_MS)
-            else if (same(now, thicknessMm)) ended(`Someone else just made this wall ${fineLengthText(now, 'metric')}.`, REFUSED_MS, { wallId, mm: now })
-            else ended(`Someone else changed this wall first. It is ${fineLengthText(now, 'metric')} now. Try again.`, REFUSED_MS, { wallId, mm: now })
-          })
-          done()
-          if (unsent !== null) ended(`Not saved. ${unsent}`, REFUSED_MS)
         })
       },
     })

@@ -1590,6 +1590,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       return wall?.kind === 'wall' ? wall.thickness : null
     },
     onChange: modelStore.subscribe,
+    reserve: () => sessionRef.current?.reservePendingEdit() ?? null,
     submit: (command: Parameters<SubmitCommand>[0], label: string, settled: Settled) => {
       const session = sessionRef.current
       if (!session) return "Live editing isn't connected, so changes can't be saved."

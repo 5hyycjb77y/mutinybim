@@ -1,5 +1,6 @@
 /** A finger on a wall, and how thick the model says that wall is, in the whole viewer. */
-import type { Wall } from "@permitzip/bim-kernel";
+import type { BimElement, ModelState, Wall } from "@permitzip/bim-kernel";
+import { elementSolids } from "../src/native-geometry";
 import { wallSide, wristText } from "../src/walk-wrist";
 import { AHEAD, leave, thick, walkIn, wall } from "./wall-walk";
 
@@ -122,4 +123,35 @@ it("tells a wall's sides from its ends", () => {
   expect(wallSide(line, { x: 0, y: -1 })).toBe("right");
   expect(wallSide(line, { x: 1, y: 0 })).toBe("edge");
   expect(wallSide(line, { x: 0, y: 0 })).toBe("edge");
+});
+
+it("tries successive 2 mm steps without revisiting unrelated records in the indexed model", () => {
+  const me = walkIn([0, 0], [0, 5000], "metric", AHEAD,
+    { type: "create_hosted", elementId: "win", kind: "opening", openingType: "window", hostId: "w", s: 1000, side: 1, size: { widthMm: 600, heightMm: 800 } });
+  const { lastAuthored } = me.viewer as unknown as { lastAuthored: { view: ModelState } };
+  const source = lastAuthored.view;
+  const wall = source.elements.w;
+  if (wall?.kind !== "wall") throw new Error("Missing test wall");
+  let visits = 0;
+  const elements: Record<string, BimElement> = { ...source.elements };
+  for (let i = 0; i < 4096; i++) {
+    const id = `remote-${i}` as Wall["id"];
+    const y = 20_000 + 500 * i;
+    const other = { ...wall, id, start: { ...wall.start, y }, end: { ...wall.end, y } };
+    const counted = new Proxy(other, { get(target, key, receiver) { visits++; return Reflect.get(target, key, receiver); } });
+    Object.defineProperty(elements, id, { enumerable: true, get() { visits++; return counted; } });
+  }
+  lastAuthored.view = { ...source, elements };
+  // Warm the model's indexes once, then count only the drag steps.
+  elementSolids(wall, undefined, lastAuthored.view);
+  me.viewer.proposeWall({ wallId: "w", thicknessMm: 130 });
+  visits = 0;
+  for (let mm = 132; mm <= 154; mm += 2) {
+    expect(me.viewer.proposeWall({ wallId: "w", thicknessMm: mm })).toBe(true);
+    const ghost = me.tried();
+    expect(ghost && ghost.to - ghost.from).toBeCloseTo(mm, 1);
+  }
+  expect(visits).toBe(0);
+  expect(elements.w).toBe(wall);
+  expect(wall.thickness).toBe(124);
 });

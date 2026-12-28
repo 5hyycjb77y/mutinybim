@@ -683,6 +683,7 @@ export class ModelSession {
   private readonly sentKeys = new Set<string>()
   /** Who waits to hear how an edit went, by its request key (`submitAndHear`). */
   private readonly hearing = new Map<string, Hearer>()
+  private readonly queuedEdits = new Set<symbol>()
   /** Who is sending one now, and the answers that come before its key is known. */
   private hearNext: { readonly hearer: Hearer; readonly early: Map<string, string | null> } | null = null
   private opened = Symbol('copy')
@@ -3268,7 +3269,19 @@ export class ModelSession {
   }
 
   /** For when no answer can come any more. */
+  /** Keep undo on the last saved edit while a change waits for the next paint.
+   * A reset or disconnect also cancels the callback's right to submit. */
+  reservePendingEdit() {
+    const token = Symbol('queued edit')
+    this.queuedEdits.add(token)
+    return {
+      active: () => this.queuedEdits.has(token),
+      release: () => { this.queuedEdits.delete(token) },
+    }
+  }
+
   private answerAll(refused: string) {
+    this.queuedEdits.clear()
     const waiting = [...this.hearing.values()]
     this.hearing.clear()
     for (const { hear } of waiting) hear(refused)
@@ -3364,7 +3377,7 @@ export class ModelSession {
 
   /** Undo the person's latest saved change; the model refuses (and says why) if someone has changed it since. */
   undo(): string | null {
-    if (this.hearing.size > 0) return STILL_SAVING
+    if (this.queuedEdits.size || this.hearNext || this.hearing.size) return STILL_SAVING
     if (this.newestUndo()?.kind === 'document') {
       const res = this.undoDocumentEdit()
       this.emitUndoState()
@@ -3379,7 +3392,7 @@ export class ModelSession {
   }
 
   redo(): string | null {
-    if (this.hearing.size > 0) return STILL_SAVING
+    if (this.queuedEdits.size || this.hearNext || this.hearing.size) return STILL_SAVING
     if (this.newestRedo()?.kind === 'document') {
       const res = this.redoDocumentEdit()
       this.emitUndoState()
