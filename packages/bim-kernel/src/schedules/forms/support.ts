@@ -146,6 +146,12 @@ export function twoColumnList(grid: FormGrid): FormGrid {
   };
 }
 
+/** Paper padding in mm, shared by form validation, layout and drawing. */
+export const DEFAULT_FORM_PADDING_MM = 1.2;
+export function formPadding(value?: number): number {
+  return value === undefined ? DEFAULT_FORM_PADDING_MM : Math.max(0.4, Math.min(6, value));
+}
+
 const SINGLE_PLACEHOLDER_RE = /^\{\s*([A-Za-z0-9_.-]+)\s*\}$/;
 
 export function templateColumnKeys(def: FormScheduleDefinition): readonly (string | null)[] {
@@ -163,7 +169,7 @@ export function fitSingleLineList(form: EvaluatedForm, def: FormScheduleDefiniti
   if (def.template.body.layout !== "rows" || form.summary || form.totals.length || form.footer)
     return empty(def, form.title, "A single-line list requires a plain row grid");
   const t = def.graphics?.textSizeMm ?? def.textSizeMm ?? 2;
-  const pad = Math.max(1.2, def.graphics?.cellPaddingMm ?? 1.2);
+  const pad = formPadding(def.graphics?.cellPaddingMm);
   const g = form.grid;
   const fail = (reason: string) => empty(def, "WIDEN TABLE", reason);
   const control = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/;

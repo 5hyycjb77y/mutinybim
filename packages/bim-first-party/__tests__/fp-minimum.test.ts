@@ -4,7 +4,7 @@ import { asRevision, buildSheetSceneFor, canonicalJson, commandSchema, DEFAULT_S
   evaluateFormSchedule, executeCommand, formScheduleKinds, formScheduleSchema, paperTextWidth, sheetProof,
   partTypeDefinitionSchema, withDrawingCapitals, withUpgradePolicy, type FormScheduleDefinition,
   type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
-import { measure } from "@permitzip/bim-units";
+import { measure, measureIn } from "@permitzip/bim-units";
 import { installFirstPartyAddOns, fpDeviceType, type FpDeviceKind } from "../src/index";
 import { readFpDevices } from "../src/fp-devices";
 import { FP_MINIMUM } from "../src/fp-minimum";
@@ -193,6 +193,12 @@ test("convert typed metric ratings exactly once and reject unitless or wrong-kin
   const k = measure("k_factor", 80, "L/min/bar^0.5");
   const pressure = measure("pressure", 0.5, "bar");
   const type = fpDeviceType(base, "sprinkler", k, pressure);
+  expect(type.typeParams).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: pName, label: "Minimum pressure", unit: "psi" }),
+    expect.objectContaining({ name: kName, label: "K-factor", unit: "gpm/psi^0.5" }),
+  ]));
+  expect(measureIn(measure("pressure", Number(type.typeValues[pName]), "psi"), "bar")).toBeCloseTo(0.5, 8);
+  expect(measureIn(measure("k_factor", Number(type.typeValues[kName]), "gpm/psi^0.5"), "L/min/bar^0.5")).toBeCloseTo(80, 8);
   const row = evaluate(withDefinition(fixture(), type)).grid.rows[2];
   expect(row?.slice(3)).toEqual(["5.55", "7.25", "14.94"]);
   expect(() => fpDeviceType(base, "sprinkler", pressure, k)).toThrow();
@@ -214,6 +220,25 @@ test("keep title and header placeholders live on the bound wet system", () => {
     expect(form.header).toEqual([{ label: "System", value: name }]);
     expect(form.grid.rows).toEqual(expectedRows);
   }
+});
+
+test.each([false, true])("prints the entire bound name with compact header padding, capitals %s", (capitals) => {
+  const m = fixture();
+  const system = m.elements.s;
+  if (system?.kind !== "mep_system") throw Error("Missing system");
+  const name = "W".repeat(60);
+  const bound = { ...def, graphics: { cellPaddingMm: 0.4 }, template: { ...def.template, title: "FP",
+    header: { columns: 2, fields: [{ label: "System", value: "{name}" }] } } };
+  let sheet = edit({ ...m, elements: { ...m.elements, s: { ...system, name } } },
+    { type: "create_sheet", sheetId: "sheet", number: "FP-601", name: "Minimum outlets" });
+  sheet = edit(sheet, { type: "create_view", viewId: "view", name: "Minimum outlets", viewType: "schedule", props: { formSchedule: bound } });
+  sheet = edit(sheet, { type: "place_viewport", viewportId: "vp", sheetId: "sheet", viewId: "view", center: { x: 350, y: 250 } });
+  if (capitals) sheet = edit(sheet, { type: "set_print_capitals", capitals });
+  const scene = buildSheetSceneFor(sheet, "sheet", { projectName: "Synthetic FP review" });
+  const texts = scene.primitives.flatMap(p => p.kind === "text" ? [p.text] : []);
+  expect(texts).toContain(name);
+  expect(texts).toContain(long);
+  expect(texts).toContain("14.82");
 });
 
 test("FP-601 shows each rating case from its linked wet branch", () => {
