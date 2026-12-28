@@ -4584,6 +4584,13 @@ export default defineScript({
     topics: ["jointed arm", "excavator", "boom", "stick", "bucket", "synchronized joints", "self collision", "move", "translation", "stroke", "service pull-out", "forklift", "drive", "aisle", "stands on a floor", "door swing", "hinge", "door opens and hits a duct", "vehicle", "truck", "swept path", "turning radius", "tail swing", "rear steer", "steering lock"],
   },
   {
+    name: "checks.dockLeveller",
+    summary: "Check declared synthetic dock leveller deck/lip motion and simultaneous distinct seat reactions using the joint graph. Angles in degrees, spring torque N m/rad, geometry fixed in metres, loads in newtons. Only met proves the declared transfer within supplied limits; short witnesses a limit failure, and not proven leaves it unresolved. Pass a previous receipt with the same fixture to replay. No site, truck, occupant, equipment rating, real clearance or structural-capacity approval.",
+    signature: 'dockLeveller(fixture: DockLevellerFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "met" | "short" | "not proven" | "rejected"; reason: string | null }>',
+    example: kitExampleSource("check-dock-leveller"),
+    topics: ["dock leveller", "dock leveler", "deck", "lip", "support transfer", "joint graph", "G-478"],
+  },
+  {
     name: "checks.routedTension",
     summary: "Check a cord through eyes or rollers, or an open belt, over declared motion. Use metres, degrees, newtons and N/m. Pass a previous receipt to check the same inputs again. Only clear meets the declared limits. Check anchors and hardware separately.",
     signature: 'routedTension(fixture: RoutedTensionFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "clear" | "blocked" | "not_proven" | "rejected"; reason: string | null }>',
