@@ -6938,9 +6938,10 @@ export interface LinkedOpeningsFilter { readonly levelId?: string; readonly elev
 export interface LinkedSpacesFilter { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
 export interface LinkedElementsFilter { readonly ifcClass?: string; readonly kind?: string; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
 export interface LinkedWallSnapScriptOptions { readonly cutZMm?: number; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly maxDistanceMm?: number; readonly preferRoomSidePoint?: { readonly x: number; readonly y: number }; readonly modelId?: string }
-/** These identities belong to every routed segment and fitting, in any discipline. */
+/** Common authored fields guaranteed by each kernel record kind, in any discipline. */
 type SliceElement<K extends string> =
   K extends Level["kind"] ? Level :
+  K extends "part" ? BimElement & { readonly kind: K; readonly mark: string; readonly position: { readonly x: number; readonly y: number } } :
   K extends "run_segment" | "run_fitting" ? BimElement & { readonly kind: K; readonly systemId: string; readonly levelId: string } :
   BimElement & { readonly kind: K };
 export interface SliceReader {
