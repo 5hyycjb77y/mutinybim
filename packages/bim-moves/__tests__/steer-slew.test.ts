@@ -178,3 +178,16 @@ test("refuses an inherited constraint both when solving and when checking the re
   expect(() => proveSteerSlew(inherited)).toThrow();
   expect(checkBound(witness, { receiving: inherited }).ok).toBe(false);
 });
+
+test("replay binds only to a supplied declaration and never calls a getter to choose one", () => {
+  const witness = proveSteerSlew(P.met);
+  const stale = { ...P.met, axleSpanMm: 600 };
+  let reads = 0;
+  const changing = { get receiving() { return reads++ ? P.met : stale; } };
+  const inherited = Object.create({ receiving: P.met }) as { receiving: SteerSlewInput };
+  const hidden = Object.defineProperty({}, "receiving", { value: P.met });
+  for (const options of [{ receiving: stale }, changing, inherited, hidden])
+    expect(checkBound(witness, options)).toEqual({ ok: false, reason: "receiving" });
+  expect(reads).toBe(0);
+  expect(checkBound(witness, { receiving: P.met })).toMatchObject({ ok: true, verdict: "clear" });
+});

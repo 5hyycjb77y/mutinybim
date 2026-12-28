@@ -86,8 +86,11 @@ export function checkSlewContact(x: Input, items: readonly Obs[], c: Obj, ranges
 export function checkSteerSlewWitness(value: unknown, options?: { readonly receiving?: unknown }) {
   try {
     value = snapshotSlewData(value);
-    const expected = options?.receiving === undefined ? undefined : snapshotSlewData(options.receiving);
-    if (expected === undefined) return bad("receiving");
+    // The binding itself must be data. Never ask a getter which declaration
+    // this receipt belongs to, or accept a declaration from a prototype.
+    const field = options && Object.getOwnPropertyDescriptor(options, "receiving");
+    if (!field?.enumerable || !Object.hasOwn(field, "value") || field.value === undefined) return bad("receiving");
+    const expected = snapshotSlewData(field.value as unknown);
   if (!rec(value) || !slewKeys(value, ["schema","kind","arithmetic","assumes","travel","obstacles","travelDigest","obstacleDigest","digest","storedDigest"]) ||
       value.arithmetic !== "outward-series-v1" || value.schema !== "mutiny.spatial/2" || value.kind !== "steer-slew" ||
       !same(value.assumes, assumesExpected) || !rec(value.travel) || !rec(value.obstacles)) return bad("shape");
