@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
+import { handoverDigest } from "./loaded-handover-witness";
 import { add, sub, type Interval as I } from "../interval";
 
 export type Holder = Readonly<{ id: string; engages: I; releases: I; capacityN: I }>;
@@ -60,14 +60,13 @@ export function evaluateLoadedHandoverCell(q: LoadHandoverInput, range: I): Cell
     status: supportN[0] >= q.loadN[1] ? "met" : supportN[1] < q.loadN[0] ? "short" : "not_proven" };
 }
 
-const sha = (x: unknown) => `sha256:${sha256HexOf(canonicalJson(x))}`;
 type Semantic = { verdict: Status; stop: string | null; failure: unknown; verified: I | null };
 export function sealLoadedHandover<Q, R extends Semantic>(request: Q, result: R) {
   const schema = "mutiny.spatial/2", kind = "loaded-handover";
   const { verdict, stop, failure, verified } = result;
-  const travelDigest = sha(request), obstacleDigest = sha({ verdict, stop, failure, verified });
+  const travelDigest = handoverDigest(request), obstacleDigest = handoverDigest({ verdict, stop, failure, verified });
   const body = { schema, kind, request, result, travelDigest, obstacleDigest };
-  return { ...body, digest: sha({ schema, kind, travelDigest, obstacleDigest }), storedDigest: sha(body) };
+  return { ...body, digest: handoverDigest({ schema, kind, travelDigest, obstacleDigest }), storedDigest: handoverDigest(body) };
 }
 
 export function proveLoadedHandover(authored: LoadHandoverInput) {

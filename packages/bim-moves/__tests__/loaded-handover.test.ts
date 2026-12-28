@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { createHash } from "node:crypto";
+import { canonicalJson } from "@permitzip/bim-kernel";
 import { evaluateLoadedHandoverCell, LOADED_HANDOVER_PRESETS, proveLoadedHandover, sealLoadedHandover, type LoadHandoverInput } from "../src/geometry/loaded-handover";
 import { checkLoadedHandoverForRequest, checkLoadedHandoverWitness } from "../src/geometry/loaded-handover-witness";
 
@@ -178,4 +180,18 @@ test("package entry exposes the solver and the separately bound reader, not the 
   const w = api.proveLoadedHandover(met);
   expect(w).toEqual(proveLoadedHandover(met));
   expect(api.checkLoadedHandoverForRequest(w, met).accepted).toBe(true);
+});
+
+test("declared load and evidence replay with independently computed SHA-384 digests", () => {
+  const hash = (value: unknown) => "sha384:" + createHash("sha384").update(canonicalJson(value)).digest("hex");
+  for (const input of [met, short, unknown]) {
+    const { digest, storedDigest, ...body } = proveLoadedHandover(input);
+    const { schema, kind, travelDigest, obstacleDigest } = body;
+    const { verdict, stop, failure, verified } = body.result;
+    expect(travelDigest).toBe(hash(input));
+    expect(obstacleDigest).toBe(hash({ verdict, stop, failure, verified }));
+    expect(digest).toBe(hash({ schema, kind, travelDigest, obstacleDigest }));
+    expect(storedDigest).toBe(hash(body));
+    expect(checkLoadedHandoverForRequest(JSON.parse(JSON.stringify({ ...body, digest, storedDigest })), input).accepted).toBe(true);
+  }
 });
