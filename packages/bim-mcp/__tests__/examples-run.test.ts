@@ -2847,6 +2847,101 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(model, "opening")).toHaveLength(1);
   }, 120_000);
 
+  it("from-scratch-to-shop-drawings, then change-the-wall: nothing clashes on either side of the change, and the frame, the blanks and the drawing agree", async () => {
+    const built = await run("from-scratch-to-shop-drawings");
+    const says = (from: ExampleRun["report"], label: string) => from?.find((r) => r.label.startsWith(label))?.value;
+    expect(says(built.report, "Does the steel connect?")).toEqual({ findings: 0, says: [] });
+    expect(says(built.report, "Whole-model check")).toEqual({ by_rule: {}, by_severity: { error: 0, warning: 0, info: 0 } });
+    expect(ofKind(built.model, "sheet").map((sheet) => field<string>(sheet, "number")).sort()).toEqual(["A-101", "HM-101", "S-101"]);
+    // A cut list counts what is laid flat, so every piece of the frame must be there.
+    expect(ofKind(built.model, "part").filter((part) => part.id.startsWith("shop-flat-"))).toHaveLength(26);
+    const steel = says(built.report, "Steel list") as { mark: string }[];
+    expect(steel.map(({ mark }) => mark)).toEqual(["B1", "B1", "B2", "B2", "C1", "C1", "C1", "C1", "G1", "G1"]);
+
+    const otherDimension = `import { defineScript, drafting, units } from "@permitzip/bim-script";
+      export default defineScript({kind:"edit", reads:{all:true}, parameters:{}, run(ctx){
+        drafting.dimension(ctx,{id:"unrelated-nearby-depth",view:"shop-jamb",from:{x:units.mm(2700),y:units.mm(-40)},to:{x:units.mm(2700),y:units.mm(40)},kind:"linear",direction:"vertical",prefix:"DEPTH "});
+      }});`;
+    const unrelated = await runScriptThroughCoreTools(built.model, otherDimension, { repoRoot: REPO_ROOT, apply: true });
+    const changed = await runScriptThroughCoreTools(unrelated.model, KIT_EXAMPLE_SOURCES["change-the-wall"] ?? "", { repoRoot: REPO_ROOT, apply: true, values: { wall: 0.19 } });
+    expect(changed.model.elements["unrelated-nearby-depth"]).toEqual(unrelated.model.elements["unrelated-nearby-depth"]);
+    const report = changed.preview?.report as ExampleRun["report"];
+    expect(says(report, "HM-26")).toEqual({ before: { throat: 128, depth: 154, blank: 295.75 }, after: { throat: 194, depth: 220, blank: 361.75 }, walls: 4 });
+    expect(says(report, "The check, with only the wall changed")).toEqual([expect.stringMatching(/throat of 5\.039".*7\.48" thick/)]);
+    expect(says(report, "The check, with the frame worked again")).toBe("Nothing found.");
+    expect((says(report, "Cut list, what changed") as { is: string }[]).map((line) => line.is.split(",")[0])).toEqual(["1 x HM-26-HJ", "1 x HM-26-SJ", "1 x HM-26-HD", "8 x HM-26-A1", "2 x HM-26-A2"]);
+    const at = (id: string) => field<{ x: number; y: number }>(changed.model.elements[id], "position");
+    expect(at("shop-door")).toEqual({ x: 2438.4, y: -110 });
+    for (const [name, size] of [["wall", 190], ["throat", 194], ["depth", 220]] as const) {
+      const [from, to] = field<readonly { y: number }[]>(changed.model.elements[`shop-jamb-${name}`], "points") ?? [];
+      expect((to?.y ?? 0) - (from?.y ?? 0)).toBeCloseTo(size, 6);
+    }
+    expect(evaluateClashReport(changed.model, { scope: "all" }).total).toBe(0);
+  }, 240_000);
+
+  it("change-the-wall refuses a manually chained shop dimension without saving anything", async () => {
+    const built = await run("from-scratch-to-shop-drawings");
+    const depth = built.model.elements["shop-jamb-depth"];
+    if (depth?.kind !== "drawing_item" || !depth.dim || !depth.points[1]) throw new Error("Missing shop dimension");
+    const last = depth.points[1];
+    const edited = { ...built.model, elements: { ...built.model.elements, [depth.id]: { ...depth,
+      points: [...depth.points, { x: last.x, y: last.y + 5 }], dim: { ...depth.dim, chain: "continuous" as const } } } };
+    const result = await runScriptThroughCoreTools(edited, KIT_EXAMPLE_SOURCES["change-the-wall"] ?? "", { repoRoot: REPO_ROOT, apply: true, values: { wall: 0.19 } });
+    expect(result.preview).toMatchObject({ status: "stopped" });
+    expect(result.model).toEqual(edited);
+  }, 240_000);
+
+  it.each([false, true])("change-the-wall redraws HM-26 when a different frame is selected (joined wall: %s)", async (joined) => {
+    const built = await run("from-scratch-to-shop-drawings");
+    const source = `import { building, equipment, defineScript, units } from "@permitzip/bim-script";
+      export default defineScript({kind:"layout", reads:{all:true}, parameters:{},run(ctx){
+        const level=ctx.model.levels().find(l=>l.name==="Level 1").id;
+        const frame=building.hollowMetalFrame(ctx,{id:"next-frame",mark:"HM-27",wall:units.mm(124)});
+        building.wallOpening(ctx,{id:"next-hole",wall:"shop-wall-${joined ? 2 : 1}",along:units.ft(${joined ? 8 : 16}),width:frame.holeWidth,height:frame.holeHeight,sill:units.mm(0)});
+        equipment.place(ctx,{id:"next-door",level,type:frame.opening,mark:"HM-27",rotationDeg:${joined ? 90 : 0},at:{x:${joined ? 'units.mm(7315.2+units.in_(frame.wallCenter,"mm"))' : 'units.ft(16)'},y:${joined ? 'units.ft(8)' : 'units.mm(-units.in_(frame.wallCenter,"mm"))'}}});
+      }});`;
+    const added = await runScriptThroughCoreTools(built.model, source, { repoRoot: REPO_ROOT, apply: true });
+    expect(added.ok).toBe(true);
+    const changed = await runScriptThroughCoreTools(added.model, KIT_EXAMPLE_SOURCES["change-the-wall"] ?? "", { repoRoot: REPO_ROOT, apply: true, values: { wall: 0.19, door: "HM-27" } });
+    expect(changed.ok).toBe(true);
+    for (const [name, size] of [["wall", 190], ["throat", 194], ["depth", 220]] as const) {
+      const [from, to] = field<readonly { y: number }[]>(changed.model.elements[`shop-jamb-${name}`], "points") ?? [];
+      expect((to?.y ?? 0) - (from?.y ?? 0)).toBeCloseTo(size, 6);
+    }
+  }, 240_000);
+
+  it("from-scratch-to-shop-drawings refuses a stale thickness between staged door and blanks", async () => {
+    const source = KIT_EXAMPLE_SOURCES["from-scratch-to-shop-drawings"] ?? "";
+    let model = starterModel("staged-shop-wall");
+    for (const step of ["ground", "shell", "door"]) {
+      const result = await runScriptThroughCoreTools(model, source, { repoRoot: REPO_ROOT, apply: true, values: { step, wall: 0.19 } });
+      expect(result.ok).toBe(true);
+      model = result.model;
+    }
+    const changed = await runScriptThroughCoreTools(model, source, { repoRoot: REPO_ROOT, apply: true, values: { step: "blanks" } });
+    expect(changed.preview).toMatchObject({ status: "stopped" });
+    expect(changed.model).toEqual(model);
+    const right = await runScriptThroughCoreTools(model, source, { repoRoot: REPO_ROOT, apply: true, values: { step: "blanks", wall: 0.19 } });
+    expect(right.ok).toBe(true);
+    expect(right.model.elements["shop-frame"]).toEqual(model.elements["shop-frame"]);
+    expect(ofKind(right.model, "part").filter((part) => part.id.startsWith("shop-flat-"))).toHaveLength(26);
+  }, 240_000);
+
+  it("change-the-wall ignores a raised parapet with the same plan as the shop wall", async () => {
+    const built = await run("from-scratch-to-shop-drawings");
+    const source = `import { building, defineScript, units } from "@permitzip/bim-script";
+      export default defineScript({kind:"layout", reads:{all:true}, parameters:{},run(ctx){
+        const level=ctx.model.levels().find(l=>l.name==="Level 1").id;
+        building.wall(ctx,{id:"raised-parapet",level,from:{x:units.ft(0),y:units.ft(0)},to:{x:units.ft(24),y:units.ft(0)},thickness:units.mm(124),base:{offset:units.ft(12)},height:units.ft(2)});
+      }});`;
+    const added = await runScriptThroughCoreTools(built.model, source, { repoRoot: REPO_ROOT, apply: true });
+    expect(added.ok).toBe(true);
+    const changed = await runScriptThroughCoreTools(added.model, KIT_EXAMPLE_SOURCES["change-the-wall"] ?? "", { repoRoot: REPO_ROOT, apply: true, values: { wall: 0.19 } });
+    expect(changed.ok).toBe(true);
+    expect(field<number>(changed.model.elements["shop-wall-1"], "thickness")).toBe(190);
+    expect(field<number>(changed.model.elements["raised-parapet-1"], "thickness")).toBe(124);
+  }, 240_000);
+
   it.each(["steel frame parts clash with the wall they stand in", "mark a part as structure"])("%s finds equipment.setClass or its example", (query) => {
     expect(searchReference(query, 5).map(hit => hit.name).some((name) => name === "equipment.setClass" || name === "structural-frame-parts")).toBe(true);
   });
