@@ -1002,6 +1002,24 @@ function coefficient(ctx: Context, system: MepSystem, rf: ResolvedFitting, f: Ru
   return resolveCoefficient(q, sources, f.coefficientOverride);
 }
 
+/** Design demand is still known when the pressure walk cannot model a component. */
+export function waterDemandBasis(elements: Elements, system: MepSystem, design = mergePipeDesign(undefined, system.design?.pipe)) {
+  const isDhwr = system.systemKind === "domestic_hot_water_return";
+  const gpmLoads = design.demandMethod === "flow_is_gpm" || isDhwr || primaryQuantity(system.systemKind) === "gpm_fixed";
+  const table = design.demandTable?.map((p) => ({ x: p.fu, y: p.gpm })) ?? [];
+  const demandMethod = gpmLoads ? "flow_is_gpm" : design.demandMethod ?? PIPE_DESIGN_DEFAULTS.demandMethod;
+  const projectSettings = projectPlumbingSettings(elements);
+  const selectedCurveId = design.demandCurve ?? projectSettings?.demandCurve ?? null;
+  const curveTable = !gpmLoads && table.length === 0 && isAshraeCurveId(selectedCurveId) ? ASHRAE_CURVE_POINTS[selectedCurveId] : null;
+  const effectiveCurveLabel = demandCurveLabelOf(selectedCurveId);
+  const toFlow = (units: number): number => {
+    if (demandMethod === "flow_is_gpm") return units;
+    if (demandMethod === "table" && table.length > 0) return interpolateTable(table, units) ?? 0;
+    return curveTable ? interpolateTable(curveTable, units) ?? 0 : hunterStyleGpm(units);
+  };
+  return { demandMethod, table, selectedCurveId, curveTable, effectiveCurveLabel, toFlow };
+}
+
 function pressureWalk(
   elements: Elements,
   system: MepSystem,
@@ -1018,13 +1036,7 @@ function pressureWalk(
   const isDhwr = system.systemKind === "domestic_hot_water_return";
   const hot = system.systemKind === "domestic_hot_water" || isDhwr;
   const tempF = design.waterTempF ?? (hot ? PIPE_DESIGN_DEFAULTS.hotWaterTempF : PIPE_DESIGN_DEFAULTS.waterTempF);
-  const gpmLoads = design.demandMethod === "flow_is_gpm" || isDhwr || primaryQuantity(system.systemKind) === "gpm_fixed";
-  const table = design.demandTable?.map((p) => ({ x: p.fu, y: p.gpm })) ?? [];
-  const demandMethod = gpmLoads ? "flow_is_gpm" : design.demandMethod ?? PIPE_DESIGN_DEFAULTS.demandMethod;
-  const projectSettings = projectPlumbingSettings(elements);
-  const selectedCurveId = design.demandCurve ?? projectSettings?.demandCurve ?? null;
-  const curveTable = !gpmLoads && table.length === 0 && isAshraeCurveId(selectedCurveId) ? ASHRAE_CURVE_POINTS[selectedCurveId] : null;
-  const effectiveCurveLabel = demandCurveLabelOf(selectedCurveId);
+  const { demandMethod, table, selectedCurveId, curveTable, effectiveCurveLabel, toFlow } = waterDemandBasis(elements, system, design);
   if (demandMethod === "table" && table.length === 0 && !curveTable) warnings.push({ elementId: null, message: `${system.name} is set to use the demand table, but it is empty; the Hunter-curve-style fit is used instead (${VERIFY})` });
   const gasProps = gasProperties(design);
   const gasHv = gasProps.heatingValueBtuPerCf;
@@ -1037,16 +1049,7 @@ function pressureWalk(
     rho: waterDensity(tempF),
     friction: design.frictionMethod ?? PIPE_DESIGN_DEFAULTS.frictionMethod,
     fittings: design.fittingMethod ?? PIPE_DESIGN_DEFAULTS.fittingMethod,
-    toFlow: (l: number) =>
-      service === "gas"
-        ? (l * 1000) / gasHv
-        : demandMethod === "flow_is_gpm"
-          ? l
-          : demandMethod === "table" && table.length > 0
-            ? (interpolateTable(table, l) ?? 0)
-            : curveTable
-              ? (interpolateTable(curveTable, l) ?? 0)
-              : hunterStyleGpm(l),
+    toFlow: service === "gas" ? (l) => (l * 1000) / gasHv : toFlow,
     gas: gasProps.gas,
     gasS: gasProps.specificGravity,
     gasHv,

@@ -1,7 +1,7 @@
 /** @jest-environment node */
-import { asRevision, commandSchema, DEFAULT_SETTINGS, executeCommand, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, asRevision, type DiagramNode, commandSchema, DEFAULT_SETTINGS, executeCommand, type ModelState } from "@permitzip/bim-kernel";
 import { sampleMarket, sampleMarketLoadPointCommand, SAMPLE_MARKET_CW } from "../../bim-kernel/__tests__/fixtures/sample-market";
-import { pipeSystemAnalysisOf, pipeSystemReport, pipeSystemReportOf } from "../src";
+import { layoutWaterRiser, pipeSystemAnalysisOf, pipeSystemReport, pipeSystemReportOf } from "../src";
 
 function apply(model: ModelState, command: unknown): ModelState {
   const cmd = commandSchema.parse(command);
@@ -79,6 +79,30 @@ describe("generic pressure reports on inline water study valves", () => {
       });
     }
   }
+
+  it("keeps authored demand on the riser and omits a refused pressure path", () => {
+    const root: DiagramNode = {
+      id: system, elementId: asElementId(system), kind: "equipment", labelKind: "equipment", name: "Service",
+      lines: [{ text: "Service" }], levelId: "lvl-1", service: "domestic_cold_water", role: "source",
+      children: [{
+        id: "lav", elementId: asElementId("lav"), kind: "equipment", labelKind: "equipment", name: "L-1",
+        lines: [{ text: "L-1" }], levelId: "lvl-1", service: "domestic_cold_water", role: "terminal", children: [],
+        feed: { linkId: asElementId("cw-s1"), device: "none", label: '2"', load: "100 WSFU" },
+      }],
+    };
+    const words = (m: ModelState) => layoutWaterRiser([root], [{ id: asElementId("lvl-1"), name: "Level 1", elevationMm: 0 }], {
+      elements: m.elements, showCapacity: true, highlightCriticalPath: true,
+    }).items.flatMap((i) => i.shape === "text" ? i.lines.map((l) => l.text) : []).join(" ");
+    const withCurve = apply(baseline, { type: "set_system_design", systemId: system, design: { pipe: { demandCurve: "ashrae_d", supplyPressurePsi: 60 } } });
+    expect(words(place(withCurve, "pipe.valve.ball"))).toContain("100 WSFU (16.6 gpm)");
+    const refused = words(place(withCurve, "pipe.valve.study_gate"));
+    expect(refused).toContain("100 WSFU (16.6 gpm)");
+    expect(refused).not.toContain("CRITICAL PATH");
+    const withTable = apply(baseline, { type: "set_system_design", systemId: system, design: { pipe: {
+      demandMethod: "table", demandTable: [{ fu: 0, gpm: 0 }, { fu: 200, gpm: 54 }],
+    } } });
+    expect(words(place(withTable, "pipe.valve.study_ball"))).toContain("100 WSFU (27 gpm)");
+  });
 
   it("limits the refusal to the connected component and preserves unrelated systems", () => {
     const isolated = apply(baseline, { type: "route_run", idPrefix: "remote", system: SAMPLE_MARKET_CW,
