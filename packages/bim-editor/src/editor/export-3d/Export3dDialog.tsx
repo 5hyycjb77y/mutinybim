@@ -177,8 +177,8 @@ function ArtifactReview({ row, manifest, scopeName, references, sectionRef }: Pi
     </div>
     {row.warnings.length > 0 && <div>
       <strong>Writer notes ({row.warnings.length.toLocaleString()})</strong>
-      <ul>{row.warnings.slice(0, 3).map((text, i) => <li key={i} className="break-words text-muted-foreground">{text}</li>)}</ul>
-      {row.warnings.length > 3 && <p className="text-muted-foreground">Showing the first 3 notes.</p>}
+      <ul>{(row.target === 'usdz' ? row.warnings : row.warnings.slice(0, 3)).map((text, i) => <li key={i} className="break-words text-muted-foreground">{text}</li>)}</ul>
+      {row.target !== 'usdz' && row.warnings.length > 3 && <p className="text-muted-foreground">Showing the first 3 notes.</p>}
     </div>}
     <p className="break-all text-xs text-muted-foreground">File digest {row.digest}</p>
   </section>

@@ -359,3 +359,28 @@ it('prepares native USDZ at the selected table scale, and downloads the reviewed
     download.mockRestore()
   }
 })
+
+it('shows every USDZ writer note before the existing confirm/download action', async () => {
+  // Real native artifact and omission/labels notes. Inject the exact two existing
+  // writer note strings at the presentation boundary, not fake phone measurements.
+  const native = jest.requireActual<typeof import('@permitzip/bim-kernel/formats')>('@permitzip/bim-kernel/formats')
+  const translucent = 'Translucency is represented by material opacity, not physical glass refraction.'
+  const size = 'This file exceeds the size of the initial approximately 2.7 MB phone trial. Device capacity is not established; use a smaller selection if it cannot open. No geometry was silently thinned.'
+  jest.mocked(exportTo).mockImplementationOnce((target, input) => {
+    const written = native.exportTo(target, input)
+    expect(written.row.warnings.join(' ')).toMatch(/Element "missing-wall" was not found/)
+    expect(written.row.warnings.join(' ')).toMatch(/display labels may include marks/)
+    return { ...written, row: { ...written.row, warnings: [...written.row.warnings, translucent, size] } }
+  })
+  render(show(fixture(), ['wall-a', 'missing-wall']))
+  chooseOption('export-3d-format', /USDZ/)
+  const review = await prepare()
+  expect(review.getByText(/Element "missing-wall" was not found/)).toBeVisible()
+  expect(review.getByText(/display labels may include marks/)).toBeVisible()
+  expect(review.getByText(translucent)).toBeVisible()
+  const finalNote = review.getByText(size)
+  expect(finalNote).toBeVisible()
+  const download = screen.getByRole('button', { name: 'Confirm and download USDZ' })
+  expect(finalNote.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(createUrl).not.toHaveBeenCalled()
+})

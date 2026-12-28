@@ -59,6 +59,7 @@ it("exports a native, deterministic USDZ with correct real/table size and no sur
       const options = { scaleDenominator };
       const artifact = exportTo("usdz", { ...input, options });
       expect(artifact.bytes).toEqual(exportTo("usdz", { ...input, options }).bytes);
+      expect(artifact.row.warnings.join(" ")).not.toMatch(/source millimetre precision/);
       expect(artifact.row).toMatchObject({ mediaType: "model/vnd.usdz+zip", counts: { triangles: 24 },
         meshManifest: { unit: "m", upAxis: "y", scaleDenominator, centered: true, originMm: [-499998500, -4000000000, 2500] } });
       const entry = readEntry(artifact.bytes);
@@ -98,6 +99,41 @@ it("exports a native, deterministic USDZ with correct real/table size and no sur
     expect(() => writeUsdz({ ...scene, nodes: [{ ...node, indices: new Uint32Array([0, 1, 123456]) }] })).toThrow(/index/);
   });
   expect(JSON.stringify(model)).toBe(before);
+});
+
+it.each([[1, 16_384_001], [20, 16_000_002]] as const)("diagnoses a collapsed 1 mm source edge at scale 1:%i, not silent precision loss", (scaleDenominator, x) => {
+  let model: ModelState = { modelId: "ar-precision", revision: asRevision(0), settings: DEFAULT_SETTINGS, elements: {}, connections: [] };
+  const add = (command: Command) => {
+    const result = withUpgradePolicy(() => true, () => executeCommand(model, command));
+    if (!result.ok) throw new Error(result.error.message);
+    model = result.model;
+  };
+  add({ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+  for (const sign of [-1, 1]) {
+    const box: PartTypeDefinition = {
+      familyName: "Thin box", typeName: "PRIVATE-TYPE-CANARY", category: "generic", typeParams: [], typeValues: {}, instanceParams: [],
+      connectors: [], symbol: [{ kind: "rect", center: [0, 0], size: [1, 100] }], tagFields: [], source: { kind: "builtin", libraryVersion: "1" },
+      geometry: [{ kind: "box", center: [sign / 2, 0, 50], size: [1, 100, 100] }],
+    };
+    add({ type: "place_part", partId: `canary-${sign}`, typeId: `thin-${sign}`, partType: box, mark: "PRIVATE-MARK-CANARY", levelId: "L1",
+      position: { x: sign * x, y: 0 }, rotationDeg: 0, values: { "material.id": "arprivate.canary" } });
+  }
+  const privateMaterial = definePack({ id: "arprivate", name: "AR private test", version: "1.0.0", kernel: "^1.11.0" }, [
+    contribute(MATERIAL_POINT, [{ id: "arprivate.canary", name: "PRIVATE-MATERIAL-CANARY", color: "#ff0000" }]),
+  ]);
+  withPackSet(PackSet.create([privateMaterial]), () => {
+    const scope = { kind: "elements" as const, ids: ["canary--1", "canary-1"].map(asElementId) };
+    const artifact = exportTo("usdz", { model, project: { id: "test", name: "Synthetic precision boxes" }, timeStamp: "2026-12-27T00:00:00Z", scope, options: { scaleDenominator } });
+    const layer = new TextDecoder().decode(readEntry(artifact.bytes).data);
+    const points = [...layer.matchAll(/point3f\[\] points = \[([\s\S]*?)\]/g)].flatMap(m =>
+      [...(m[1] ?? "").matchAll(/\(([^,)]+),\s*([^,)]+),\s*([^,)]+)\)/g)].map(p => Math.fround(Number(p[1])))).filter(n => n > 0);
+    expect(Math.max(...points) - Math.min(...points)).toBe(0);
+    expect(layer).toContain("PRIVATE-TYPE-CANARY");
+    expect(layer).toContain("PRIVATE-MARK-CANARY");
+    expect(layer).toContain("PRIVATE-MATERIAL-CANARY");
+    expect(artifact.row.warnings.join(" ")).toMatch(/labels.*marks.*IDs/);
+    expect(artifact.row.warnings.join(" ")).toMatch(/source millimetre precision/);
+  });
 });
 
 it("keeps split material triangles and reindexes each group's points", () => {

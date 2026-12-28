@@ -185,10 +185,16 @@ export const USDZ_EXPORT_TARGET: ExportTargetDef<MeshTargetOutput> = {
     const scale = usdzScale(raw?.scaleDenominator);
     const scene = usdzScene(input.model, input.scope, opts.detail, opts.creaseAngleDeg);
     const bytes = writeUsdz(scene, scale);
+    // The writer casts *scaled metres*, not source millimetres, to float32.
+    // A ULP greater than one source mm can collapse a real one-mm edge.
+    const metresPerSourceMm = 0.001 / scale;
+    const firstCoarseMetres = 2 ** (24 + Math.floor(Math.log2(metresPerSourceMm)));
+    const coarsePoints = scene.boundsMm && [...scene.boundsMm.min, ...scene.boundsMm.max]
+      .some(n => Math.abs(Math.fround(n * metresPerSourceMm)) >= firstCoarseMetres);
     const notes = [
       ...scene.warnings,
-      "Static geometry and material appearance only; animations, external display assets, textures and model metadata are not included. Not for measuring or setting out: phone tracking drifts. A shared file cannot be recalled.",
-      ...(scene.boundsMm && [...scene.boundsMm.min, ...scene.boundsMm.max].some(n => Math.abs(n) >= 2 ** 24) ? ["The centered scene is very large; USD float32 points may lose millimetre precision."] : []),
+      "Static geometry and material appearance only; animations, external display assets, textures and full BIM model records are not included. Object and material display labels may include marks, type, system or material names, and element IDs. The file name can include project or object names. Not for measuring or setting out: phone tracking drifts. A shared file cannot be recalled.",
+      ...(coarsePoints ? ["Scaled USD float32 points may lose source millimetre precision; thin edges can collapse. Use a smaller extent or a different scale and check the result."] : []),
       ...(scene.materials.some(m => m.alphaMode === "BLEND") ? ["Translucency is represented by material opacity, not physical glass refraction."] : []),
       ...(bytes.byteLength > USDZ_TRIAL_BYTES ? ["This file exceeds the size of the initial approximately 2.7 MB phone trial. Device capacity is not established; use a smaller selection if it cannot open. No geometry was silently thinned."] : []),
     ];
