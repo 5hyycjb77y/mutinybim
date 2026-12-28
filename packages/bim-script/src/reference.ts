@@ -10182,6 +10182,15 @@ export interface RiskReportSpec {
   readonly units?: "imperial" | "metric";
   /** At most this many buckets (default 20, at most 200). */
   readonly maxBuckets?: number;
+  /** Where recent changes landed: what cost.versionDelta returns, or { label, elementIds }. Each bucket then counts the changed elements in it. */
+  readonly changes?: VersionDelta | RiskChangeInput;
+}
+export interface RiskChangeInput {
+  /** What changed, in words: "Issue 1 to Issue 2". */
+  readonly label: string;
+  readonly elementIds: readonly string[];
+  /** How many elements changed in all, when more than elementIds holds. */
+  readonly changedCount?: number;
 }
 export interface RiskBucket {
   /** "room:<id>" or "level:<id>". */
@@ -10190,6 +10199,8 @@ export interface RiskBucket {
   readonly levelName: string;
   readonly roomId?: string;
   readonly roomName?: string;
+  /** Current plan bounds of a changed room or space, in model millimetres. */
+  readonly changedBoundsMm?: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
   readonly roomNumber?: string;
   /** sf or m²; null for a level bucket in a room report (on the level, in no room) or a level with no rooms drawn. */
   readonly area: number | null;
@@ -10202,6 +10213,9 @@ export interface RiskBucket {
   readonly elementIds: readonly string[];
   readonly elementCount: number;
   readonly findingIds: readonly string[];
+  /** With changes: how many changed elements stand here (a bucket may hold changes and no findings), and at most 20 of their ids. */
+  readonly changed?: number;
+  readonly changedIds?: readonly string[];
 }
 export interface RiskReport {
   readonly bucket: "room" | "level";
@@ -10212,12 +10226,16 @@ export interface RiskReport {
   readonly totals: Readonly<Record<string, number>>;
   /** Most findings first: a sort, not a score. */
   readonly buckets: readonly RiskBucket[];
+  /** All locations with changes, including those below the ranked summary cutoff. Level-only changes have no room box. */
+  readonly changeLocations?: readonly Pick<RiskBucket, "key" | "levelId" | "levelName" | "roomId" | "roomNumber" | "changedBoundsMm">[];
   readonly omittedBuckets: number;
   readonly unlocated: { readonly total: number; readonly counts: Readonly<Record<string, number>>; readonly findingIds: readonly string[] };
   readonly locatedBy: Readonly<Record<"point" | "element" | "level", number>>;
   readonly outside: number;
   readonly repeated: number;
   readonly notChecked: number;
+  /** With changes: given counts distinct contributors, changedCount counts edited records when supplied. Contributors may be located in a bucket, unlocated (no room or level), removed (not in the model now, told only with reads.all), notRead (not in a partial read) or outside the filter. */
+  readonly changes?: { readonly label: string; readonly given: number; readonly changedCount?: number; readonly located: number; readonly unlocated: number; readonly removed: number; readonly notRead: number; readonly outside: number; readonly unlocatedIds: readonly string[]; readonly removedIds: readonly string[]; readonly notReadIds: readonly string[] };
 }
 export interface OpenEndDisposition {
   readonly status: ConnectorDispositionStatus;
