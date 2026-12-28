@@ -58,7 +58,7 @@ export function showcaseWetSheet(model: ModelState): Command[] {
       paragraphs:[
         {runs:[{text:"SYNTHETIC WET TREE AT SEED TIME  /  "+result.totalGpm.toFixed(3)+" gpm at "+result.entryPsi.toFixed(3)+" psi at entry",bold:true}]},
         {runs:[{text:"Governing outlet: "+heads+". Hazen-Williams C = 120. Tee losses omitted. No supply or compliance assessment."}]},
-        {runs:[{text:"The schedule shows individual minimums. After changes rerun plumbing.wetTree(ctx, \"sys-fp602\") for the system result."}]},
+        {runs:[{text:"The schedule shows individual minimums. After changes rerun plumbing.wetTree for system sys-fp602."}]},
       ]},
   ];
 }

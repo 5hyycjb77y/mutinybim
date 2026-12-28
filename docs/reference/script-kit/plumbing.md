@@ -247,7 +247,7 @@ Use reads: { all: true } on a complete model. Pins the working snapshot with fir
 wetTree(ctx: ScriptContext, systemId: string): WetTreeReport
 ```
 
-Topics: fire_protection.hydraulic_schedule, fire_protection.hydraulic_pin, fire protection, sprinkler, wet tree, hydraulic schedule, FP-602
+Topics: fire protection, sprinkler, wet tree, hydraulic schedule, hydraulic pin, FP-602
 
 <details><summary>Example script</summary>
 

@@ -6808,7 +6808,9 @@ export default defineScript({
     name: "plumbing.wetTree",
     summary: "Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Tee losses omitted. No supply or compliance assessment. Rerun after edits or saving.",
     signature: "wetTree(ctx: ScriptContext, systemId: string): WetTreeReport",
-    topics: ["fire_protection.hydraulic_schedule", "fire_protection.hydraulic_pin", "fire protection", "sprinkler", "wet tree", "hydraulic schedule", "FP-602"],
+    // Exact read IDs stay in the summary for search. As topic aliases they
+    // would shadow the native reads on models with the fire protection add-on.
+    topics: ["fire protection", "sprinkler", "wet tree", "hydraulic schedule", "hydraulic pin", "FP-602"],
     example: kitExampleSource("fp-wet-tree"),
   },
   {

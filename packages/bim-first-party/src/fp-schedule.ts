@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { auditWet } from "./fp-evidence";
-import { contentDigestOfSync, parseContentDigest, utf8Bytes, copyPlainData, rederiveHosted, canonicalJson, commandSchema, isLiveElement, elementsOfKind, pipeDesignSchema, pipeDims, segmentLength3, portInfoIn, resolveConnectors, connectorRunFit, fittingFamily, familyMismatch, paramIssue, jointIssue, branchFitMessage, systemRules, type ModelState } from "@permitzip/bim-kernel";
+import { contentDigestOfSync, parseContentDigest, utf8Bytes, copyPlainData, rederiveHosted, canonicalJson, commandSchema, isLiveElement, elementsOfKind, runEndOf, pipeDesignSchema, pipeDims, segmentLength3, portInfoIn, resolveConnectors, connectorRunFit, fittingFamily, familyMismatch, paramIssue, jointIssue, branchFitMessage, systemRules, type ModelState } from "@permitzip/bim-kernel";
 import type { PackReadDef } from "@permitzip/bim-kernel/packs";
 import { readFpDevices } from "./fp-devices";
 import { solveWet, type Edge, type Pipe } from "./fp-tree";
@@ -238,6 +238,14 @@ export function readTree(model: ModelState, systemId: string) {
   const unused = elementsOfKind(e,"run_segment","run_fitting")
     .find(r => r.systemId === sys.id && !seen.has(r.id));
   if (unused) throw Error("DISCONNECTED_RECORD " + unused.id);
+  // Run-end loads occupy a port independently of its links. A moved load
+  // retains its old id, so resolve its current anchor on the studied tree.
+  for (const load of elementsOfKind(e, "load_point")) {
+    if (!isLiveElement(load)) continue;
+    const at = runEndOf(load);
+    if (at && seen.has(at.elementId))
+      throw Error("Unsupported load point " + load.id + " on " + at.elementId + " " + at.port);
+  }
   for (const part of elementsOfKind(e,"part")) {
     if (part.values.fp_tee_system === sys.id || part.values.fp_supply_system === sys.id ||
         part.values.fp_supply_entry === sys.entryId ||
@@ -262,7 +270,7 @@ export function readTree(model: ModelState, systemId: string) {
 }
 
 function complete(scope: Parameters<PackReadDef["run"]>[2]) {
-  return scope?.complete === true && ["level","part","part_type","mep_system","run_segment","run_fitting"].every(k => scope.holdsAll(k));
+  return scope?.complete === true && ["level","part","part_type","mep_system","run_segment","run_fitting","load_point"].every(k => scope.holdsAll(k));
 }
 
 function snapshotRequest(input: unknown) {

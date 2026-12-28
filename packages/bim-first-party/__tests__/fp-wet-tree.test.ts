@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { type Command, evaluateFormSchedule, sheetProof } from "@permitzip/bim-kernel";
 import { showcaseWetNetwork, showcaseWetSheet } from "../src/seed/showcase-fp-wet";
-import { FP_SCHEDULE } from "../src/fp-schedule";
+import { FP_PIN, FP_SCHEDULE } from "../src/fp-schedule";
 import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { GEOMETRY_SOLID_PROGRAM_2_FEATURE, canonicalJson, pipeDims, specOfSize, contentDigestOfSync, utf8Bytes, PARTS_UNIT_CODES_FEATURE, CONNECTOR_ROLE_FEATURE, withUpgradePolicy, SERVICES_REGISTRY_FEATURE, asElementId, asRevision, commandSchema, DEFAULT_SETTINGS, executeCommand, validateModel, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { FIRST_PARTY_ADDONS, installFirstPartyAddOns } from "../src/index";
@@ -369,4 +369,43 @@ test("FP-602 prints the actual connected wet read and both rated minimums", () =
   if (view?.kind !== "view" || !view.props?.formSchedule) throw Error("Missing minimum schedule");
   expect(evaluateFormSchedule(model,view.props.formSchedule).grid.rows.map(r=>r[0])).toEqual(["FP602-A","FP602-B"]);
   expect(sheetProof(model,"sheet-fp602",{projectName:"Showcase"}).findings).toEqual([]);
+});
+
+test("a native demand on the entry port cannot be omitted from the pinned hydraulic study", () => {
+  const m = fixture(0);
+  const load = (state: ModelState, hostId: string) => {
+    const command = commandSchema.parse({
+      type: "create_load_point", points: [{ hostId, port: "start", values: { gpm_fixed: 20 } }],
+    });
+    const added = withUpgradePolicy(() => true, () => executeCommand(state, command));
+    if (!added.ok) throw Error(added.error.message);
+    return { ...added.model, revision: asRevision(state.revision + 1) };
+  };
+  const occupied = load(m, "fp-s1");
+  expect(validateModel(occupied)).toEqual([]);
+  expect(run(occupied, pin(m))).toHaveProperty("refused", expect.stringContaining("STALE_STUDY"));
+  expect(run(occupied)).toHaveProperty("refused", expect.stringContaining("load point"));
+  const other = applyCommand(m, {
+    type: "route_run", idPrefix: "other", levelId: "deck", domain: "pipe", elevationMm: 2500,
+    system: { id: "other-system", kind: "fire_protection_wet", name: "Other" },
+    size: { shape: "pipe", nominalMm: 25.4, material: "black_steel", spec: "sch40" },
+    points: [{ x: 0, y: 10000 }, { x: 6000, y: 10000 }],
+  });
+  const elsewhere = load(other, "other-s1");
+  expect(run(elsewhere)).toHaveProperty("receipt");
+  // A moved point retains its old id. Occupancy follows its new anchor.
+  const move = commandSchema.parse({
+    type: "move_load", loadId: "lp:other-s1:start", to: { kind: "run_end", hostId: "fp-s1", port: "start" },
+  });
+  const moved = withUpgradePolicy(() => true, () => executeCommand(elsewhere, move));
+  if (!moved.ok) throw Error(moved.error.message);
+  expect(run(moved.model)).toHaveProperty("refused", expect.stringContaining("load point"));
+});
+
+test("both wet-tree reads require visibility of load-point occupancy", () => {
+  const m = fixture(0);
+  const partial = { complete: true, holdsAll: (kind: string) => kind !== "load_point" };
+  for (const [reader, request] of [[FP_PIN, { systemId: "s" }], [FP_SCHEDULE, pin(m)]] as const) {
+    expect(reader.run(m, request, partial)).toHaveProperty("refused", expect.stringContaining("INCOMPLETE_SCOPE"));
+  }
 });
