@@ -7604,6 +7604,14 @@ export default defineScript({
     topics: ["ifc", "export", "insulation", "duct wrap", "liner", "IfcCovering", "covering", "conical tap", "tap", "takeoff", "elbow", "fitting insulation", "round trip", "G-939"],
   },
   {
+    name: "ifc.flex",
+    summary: "A flex duct's centreline, as an IFC round trip keeps it: `points` (its start, every sample along its curve, its end; mm, z from its level), `diameterMm`, `lengthMm` along the curve, the file's `ifcGlobalId` (null: drawn here) and `joined.start` / `joined.end` (the element and port each end joins, null when open). An IFC export writes the points as the flex's `Axis` polyline beside its tube and marks it FLEXIBLESEGMENT; an import rebuilds an editable flex only when that axis stays inside the tube, starts and ends on the flex's two round connection points and both state one size, and otherwise leaves it linked with the reason. Null for a rigid run. Read-only.",
+    signature: "flex(ctx: ScriptContext, runId: string): IfcFlexRead | null",
+    example: kitExampleSource("ifc-flex"),
+    searchPhrases: ["flex duct from the IFC file", "did the flex duct come back as flex", "imported flex duct path", "points along a flex duct", "flex duct round trip", "IFC axis of a flexible duct"],
+    topics: ["ifc", "import", "export", "imported", "flex", "flex duct", "flexible duct", "FLEXIBLESEGMENT", "IfcDuctSegment", "axis", "centreline", "curve", "round trip", "duct"],
+  },
+  {
     name: "ifc.profileRun",
     summary: "Read a native tray or busway straight after IFC import. Returns its system, file GlobalId (null if drawn here), width, height, open wall thickness (null for a closed envelope) and full axis in mm, with z relative to the level. Returns null for a different element kind or domain.",
     signature: "profileRun(ctx: ScriptContext, runId: string): IfcProfileRunRead | null",

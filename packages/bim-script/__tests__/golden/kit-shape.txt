@@ -748,6 +748,7 @@ games.simulate :: simulate(ctx: ScriptContext, view: string, options?: { readonl
 games.trips :: trips(ctx: ScriptContext, spec: GameTripsSpec): GameTripsAnswer
 ifc.fittingInsulation :: fittingInsulation(ctx: ScriptContext, fittingId?: string): readonly IfcFittingInsulationRead[]
 ifc.fittings :: fittings(ctx: ScriptContext, runId: string): IfcRunFittingsRead
+ifc.flex :: flex(ctx: ScriptContext, runId: string): IfcFlexRead | null
 ifc.holes :: holes(ctx: ScriptContext, hostId: string): IfcHolesRead
 ifc.importChoices :: importChoices(ctx: ScriptContext, elementId?: string): readonly IfcImportChoicesRead[]
 ifc.keptSets :: keptSets(ctx: ScriptContext, elementId: string): IfcKeptSetsRead
