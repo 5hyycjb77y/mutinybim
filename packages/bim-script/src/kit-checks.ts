@@ -85,6 +85,9 @@ export type { AssemblyFireEvidenceInput, AssemblyFireEvidenceReport, AssemblyFir
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { dockLeveller } from "./kit-dock-leveller";
 export type { DockLevellerFixture } from "@permitzip/bim-moves";
+import { steerSlew, type SteerSlewCheck } from "./kit-steer-slew";
+export type { SteerSlewCheck };
+export type { SteerSlewInput } from "@permitzip/bim-moves";
 import { routedTension } from "./kit-routed-tension";
 export type { RoutedTensionFixture } from "@permitzip/bim-moves";
 import { articulatedYard, heldTrack, loadedHandover, drivenMotion, move, uses, scissorLift, momentBalance } from "./kit-move";
@@ -1691,6 +1694,7 @@ export function runClashCheck(ctx: ScriptContext, spec: ClashCheckSpec, checked?
 export const checks = {
   /** Fire evidence for a handoff, one row per assembly. Read-only; never a pass. */
   assemblyFireEvidence,
+  steerSlew,
   heldTrack,
   articulatedYard,
   loadedHandover,
