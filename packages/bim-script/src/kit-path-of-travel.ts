@@ -9,6 +9,9 @@ import {
   openingThroat,
   planObstaclesInBand,
   organizationOf,
+  phaseCreatedOf,
+  phaseDemolishedOf,
+  phaseOrderProblem,
   phaseStandingOf,
   isOrganized,
   type PhaseStanding,
@@ -22,6 +25,7 @@ import {
   type PlanObstacle,
   type Vec2,
 } from "@permitzip/bim-kernel";
+import { knownOptionKeys, assertKnownOptions } from "./option-keys";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlanPoint } from "./kit-building";
@@ -85,6 +89,14 @@ export interface PathOfTravelSpec {
   /** A travel distance to test each route against. */
   readonly limit?: Measure;
 }
+
+const routeKeys = {
+  level: true, from: true, to: true, width: true, doorWidth: true, height: true, floorClearance: true,
+  keepOut: true, area: true, grid: true, limit: true,
+} as const;
+const ROUTE_KEYS = knownOptionKeys<PathOfTravelSpec>(routeKeys);
+const FIXED_PLACE_KEYS = knownOptionKeys<PathOfTravelPlace>({ at: true, label: true });
+const PHASE_ROUTE_KEYS = knownOptionKeys<PathOfTravelInPhasesSpec>({ ...routeKeys, phaseIds: true });
 
 export interface PathOfTravelNarrowest {
   /** The clear width across the route there, square to it, read outside doorways (a door's own width governs in one). A reading, not a proof. */
@@ -214,6 +226,7 @@ function nameOf(model: ModelState, id: string): string {
  */
 export function pathOfTravel(ctx: ScriptContext, spec: PathOfTravelSpec): PathOfTravelResult {
   if (!spec || typeof spec !== "object") throw new ScriptRunError("building.pathOfTravel needs { level, from, to, width }.");
+  assertKnownOptions(spec, ROUTE_KEYS, "building.pathOfTravel");
   return onCompleteWorking(ctx, "building.pathOfTravel", (model) => pathOfTravelInModel(model,spec),
     "building.pathOfTravel reads everything standing on the level, so a route never looks clear past something unread. Set reads: { all: true } and run the script again.");
 }
@@ -374,6 +387,8 @@ export interface PathOfTravelInPhasesResult {
  * Checks only plan body clearance on one level; no terrain, grade or accessibility verdict.
  */
 export function pathOfTravelInPhases(ctx: ScriptContext, spec: PathOfTravelInPhasesSpec): PathOfTravelInPhasesResult {
+  if (!spec || typeof spec !== "object") throw new ScriptRunError("Give one to sixteen explicit phase ids.");
+  assertKnownOptions(spec, PHASE_ROUTE_KEYS, "building.pathOfTravelInPhases");
   return onCompleteWorking(ctx, "building.pathOfTravelInPhases", (model) => {
     if (!spec || !isReadonlyArray(spec.phaseIds) || !spec.phaseIds.length || spec.phaseIds.length > 16)
       throw new ScriptRunError("Give one to sixteen explicit phase ids.");
@@ -384,17 +399,20 @@ export function pathOfTravelInPhases(ctx: ScriptContext, spec: PathOfTravelInPha
     ids.sort((a,b) => (org.phaseIndex.get(a) ?? 0)-(org.phaseIndex.get(b) ?? 0));
     planOf(spec.from?.at, "from");
     planOf(spec.to?.at, "to");
+    assertKnownOptions(spec.from, FIXED_PLACE_KEYS, "building.pathOfTravelInPhases from");
+    assertKnownOptions(spec.to, FIXED_PLACE_KEYS, "building.pathOfTravelInPhases to");
+    const fixed = ({ at, label }: PathOfTravelPlace): PathOfTravelPlace => label === undefined ? { at } : { at, label };
+    const endpoints = { from: [fixed(spec.from)], to: [fixed(spec.to)] };
     // Missing or contradictory stored phase references must not fall back to a default phase.
     const invalid = Object.values(model.elements).filter(el => live(el) && isOrganized(el) &&
       ((el.phaseCreated !== undefined && !org.phaseIndex.has(el.phaseCreated)) ||
         (el.phaseDemolished != null && !org.phaseIndex.has(el.phaseDemolished)) ||
-        (el.phaseCreated !== undefined && el.phaseDemolished != null &&
-          (org.phaseIndex.get(el.phaseCreated) ?? 0) > (org.phaseIndex.get(el.phaseDemolished) ?? 0)))).map(el => el.id);
+        phaseOrderProblem(org, phaseCreatedOf(org, el), phaseDemolishedOf(org, el)) !== null)).map(el => el.id);
     const phases = ids.map((phaseId): PathOfTravelPhaseCheck => {
       if (invalid.length) return {phaseId,verdict:"not_proven",reason:"Invalid phase references: "+invalid.join(", ")};
       try {
         const standing = phaseStandingOf(model,{phaseId},true);
-        const result = pathOfTravelInModel(model,{...spec,from:[spec.from],to:[spec.to]},standing,true);
+        const result = pathOfTravelInModel(model, { ...spec, ...endpoints }, standing, true);
         const route = result.routes[0];
         if (result.unread.length) return {phaseId,verdict:"not_proven",reason:"Unread bodies: "+result.unread.join(", "),result};
         if (route?.clear && route.withinLimit !== false) return {phaseId,verdict:"clear",reason:route.message,result};

@@ -55,6 +55,16 @@ test("same route can fail one checkpoint, then pass through an explicitly tempor
   expect(before.firstNonClear).toMatchObject({phaseId:"phase-block",result:{routes:[{status:"no_route",inside:ids.wall}]}});
   expect(await check(JSON.parse(JSON.stringify(model)))).toEqual(before);
   expect(await check(model,{...spec,phaseIds:[...ids.phaseIds].reverse()})).toEqual(before);
+  const mixed = { ...spec.from, space: "replacement" };
+  await expect(check(model, { ...spec, from: mixed })).rejects.toThrow(/space/);
+  await expect(check(model, { ...spec, to: mixed })).rejects.toThrow(/space/);
+  const wall = model.elements[ids.wall];
+  if (wall?.kind !== "wall") throw Error("Missing wall");
+  const reversed = { ...wall, phaseDemolished: "phase-existing" };
+  delete (reversed as { phaseCreated?: string }).phaseCreated;
+  const badOrder = await check({ ...model, elements: { ...model.elements, [ids.wall]: reversed } });
+  expect(badOrder.phases.map(p => p.verdict)).toEqual(Array(4).fill("not_proven"));
+  expect(badOrder.firstNonClear?.reason).toContain(ids.wall);
   const moved=step(model,{type:"set_element_phases",ids:[ids.wall],phaseCreated:"phase-new",phaseDemolished:"phase-final"});
   expect((await check(moved)).firstNonClear?.phaseId).toBe("phase-new");
   const crossing=defineScript({kind:"layout",reads:{all:true},parameters:{},run(ctx){
