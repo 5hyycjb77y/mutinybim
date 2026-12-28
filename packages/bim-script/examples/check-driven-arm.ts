@@ -25,7 +25,12 @@ export default defineScript({
         { id: "base", parent: -1, kind: "R", axis: 2, at: [0, 0, 0], offset: 0, terms: [{ kind: "direct", driver: 0, factor: 1 }] },
         { id: "elbow", parent: 0, kind: "R", axis: 2, at: [0.48, 0, 0], offset: 0, terms: [{ kind: "direct", driver: 0, factor: -1 }] },
       ],
-      bodies: [{ id: "stick", frame: 1, center: [0.12, 0, 0.77], half: [0.12, 0.02, 0.05] }],
+      // The peg crosses only the end. Split the 240 mm stick so the end box's
+      // centre can witness an overlap while the two boxes still cover the link.
+      bodies: [
+        { id: "stick", frame: 1, center: [0.11, 0, 0.77], half: [0.11, 0.02, 0.05] },
+        { id: "stick-tip", frame: 1, center: [0.23, 0, 0.77], half: [0.01, 0.02, 0.05] },
+      ],
       obstacles: [{ id: "PEG-A", min: [x - 0.02, y - 0.02, 0], max: [x + 0.02, y + 0.02, 0.96] }],
       requirements: [], maxDepth: 8, maxLeaves: 128,
     };
@@ -37,7 +42,7 @@ export default defineScript({
     }
     const { verdict, contact } = check.summary;
     ctx.report("Declared stick and peg", {
-      verdict, body: contact?.body ?? null, obstacle: contact?.obstacle ?? null, boomDegrees: contact?.at[0] ?? null,
+      verdict, body: contact?.body ?? null, obstacle: contact?.obstacle ?? null, boomRangeDegrees: contact?.at[0] ?? null,
     });
   },
 });

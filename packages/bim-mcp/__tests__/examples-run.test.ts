@@ -1618,7 +1618,7 @@ describe("examples: every showcase script runs through the core tools", () => {
       repoRoot: REPO_ROOT, start: freshShowcase(),
     });
     expect(result.steps).toBe(0);
-    expect(result.report).toMatchObject([{ value: { verdict: "blocked", body: "stick", obstacle: "PEG-A" } }]);
+    expect(result.report).toMatchObject([{ value: { verdict: "blocked", body: "stick-tip", obstacle: "PEG-A" } }]);
   }, 120_000);
 
   it("check-joint-path finds the stick striking the peg between clear poses on G-451 without saving", async () => {
