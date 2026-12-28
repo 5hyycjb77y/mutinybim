@@ -80,7 +80,8 @@ import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { routedTension } from "./kit-routed-tension";
 export type { RoutedTensionFixture } from "@permitzip/bim-moves";
-import { move, uses } from "./kit-move";
+import { drivenMotion, move, uses } from "./kit-move";
+export type { TierCheck, TierFixture } from "@permitzip/bim-moves";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, unreadLinksWords, type ModelSlice } from "./slice";
 import { ScriptBuildError, comparingResults, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
@@ -1558,6 +1559,7 @@ export function runClashCheck(ctx: ScriptContext, spec: ClashCheckSpec, checked?
 }
 
 export const checks = {
+  drivenMotion,
   move,
   /** Ask about an unmarked split only when all saved dividers and floor cuts are visible. */
   openSpaceBoundaries(ctx: ScriptContext, spec: OpenSpaceBoundariesSpec): OpenSpaceBoundariesResult {
