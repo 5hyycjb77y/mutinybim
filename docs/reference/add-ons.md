@@ -70,7 +70,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Agent tools | 3 |
 | Block tables | 1 |
 | Built-in part types | 120 |
-| Calculation sheets | 6 |
+| Calculation sheets | 7 |
 | Calculations | 16 |
 | Catalog record types | 2 |
 | Commands | 4 |
@@ -94,7 +94,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Network couplings | 1 |
-| Pack reads | 3 |
+| Pack reads | 4 |
 | Parameter sets | 1 |
 | Pipe products | 16 |
 | Pipe run checks | 2 |
@@ -232,23 +232,23 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 20 |
-| Block dependencies | 23 |
-| Bodies by class | 24 |
+| Block dependencies | 25 |
+| Bodies by class | 25 |
 | Built-in part types | 63 |
-| Calculation sheets | 25 |
+| Calculation sheets | 27 |
 | Calculations | 48 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
 | Detailed part models | 63 |
-| Element classes | 48 |
+| Element classes | 49 |
 | Element kinds | 3 |
 | Field providers | 4 |
 | Field resolvers | 4 |
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 56 |
+| Lint rules | 57 |
 | Materials | 8 |
 | Measure rules | 8 |
 | Network adapters | 1 |
@@ -256,7 +256,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
 | Part behaviours | 1 |
-| Plan graphics by class | 28 |
+| Plan graphics by class | 29 |
 | Section parameters | 1 |
 | Services | 1 |
 | Space uses | 1 |
