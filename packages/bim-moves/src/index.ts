@@ -13,3 +13,4 @@ export { slideContactInterval } from "./slide-contact";
 export { linkedMoveBounds, type MoveLink } from "./linked-bounds";
 export { checkJointPathMove, type JointPathAnswer } from "./move-joint-path";
 export type { JointPathMove, PinAllowance } from "./joint-path-model";
+export { checkDeclaredHeldTrackWitness, proveHeldTrack, type HeldTrackInput, type HeldTrackWitness } from "./geometry/held-track";
