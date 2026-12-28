@@ -2144,7 +2144,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "civil-ponding",
     title: "Find low spots in a yard and measure trapped water",
     fixture: "showcase",
-    builds: "Compares identical bowls without an inlet, with a known bottom inlet rim, and with an unknown rim on Showcase C-110. Reports proven pockets with their spill point, depth, area and volume; unknowns with reasons. Changes nothing by default; show_overlay previews turning on the selected live plan graphics.",
+    builds: "Compares four bowls on Showcase C-110. The first three show how inlet evidence changes ponding. The fourth lists the first basin ID and every covering basin ID beside a single pocket volume. Reports unknowns with reasons. The script changes nothing by default. Set show_overlay to preview the live plans.",
     topics: ["civil", "grading", "yard drainage", "ponding", "depression depth", "low spots", "trapped water", "civil.gradingDiagnostics", "C-110"],
   },
   {
