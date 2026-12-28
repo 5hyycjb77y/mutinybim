@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   RevisionGapError,
   applyChangeset,
@@ -284,10 +285,13 @@ function withReadableSettings(model: ModelState): ModelState {
   }
 }
 
+const welcomeIdentity = z.object({ copyGeneration: z.string().uuid().optional() });
+
 function isServerMessage(value: unknown): value is ServerMessage {
   if (typeof value !== "object" || value === null || !("type" in value)) return false;
   const type = value.type;
-  return typeof type === "string" && SERVER_TYPES.has(type);
+  return typeof type === "string" && SERVER_TYPES.has(type)
+    && (type !== "welcome" || welcomeIdentity.safeParse(value).success);
 }
 
 function samePending(a: readonly CommandRequest[], b: readonly CommandRequest[]): boolean {
@@ -442,6 +446,7 @@ export class SyncClient implements SyncAdapter {
 
   /** Call when the transport opens (first connect or reconnect). */
   opened(): void {
+    this.copyGeneration = undefined;
     this.welcomeParts = null;
     this.headChecks = [];
     // Status first: some transports answer hello synchronously (from a local cache).
@@ -463,6 +468,7 @@ export class SyncClient implements SyncAdapter {
   }
 
   closed(): void {
+    this.copyGeneration = undefined;
     this.welcomeParts = null;
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
@@ -631,7 +637,7 @@ export class SyncClient implements SyncAdapter {
       return null;
     }
     if (!isServerMessage(parsed)) {
-      console.error("[bim-sync] server sent an unknown message", parsed);
+      console.error("[bim-sync] server sent an unknown or invalid message");
       return null;
     }
     if (parsed.type !== "welcome_part") return parsed;

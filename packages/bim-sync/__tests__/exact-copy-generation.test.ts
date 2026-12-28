@@ -118,6 +118,28 @@ it.each([false, true])("real hub: parent rebase, changed-number=%s, old packet r
   }
 });
 
+it("pairs the captured head with its original generation even across an immediate replacement", async () => {
+  const store = new InMemoryCommitStore(empty);
+  const initial = await store.headSnapshot();
+  const joining = store.headSnapshot();
+  await store.replaceBranchState({ ...empty, elements: {} }, []);
+  expect(await joining).toEqual(initial);
+  expect((await store.headSnapshot()).copyGeneration).not.toBe(initial.copyGeneration);
+});
+
+it("rejects invalid welcome identity before making a copy editable", () => {
+  const client = new SyncClient({ send: () => {}, close: () => {} }, avery, {}, 60_000, { modelId: empty.modelId, meter: null });
+  const errors = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    client.opened();
+    for (const copyGeneration of [42, null, "not-a-uuid"]) {
+      client.receive(JSON.stringify({ type: "welcome", model: empty, protocol: serverProtocol(), copyGeneration }));
+      expect(client.confirmedCopyGeneration()).toBeUndefined();
+      expect(client.view()).toBeFalsy();
+    }
+  } finally { errors.mockRestore(); client.dispose(); }
+});
+
 it("old authority cannot receive a strong submit or resend; downgrading leaves an unconfirmed receipt instead of silently losing its field", () => {
   const sent: string[] = [];
   const client = new SyncClient({ send: data => sent.push(data), close: () => {} }, avery, {}, 60_000, { modelId: empty.modelId, meter: null });
@@ -138,7 +160,13 @@ it("old authority cannot receive a strong submit or resend; downgrading leaves a
     expect(commands()).toHaveLength(1);
     expect(client.view()?.elements.safe).toBeDefined();
     // Server downgraded during reconnect before save receipt. No stripped strong commands on old wire.
-    client.closed(); client.opened(); welcome(old);
+    client.closed();
+    client.resendPending();
+    client.opened();
+    expect(client.confirmedCopyGeneration()).toBeUndefined();
+    client.resendPending();
+    expect(commands()).toHaveLength(1);
+    welcome(old);
     expect(commands()).toHaveLength(1);
     expect(client.view()?.elements.safe).toBeUndefined();
     expect(client.saveState()).toMatchObject({ pending: 1, unconfirmed: true, message: expect.stringMatching(/exact-copy save is unconfirmed/) });

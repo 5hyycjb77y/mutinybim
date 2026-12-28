@@ -142,7 +142,8 @@ export class InMemoryCommitStore implements CommitStore {
   }
 
   async headSnapshot(): Promise<StoreHeadSnapshot> {
-    const model = await this.head();
+    // Read both before yielding. A save can replace the head even within one generation.
+    const model = this.model;
     const copyGeneration = this.copyGenerationFor(model);
     return { model, ...(copyGeneration ? { copyGeneration } : {}) };
   }
