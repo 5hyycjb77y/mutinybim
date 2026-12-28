@@ -1741,6 +1741,7 @@ describe("createShowcaseDemoModel", () => {
       "G-465",
       "G-466",
       "G-467",
+      "G-468",
       "G-469",
       "G-700",
       "G-704",
@@ -2856,6 +2857,10 @@ describe("createShowcaseDemoModel", () => {
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-465") {
         // A small plan of two round ducts, a beam and a supply duct, and two live readings (showcase-round-clearance.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(40);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-468") {
+        // The Level 2 slab plan and the coverage read as a note (showcase-floor-coverage.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(40);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-962") {
