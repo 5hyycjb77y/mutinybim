@@ -530,6 +530,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "check-scissor-lift", title: "Check a scissor lift through its full angle range", builds: "Replays the three declarations printed on G-446. A 200 mm minimum ram length works. A 400 mm minimum fails between the endpoints. A beam moved over the platform blocks the deck. These synthetic sections do not measure the playable lift or certify capacity.", topics: ["scissor lift", "ram limits", "checks.scissorLift", "G-446"] },
   { name: "check-moment-balance", title: "Check a spring against a deck opening moment", builds: "Replays the synthetic G-446 spring check. At 60 degrees a 110 N.m preload and 100 N.m per radian stiffness leave enough moment for a 5 N.m margin but too little for 6 N.m. No vehicle loads or moving hardware are inferred.", topics: ["moment balance", "spring", "checks.momentBalance", "G-446"] },
   { name: "check-loaded-handover", title: "Check a crate handover between two supports", fixture: "showcase", builds: "On G-456, compare declared handover times for the 400 kg CRATE-2. Reports positive overlap and then an instant change with no overlap. Changes nothing.", topics: ["loaded handover", "support overlap", "crate", "capacity", "checks.loadedHandover", "G-456"] },
+  { name: "check-trailer-hitch", title: "Check how far a trailer folds when it backs up", builds: "Replays the three declarations charted on G-477. Pulling forward stays within the limit. Backing up 12 m passes it, and pulling forward again doesn't undo that. Starting exactly at the limit is not proven. Checks the hitch angle only, not what the trailer sweeps, and changes nothing.", topics: ["trailer", "hitch angle", "jackknife", "reversing", "checks.trailerHitch", "G-477"] },
   { name: "check-driven-arm", title: "Replay a driven arm against its peg", fixture: "showcase", builds: "Reads the positions of ARM-A and PEG-A on G-451. Checks the declared stick box throughout the turn and replays the receipt against the same inputs. Changes nothing.", topics: ["driven motion", "arm", "peg", "checks.drivenMotion", "G-451"] },
   { name: "check-joint-path", title: "Move two arm joints together", fixture: "showcase", builds: "On Showcase sheet G-451, the boom and stick on ARM-A turn in opposite directions. Reports a proven collision with PEG-A and any gaps in model coverage. Changes nothing.", topics: ["joint path", "boom", "stick", "articulated arm", "self collision", "checks.move", "G-451"] },
   { name: "check-showcase-moves", title: "Check a forklift, a door and a truck in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-451, a forklift drives ahead under a rail, a door swings into a column and a truck turns left beside pallets. Reports a confirmed contact and how far each move is proven clear. Earlier obstacles may be unresolved. Changes nothing.", topics: ["forklift", "door swing", "tail swing", "clearance", "travel", "blocked", "what does it hit", "will it get there", "checks.move", "G-451"] },
@@ -667,6 +668,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Where clashes and open questions cluster, by room",
     builds: "Three rooms on a level of their own with duct crossings and open questions, a risk report that puts each finding once in its room (else its level) with counts and density per 1,000 sf, and a plan sheet hatching each room by density. Counts side by side, no score.",
     topics: ["risk report", "design risk", "finding density", "heat map", "clashes by room", "open questions by room", "hot spots"],
+  },
+  {
+    name: "design-risk-changes",
+    title: "Where the latest changes landed, beside clashes and open questions",
+    builds: "Reads what changed between the saved versions named Issue 1 and Issue 2 with cost.versionDelta and passes it to checks.riskReport as changes: each changed element counted once in its room, else its level, beside the open clashes and questions there. Draws a plan for each affected level using current room outlines. If the saved versions cannot be read, explains why and draws a separate three-room sample with its own revision. Counts side by side, no score.",
+    topics: ["risk report", "where changes landed", "changes since last issue", "version delta by room", "saved version", "what changed", "design risk", "hot spots", "cost.versionDelta"],
   },
   {
     name: "finding-trace",
@@ -2774,6 +2781,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Structural keys: reactions, studs, moment ends, reference TOS",
     builds: "Two steel beams and a column on a framing plan with a reference top of steel. G-1 prints W18X35 (24) C=3/4\" with reactions 15 and 12.5 at its two ends, a [65 KSI] grade note and a moment triangle at both ends; G-2 sits 6 in. below the reference, prints [-6\"], has stored camber 0 (nothing printed) and a moment triangle at its end only. The column prints its section over its base plate and grade. A roof deck is named 1.5B 22 GA and runs left to right. Everything printed was entered; nothing is calculated.",
     topics: ["structural annotation", "compact beam key", "reaction", "stud count", "grade note", "moment connection", "moment triangle", "reference TOS", "top of steel", "relative offset", "base plate", "column annotation", "building.annotateBeam", "building.annotateColumn", "documents.structuralAnnotation", "struct.reaction_start", "struct.connection_start", "camber", "structure"],
+  },
+  {
+    name: "move-wall-beside-door",
+    title: "Move a wall next to a door",
+    fixture: "showcase",
+    builds: "Move the print room's west wall 150 mm. The south wall follows at the corner, and door D106 on A-101 stays where it is.",
+    topics: ["move wall", "joined walls", "corner", "door stays in place", "hosted door", "window", "moveWall"],
   },
   {
     name: "sleeve-openings",

@@ -3015,7 +3015,7 @@ export default defineScript({
   },
   {
     name: "building.moveWall",
-    summary: "Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`.",
+    summary: "Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`. Doors and windows in the moved wall keep their distance from its start. Those in a joined wall that gets longer or shorter along its own line keep their place in plan, and the move is refused if one would no longer fit; in a joined wall that turns they keep their distance from its start. See move-wall-beside-door.",
     signature: "moveWall(ctx: ScriptContext, wallId: string, delta: PlanPoint, opts?: { readonly disjoin?: boolean }): void",
     example: layout(`${WALLS}\n    building.moveWall(ctx, walls.element(1), { x: units.ft(0), y: units.ft(-2) });`),
     topics: ["wall", "move", "join", "disjoin", "architecture"],
@@ -3059,7 +3059,7 @@ export default defineScript({
   },
   {
     name: "building.moveWallEnd",
-    summary: "Stretch or move one end of a wall (`\"start\" | \"end\"`) to a plan point, carrying joined corners unless `disjoin: true`. A straight trim or extension keeps wall-face parts in place and refuses a cut through a mount or its recess. See trim-wall-at-device.",
+    summary: "Stretch or move one end of a wall (`\"start\" | \"end\"`) to a plan point, carrying joined corners unless `disjoin: true`. In a wall that gets longer or shorter along its own line, this one or a joined one, doors and windows keep their place in plan; if this wall turns, they can shift. A straight trim or extension keeps wall-face parts in place and refuses a cut through a mount or its recess. See trim-wall-at-device.",
     signature: "moveWallEnd(ctx: ScriptContext, wallId: string, end: \"start\" | \"end\", to: PlanPoint, opts?: { readonly disjoin?: boolean }): void",
     example: layout(`${WALLS}\n    building.moveWallEnd(ctx, walls.element(1), "end", { x: units.ft(32), y: units.ft(0) });`),
     topics: ["wall", "stretch", "endpoint", "corner", "join", "architecture", "trim wall", "extend wall", "wall start", "hosted device", "receptacle"],
@@ -4537,6 +4537,13 @@ export default defineScript({
     signature: "momentBalance(input: MomentBalanceInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>",
     example: kitExampleSource("check-moment-balance"),
     topics: ["moment balance", "deck hinge", "torsion spring", "checks.momentBalance", "G-446"],
+    },
+    {
+    name: "checks.trailerHitch",
+    summary: "Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle and its hitch is over the middle of the towing vehicle's rear axle. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven. Pass { witness } to replay a receipt against the current declaration. This is the angle only: no swept path, clearance, tire slip, offset hitch or equipment rating.",
+    signature: "trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>",
+    example: kitExampleSource("check-trailer-hitch"),
+    topics: ["trailer", "hitch angle", "jackknife", "reversing", "back up a trailer", "checks.trailerHitch", "G-477"],
   },
   {
     name: "checks.drivenMotion",
@@ -5906,10 +5913,10 @@ export default defineScript({
   },
   {
     name: "checks.riskReport",
-    summary: "Where the design is weakest, read-only: every finding from the chosen sources (`\"clashes\"`, `\"ruleset:documents\"` or another lint rule set, `\"questions:open\"`) put once in the room or space it is in, else its level (`bucket: \"level\"` for levels only), with counts by source and by category (rule id or question type), floor area, density per 1,000 sf (or per 100 m² in metric) and the elements named. No score: buckets come most findings first and ranking is the reader's call. A finding is placed by its own point (a clash's location, a question's pin), else the first element it names that is in a room or on a level, else the level it names; one with none of these is `unlocated`. On a level but in no room has no area, so no density. `levels` and `rooms` keep only those (the rest is counted in `outside`); `clashes` passes options to each lint source (`level`, `ids`, `types`, `onlyRules`). Draw the result on a plan with `drafting.region` (see the design-risk-report example). Read levels, rooms or spaces, questions and what the clash check reads.",
+    summary: "Where the design is weakest, read-only: every finding from the chosen sources (`\"clashes\"`, `\"ruleset:documents\"` or another lint rule set, `\"questions:open\"`) put once in the room or space it is in, else its level (`bucket: \"level\"` for levels only), with counts by source and by category (rule id or question type), floor area, density per 1,000 sf (or per 100 m² in metric) and the elements named. No score: buckets come most findings first and ranking is the reader's call. A finding is placed by its own point (a clash's location, a question's pin), else the first element it names that is in a room or on a level, else the level it names; one with none of these is `unlocated`. On a level but in no room has no area, so no density. `levels` and `rooms` keep only those (the rest is counted in `outside`); `clashes` passes options to each lint source (`level`, `ids`, `types`, `onlyRules`). Draw the result on a plan with `drafting.region` (see the design-risk-report example). Pass `changes` to see where recent changes landed beside the findings: what `cost.versionDelta` returns (the measured elements that changed between two saved versions), or `{ label, elementIds }`. Each bucket then has `changed` and `changedIds`, a bucket may hold changes and no findings, and `changes` counts the elements located, unlocated and removed since (`notRead` instead of removed on a partial read: use `reads.all` to tell a removed element from one the script didn't read; see the design-risk-changes example). Read levels, rooms or spaces, questions and what the clash check reads.",
     signature: "riskReport(ctx: ScriptContext, spec?: RiskReportSpec): RiskReport",
     example: route(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });\n    building.room(ctx, { level, number: "101", name: "Mech", outline: [at(0, 0), at(20, 0), at(20, 20), at(0, 20)] });\n    const size = routes.rect(units.in(20), units.in(12));\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "supply", kind: "supply_air" }, height: units.ft(9), points: [at(2, 10), at(18, 10)] });\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(10, 2), at(10, 18)] });\n    ctx.report("Where findings cluster", checks.riskReport(ctx, { clashes: { types: ["hard"] } }));`, '{ levels: true, kinds: ["room", "space", "question", "run_segment", "run_fitting", "mep_system"] }'),
-    topics: ["risk report", "design risk", "where clashes cluster", "finding density", "heat map", "findings by room", "findings by level", "open questions by room", "weakest area", "hot spots", "coordination", "go no-go"],
+    topics: ["risk report", "design risk", "where clashes cluster", "finding density", "heat map", "findings by room", "findings by level", "open questions by room", "weakest area", "hot spots", "coordination", "go no-go", "where changes landed", "changes since last issue", "recent changes by room", "version delta by room"],
   },
   {
     name: "checks.compareOptions",
