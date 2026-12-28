@@ -1613,6 +1613,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("check-held-track distinguishes the two declared cases without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-held-track"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
+  }, 120_000);
+
+  it("check-driven-arm independently replays the G-451 stick at the peg without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-driven-arm"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: { verdict: "blocked", body: "stick-tip", obstacle: "PEG-A" } }]);
+  }, 120_000);
+
   it("check-joint-path finds the stick striking the peg between clear poses on G-451 without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-joint-path"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -2863,6 +2879,15 @@ describe("examples: every showcase script runs through the core tools", () => {
       },
     });
     expect(ofKind(model, "part").map((p) => field<string>(p, "classId"))).toEqual(Array(10).fill("struct.framing_part"));
+  }, 120_000);
+
+  it("structural-visual-assets: a bay of parts drawn in detail at their own sizes, and a detail that doesn't fit refused", async () => {
+    const { report, model } = await run("structural-visual-assets");
+    const value = (label: string) => report?.find((r) => r.label === label)?.value;
+    expect(value("Placed")).toMatchObject({ parts: 15, joists: 5 });
+    expect(value("Structural pieces by category")).toMatchObject({ "Dimensional lumber": 22, Trusses: 5, "Connection hardware": 14 });
+    expect(value("Refused")).toMatch(/can't show "Post cap"/);
+    expect(ofKind(model, "part")).toHaveLength(15);
   }, 120_000);
 
   it("wood-trusses: nine trusses and a two-ply girder from their drawings, and every truss follows a revised web", async () => {
@@ -4458,6 +4483,19 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect([decodePng(zip.get("frame-0013.png")!).width, decodePng(zip.get("frame-0013.png")!).height]).toEqual([320, 180]);
     expect(report?.[0]?.value).toMatchObject({ still: { width: 640, height: 360 }, frames: { frames: 13, fps: 6 } });
   }, 120_000);
+
+  it("metrics-package writes the same digests it reports and names missing values (#2298)", async () => {
+    const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["metrics-package"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [file] = exported ?? [];
+    expect(file).toMatchObject({ target: "metrics-json", fileName: "starter-metrics.json" });
+    const pkg = JSON.parse(await readFile(file!.filePath!, "utf8"));
+    expect(pkg.digest).toMatch(/^sha512:[a-f0-9]{128}$/);
+    expect(report?.find((r) => r.label === "Metrics package")?.value).toMatchObject({
+      digest: pkg.digest, valuesDigest: pkg.valuesDigest, setDigest: pkg.set.digest, revision: pkg.revision, modelId: pkg.modelId,
+    });
+    expect(pkg.values).toContainEqual(expect.objectContaining({ id: "site_eui", state: "not_available" }));
+    expect(pkg.values).toContainEqual(expect.objectContaining({ id: "rooms", state: "computed", unit: "ea" }));
+  });
 
   it("questions-bcf writes every Showcase question as a BCF 3.0 topic: RFI-104 with its reply, its orthographic viewpoint and no private note", async () => {
     const { exported, report } = await runExample(KIT_EXAMPLE_SOURCES["questions-bcf"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
