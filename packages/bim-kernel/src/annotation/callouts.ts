@@ -1,3 +1,4 @@
+import { elementsOfKind } from "../store";
 import { categoryOverridesWritable } from "../categories/feature";
 import { BUILDING_VIEW_DISCIPLINE } from "../categories/registry";
 import { documentIndex, viewPlacement, type ViewCommand } from "../commands/views";
@@ -601,14 +602,21 @@ function viewFloors(model: Pick<ModelState, "elements" | "connections">): ViewFl
   let levels: ReturnType<typeof modelLevels> | null = null;
   const held = new Map<string, ReadonlySet<string>>();
   return (view) => {
+    // A marker may live on one floor while its cut shows the whole building.
+    const markerId = view.props?.markerLevelId;
     const level = view.props?.level;
-    if (!level) return null;
+    if (!markerId && !level) return null;
     const elevationMm = view.props?.levelElevationMm;
-    const key = `${elevationMm ?? ""}|${level}`;
+    const key = markerId ? `marker|${markerId}` : `${elevationMm ?? ""}|${level}`;
     let floor = held.get(key);
     if (!floor) {
       levels ??= modelLevels(model);
-      floor = new Set([...viewLevelNamesIn(levels, level, elevationMm)].map(normalizeLevelName));
+      // Resolve by id even if a different floor has that name. A missing id shows no marker.
+      const marker = markerId ? model.elements[markerId] : undefined;
+      const names = marker?.kind === "level"
+        ? viewLevelNamesIn(levels, marker.name, marker.elevationMm)
+        : !markerId && level ? viewLevelNamesIn(levels, level, elevationMm) : [];
+      floor = new Set([...names].map(normalizeLevelName));
       held.set(key, floor);
     }
     return floor;
@@ -646,6 +654,28 @@ function planReferenceTest(model: Pick<ModelState, "elements">, rawPlanView: Vie
     if (v.viewType === "elevation") return pointInRect({ x: (cut.start.x + cut.end.x) / 2, y: (cut.start.y + cut.end.y) / 2 }, bounds);
     return clipSegmentToRect(cut.start, cut.end, bounds) !== null;
   };
+}
+
+const markTests = new WeakMap<ModelState["elements"], (plan: ViewElement, cut: ViewElement) => boolean>();
+
+/**
+ * Whether a plan shows the mark of a section or elevation, for views that aren't in the model yet too. It keeps the
+ * model's levels and view templates, which are all it reads, and nothing else of the model.
+ */
+export function planMarkTest(model: Pick<ModelState, "elements" | "connections">): (plan: ViewElement, cut: ViewElement) => boolean {
+  let test = markTests.get(model.elements);
+  if (!test) {
+    const elements = Object.fromEntries([...elementsOfKind(model.elements, "level"), ...elementsOfKind(model.elements, "view_template")].map((el) => [el.id, el]));
+    test = markTestIn({ elements, connections: [] });
+    markTests.set(model.elements, test);
+  }
+  return test;
+}
+
+/** On its own, so that what it returns holds these records and not the model they came from. */
+function markTestIn(model: Pick<ModelState, "elements" | "connections">): (plan: ViewElement, cut: ViewElement) => boolean {
+  const floorOf = viewFloors(model);
+  return (plan, cut) => planReferenceTest(model, plan, floorOf)?.(cut) ?? false;
 }
 
 /**

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lengthText, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import { penetration, type Convex, type P3, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { lengthText, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { activePackSet, HOST_VOID_POINT, penetration, type Convex, type P3, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { cfsDeckOf } from "./cfs-deck-from-model";
 import { pieceZ, type CfsPiece } from "./cfs-deck-members";
 import { savedCfsDeckPartIds } from "./cfs-deck-save";
@@ -41,6 +41,16 @@ export const cfsDeckReviewRule = (pack: string): RuleDef => ({
   id: CFS_DECK_REVIEW_RULE_ID, version: 1, pack, severity: "warning",
   title: "Steel floor or roof framing to review: a member or connection not checked, a support that does not bear, sizes accepted for other loads, a section the roll former can't make, or saved parts that no longer match",
   scope: "element", kinds: ["component"], dependencyIds,
+  // The set need not have a body near a changed member. Named dependencies
+  // identify the finding, but edit checks also need to revisit its owner.
+  get reads() {
+    const set = activePackSet();
+    return set.memo("struct.cfsDeckReview.reads", () => {
+      const hosts = surfaceFaceKinds(set).filter((kind) => kind === "slab" || surfaceFaceRow(kind, set)?.role === "roof");
+      const cuts = set.items(HOST_VOID_POINT).filter((row) => hosts.some((kind) => row.hostKinds.includes(kind))).map((row) => row.kind);
+      return ["part", "part_type", "level", "organization", "wall", "beam", "element_type", ...hosts, ...cuts] as NonNullable<RuleDef["reads"]>;
+    });
+  },
   limits: "Each open item stays open until its inputs are stated or the engineer says where it is settled. Nothing here approves a design.",
   run: run("warning", CFS_DECK_REVIEW_RULE_ID),
 });
@@ -48,13 +58,16 @@ export const cfsDeckReviewRule = (pack: string): RuleDef => ({
 /** One flat of a member as a convex solid. */
 export function cfsPieceConvex(p: CfsPiece): Convex {
   const points: P3[] = [p.z0, p.z1].flatMap((z) => p.outline.map((q) => ({ x: q.x, y: q.y, z: pieceZ(p, z, q) })));
-  const [a, b, , d] = p.outline;
+  const [a, b, c, d] = p.outline;
   const u = (x: number, y: number, z: number): P3 => { const l = Math.hypot(x, y, z) || 1; return { x: x / l, y: y / l, z: z / l }; };
   const e1 = a && b ? u(b.x - a.x, b.y - a.y, 0) : { x: 1, y: 0, z: 0 };
   const e2 = a && d ? u(d.x - a.x, d.y - a.y, 0) : { x: 0, y: 1, z: 0 };
+  const e3 = b && c ? u(c.x - b.x, c.y - b.y, 0) : e2;
+  // The faces stand on these edges, and an end need not be cut square.
+  const face = (e: P3): P3 => ({ x: e.y, y: -e.x, z: 0 });
   const rise = p.tilt?.rise ?? { x: 0, y: 0 };
   const lift = (e: P3) => u(e.x, e.y, rise.x * e.x + rise.y * e.y);
-  return { points, normals: [e1, e2, u(-rise.x, -rise.y, 1)], edges: [lift(e1), lift(e2), { x: 0, y: 0, z: 1 }] };
+  return { points, normals: [face(e1), face(e2), ...(e3 === e2 ? [] : [face(e3)]), u(-rise.x, -rise.y, 1)], edges: [lift(e1), lift(e2), ...(e3 === e2 ? [] : [lift(e3)]), { x: 0, y: 0, z: 1 }] };
 }
 
 const CROSSING = ["run_segment", "part", "beam", "column", "wall", "slab", "component"] as const;
@@ -90,7 +103,7 @@ function runClash(ctx: RuleContext, el: BimElement): void {
   for (const [id, w] of worst) ctx.emit({
     rule: CFS_DECK_CLASH_RULE_ID, severity: "error", elementIds: [el.id, id], at: { level: levelIdOf(el), x_ft: w.at.x / FT, y_ft: w.at.y / FT, z_ft: w.at.z / FT },
     message: `${ctx.name(id)} runs through steel framing member ${w.key}: it clears by moving ${lengthText(w.depth, units)}`.slice(0, 160),
-    fix: { tool: "bim_run_script", hint: "Move it between members, or change the framing. No hole is cut and none is assumed" },
+    fix: { tool: "bim_run_script", hint: "Move it between members or to a clear punchout (structural.steelFloorOf lists them), or change the framing. Nothing is cut" },
   });
 }
 export const cfsDeckClashRule = (pack: string): RuleDef => ({
@@ -98,6 +111,6 @@ export const cfsDeckClashRule = (pack: string): RuleDef => ({
   coordinationGroup: "structure", hardClash: true, pairsOnly: true, pairObstacles: { kinds: CROSSING, paddingMm: 0 },
   title: "A pipe, duct, beam, column, wall, floor or other framing through a steel floor's or roof's members",
   scope: "element", kinds: ["component"], dependencyIds,
-  limits: "Unsaved framing only: saved parts are checked as parts. One finding for each thing met. Webs are taken without holes, so a service through a punched web is reported.",
+  limits: "Unsaved framing only: saved parts are checked as parts. One finding for each thing met. A joist's punchout counts as open only as the engineer states it, and insulation, grommets and separation of metals are not checked. Rafters, headers, trimmers and girders are taken without holes.",
   run: runClash,
 });

@@ -1,4 +1,4 @@
-import { FOOT_CUTS, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, MESH_GEOMETRY, OUTLINE_WITH_HOLES, TOP_CUTS, matchesStatedRunLength, paramUnitBinding, pipeMaterialWordKey, recordImportObjectEvidence, runSizeSchema, type ImportFeature, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type IfcKeptMeasure, type IfcKeptProperty, type IfcKeptQuantityKind, type IfcKeptScalar, type IfcKeptSet, type IfcKeptValue, type ParamValue, type ImportPoint, type ImportMesh } from "@permitzip/bim-kernel";
+import { activeClassRegistry, FOOT_CUTS, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, MESH_GEOMETRY, OUTLINE_WITH_HOLES, TOP_CUTS, matchesStatedRunLength, paramUnitBinding, pipeMaterialWordKey, recordImportObjectEvidence, runSizeSchema, type ImportFeature, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type IfcKeptMeasure, type IfcKeptProperty, type IfcKeptQuantityKind, type IfcKeptScalar, type IfcKeptSet, type IfcKeptValue, type ParamValue, type ImportPoint, type ImportMesh } from "@permitzip/bim-kernel";
 import { UNITS, parameterUnit, fromCanonical, fromSI, isUnitCode, kindsOfUnit, measure, toSI, unitAllowed, type Measure, type Quantity, type UnitCode } from "@permitzip/bim-units";
 import { isIfcGuid } from "../guid";
 import { boxClass, generalEntitiesOf, isPhysicalEntity, PIECED_ENTITIES } from "../mapping";
@@ -265,7 +265,7 @@ function dimensionsOf(file: StepFile, u: ReadEntity | undefined, depth = 0): Dim
       const base = dimensionsOf(file, file.entities.get(refs(element?.args[0])[0] ?? -1), depth + 1);
       const exponent = value(element?.args[1]);
       if (base === null || typeof exponent !== "number") return null;
-      base.forEach((power, i) => { out[i]! += power * exponent; });
+      for (const i of [0, 1, 2, 3, 4, 5, 6] as const) out[i] += base[i] * exponent;
     }
     return out;
   }
@@ -366,6 +366,13 @@ function byMember(json: string | null): Readonly<Record<string, string>> | null 
 
 /** The set the exporter writes on a member placed by a line: which face of its section that line is (`Vertical`). */
 const PLACEMENT_SET = "MutinyBIM_Placement";
+/** What our own file says of a beam whose stated depth is square to it. */
+const DEPTH_SQUARE_TO_MEMBER = "SquareToMember";
+/** A stated depth in mm, or null when it can't be one. Kept finer than the file's shapes are, so a size comes back as it was given. */
+function squareDepthMm(depth: Quantity<"length">): number | null {
+  const mm = Math.round(fromSI(depth, "mm") * 1e4) / 1e4;
+  return mm > 0 && mm <= 100_000 ? mm : null;
+}
 
 /** What that set says of a member's line, or null when it says nothing (a file another tool wrote). */
 function lineFaceOf(set: Readonly<Record<string, ParamValue>> | undefined): "top" | "center" | "bottom" | null {
@@ -375,6 +382,9 @@ function lineFaceOf(set: Readonly<Record<string, ParamValue>> | undefined): "top
 
 /** The set the exporter writes on an element that names its class: which of the model's classes it is (`Class`). */
 const ELEMENT_SET = "MutinyBIM_Element";
+
+/** Whether a class named in the file takes back the products it was written for (`ObjectClassIfc.importsStated`). */
+const asksForItsOwn = (classId: string | null): boolean => classId !== null && activeClassRegistry().getClass(classId)?.ifc?.importsStated === true;
 
 /** The class that set names, or null when it names none (a file another tool wrote). */
 function statedClassOf(set: Readonly<Record<string, ParamValue>> | undefined): string | null {
@@ -603,9 +613,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       path.push(at);
       at = parent.get(at);
     }
-    let owner: string | null | false = at === undefined ? null : curtainByAncestor.get(at)!;
-    while (path.length) {
-      const stepId = path.pop()!;
+    const known = at === undefined ? null : curtainByAncestor.get(at);
+    let owner: string | null | false = known === undefined ? false : known;
+    for (let stepId = path.pop(); stepId !== undefined; stepId = path.pop()) {
       const row = file.entities.get(stepId);
       if (!row || uncertainParent.has(stepId)) owner = false;
       else if (row.type === "IFCCURTAINWALL") {
@@ -739,7 +749,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const shape = geo.readShape(e.args[6], world(e.args[5]));
     // A box: one prism of four corners. An arched or shaped hole isn't one the model can cut, so it isn't passed on.
     const [solid] = shape.extrusions;
-    const corners = solid ? solid.base.length - (solid.base.length > 1 && samePoint(solid.base[0]!, solid.base[solid.base.length - 1]!) ? 1 : 0) : 0;
+    const base = solid?.base ?? [];
+    const first = base[0], last = base[base.length - 1];
+    const corners = base.length - (first && last && base.length > 1 && samePoint(first, last) ? 1 : 0);
     const box = shape.unread === null && shape.sweptDisks.length === 0 && shape.extrusions.length === 1 && solid && corners === 4 && !solid.outerBound;
     return box ? { points: shape.points } : undefined;
   };
@@ -1835,6 +1847,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const topStorey = sets[PLACEMENT_SET]?.TopStorey;
     const materialId = sets[UNMAPPED_PARAMETER_SET]?.[MATERIAL_ID_KEY] ?? sets.MutinyBIM_Type?.[MATERIAL_ID_KEY];
     const lengths = readLengths(runValues);
+    // A depth square to the beam is read in the file's own length unit, and only beside the words that say so.
+    const depthMeasured = entity === "IfcBeam" ? sets[PLACEMENT_SET]?.DepthMeasured : undefined;
+    const statedDepth = lengths?.[PLACEMENT_SET]?.StatedDepth;
     const statedClassId = statedClassOf(sets[ELEMENT_SET]);
     // A straight piece's stated length: it says which way a piece drawn as a box runs.
     const run = pipe || entity === "IfcDuctSegment" || general.includes("IfcDuctSegment") || general.includes("IfcFlowSegment");
@@ -1892,7 +1907,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     // A body of several separate solids, each traced on its own, for the classes that come in as their pieces.
     // A closed kinematic chain is not a set of independent rigid pieces. Retain its measured mesh.
     const closedChain = sets[ELEMENT_SET]?.MotionConstraint === "ClosedChain";
-    const pieces = !closedChain && !evidence && physical && !openings && PIECED_ENTITIES.has(entity) && local
+    const pieces = !closedChain && !evidence && physical && !openings && (PIECED_ENTITIES.has(entity) || asksForItsOwn(statedClassId)) && local
       ? pieceEvidence(geo, frame, scale, e.args[6]) : undefined;
     // A body that is one free-form mesh: its triangles in the product's own frame (`ImportGeometry.mesh`), for a rule
     // that keeps it as a mesh file when no exact simple solid fits (its faces, as box evidence, are tried first). A
@@ -1956,6 +1971,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(lineFace ? { lineFace } : {}),
       ...(roll === undefined ? {} : { lineRoll: typeof roll === "number" && (lateral === "center" || lateral === "left" || lateral === "right")
         ? { degrees: roll, lateral } : null }),
+      ...(depthMeasured === undefined ? {} : { squareDepthMm: depthMeasured === DEPTH_SQUARE_TO_MEMBER && statedDepth !== undefined ? squareDepthMm(statedDepth) : null }),
       ...(axisOnly ? { memberAxis: axis ? {
         ends: axis,
         ...(axisWidth !== undefined ? { widthMm: fromSI(axisWidth, "mm") } : {}),

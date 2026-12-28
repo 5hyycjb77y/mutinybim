@@ -32,7 +32,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`parts.connectorAt`](#partsconnectorat): Reads one connector of a placed part in model terms: its centre (`x`, `y` in plan, `z` above the part's level, `elevation` above project zero), the unit `direction` it faces with its plan `headingDeg` (null facing up or down), its `size` (and, for a rectangular opening, the unit `widthAxis` its width lies along as placed), `domain`, `systemKind`, what it is `joinedTo`, and the part's placement (`part.base` is the base height above the level).
 - [`parts.connectorFit`](#partsconnectorfit): Checks that one named connector on a placed part lands on another and faces the right way: `result` pass, fail or unknown, `offBy`, `turnedDeg`, and where both are.
 - [`parts.placement`](#partsplacement): Reads where a placed part stands: `x`, `y` (insertion point in plan), `base` (its base height above its level: `equipment.place`'s `height`, stored as `offsetMm`), `levelId`, `levelElevation`, `baseElevation` above project zero, `rotationDeg` counter-clockwise from east, `typeId` and `mark`.
-- [`parts.hosting`](#partshosting): Reads what a part type in the model mounts on as drawn. `mode` is `free`, `wall_face`, `ceiling`, `floor` or null. `from` tells you which source supplied it.
+- [`parts.hosting`](#partshosting): Reads what a part type in the model mounts on as drawn. `mode` is `free`, `wall_face`, `ceiling`, `floor`, `suspended` (hung on rods or cables, such as a pendant), `ceiling_space` (above the ceiling, such as a VAV box or an inline fan) or null. `from` tells you which source supplied it.
 - [`parts.setConnectorDisposition`](#partssetconnectordisposition): Marks one connector on a placed part as intentionally open (`open_as_designed`, `capped`, or `future`) with an optional reason.
 
 ## parts.setAssetCare
@@ -54,12 +54,16 @@ Topics: warranty, maintenance, expected life, asset register, handover, part typ
  *
  * The script draws a plant room and places three units in it: a water heater
  * with a product, a pump whose warranty starts on its own day, and a panel
- * with no model yet. It stores each type's warranty, expected life and
+ * with no model yet. It adds a switchboard and a transformer fed from it by a
+ * served-from feeder. It stores each type's warranty, expected life and
  * maintenance tasks as type values, gives the pump its own start date, then
  * reads the register and makes a live schedule of it.
  *
  * Each value says where it came from: `type` (the part type), `instance` (the
- * unit itself), `inferred` (the space found by location) or `missing`. The
+ * unit itself), `inferred` (the space found by location, the system read from
+ * joined runs or up the served-from feeders) or `missing`. The transformer's
+ * system is the feeder chain above it ("Power: MDP-2,4,6"); the switchboard is
+ * fed by nothing in the model, so its system is missing, not guessed. The
  * panel's model is missing on purpose, so the register counts it and says
  * what share of rows lack it. Nothing is guessed.
  *
@@ -71,11 +75,12 @@ Topics: warranty, maintenance, expected life, asset register, handover, part typ
  */
 import { building, defineScript, documents, equipment, parts, schedule, units } from "@permitzip/bim-script";
 
-const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+// Keep this demonstration room separate from the occupied rooms in Showcase.
+const at = (x: number, y: number) => ({ x: units.mm(680_000 + x), y: units.mm(620_000 + y) });
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["level", "part", "part_type", "space", "room", "run_segment", "run_fitting", "mep_system"] },
+  reads: { levels: true, kinds: ["level", "part", "part_type", "space", "room", "run_segment", "run_fitting", "mep_system", "service_link"] },
   parameters: {},
   notes: { publicNote: "Worked example: an asset register with each value's basis and the missing counts, and a live schedule of it." },
   run(ctx) {
@@ -94,29 +99,37 @@ export default defineScript({
     panel.box({ length: units.mm(500), width: units.mm(150), height: units.mm(1200) });
     // No model yet: the register says so instead of printing a blank.
     panel.param("manufacturer", { label: "Manufacturer", value: "Example Electric" });
+    const heaterType = ctx.id("example-water-heater");
+    const pumpType = ctx.id("example-pump");
+    const panelType = ctx.id("example-panel");
     ctx.edit({ type: "save_part_types", types: [
-      { typeId: "example.water-heater", definition: heater.build() },
-      { typeId: "example.pump", definition: pump.build() },
-      { typeId: "example.panel", definition: panel.build() },
+      { typeId: heaterType, definition: heater.build() },
+      { typeId: pumpType, definition: pump.build() },
+      { typeId: panelType, definition: panel.build() },
     ] });
 
-    equipment.place(ctx, { level, type: "example.water-heater", at: at(1000, 1000), mark: "WH-1" });
-    equipment.place(ctx, { level, type: "example.pump", at: at(3000, 1000), mark: "P-1" });
-    equipment.place(ctx, { level, type: "example.panel", at: at(6000, 5500), mark: "LP-1" });
+    equipment.place(ctx, { level, type: heaterType, at: at(1000, 1000), mark: "WH-1" });
+    const placedPump = equipment.place(ctx, { level, type: pumpType, at: at(3000, 1000), mark: "P-1" });
+    equipment.place(ctx, { level, type: panelType, at: at(6000, 5500), mark: "LP-1" });
+    // A switchboard feeding a transformer from slots 2, 4 and 6: the register reads the transformer's system up that feeder.
+    const mdp = equipment.place(ctx, { level, type: "builtin:switchboard-800-480@3", at: at(1500, 4500), mark: "MDP" });
+    const xfmr = equipment.place(ctx, { level, type: "builtin:transformer-75kva@1", at: at(4000, 4500), mark: "T-1" });
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("fdr-t1"), sourceId: mdp.id, positions: [2, 4, 6], members: [{ elementId: xfmr.id }], electrical: { ratingA: 125 }, description: "Feeder to T-1" });
 
     // Type values: every unit of the type shares them.
-    parts.setAssetCare(ctx, "example.water-heater", {
+    parts.setAssetCare(ctx, heaterType, {
       warrantyStart: "2027-06-01", warrantyYears: 3, expectedLifeYears: 12,
       maintenance: [{ task: "Flush tank", intervalMonths: 12, reference: "O&M section 3 (illustrative)" }],
     });
     // The pump's warranty starts when each unit is started up: an instance value.
-    parts.setAssetCare(ctx, "example.pump", { warrantyStartPerUnit: true, warrantyYears: 1.5, expectedLifeYears: 15 });
-    parts.setWarrantyStart(ctx, "P-1", "2027-07-15");
-    parts.setAssetCare(ctx, "example.panel", { expectedLifeYears: 30 });
+    parts.setAssetCare(ctx, pumpType, { warrantyStartPerUnit: true, warrantyYears: 1.5, expectedLifeYears: 15 });
+    parts.setWarrantyStart(ctx, placedPump.id, "2027-07-15");
+    parts.setAssetCare(ctx, panelType, { expectedLifeYears: 30 });
 
     const reg = schedule.assetRegister(ctx, { spaces: [plant] });
     ctx.report("Asset register", reg.rows.map((r) => ({
       mark: r.mark, type: r.type.label, space: r.space.value?.number ?? null,
+      system: r.system.value ? `${r.system.value.map((s) => s.name).join(", ")} (${r.system.basis})` : "MISSING",
       manufacturer: `${r.manufacturer.value ?? "MISSING"} (${r.manufacturer.basis})`,
       model: `${r.model.value ?? "MISSING"} (${r.model.basis})`,
       warrantyEnd: `${r.warrantyEnd.value ?? "MISSING"} (${r.warrantyEnd.basis})`,
@@ -155,12 +168,16 @@ Topics: warranty, warranty start, asset register, handover, instance value
  *
  * The script draws a plant room and places three units in it: a water heater
  * with a product, a pump whose warranty starts on its own day, and a panel
- * with no model yet. It stores each type's warranty, expected life and
+ * with no model yet. It adds a switchboard and a transformer fed from it by a
+ * served-from feeder. It stores each type's warranty, expected life and
  * maintenance tasks as type values, gives the pump its own start date, then
  * reads the register and makes a live schedule of it.
  *
  * Each value says where it came from: `type` (the part type), `instance` (the
- * unit itself), `inferred` (the space found by location) or `missing`. The
+ * unit itself), `inferred` (the space found by location, the system read from
+ * joined runs or up the served-from feeders) or `missing`. The transformer's
+ * system is the feeder chain above it ("Power: MDP-2,4,6"); the switchboard is
+ * fed by nothing in the model, so its system is missing, not guessed. The
  * panel's model is missing on purpose, so the register counts it and says
  * what share of rows lack it. Nothing is guessed.
  *
@@ -172,11 +189,12 @@ Topics: warranty, warranty start, asset register, handover, instance value
  */
 import { building, defineScript, documents, equipment, parts, schedule, units } from "@permitzip/bim-script";
 
-const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+// Keep this demonstration room separate from the occupied rooms in Showcase.
+const at = (x: number, y: number) => ({ x: units.mm(680_000 + x), y: units.mm(620_000 + y) });
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["level", "part", "part_type", "space", "room", "run_segment", "run_fitting", "mep_system"] },
+  reads: { levels: true, kinds: ["level", "part", "part_type", "space", "room", "run_segment", "run_fitting", "mep_system", "service_link"] },
   parameters: {},
   notes: { publicNote: "Worked example: an asset register with each value's basis and the missing counts, and a live schedule of it." },
   run(ctx) {
@@ -195,29 +213,37 @@ export default defineScript({
     panel.box({ length: units.mm(500), width: units.mm(150), height: units.mm(1200) });
     // No model yet: the register says so instead of printing a blank.
     panel.param("manufacturer", { label: "Manufacturer", value: "Example Electric" });
+    const heaterType = ctx.id("example-water-heater");
+    const pumpType = ctx.id("example-pump");
+    const panelType = ctx.id("example-panel");
     ctx.edit({ type: "save_part_types", types: [
-      { typeId: "example.water-heater", definition: heater.build() },
-      { typeId: "example.pump", definition: pump.build() },
-      { typeId: "example.panel", definition: panel.build() },
+      { typeId: heaterType, definition: heater.build() },
+      { typeId: pumpType, definition: pump.build() },
+      { typeId: panelType, definition: panel.build() },
     ] });
 
-    equipment.place(ctx, { level, type: "example.water-heater", at: at(1000, 1000), mark: "WH-1" });
-    equipment.place(ctx, { level, type: "example.pump", at: at(3000, 1000), mark: "P-1" });
-    equipment.place(ctx, { level, type: "example.panel", at: at(6000, 5500), mark: "LP-1" });
+    equipment.place(ctx, { level, type: heaterType, at: at(1000, 1000), mark: "WH-1" });
+    const placedPump = equipment.place(ctx, { level, type: pumpType, at: at(3000, 1000), mark: "P-1" });
+    equipment.place(ctx, { level, type: panelType, at: at(6000, 5500), mark: "LP-1" });
+    // A switchboard feeding a transformer from slots 2, 4 and 6: the register reads the transformer's system up that feeder.
+    const mdp = equipment.place(ctx, { level, type: "builtin:switchboard-800-480@3", at: at(1500, 4500), mark: "MDP" });
+    const xfmr = equipment.place(ctx, { level, type: "builtin:transformer-75kva@1", at: at(4000, 4500), mark: "T-1" });
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("fdr-t1"), sourceId: mdp.id, positions: [2, 4, 6], members: [{ elementId: xfmr.id }], electrical: { ratingA: 125 }, description: "Feeder to T-1" });
 
     // Type values: every unit of the type shares them.
-    parts.setAssetCare(ctx, "example.water-heater", {
+    parts.setAssetCare(ctx, heaterType, {
       warrantyStart: "2027-06-01", warrantyYears: 3, expectedLifeYears: 12,
       maintenance: [{ task: "Flush tank", intervalMonths: 12, reference: "O&M section 3 (illustrative)" }],
     });
     // The pump's warranty starts when each unit is started up: an instance value.
-    parts.setAssetCare(ctx, "example.pump", { warrantyStartPerUnit: true, warrantyYears: 1.5, expectedLifeYears: 15 });
-    parts.setWarrantyStart(ctx, "P-1", "2027-07-15");
-    parts.setAssetCare(ctx, "example.panel", { expectedLifeYears: 30 });
+    parts.setAssetCare(ctx, pumpType, { warrantyStartPerUnit: true, warrantyYears: 1.5, expectedLifeYears: 15 });
+    parts.setWarrantyStart(ctx, placedPump.id, "2027-07-15");
+    parts.setAssetCare(ctx, panelType, { expectedLifeYears: 30 });
 
     const reg = schedule.assetRegister(ctx, { spaces: [plant] });
     ctx.report("Asset register", reg.rows.map((r) => ({
       mark: r.mark, type: r.type.label, space: r.space.value?.number ?? null,
+      system: r.system.value ? `${r.system.value.map((s) => s.name).join(", ")} (${r.system.basis})` : "MISSING",
       manufacturer: `${r.manufacturer.value ?? "MISSING"} (${r.manufacturer.basis})`,
       model: `${r.model.value ?? "MISSING"} (${r.model.basis})`,
       warrantyEnd: `${r.warrantyEnd.value ?? "MISSING"} (${r.warrantyEnd.basis})`,
@@ -373,10 +399,10 @@ export default defineScript({
 
 ## parts.part
 
-Build a part such as a rooftop unit with optional sizes, plan graphics and an assembly of components. Define internal ports, section links, a schematic, performance curves and an operating schedule in assembly. See the equipment-assembly example. Start one size of a custom part (equipment, a fixture, a device): declare optional `hosting` (`"wall_face"` snaps flush onto walls and auto-rotates, `"ceiling"`, `"floor"`, `"free"`), add bodies, connectors and annotative plan symbols, then build(). The runnable `inverse-trig-part-formulas` example reads formula results in degrees: atan2 45°/135°, asin 30°, acos 60°, atan 45°.
+Build a part such as a rooftop unit with optional sizes, plan graphics and an assembly of components. Define internal ports, section links, a schematic, performance curves and an operating schedule in assembly. See the equipment-assembly example. Start one size of a custom part (equipment, a fixture, a device): declare optional `hosting` (`"wall_face"` snaps flush onto walls and auto-rotates, `"ceiling"`, `"floor"`, `"free"`, `"suspended"` for what hangs on rods or cables at any height, `"ceiling_space"` for what goes above the ceiling), add bodies, connectors and annotative plan symbols, then build(). The runnable `inverse-trig-part-formulas` example reads formula results in degrees: atan2 45°/135°, asin 30°, acos 60°, atan 45°.
 
 ```ts
-part(name: string, start: { type: string; category: PartCategory; typeMark?: string; description?: string; hosting?: "free" | "wall_face" | "ceiling" | "floor"; tagFields?: string[]; sizes?: {name: string; values: Record<string, number | string | boolean>}[]; planDisplay?: "model" | "symbol" | "both"; visualAsset?: PartTypeDefinition["visualAsset"]; assembly?: Pick<PartTypeDefinition, "sections" | "sectionLinks" | "schematic" | "curves" | "scheduleKey"> }): PartBuilder
+part(name: string, start: { type: string; category: PartCategory; typeMark?: string; description?: string; hosting?: "free" | "wall_face" | "ceiling" | "floor" | "suspended" | "ceiling_space"; tagFields?: string[]; sizes?: {name: string; values: Record<string, number | string | boolean>}[]; planDisplay?: "model" | "symbol" | "both"; visualAsset?: PartTypeDefinition["visualAsset"]; assembly?: Pick<PartTypeDefinition, "sections" | "sectionLinks" | "schematic" | "curves" | "scheduleKey"> }): PartBuilder
 ```
 
 Topics: component, assembly, internal port, section links, equipment-assembly, performance curve, schedule, sizes, custom part, equipment, rooftop unit, rtu, water heater, panel, family, wall_face, hosting, formula, inverse trig, asin, acos, atan, atan2, degrees, atan2 quadrants, inverse-trig-part-formulas
@@ -510,10 +536,10 @@ export default defineScript({
   reads: { all: true, calc: ["mech.thermal_design_day_loads", "mech.unit_selection"] },
   parameters: {
     design_rh: { type: "number", label: "Room design humidity, %", default: 50 },
-    accepted_rh: { type: "number", label: "Highest accepted room humidity, %", default: 60 },
+    rh_limit: { type: "number", label: "Room humidity limit, %", default: 60 },
     reheat_setpoint: { type: "number", label: "Humidity that calls for reheat, %", default: 55 },
   },
-  run(ctx, { design_rh, accepted_rh, reheat_setpoint }) {
+  run(ctx, { design_rh, rh_limit, reheat_setpoint }) {
     // A model with no weather yet gets a synthetic site; one with its own keeps it.
     if (thermal.compileEpJson(ctx).summary.defaultDesignDays) {
       building.setSiteLocation(ctx, {
@@ -566,7 +592,7 @@ export default defineScript({
     // 4. The selection, at the site's design conditions. It passes only when the published tables cover the coil's real entering air.
     const selection = mechanical.selectUnit(ctx, {
       unit: unit.id,
-      room: { dryBulb: degF(75), relativeHumidityPct: design_rh, maxRelativeHumidityPct: accepted_rh, humiditySetpointPct: reheat_setpoint },
+      room: { dryBulb: degF(75), relativeHumidityPct: design_rh, maxRelativeHumidityPct: rh_limit, maxRelativeHumiditySource: "example value", humiditySetpointPct: reheat_setpoint },
       outdoorAir: 250,
       roomLoad: { sensible, latent },
       fan: { watts: 900, position: "blow_through", stageWatts: [{ stage: 1, watts: 350 }] },
@@ -875,7 +901,8 @@ function character(file: SkinFileRead) {
       motions: { still: "Rest", walk: "Walk" },
       head: "Head",
       eyeHeight: mm(620),
-      hands: { hand: "#35543f", sleeve: "#2f4d3c" },
+      // Its wearer sees bare hands and arms in its own green. A `sleeve` would cover the arms.
+      hands: { hand: "#35543f", finish: "skin" },
     })
     .build();
 }
@@ -1058,7 +1085,7 @@ Lists the exact registered `systemKind` IDs accepted by connectors, routes, and 
 systemKinds(domain?: string): readonly RegisteredSystemKind[]
 ```
 
-Topics: transfer air, mechanical.transfer_air, systemKind, system kind, system kinds, services, compressed_air, vacuum, process_water, connector, parts.systemKinds
+Topics: steam, steam supply, steam condensate return, mechanical.steam_supply, mechanical.steam_condensate_return, transfer air, mechanical.transfer_air, systemKind, system kind, system kinds, services, compressed_air, vacuum, process_water, connector, parts.systemKinds
 
 <details><summary>Example script</summary>
 
@@ -1340,13 +1367,13 @@ export default defineScript({
 
 ## parts.hosting
 
-Reads what a part type in the model mounts on as drawn. `mode` is `free`, `wall_face`, `ceiling`, `floor` or null. `from` tells you which source supplied it. A known saved mode (`type`) wins, followed by the current `library` value for a saved built-in of the same category. A custom type under a built-in id skips that lookup. The `category` default for an air terminal is ceiling unless its only connector faces sideways. The no-host check also accounts for how each instance is mounted, so turning a terminal on its side can change the result. If no source applies, `mode` and `from` are null. `saved` keeps the original value or null if blank. An unfamiliar value stays in `saved` and allows the library or category fallback. The type must already be in the model. To set a mode on your own type, pass `hosting` to `parts.part`.
+Reads what a part type in the model mounts on as drawn. `mode` is `free`, `wall_face`, `ceiling`, `floor`, `suspended` (hung on rods or cables, such as a pendant), `ceiling_space` (above the ceiling, such as a VAV box or an inline fan) or null. `from` tells you which source supplied it. A known saved mode (`type`) wins, followed by the current `library` value for a saved built-in of the same category. The library can say so without its type saving it: a VAV box reads `ceiling_space` with `saved` null. A custom type under a built-in id skips that lookup. The `category` default for an air terminal is ceiling unless its only connector faces sideways. The no-host check also accounts for how each instance is mounted, so turning a terminal on its side can change the result. If no source applies, `mode` and `from` are null. `saved` keeps the original value or null if blank. An unfamiliar value stays in `saved` and allows the library or category fallback. The type must already be in the model. To set a mode on your own type, pass `hosting` to `parts.part`. `suspended` and `ceiling_space` are refused while the model is open on an older server that can't store them.
 
 ```ts
 hosting(ctx: ScriptContext, typeId: string): PartHostingRead
 ```
 
-Topics: hosting, mounting, ceiling mounted, wall mounted, recessed light, no-host, what does it mount on
+Topics: hosting, mounting, ceiling mounted, wall mounted, recessed light, no-host, what does it mount on, suspended, pendant, ceiling_space, above the ceiling, plenum equipment
 
 <details><summary>Example script</summary>
 

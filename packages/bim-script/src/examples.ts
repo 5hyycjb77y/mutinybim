@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "envelope-compiler-notes", title: "Where the EnergyPlus input uses defaults", fixture: "showcase",
+    builds: "Reads the Showcase envelope schedule and lists the EnergyPlus compiler's notes: surfaces on a category default construction, and doors and windows on the default U-factor or SHGC or left off adiabatic surfaces, each with a count and at most five element ids. The number of notes is on sheet M-303. Runs no solver and changes nothing.",
+    topics: ["envelope", "energyplus", "compiler notes", "compilerWarnings", "default construction", "default U-factor", "default SHGC", "door", "window", "M-303"] },
   { name: "thermal-coverage", title: "Require thermal data on every layer",
     builds: "Rates a proposed wall with a project material and requireComplete, then reports which layer of a second proposal has no thermal data. Saves one project material and draws nothing.",
     topics: ["envelope", "assemblyThermal", "requireComplete", "conductivity", "thermal", "incomplete", "project material"] },
@@ -95,6 +98,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "equipment-curb", title: "Stand equipment on a curb over a slab or a roof",
     builds: "Two water heaters on a floor slab: DEMO-WH-1 on the slab, DEMO-WH-2 on an 18 in. stand (equipment.place with onSlab and curb), then equipment.setHost lowers the stand to 12 in. and takes DEMO-WH-1 off the slab. DEMO-RTU-1 stands on a 14 in. curb over a flat roof and DEMO-RTU-2 on a pitched one, each seated at the roof's top where its origin is. States how high a unit stands; not what holds it up.",
     topics: ["curb", "stand", "equipment stand", "water heater", "raised equipment", "onSlab", "setHost", "set_part_host", "slab host", "seat on slab", "roof curb", "rooftop unit", "stand on a roof", "pitched roof"] },
+  { name: "footing-step", title: "Build a step in a continuous footing to the typical footing step",
+    builds: "A continuous footing whose top of footing steps down 16 in. in two 8 in. risers, built with building.footingStep (two 8 in. drops in the higher footing's bottom, 16 in. apart, the last 8 in. back from the first riser), beside the same rise drawn abruptly as two plain footings. The struct.footing_step check passes the first and names what is short on the second. A drafting standard, not a code, bearing or frost check.",
+    topics: ["footing step", "stepped footing", "step in footing", "change in top of footing", "typical footing step", "continuous footing", "strip footing", "wall footing", "masonry course", "CMU coursing", "struct.footing_step", "footingStep", "foundation"] },
   { name: "structural-equipment-weight", title: "Check a rooftop unit weight with curb and net concrete fill", fixture: "showcase",
     builds: "Reads the Showcase RTU base weight. Reports a hold for unknown fill and a weight-only scenario with synthetic curb, accessories and uniform fill over net area.",
     topics: ["structural", "equipment weight", "RTU", "curb", "concrete fill", "gravity", "read only"] },
@@ -184,6 +190,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "lined-return-elbow-sound", title: "Lined return elbow: sound taken off, room noise and speech between offices",
     builds: "Draws two shop-built return elbows, each up from a ceiling grille, through a 90° turn and over, with a 1 in. liner. Reads one elbow's attenuation per octave band and the noise a ceiling unit leaves in the office (NC, with a limit on dBA) with mechanical.ductAcoustics, from entered sound power, then the speech carried to the next office up one elbow, across the ceiling space and down the other with mechanical.roomCrosstalk. Bands with no published value are withheld in words.",
     topics: ["acoustics", "sound", "noise", "duct noise", "sound attenuation", "attenuation", "octave band", "lined duct", "duct liner", "acoustic liner", "return elbow", "lined elbow", "sound boot", "transfer duct", "return air", "plenum return", "crosstalk", "speech privacy", "NC", "noise criteria", "dBA", "insertion loss", "sound power", "STC", "CAC", "silencer", "mechanical.ductAcoustics", "mechanical.roomCrosstalk", "M-405"] },
+  { name: "condensate-schematic", title: "Condensate drain schematic with a trap and an indirect waste receptor",
+    builds: "Plans a cooling unit, a trap and a receptor. Shows only the logical condensate links in a live HVAC schematic. Leaves pipe routing, slope, trap dimensions and the physical air gap to the piping design.",
+    topics: ["condensate", "condensate schematic", "condensate drain", "pan", "gravity drain", "indirect waste", "trap", "mechanical.linkSystems", "mechanical.createSchematicView"] },
+  { name: "hydronic-outlet", title: "Connect a water outlet on equipment with air ducts",
+    builds: "Plans a heater and coil and connects their heating water ports with mechanical.linkSystems. The link is logical and makes no pipe runs.",
+    topics: ["mechanical.linkSystems", "hydronic outlet", "water outlet", "heating water supply", "sourcePort", "mixed air and water", "pipe connector", "hydronic link"] },
   { name: "air-terminals-and-wall-caps", title: "Small air terminals, exterior wall caps and intake hood",
     builds: "Lays out a one-bedroom apartment: 12x12 and 10x10 ceiling diffusers, a 10x6 sidewall register, a 20x20 return filter grille, and on the facade a 6\" hooded wall cap with a damper and bird screen, a dryer cap and a screened intake hood, all built-in, each through a wall opening cut for its sleeve or boot (no hard clash); draws a bath grille with part.terminalParams() so it takes airflow and room; ducts an ERV to the hood, the cap, the bath and the bedroom; and links the ERV to what it serves with mechanical.linkSystems.",
     topics: ["transfer air", "transfer grille", "jumper duct", "mechanical.transfer_air", "air terminal", "small air terminal", "apartment", "office", "diffuser", "small diffuser", "10x10 diffuser", "12x12 diffuser", "sidewall register", "wall register", "return filter grille", "filter grille", "wall cap", "exterior wall cap", "duct collar", "wall hood", "backdraft damper", "bird screen", "dryer vent", "dryer cap", "intake hood", "outdoor air intake", "ERV", "bath exhaust", "terminalParams", "airflow", "room", "linkSystems", "facade", "wallOpening", "wall penetration"] },
@@ -305,8 +317,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "On G-911, saves the pergola frame type with its beam 300 mm lower. checks.clashes with scope \"touched\" reads both placed frames, not only the type, and finds PG-1's beam in cornice CR-1.",
     topics: ["type edit", "edit part type", "save_part_types", "placed parts", "instances", "redraw", "clash scope", "touched", "scope touched", "type change clash", "introduced", "resolved", "verification", "G-911"] },
   { name: "native-ceiling-hosts", title: "Check diffusers and sensors against modeled ceilings", fixture: "showcase",
-    builds: "Compares four M-101 supply diffusers with the A-104 ceiling plan. The studio cloud covers two. Check the other two for missing ceiling coverage. Then checks two ceiling occupancy sensors: each is on its own ceiling, so neither is found. Also reports how many lights and electrical devices were not checked because their types don't say what they mount on.",
-    topics: ["air terminal host", "diffuser without a ceiling", "no-host", "not_checked", "sensor without a ceiling", "device above the ceiling", "ceiling openings", "M-101", "M-701", "A-104", "checks.clashReport"] },
+    builds: "Compares four M-101 supply diffusers with the A-104 ceiling plan. The studio cloud covers two. Check the other two for missing ceiling coverage. Then checks two ceiling occupancy sensors: each is on its own ceiling, so neither is found. Reads that the E-102 pendants are suspended and the M-101 VAV box goes above the ceiling. Also reports how many lights and electrical devices were not checked because their types don't say what they mount on.",
+    topics: ["air terminal host", "diffuser without a ceiling", "no-host", "suspended", "pendant mounting", "ceiling_space", "above the ceiling", "parts.hosting", "not_checked", "sensor without a ceiling", "device above the ceiling", "ceiling openings", "M-101", "M-701", "A-104", "checks.clashReport"] },
   { name: "native-roof-clash", title: "Check a duct crossing a native roof", fixture: "showcase",
     builds: "Preview two trial ducts at the wing roof on M-212. Only the duct crossing the roof material should clash. Discard the preview.",
     topics: ["roof clash", "native roof", "roof penetration", "duct through roof", "roof clearance", "sloped roof", "M-212", "checks.clashReport"] },
@@ -412,12 +424,21 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "stack-schedule", title: "Stack schedule",
     builds: "A stack schedule on mep.pipe: system, level range, floors, DFU and WSFU, combined by system and level range, with a DFU total that counts each stack once (a stack drawn in 5 pieces reads its own DFU, not 5 times it). Floors and level ranges count building stories only, so the L1 Ceiling and Roof datums are not floors. Reads the whole model, as the stack fields need; a narrower reads is refused with the kinds to add.",
     topics: ["stack schedule", "riser schedule", "stack DFU", "DFU total", "total once per stack", "combined schedule", "itemize false", "stack.floors", "stack.level_range", "building story", "datum level", "scheduleRows", "reads all"] },
+  { name: "grouped-row-locked-item", title: "Grouped schedule row with a locked item",
+    builds: "Sets the zone note on a grouped (itemize: false) schedule row of three markers, one of them locked. documents.editScheduleCells changes the two unlocked markers, leaves the locked one as it is, and returns the confirm text \"Changes 2 of 3 items on this row. 1 is locked and stays as it is.\" On Showcase it edits sheet G-466's schedule; on a new model it builds the markers first.",
+    topics: ["grouped schedule", "itemize false", "schedule edit", "editScheduleCells", "locked", "lock", "locked item", "skip locked", "set_element_locks", "partial edit", "confirm"] },
+  { name: "drawing-index", title: "Live drawing index with left-aligned titles",
+    builds: "A cover sheet with a live list of the model's sheets. The titles and numbers line up on the left (`align` on a column, or the `align_column` step on a schedule that exists); a column without it prints centered. The setting works on every schedule.",
+    topics: ["drawing index", "sheet index", "sheet list", "list of drawings", "cover sheet", "doc.sheet", "align", "alignment", "left align", "right align", "centered", "align_column", "schedule column"] },
   { name: "schedule-pick-values", title: "Schedule of picked values",
     builds: "Two schedules from one filter each: the stacks whose number is in a list, and the stacks whose number is not in it. The same `in` and `not_in` conditions work on any schedule field, in place of a formula, several schedules or a stack of not_equals filters.",
     topics: ["schedule filter", "filter", "in", "not_in", "not in", "one of", "any of", "several values", "list of values", "pick rows", "exclude rows", "exclude groups", "selected stacks"] },
   { name: "schedule-stored-values", title: "Schedule of stored values",
     builds: "Three beams, each with a source, a lead time and a release flag stored in `values` under the script's own names, and a schedule that shows, filters and sorts by them. Changing a stored value on a beam changes its row.",
     topics: ["schedule", "values", "stored value", "custom field", "custom parameter", "own field", "namespaced value", "custom column", "set_element_values", "follows the model", "static table", "beam schedule", "isn't a field"] },
+  { name: "steam-service-kinds", title: "Steam supply and steam condensate return",
+    builds: "Connects two sample steel pipes to equipment with separate steam and condensate return ports. The service names identify the pipes only. Check sizes, materials and operating conditions separately.",
+    topics: ["steam", "steam supply", "steam condensate return", "mechanical.steam_supply", "mechanical.steam_condensate_return", "parts.systemKinds", "routes.along"] },
   { name: "connector-square-route", title: "Pipe square to a turned unit",
     builds: "Places a synthetic fan coil unit on a 7 ft stand, turned 6° off the model's axes, reads its condensate connector with parts.connectorAt (plan x and y, z above the level, elevation, facing and heading, size and the unit's base height) and routes the drain out along the facing and 90° square to the unit with points from ahead(), every leg on the unit's own frame.",
     topics: ["connector position", "connector world position", "connectorAt", "connector direction", "connector facing", "connector heading", "base height", "part placement", "offset above level", "rotated part", "rotated equipment", "turned unit", "skewed building", "square to the unit", "condensate", "pipe angle", "22.5", "leg runs at", "off 0°", "working angle", "ahead"] },
@@ -474,7 +495,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "yard-race", title: "Race forklifts and dumpers round a yard in the Showcase", fixture: "showcase", builds: "On Showcase sheet G-452, a forklift with its forks up drives at a low beam and a dumper at a barrier. Reports what each one meets and how far it had moved, then plays the three-lap race through on foot. Changes nothing.", topics: ["forklift", "dumper", "site dumper", "race", "racing", "laps", "gates", "game", "multiplayer", "clearance", "headroom", "low beam", "will it fit under", "checks.move", "games.simulate", "G-452"] },
   { name: "forklift-and-pallets", title: "Forklift that carries loads, with pallets, on any level", builds: "A forklift whose forks lift and carry loads while people walk, and up to nine pallets of cartons for it, on the level you name and facing the way you say. Drive in under a pallet, hold R to lift it, take it anywhere and stack it. Says so if there is no floor there.", topics: ["forklift", "forks", "pallet", "load", "carry", "lift", "pick up", "stack", "drive", "vehicle", "walk", "play", "game", "warehouse", "store room", "cartons", "interactive parts", "place on a level"] },
   { name: "carry-a-load", title: "Lift a crate and check a forklift at a gate with empty and loaded forks", fixture: "showcase", builds: "On Showcase sheet G-456, the same forklift backs out through the same gate twice: with its forks empty, and with the long crate on them as one more piece of the vehicle. Reports what each one meets and how far the truck had gone. Changes nothing.", topics: ["forklift", "load", "pallet", "crate", "carry", "wide load", "gate", "low beam", "clearance", "will it fit", "vehicle", "checks.move", "PartBuilder.load", "G-456", "lift a crate", "crate on forks", "empty truck", "load a truck", "carry a load", "loaded truck", "forklift load", "carry a pallet", "crate through gate", "with and without load"] },
+  { name: "ladder-and-trips", title: "Get a motor up on a roof: a ladder to stand up, and two trips", builds: "A flat roof with no way up but a ladder, two ladders, a tool bag, a motor and a compressor nobody can lift alone. Reports which ladder reaches the roof, how many trips it takes and what is too heavy, and makes a game of it: carry the ladder to the wall, stand it there, climb it and go back for the rest.", topics: ["ladder", "climb", "roof access", "carry", "two hands", "weight", "trips", "tools", "game", "walk", "service", "PartBuilder.leans", "games.lean", "games.trips", "G-462"] },
   { name: "room-to-open", title: "Can anyone open the panels behind the screen", builds: "Two of the same rooftop unit behind one screen, each with an access panel on hinges and a filter rack that slides out. Tries both where they stand and reports the room each needs, the room there is and what is in the way. One unit opens and the other can't.", topics: ["rooftop unit", "service", "serviceable", "access panel", "filter", "screen", "clearance", "hinge", "slide", "in the way", "how much room", "checks.uses"] },
+  { name: "service-call", title: "Send someone to service two rooftop units, and list what stops them", builds: "A small building with two rooftop units behind one screen, and a game for each: someone starts at their truck with a ladder, a tool bag and a spare motor, carries what one person can, climbs up and opens the unit. The first unit's fault also shows on a control inside, so the end compares the two in trips and minutes. The second is 14 in. from the screen, and the script reports what is in the way, by how much and by element id.", topics: ["service call", "serviceable", "maintenance", "mechanic", "rooftop unit", "access panel", "ladder", "carry", "trips", "tools", "troubleshoot", "controls", "game", "walk", "screen", "clearance", "in the way", "games.serviceCall", "checks.uses", "G-459"] },
   { name: "forklift-turn", title: "Check a forklift's tail swing in a tight turn", builds: "A forklift that steers with its rear wheels turns left beside a pallet rack. From one line its counterweight swings into the rack; from 400 mm farther away it doesn't. Reports which piece meets what, the distance proven clear and the distance by which they surely touch.", topics: ["forklift", "steering", "rear steer", "turning", "tail swing", "swept path", "turning radius", "aisle width", "rack", "vehicle", "truck", "clearance", "checks.move"] },
   { name: "avatars", title: "Avatars to wear while walking", builds: "A site worker in a hi-vis vest and hard hat, a robot with a jet pack and a dragon that flaps its wings, each a part with bodies, joints and an avatar that says how it stands, walks, crouches and flies. Press W in 3D and choose one under Avatar.", topics: ["avatar", "character", "person", "robot", "dragon", "animal", "costume", "wear", "walk together", "multiplayer", "game", "gait", "animation", "joints", "loft", "sculpt", "plain colour"] },
   { name: "skins", title: "Hoses that bend and a fox to wear", builds: "A lifting arm whose two hydraulic hoses bend at its pivot when you use it, and a fox to wear while walking. Both are drawn with surfaces that follow several bodies of a part at once.", topics: ["skin", "hose", "flexible", "bend", "smooth surface", "animal", "avatar", "character", "npc", "joints", "interactive parts", "game"] },
@@ -820,6 +843,24 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["asset register", "handover", "closeout", "cobie", "warranty", "maintenance", "expected life", "equipment list", "o&m", "facilities", "schedule"],
   },
   {
+    name: "record-set",
+    title: "As-built record set and its live check",
+    builds: "Draws two record sheets, plans an as-built record set (each page's sha384 fingerprint as it prints now) and places a live record set check on a third sheet. Signing is the host's step with ML-DSA-87; documents.verifyRecordSet checks an issued set.",
+    topics: ["record set", "record drawings", "as built", "closeout", "issue", "signature", "ml-dsa-87", "verification"],
+  },
+  {
+    name: "install-progress",
+    title: "Installed status and progress against the 4D plan",
+    builds: "Draws four walls, puts them in two dated construction stages with a hand-entered percent, records two walls installed and one inspected with schedule.setInstallStatus, reads progress on a day with schedule.progress (plan state, % by count and by length, the recorded percent and whether they disagree, the late walls), reads one wall's status back, and places the same table on a new sheet as a live block.",
+    topics: ["installed", "install status", "progress", "4d", "construction stage", "late", "percent complete", "inspected", "site", "live block"],
+  },
+  {
+    name: "install-sheet",
+    title: "Install sheet for one assembly",
+    builds: "Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, writes three install steps (each naming its elements and an instruction), reads them with documents.installSequence (each step's parts list; the trap is reported as in no step) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.",
+    topics: ["install sheet", "install sequence", "installation steps", "assembly", "parts list", "staged view", "rooftop unit", "crew", "unassigned", "live block"],
+  },
+  {
     name: "bill-of-materials",
     title: "Bill of materials by product type",
     builds: "Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.",
@@ -999,6 +1040,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["saved version", "versions", "what changed", "change summary", "quantity delta", "issue", "revision", "compare versions", "cost.versionDelta"],
   },
   {
+    name: "stage-at",
+    title: "Construction stage of elements at saved versions",
+    builds: "Reads which construction stage four Showcase E&SC elements were in at the saved versions named Stage plan A and Stage plan B with schedule.stageAt: per element assigned (with the stage's name, order and planned dates as saved then), unassigned, absent or unread, and which elements changed stage. Reads the same rows for the model now with schedule.stageNow and places them on a new sheet G-996 as a live block (schedule.stageBlock, documents.placeCalcBlock). Reports why when the model server keeps no saved versions. Never restores a version.",
+    topics: ["construction stage", "4D", "saved version", "versions", "revision", "stage history", "stage changed", "playback", "live block", "schedule.stageAt", "schedule.stageNow", "schedule.stageBlock"],
+  },
+  {
     name: "source-intake-review",
     title: "Source intake and alias review",
     builds: "Reviews synthetic mount witnesses, ambiguous sources and per-row copy/link destination collisions. Run report-only or preview an unissued review sheet. No source filesystem access.",
@@ -1037,8 +1084,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "phasing",
     title: "Phasing a renovation from demolition to new work",
-    builds: "A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition and a door through an existing wall built in Phase 2, a plan per phase whose walls join and are cut only by what stands in it, and building.phaseStatus reading what each plan draws.",
-    topics: ["phase", "phasing", "phases", "construction phase", "existing", "existing conditions", "demolition", "demolish", "renovation", "new construction", "phase 1", "phase 2", "create_phase", "set_element_phases", "phase filter", "gap in wall", "later door", "site context", "parcel", "4D"],
+    builds: "A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition and a door through an existing wall built in Phase 2, a plan per phase whose walls join and are cut only by what stands in it, building.phaseStatus reading what each plan draws, and a completed-work door schedule per phase.",
+    topics: ["phase", "phasing", "phases", "construction phase", "existing", "existing conditions", "demolition", "demolish", "renovation", "new construction", "phase 1", "phase 2", "create_phase", "set_element_phases", "phase filter", "phase schedule", "schedule by phase", "door schedule by phase", "gap in wall", "later door", "site context", "parcel", "4D"],
   },
   {
     name: "script-parameters",
@@ -1069,6 +1116,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Change a wall's type",
     builds: "Draws two 4 7/8 in partitions and retypes one to the 8 in CMU with building.setType: it takes the CMU's name and its 7 5/8 in (194 mm) thickness. Reports both walls.",
     topics: ["walls", "wall type", "retype", "type swap", "thickness", "cmu", "partition", "architecture"],
+  },
+  {
+    name: "door-type-ratings",
+    title: "Check a door type swap against every rating",
+    builds: "Draws a 1-hour STC 50 partition with two 45-minute STC 46 doors. building.ratings shows a fire-only replacement type would drop the STC, so that door is kept; the other is retyped to a 60-minute STC 46 type that keeps both. Reports the wall's ratings, the loss and the retyped door.",
+    topics: ["door type", "retype", "type swap", "rating", "fire rating", "sound", "acoustic", "stc", "barrier", "architecture"],
   },
   {
     name: "action-receipt-review",
@@ -1208,6 +1261,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Site drain slope",
     builds: "A 12 in. site storm drain in two reaches that falls at 0.5% from its first point, 6.00 ft down to 6.50 ft over 100 ft, with the slope read back from the site utilities.",
     topics: ["civil", "site storm", "storm drain", "sanitary sewer", "slope", "percent slope", "civil.storm", "civil.sanitary", "invert"],
+  },
+  {
+    name: "pipe-grade-chain",
+    title: "Pipe grade with a fixed end",
+    builds: "A level vent header in two pieces: the invert at both ends before and after a 1/4 in. per ft grade with the drainage end held, read with plumbing.previewPipeGrade, then the same grade made with routes.slope.",
+    topics: ["plumbing", "pipe grade", "slope", "invert", "fixed end", "preview"],
   },
   {
     name: "signed-drain-fall",
@@ -1651,9 +1710,15 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "connection", "ledger", "deck ledger", "bolt", "nail", "toe-nail", "lag screw", "bearing", "post", "beam", "NDS", "allowable stress design", "residential", "net section", "row tear-out", "struct.wood_connection", "struct.wood_connected_member", "struct.wood_bearing"],
   },
   {
+    name: "wood-engineering-checks",
+    title: "Wood engineering checks kept in the model: a joist at its pipes, bolts off centre, a truss and a rafter pair",
+    builds: "Checks a 2x10 joist on what a drain leaves of it and saves the check; a second pipe puts it out of date. Finds the worst of four bolts loaded beside their centre. Works out a king-post truss's member forces, incomplete with no plate values, and hands its reactions to a truss in the model. Checks a rafter pair at a ridge board with its rafter tie and collar tie. SAMPLE values; not for construction.",
+    topics: ["structural", "wood", "hole", "notch", "net section", "joist", "bolt group", "off centre", "truss analysis", "reactions", "rafter tie", "collar tie", "sloped rafter", "NDS", "residential", "struct.wood_cut_section", "struct.wood_fastener_group", "struct.wood_truss_analysis", "struct.wood_sloped_member"],
+  },
+  {
     name: "wood-anchors",
     title: "Anchors in concrete under wood framing: sill bolts, a hold-down and a post base (ACI 318-19)",
-    builds: "Checks four sill bolts on a stem wall under shear along the wall, a hold-down's rod in the wall's end and in a wider footing, and a post base's rod under uplift and shear at once with struct.wood_anchorage (steel, breakout, pullout, side-face blowout, pryout, interaction, spacing and edge distance). Shows what it names as not checked: a seismic load in Seismic Design Category D, a hooked bolt's pullout, and ASD loads. Report only. Sample values; not for construction.",
+    builds: "Checks four sill bolts on a stem wall under shear along the wall, a hold-down's rod in the wall's end and in a wider footing, and a post base's rod under uplift and shear at once with struct.wood_anchorage (steel, breakout, pullout, side-face blowout, pryout, interaction, spacing and edge distance). Then a hooked bolt pulled up, a load beside the anchor's middle and a seismic load in Seismic Design Category D, each with what it needs stated. Shows what it names as not checked without that, and ASD loads. Report only. Sample values; not for construction.",
     topics: ["structural", "wood", "anchor", "anchor bolt", "sill plate", "hold-down", "post base", "concrete", "breakout", "pullout", "pryout", "ACI 318", "residential", "struct.wood_anchorage"],
   },
   {
@@ -1673,6 +1738,24 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wood roof framing: a gable on a ridge beam and a rafter design (NDS 2018)",
     builds: "Frames a 30 ft x 24 ft gable at 6/12 in 2x8 rafters at 16 in. from the engineer's inputs: two eave walls with a 2 in. heel (4 in. seats) and a 3-2x12 ridge beam on three 6x6 posts. Reports the planes, schedule, cut list with pitch, seats and findings; designs rafter R5-f0 with struct.wood_roof_member under the NDS 2018 Code of Record (horizontal span, slope and seat from the framing, loads on plan and sample design values stated, converted to the equivalent beam along the slope); saves the design and the framing as parts and reads both back.",
     topics: ["structural", "wood", "roof framing", "rafter", "rafters", "common rafter", "ridge beam", "ridge board", "hip", "jack rafter", "birdsmouth", "seat cut", "heel", "pitch", "skylight", "cut list", "schedule", "trusses", "NDS", "residential", "struct.wood_roof_member"],
+  },
+  {
+    name: "lumber-order",
+    title: "Lumber to buy for a framed room, and how to cut it",
+    builds: "A 24 ft x 12 ft room of 2x6 walls with a door and a window, then the lumber order for it: lengths to buy of each size and wood, a cutting plan for every stick, the saw cuts and offcuts, and the least any plan could buy. Treated bottom plates stay on their own sticks, long plates are joined only because the engineer says so, and header wood that isn't stated is listed as left out. Compares it with buying 16 ft lengths alone. SAMPLE wood and lengths.",
+    topics: ["structural", "wood", "lumber", "cut list", "cutting plan", "stock length", "purchasing", "waste", "board feet", "takeoff", "framing", "residential"],
+  },
+  {
+    name: "wood-panels-and-purchase",
+    title: "Lay a house's sheathing, count its nails and price what to buy",
+    builds: "A framed two-story 40 ft x 24 ft house with doors and windows, then its wall, floor and roof panels laid on the framing (structural.woodPanels), with cuts, joints and nails; the nailing between members and one purchase list (structural.woodPurchase); SAMPLE prices, one a quotation that goes out of date when a window is widened. A list to CSV and back.",
+    topics: ["structural", "wood", "sheathing", "panel", "plywood", "nails", "fasteners", "purchase", "price", "quote", "takeoff", "CSV", "house", "residential"],
+  },
+  {
+    name: "wood-house-status",
+    title: "Where a wood house stands, and what it is built from",
+    builds: "A 24 ft x 12 ft room of 2x6 walls, then structural.woodHouseStatus: the framing passes and every stage not started says so. With a lumber order, structural.woodTakeoff counts the lumber and the faces to sheathe and lists what it can't count. Saved wall parts turn stale when the window is widened.",
+    topics: ["structural", "wood", "house", "status", "stale", "stage", "takeoff", "quantities", "sheathing", "schedule", "residential"],
   },
   { name: "residential-house-setup", title: "Frame a whole house from stated lumber",
     builds: "A two-story house framed from the lumber and span limits you state. structural.proposeHouseFraming finds which way the joists run, the one interior wall they need, the ridge beam's posts and the bearing walls, and says why; applyHouseFraming stores what is complete; proposing again keeps what is framed. Sample sizes, not a design.",
@@ -1711,6 +1794,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "notch", "bore", "stud", "joist", "pipe", "duct", "IRC 2021", "R602.6", "R502.8"],
   },
   {
+    name: "wood-service-coordination",
+    title: "Services through wood framing: each contact, hole rules and another way",
+    builds: "Frames a 2x10 floor and an I-joist floor, runs a pipe through each and one that cuts the 2x10s' bottom edge, and sorts every contact with structural.serviceContacts. States the I-joist maker's hole row with structural.holeRules and reads again. Then asks structural.suggestServiceRoutes for ways round for the pipe that cuts, which changes nothing, and puts one in the preview when use_route names its rank. Hole row and code record are SAMPLE values.",
+    topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "I-joist", "engineered wood", "hole chart", "route", "reroute", "suggest", "pipe", "joist", "IRC 2021", "R502.8"],
+  },
+  {
     name: "residential-wall-bracing",
     title: "Prescriptive wall bracing of a two-story house (IRC 2021 R602.10)",
     builds: "Builds a 30 ft x 24 ft two-story wood house with doors and windows and checks its braced wall lines with structural.wallBracing: four lines a story, WSP panels between the openings, table lengths stated with their source. Reads back each line's spacing, factors, length needed and provided; then cuts in a 12 ft garage door that leaves the last panel too far from the corner, and shows the finding with its clause. Table lengths are SAMPLE numbers; read your own.",
@@ -1747,9 +1836,15 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "floor framing", "joist", "rim track", "girder", "header", "trimmer", "tail joist", "flush beam", "blocking", "bridging", "L-shaped", "cut list"],
   },
   {
+    name: "steel-trusses",
+    title: "Supplier-designed steel trusses",
+    builds: "A gable roof and a floor on cold-formed steel trusses entered from SAMPLE shop drawings, checked for height, spacing, bearing and openings. The loads the project asks for are compared with those the drawings state, and the seat strengths with the supplier's reactions. A drawing that leaves out its snow load is reported as not checked, and a drawing revised for less load as over.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "steel truss", "roof truss", "floor truss", "supplier", "shop drawing", "bearing", "uplift", "truss schedule"],
+  },
+  {
     name: "steel-roof-framing",
     title: "Cold-formed steel roof framing",
-    builds: "Three roofs framed in cold-formed steel from their planes: a gable on a ridge beam and posts, a hip roof with doubled hips and jacks, and a shed roof with a skylight's headers and trimmers. Rafters stay whole at the wall and are held by a stated connection, checked for load along and across the slope and for net uplift to AISI S100-16 from SAMPLE loads. A roof with a valley is reported as not framed.",
+    builds: "Roofs framed in cold-formed steel from their planes: a gable on a ridge beam and posts, a hip roof with doubled hips and jacks, and a shed roof with a skylight's headers and trimmers. Rafters stay whole at the wall and are held by a stated connection, checked for load along and across the slope and for net uplift to AISI S100-16 from SAMPLE loads. Then gables that cross on valley members, one built over another, and one on rafter ties.",
     topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "roof framing", "rafter", "jack rafter", "hip", "ridge beam", "gable", "shed roof", "skylight", "uplift", "valley", "cut list"],
   },
   {
@@ -1757,6 +1852,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Reinforced masonry walls on footings",
     builds: "A small masonry garage on strip footings: concrete block in running bond with interlocked corners, grouted lintels and one precast, bond beams carried round the corners by bent bars, grouted cells, bars and dowels, a low wall with a wood-framed wall bolted on top, and a wall with a movement joint, joint reinforcement, brick veneer and a short wall tied to it. Reads units, mortar, grout and bar quantities, checks the walls, the strips beside openings, a shear wall segment, the lintels, the bolts, the dowels in their footing and the junction to TMS 402-16, by strength and by allowable stress, from stated SAMPLE loads, and records an acceptance with the reason it was given while something was open.",
     topics: ["structural", "masonry", "CMU", "concrete block", "TMS 402", "running bond", "lintel", "bond beam", "rebar", "footing", "shear wall", "anchor bolt", "movement joint", "brick veneer", "joint reinforcement", "takeoff", "residential", "commercial"],
+  },
+  {
+    name: "masonry-wall-supports",
+    title: "What masonry walls stand on and what holds their tops",
+    builds: "A concrete block wall whose base steps up 16 in on two strip footings, and a block wall standing on another with brick outside. Each length is checked at its own height, its dowels in its own footing, and the strips' bending and soil bearing by the wall footing calculation. The upper wall's dowels are developed and lapped in the lower one, which is checked against the load it receives. Anchor bolts, the plate and the top connection are compared with the strengths their sources state. A plain opening has a lintel with stirrups, the brick has edge ties, flashing, end dams and weeps, and each wall's seismic design category and possible arching are reported. Every value is a sample.",
+    topics: ["structural", "masonry", "CMU", "TMS 402", "stepped footing", "strip footing", "dowel", "stacked wall", "anchor bolt", "plate", "diaphragm", "connection", "stirrup", "lintel", "brick veneer", "flashing", "weep", "tie", "seismic", "arching"],
   },
   {
     name: "steel-stud-systems",
@@ -2058,6 +2159,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["layout points", "point file", "total station", "robotic total station", "layout tool", "stakeout", "set out", "field layout", "northing easting", "site coordinates", "state plane", "grid intersections", "sleeves", "csv", "layout-points-csv", "survey basis", "documents.layoutPoints", "G-945"],
   },
   {
+    name: "site-safety-zones",
+    title: "Site safety zones as GeoJSON for a tracking system",
+    fixture: "showcase",
+    builds: "Lists every restricted area, hazard, muster point and floor outline marked in the model with its floor range, time window and centre in the saved survey system, and writes them as GeoJSON in that system for a worker or equipment tracking system (C-120 on Showcase). A model with no survey basis gets the zones and what to set, with no file.",
+    topics: ["site safety", "safety zones", "restricted area", "exclusion zone", "hazard", "muster point", "assembly point", "level boundary", "worker tracking", "equipment tracking", "geofence", "geojson", "site-zones-geojson", "survey basis", "civil.safetyZones", "civil.markSafetyZone", "C-120"],
+  },
+  {
     name: "questions-bcf",
     title: "Questions as a BCF 3.0 file",
     fixture: "showcase",
@@ -2068,8 +2176,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "similar-spaces",
     title: "Rooms like this one",
     fixture: "showcase",
-    builds: "Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length and doors, with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.",
-    topics: ["similar rooms", "similar spaces", "rooms like this one", "find similar rooms", "precedent", "compare rooms", "room comparison", "same use", "like this room", "reuse what worked", "building.similarSpaces", "G-965"],
+    builds: "Ranks the model's other rooms by how like office 219A they are on use, area, aspect, ceiling height, exterior wall length, doors and assemblies (the layer sets of the walls, the slab under and the slab or roof over each room), with weights the script chooses (G-965 on Showcase). Each match lists every property's closeness, names a property a room can't give as missing with the reason, and lists the wall types, part types and open questions it has that 219A hasn't.",
+    topics: ["similar rooms", "similar spaces", "rooms like this one", "find similar rooms", "precedent", "compare rooms", "room comparison", "same use", "like this room", "reuse what worked", "building.similarSpaces", "G-965", "same wall assemblies", "layer sets", "compare assemblies"],
   },
   {
     name: "export-ifc",
@@ -2170,8 +2278,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-type-thickness",
     title: "Wall thickness against its type",
-    builds: "Draws two walls of one 6 in. partition type, one at the type's thickness and one 4 1/2 in. thick, and runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.",
-    topics: ["wall type", "wall thickness", "type thickness", "thickness differs from type", "wall-thickness-differs-from-type", "wall drawn at its own size", "ifc export", "type mismatch", "coordination", "onlyRules", "lint", "building.setType"],
+    builds: "Joins two walls of one 6 in. partition type at a tee. The 6 in. wall spans a 4 in. return and the 4 1/2 in. wall meets its face. At a bend, two 6 in. walls meet opposite faces of a 6 in. return. Runs the wall-thickness-differs-from-type check with checks.clashes onlyRules: one warning names the thinner wall, its type and the 1 1/2 in. difference. The fix option clears that wall's type and gives it back with building.setType, which sets it to the type's thickness.",
+    topics: ["wall type", "wall thickness", "wall junction", "T junction", "bent wall", "skewed tee", "mixed wall thickness", "join walls", "type thickness", "thickness differs from type", "wall-thickness-differs-from-type", "wall drawn at its own size", "ifc export", "type mismatch", "coordination", "onlyRules", "lint", "building.setType"],
   },
   {
     name: "ceiling-thickness",
@@ -2209,6 +2317,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall section filled by material",
     builds: "One cut through a stud wall, a slab on grade and a sloped roof, printed in one grey and again with each layer filled by its own material (documents.setView with cutFill), at 1 1/2 in. and 3 in. to the foot.",
     topics: ["cutFill", "cut fill", "section material", "layer hatch", "wall section", "detail", "poche", "wall layers", "slab layers", "roof layers", "insulation hatch", "concrete hatch"],
+  },
+  {
+    name: "steel-in-concrete-section",
+    title: "Steel cast in concrete, in a section",
+    builds: "A footing with bars, a tie and a base plate's anchor rods in it, cut at 3/4 in. to the foot: what the cut goes through prints solid over the concrete's fill, embeddedBeyond outlines the rest past the cut, and tags point at both. The same cut at 1/4 in. stays plain.",
+    topics: ["embeddedBeyond", "embedded steel", "struct.cast_in_part", "cast-in", "rebar in section", "anchor rods in footing", "tie", "hairpin", "footing detail", "concrete section", "steel hidden by concrete", "poche"],
   },
   {
     name: "hide-levels",
@@ -2478,11 +2592,25 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "import", "imported", "opening", "empty opening", "IfcOpeningElement", "hole", "slab hole", "shaft", "pass-through"],
   },
   {
+    name: "ifc-profiles",
+    title: "Check imported cable tray and busway profiles on G-941",
+    builds: "Reads each section and checks that two straights meet through a native bend, with two intentional open ends. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "tray", "busway", "profiles", "import", "round trip", "G-941"],
+  },
+  {
     name: "ifc-fittings",
     title: "Read the end cap and duct branches on imported IFC fittings sheet G-937",
     builds: "Reads the imported supply duct on Showcase G-937: the end cap on its start, read from a one-opening fitting the file left the kind of unsaid, and its two takeoffs, each set off the centre of the face it leaves through, with how far along the duct and across the face. Then reads which way an upright duct beside it is turned. Makes no edits.",
     fixture: "showcase",
     topics: ["ifc", "import", "imported", "fitting", "end cap", "takeoff", "tap", "tap offset", "IfcDuctFitting", "duct", "duct branches", "G-937", "upright duct", "which way is the riser turned"],
+  },
+  {
+    name: "ifc-pitched-reducer",
+    title: "Read the pitched drain reducer an imported drain came in with on sheet G-938",
+    builds: "Reads the imported 100 PVC drain on Showcase G-938, which falls 1/4\" per ft into a manhole's level inlet through a straight reducer laid along the drain: the transition on the drain's end, with the IFC file's GlobalId and its pitch in inches per foot. Makes no edits.",
+    fixture: "showcase",
+    topics: ["ifc", "import", "imported", "fitting", "reducer", "transition", "pitched", "drain", "sanitary", "manhole", "IfcPipeFitting", "round trip", "G-938", "pitched reducer", "reducer into a manhole"],
   },
   {
     name: "room-wall-finishes",
@@ -2561,8 +2689,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "steel-connectivity-check",
     title: "Steel analytical connectivity",
-    builds: "Builds a conceptual steel bay (material steel, no catalogue section) whose beams stop short of their supports for their connections, with a filler beam 9 in. short of its girder and a cantilever said to be free. The structure check reports only struct.steel_connectivity on the short end, even when a nominated post touches the underside. Review the candidate separately. The script removes the post and runs the filler to the girder.",
-    topics: ["structural", "steel", "steel connectivity", "candidate_part_ids", "candidate part", "analytical centerline", "analytical model", "beam to column", "beam to girder", "shear tab", "setback", "connection", "unsupported beam end", "cantilever", "seated connection", "bearing length", "building separation", "struct.steel_connectivity", "struct.bearing_length", "struct.beam_end_unsupported"],
+    builds: "Builds a conceptual steel bay (material steel, no catalogue section) whose beams stop short of their supports for their connections, with a filler beam 9 in. short of its girder and a cantilever said to be free. The structure check reports only struct.steel_connectivity on the short end, even when a nominated post touches the underside. Review the candidate separately. The script removes the post and runs the filler to the girder. A second beam is held by clips classed struct.framing_part: an end is reported while its clip stands 1/16 in. off the beam, and not once the clip touches both.",
+    topics: ["structural", "steel", "connected to nothing", "girt beside a wall", "steel connectivity", "clip", "clip angle", "gusset", "girt", "purlin", "rod brace", "struct.framing_part", "candidate_part_ids", "candidate part", "analytical centerline", "analytical model", "beam to column", "beam to girder", "shear tab", "setback", "connection", "unsupported beam end", "cantilever", "seated connection", "bearing length", "building separation", "struct.steel_connectivity", "struct.bearing_length", "struct.beam_end_unsupported"],
   },
   {
     name: "beam-pocket-check",
@@ -2751,6 +2879,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["constructability", "rfi", "buildability", "wall top gap", "open duct end", "service clearance", "blocked door", "unsupported", "question", "findings by category"],
   },
   {
+    name: "lighting-sheet-check",
+    title: "Lighting sheet check: overlay drawn and a summary schedule with rows",
+    builds: "A sample office on a level of its own with one troffer, a plan with normal photometrics on and a sheet that places the plan. checks.clashes with onlyRules photometric-sheet-incomplete warns that no photometric summary schedule is on the sheet; the script places one and the check finds nothing. The same check warns when the plan's overlay draws nothing on the sheet and when the summary has no rows.",
+    topics: ["photometrics", "lighting sheet", "photometric summary", "lighting plan", "sheet check", "photometric-sheet-incomplete", "overlay", "normal lighting", "drawing check"],
+  },
+  {
     name: "disciplines-in-use",
     title: "Which disciplines the model draws",
     builds: "Reads the disciplines a blank model draws (none yet), draws one wall (and a level if there is none) and reads again: Architecture joins the list. Counts come from each element's class; elements no class covers are counted by kind. The editor's Focused layout reads the same thing to choose its trade tabs.",
@@ -2789,7 +2923,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "published-cooling-tables",
     title: "A rooftop unit's cooling tables as the maker prints them, with estimated cells marked",
-    builds: "Two classrooms on a made-up two-stage rooftop unit. Its catalog tables are blank where the wet bulb would be above the dry bulb, print subcooling at 80 °F and hot gas reheat at 75 °F entering dry bulb with the coil's bypass factors, and have many reheat rows with sensible below zero. One impossible row is left out and estimated. Reports what isn't the maker's own (PartBuilder.coolingTableReport), what the unit selection and the load report say about it, and the reheat EnergyPlus runs from a humidity setpoint stated only in the sequence. Sheet M-615 prints the tables live with the cells marked.",
+    builds: "Two classrooms on a made-up two-stage rooftop unit. Its catalog tables are blank where the wet bulb would be above the dry bulb, print subcooling at 80 °F and hot gas reheat at 75 °F entering dry bulb with the coil's bypass factors, and have many reheat rows with sensible below zero. One impossible row is left out and estimated. Stage 1 runs 1.8% under its table's lowest airflow, so the table is held there and marked not verified. Reports what isn't the maker's own (PartBuilder.coolingTableReport), what the unit selection and the load report say about it, and the reheat EnergyPlus runs from a humidity setpoint stated only in the sequence. Sheet M-615 prints the tables live with the cells marked.",
     topics: ["capacity table", "catalog table", "blank cell", "missing cell", "extrapolate", "estimate", "bypass factor", "dry bulb correction", "wet bulb above dry bulb", "negative sensible", "hot gas reheat", "subcooling", "rooftop unit", "product data", "submittal", "coolingTableReport", "extrapolateMissing", "dryBulbCorrection", "EnergyPlus", "M-615", "M-317"],
   },
   {
@@ -2801,8 +2935,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "staged-unit-run",
     title: "A rooftop unit run in whole compressor stages in EnergyPlus",
-    builds: "A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first, and reheat called by the room's humidity, all from its operating model and published tables. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
-    topics: ["staged run", "whole stages", "compressor stages", "short cycling", "minimum run time", "minimum off time", "part load", "hot gas reheat", "subcooling", "dehumidification", "economizer", "rooftop unit", "EnergyPlus", "stagedUnits", "stagedRunResult", "placeStagedRunChart", "restroom", "exhaust only room", "transfer air", "M-616", "M-319"],
+    builds: "A meeting room, an office and a restroom on one made-up two-stage rooftop unit with an economizer, subcooling and hot gas reheat. The restroom has only an exhaust grille, so the simulation gives it no supply air and says so. Compiles it to run the way its controls do (thermal.compileEpJson with stagedUnits): whole stages at each stage's airflow, minimum run and off times, free cooling first and only below an outdoor dry bulb and an outdoor enthalpy limit, and reheat called by the room's humidity, all from its operating model and published tables. Give the unit operating hours (unit_starts, unit_stops) to turn it off at night, and read each room's humidity over the whole day and over its occupied hours. Reports the settings used and where each is stated, queues that run and an ordinary one to compare, and places charts that fill in when a run is saved: minutes in each mode, room temperature and humidity.",
+    topics: ["staged run", "whole stages", "compressor stages", "short cycling", "minimum run time", "minimum off time", "part load", "hot gas reheat", "subcooling", "dehumidification", "economizer", "enthalpy limit", "rooftop unit", "EnergyPlus", "stagedUnits", "stagedRunResult", "placeStagedRunChart", "restroom", "exhaust only room", "transfer air", "occupied hours", "operating schedule", "night off", "M-616", "M-319"],
   },
   {
     name: "path-of-travel",

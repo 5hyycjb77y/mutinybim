@@ -11,11 +11,11 @@ import { diggerType } from "./showcase-digger";
 import { DOOR_HOLE, DOOR_MM } from "./showcase-door-hardware-parts";
 import { showcaseTable } from "./showcase-table";
 
-const sheetId = "sheet-g462-build-day";
+const sheetId = "sheet-g467-build-day";
 /** Samples, so the building's own schedules leave them out. */
-export const BUILD_DAY_GROUP = "group-g462-build-day";
+export const BUILD_DAY_GROUP = "group-g467-build-day";
 /** The two holes cut their walls. Their own box and cross would show in the doorways. */
-export const BUILD_DAY_HOLES_GROUP = "group-g462-build-day-holes";
+export const BUILD_DAY_HOLES_GROUP = "group-g467-build-day-holes";
 const origin = { x: 60_000, y: 1_030_000 };
 const at = (x: number, y: number) => ({ x: origin.x + x, y: origin.y + y });
 interface Spot { readonly x: number; readonly y: number }
@@ -70,7 +70,7 @@ type Range = readonly [atLeast: number, atMost: number];
 /** The blanks and plates people carry: one of every mark long enough to see from across the yard. */
 const CARRIED = ["HJ", "SJ", "HD", "P1", "P2", "P3"] as const;
 export const SHOWCASE_BUILD_DAY = {
-  origin, sheet: sheetId, view: "view-g462-build-day", ground: "showcase-build-day-ground", size: GROUND,
+  origin, sheet: sheetId, view: "view-g467-build-day", ground: "showcase-build-day-ground", size: GROUND,
   crane: { partId: "showcase-build-day-crane", ...CRANE }, digger: { partId: "showcase-build-day-digger", ...DIGGER },
   door: DOOR, frontWall: "showcase-build-day-wall-1", columns: [1, 2, 3, 4].map((n) => `showcase-build-day-column-${n}`),
   beam: BEAM, weight: WEIGHT, carried: CARRIED, jobs: 4,
@@ -89,7 +89,7 @@ const GAME_ONLY = "build_day.game";
  */
 function parked(machine: PartTypeDefinition, typeName: string, seat: { readonly name: string; readonly speeds: Readonly<Record<string, number>> }, reads: readonly string[], sent: Pick<PartInteraction, "id" | "name" | "states" | "seconds">): PartTypeDefinition {
   const drive = machine.behaviors?.find(({ kind }) => kind === "drive") as (Record<string, unknown> & { readonly controls?: readonly { readonly param: string }[] }) | undefined;
-  if (!drive) throw new Error(`G-462 needs ${typeName} to drive`);
+  if (!drive) throw new Error(`G-467 needs ${typeName} to drive`);
   const { rolled: _rolled, steered: _steered, turnsInPlace: _turns, reverses: _reverses, controls = [], ...rest } = drive;
   return {
     ...machine, typeName,
@@ -145,7 +145,7 @@ const pad = () => partDefinition("Build day", {
 
 function theFrame(): HollowMetalDetail {
   const made = hollowMetalDetail({ ...HOLLOW_METAL_DEFAULT, mark: DOOR.mark });
-  if (!made.ok) throw new Error(`The hollow metal opening on G-462: ${made.problems.join(" ")}`);
+  if (!made.ok) throw new Error(`The hollow metal opening on G-467: ${made.problems.join(" ")}`);
   return made.detail;
 }
 interface Laid { readonly id: string; readonly mark: string; readonly tail: string; readonly name: string; readonly x: number; readonly y: number }
@@ -273,9 +273,9 @@ export function buildDay(): WalkGame {
 
 /** Shop sizes are millimeters whatever this model's units are. */
 const SHOP_MM = { units: "mm", roundTo: 0.01, fixedUnits: true } as const;
-const WALK = SHOWCASE_BUILD_DAY.view, ABOVE = "view-g462-build-day-above", PLAN = "view-g462-build-day-plan", JAMB = "view-g462-build-day-jamb", CUT = "view-g462-build-day-cut-list";
+const WALK = SHOWCASE_BUILD_DAY.view, ABOVE = "view-g467-build-day-above", PLAN = "view-g467-build-day-plan", JAMB = "view-g467-build-day-jamb", CUT = "view-g467-build-day-cut-list";
 
-/** G-462: a small shop to finish together while someone changes its wall. Away from the building and hidden everywhere but here. */
+/** G-467: a small shop to finish together while someone changes its wall. Away from the building and hidden everywhere but here. */
 export function showcaseBuildDaySheet(): readonly Command[] {
   const detail = theFrame(), { size, opening: { wall } } = detail;
   const show = { discipline: "architecture", groupDisplay: { [BUILD_DAY_GROUP]: "show" } } as const;
@@ -296,10 +296,10 @@ export function showcaseBuildDaySheet(): readonly Command[] {
   const jambX = DOOR_X + size.holeWidth / 2, wallY = SHOP.y0;
   const box = (by: number, up: number) => ({ center: { ...at(GROUND.x / 2, GROUND.y / 2), z: up - 1000 }, halfSize: { x: GROUND.x / 2 + by, y: GROUND.y / 2 + by, z: up }, rotationDeg: 0 });
   const across = ([["WALL", wall.thicknessMm, 14], ["THROAT", size.throat, 38], ["DEPTH", size.depth, 62]] as const);
-  const label = (n: number, text: string, x: number, y: number): Command => ({ type: "add_drawing_item", itemId: `g462-plan-${n}`, ownerId: PLAN, shape: "text", points: [at(x, y)], text, textSize: 3 });
+  const label = (n: number, text: string, x: number, y: number): Command => ({ type: "add_drawing_item", itemId: `g467-plan-${n}`, ownerId: PLAN, shape: "text", points: [at(x, y)], text, textSize: 3 });
   return [
-    { type: "create_group", groupId: BUILD_DAY_GROUP, name: "G-462 Build day", description: "Synthetic shop and yard; show on its own views only.", defaultVisibility: "hide" },
-    { type: "create_group", groupId: BUILD_DAY_HOLES_GROUP, name: "G-462 Holes in the walls", description: "Cut the walls for two doors. Leave it hidden: the walls stay cut.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: BUILD_DAY_GROUP, name: "G-467 Build day", description: "Synthetic shop and yard; show on its own views only.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: BUILD_DAY_HOLES_GROUP, name: "G-467 Holes in the walls", description: "Cut the walls for two doors. Leave it hidden: the walls stay cut.", defaultVisibility: "hide" },
     { type: "create_element", elementId: ground, levelId: "L1", kind: "slab", placement: { kind: "area", outline: [at(0, 0), at(GROUND.x, 0), at(GROUND.x, GROUND.y), at(0, GROUND.y)] }, size: { thicknessMm: 200 } },
 
     // The steel is on the crane's own sheet: the same types, placed again. The near beam is on the hook.
@@ -346,7 +346,7 @@ export function showcaseBuildDaySheet(): readonly Command[] {
     label(1, "1  CRANE CREW", CRANE.x - 7000, CRANE.y - 6800), label(2, "2  DIGGER CREW", DIGGER.x - 7000, DIGGER.y - 6000), label(3, "3  CARRIERS", RACK.x, RACK.y + 3700), label(4, "4  DOOR CREW", BENCH.x - 6000, BENCH.y + 2100),
     label(5, "THE SHOP", DOOR_X - 1900, (SHOP.y0 + SHOP.y1) / 2), label(6, "START", 27_000, 2200),
     // Neither machine draws anything on a plan, so its tracks are outlined here. So are the pieces, whose bend numbers run together at this scale.
-    ...([[7, crane, 1700, 2300], [8, digger, 1500, 2000], [13, spot(RACK.x + 2500, RACK.y + 1000), 2700, 1300]] as const).map(([n, { x, y }, across, along]): Command => ({ type: "add_drawing_item", itemId: `g462-plan-${n}`, ownerId: PLAN, shape: "polyline", points: [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([u = 0, v = 0]) => at(x + u * across, y + v * along)), lineStyle: { weight: "medium" } })),
+    ...([[7, crane, 1700, 2300], [8, digger, 1500, 2000], [13, spot(RACK.x + 2500, RACK.y + 1000), 2700, 1300]] as const).map(([n, { x, y }, across, along]): Command => ({ type: "add_drawing_item", itemId: `g467-plan-${n}`, ownerId: PLAN, shape: "polyline", points: [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([u = 0, v = 0]) => at(x + u * across, y + v * along)), lineStyle: { weight: "medium" } })),
     label(9, "CRANE-1", CRANE.x - 1500, CRANE.y - 3200), label(10, "DIGGER-1", DIGGER.x - 1500, DIGGER.y - 2900), label(11, "PAD-1", WEIGHT.pad.x - 1100, WEIGHT.pad.y - 200), label(12, "BENCH", BENCH.x - 900, BENCH.y - 700),
     {
       type: "create_view", viewId: JAMB, name: "Strike jamb in the wall", viewType: "floor_plan", crop: { min: at(jambX - 85, wallY - size.depth / 2 - 8), max: at(jambX + 122, wallY + size.depth / 2 + 8) },
@@ -354,18 +354,18 @@ export function showcaseBuildDaySheet(): readonly Command[] {
     },
     // change-the-wall finds these by their prefixes and draws them again.
     ...across.map(([name, thick, out], i): Command => ({
-      type: "add_drawing_item", itemId: `dim-g462-jamb-${i + 1}`, ownerId: JAMB, shape: "dimension", points: [at(jambX + 30, wallY - thick / 2), at(jambX + 30, wallY + thick / 2)],
+      type: "add_drawing_item", itemId: `dim-g467-jamb-${i + 1}`, ownerId: JAMB, shape: "dimension", points: [at(jambX + 30, wallY - thick / 2), at(jambX + 30, wallY + thick / 2)],
       dim: { kind: "linear", direction: "vertical", offsetMm: -out, prefix: `${name} `, style: SHOP_MM },
     })),
     { type: "create_view", viewId: CUT, name: "Build day cut list", viewType: "schedule", props: { discipline: "architecture", scheduleV2: hollowMetalCutList(detail) } },
 
-    { type: "create_sheet", sheetId, number: "G-462", name: "BUILD DAY", discipline: "general", group: "Coordination", sortOrder: 8462 },
-    { type: "place_viewport", viewportId: "vp-g462-above", sheetId, viewId: ABOVE, center: { x: 200, y: 137 }, scale: 235 },
-    { type: "place_viewport", viewportId: "vp-g462-plan", sheetId, viewId: PLAN, center: { x: 200, y: 395 }, scale: 200 },
-    { type: "place_viewport", viewportId: "vp-g462-jamb", sheetId, viewId: JAMB, center: { x: 530, y: 125 }, scale: 1 },
-    { type: "set_viewport_north_arrow", viewportId: "vp-g462-jamb", show: false },
-    { type: "place_viewport", viewportId: "vp-g462-cut-list", sheetId, viewId: CUT, center: { x: 520, y: 290 } },
-    showcaseTable(sheetId, "note-g462-jobs", 2.8, 420, 370, 360, "FOUR JOBS", [
+    { type: "create_sheet", sheetId, number: "G-467", name: "BUILD DAY", discipline: "general", group: "Coordination", sortOrder: 8467 },
+    { type: "place_viewport", viewportId: "vp-g467-above", sheetId, viewId: ABOVE, center: { x: 200, y: 137 }, scale: 235 },
+    { type: "place_viewport", viewportId: "vp-g467-plan", sheetId, viewId: PLAN, center: { x: 200, y: 395 }, scale: 200 },
+    { type: "place_viewport", viewportId: "vp-g467-jamb", sheetId, viewId: JAMB, center: { x: 530, y: 125 }, scale: 1 },
+    { type: "set_viewport_north_arrow", viewportId: "vp-g467-jamb", show: false },
+    { type: "place_viewport", viewportId: "vp-g467-cut-list", sheetId, viewId: CUT, center: { x: 520, y: 290 } },
+    showcaseTable(sheetId, "note-g467-jobs", 2.8, 420, 370, 360, "FOUR JOBS", [
       "Crew | What counts | A helper, when nobody joins",
       `1 Crane | The beam held ${BEAM.holdSeconds} s over its seats, above the columns. The game then guides it in | Swings and lowers it after 90 s`,
       `2 Digger | The 4 t weight held out over the pad for ${WEIGHT.holdSeconds} s | Holds it there after 60 s`,
@@ -373,7 +373,7 @@ export function showcaseBuildDaySheet(): readonly Command[] {
       `4 Door | The bolt thrown, tried and drawn, then the ${DOOR.mark} frame together | Does each in turn`,
     ]),
     {
-      type: "create_text_note", itemId: "note-g462-build-day", ownerId: sheetId, at: { x: 420, y: 430 }, width: 360, textSize: 2.8,
+      type: "create_text_note", itemId: "note-g467-build-day", ownerId: sheetId, at: { x: 420, y: 430 }, width: 360, textSize: 2.8,
       paragraphs: [
         { runs: [{ text: "PLAY IT. ", bold: true }, { text: "Open the 3D view Build day and you are walking in it. Each crew takes up to eight people. Come late and you are on the smallest crew: Sit out, then pick another. Finish all four jobs and the shop door unlocks. The first one in starts the last 20 seconds. The forklifts are there to drive and score nothing." }] },
         { runs: [{ text: "CHANGE IT. ", bold: true }, { text: `Run the change-the-wall script example. It makes the shop's walls 190 mm in place of ${wall.thicknessMm}, works the ${DOOR.mark} frame again, and draws the three dimensions above again. The flat pieces in the yard and the cut list use the same frame, so they change too. Nothing follows a wall by itself: one run does it, and Undo puts it back.` }] },

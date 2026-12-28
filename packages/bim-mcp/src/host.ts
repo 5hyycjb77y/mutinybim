@@ -4,7 +4,7 @@ import type { ScriptPullComment, ScriptPullRequest, LinkedPointSample, Discovery
 import type { OfferedPartTypes } from "@permitzip/bim-script/offered-figures";
 import type { AgentEditResult, AgentSession } from "@permitzip/bim-sync";
 import type { ApprovalGate } from "./approvals";
-import type { BranchActions } from "./branches";
+import type { BranchActions, BranchProposalPlan } from "./branches";
 import type { ApplyLedger } from "./scripts/apply-ledger";
 import type { ScriptPreviewStore } from "./scripts/previews";
 
@@ -345,6 +345,8 @@ export interface ScriptToolHost {
      * still loading: a travel check can only answer "clear" on this word.
      */
     readonly registrationEmpty?: true;
+    /** Registered links whose geometry isn't in `sources`: missing, still loading, unreadable or too large. The note names them too. */
+    readonly unread?: readonly { readonly linkId: string; readonly label: string; readonly revision: string }[];
     readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null; readonly samples?: readonly LinkedPointSample[];
   }>;
   /**
@@ -360,10 +362,26 @@ export interface ScriptToolHost {
    * The apply carries on; the same call again reads its result.
    */
   readonly applyAnswerMs?: number;
+  /**
+   * How long the check after a save may look for findings: `findingsMs` in
+   * all (default `LANDED_FINDINGS_MS`), `clashStepMs` for the clash check of
+   * one side (default `LANDED_CLASH_STEP_MS`). Past either, the answer says in
+   * `findings.note` what was left out. A test of what the check finds passes
+   * wide ones, so it doesn't depend on how fast the machine is.
+   */
+  readonly landedCheckLimits?: { readonly findingsMs?: number; readonly clashStepMs?: number };
   /** Optional host-owned pending applies across transport reconnects. Bind the
    * scope to the authenticated grant. The ledger owns timing and settlement.
    * This does not share conversation history, approvals or branch checkouts. */
-  readonly applyResume?: { readonly ledger: ApplyLedger; readonly scopeId: string };
+  readonly applyResume?: {
+    readonly ledger: ApplyLedger;
+    readonly scopeId: string;
+    /** Only the host's branch comparison may outlive a conversation. The caller reruns the script and checks access again. */
+    readonly proposals?: {
+      readonly ledger: ApplyLedger;
+      current(modelId: string, plan: BranchProposalPlan): Promise<boolean>;
+    };
+  };
   /** Recheck a live connection grant after reading the model, before revealing an approval or cached result. */
   canReadApplyResult?(extra: unknown): Promise<boolean>;
   /**
