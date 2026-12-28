@@ -6,7 +6,8 @@ import type { ModelViewer3D, WallEditor } from '@permitzip/bim-viewer-3d'
 import { ModelSession, modelForEdit, modelForWallPull, type Settled } from '../src/editor/model-session'
 import { SessionChromeStore } from '../src/editor/state/session-chrome-store'
 import type { WalkEdit } from '../src/editor/walk/use-wall-pull'
-import { pinWalkWallPull } from '../src/editor/wall-change-revision'
+import { PROTOCOL_FEATURES, serverProtocol } from '@permitzip/bim-sync'
+import { pinWalkWallPull, wallPullRefusal } from '../src/editor/wall-change-revision'
 import { useWalk } from '../src/editor/walk/use-walk'
 import { WalkShell } from '../src/editor/walk/WalkShell'
 import { TooltipProvider } from '../src/ui/tooltip'
@@ -397,10 +398,50 @@ it('uses confirmed saved revisions, refuses speculative or unknown server plans'
   pending = 0
   expect(modelForWallPull('job', session, { ...confirmed, revision: 8 as ModelState['revision'] })).toBeNull()
   expect(modelForWallPull('elsewhere', session, confirmed)).toBeNull()
+  expect(modelForWallPull('job', session, { ...confirmed })).toBeNull()
   const plan = hollowMetalWallChange(confirmed, 'w', 190)
+  const generation = '79712bc6-647e-480b-806a-2a4aeab5abb1'
+  const protocol = serverProtocol()
+  const current = { serverProtocolOf: () => protocol, confirmedCopyGeneration: () => generation }
+  const { exactBatchRevision, exactBatchCopyGeneration } = PROTOCOL_FEATURES
+  for (const features of [[], [exactBatchRevision], [exactBatchCopyGeneration]]) {
+    const peer = { ...current, serverProtocolOf: () => ({ ...protocol, features }) }
+    expect(pinWalkWallPull(plan, confirmed.revision, peer)).toMatchObject({ ok: false, problems: [expect.stringMatching(/saved copy and revision/)] })
+  }
   expect(pinWalkWallPull(plan, confirmed.revision, undefined).ok).toBe(false)
-  expect(pinWalkWallPull(plan, confirmed.revision, []).ok).toBe(false)
-  expect(pinWalkWallPull(plan, confirmed.revision, ['commands:exact-batch-revision'])).toMatchObject({
-    ok: true, command: { type: 'batch_edits', expectedRevision: 7 },
-  })
+  const disconnected = { ...current, confirmedCopyGeneration: () => undefined }
+  expect(pinWalkWallPull(plan, confirmed.revision, disconnected).ok).toBe(false)
+  const bound = pinWalkWallPull(plan, confirmed.revision, current)
+  if (!bound.ok || !plan.ok) throw Error('Missing confirmed wall plan')
+  expect(bound.command).toMatchObject({ type: 'batch_edits', expectedRevision: 7, exactCopy: { generation } })
+  expect(wallPullRefusal(bound.command, confirmed.revision, current)).toBeNull()
+  expect(wallPullRefusal(plan.command, confirmed.revision, current)).toMatch(/copy of the model changed/)
+  expect(wallPullRefusal(bound.command, confirmed.revision, disconnected)).toMatch(/reconnect/)
+  expect(wallPullRefusal(bound.command, 8 as ModelState['revision'], current)).toMatch(/model changed/)
+  const replaced = { ...current, confirmedCopyGeneration: () => '08d28016-bc3a-4bcb-b878-2c33420cf32a' }
+  expect(wallPullRefusal(bound.command, confirmed.revision, replaced)).toMatch(/copy of the model changed/)
+})
+
+it.each(['during drag', 'before paint'])('requires another pull after a copy changes %s at the same revision', when => {
+  const { Page, edit, editor, sent, said, settle } = page()
+  let generation = '79712bc6-647e-480b-806a-2a4aeab5abb1'
+  const peer = { serverProtocolOf: serverProtocol, confirmedCopyGeneration: () => generation }
+  const revision = 7 as ModelState['revision']
+  jest.mocked(edit.wall).mockImplementation((id, mm) => pinWalkWallPull(hollowMetalWallChange(model(), id, mm), revision, peer))
+  render(<Page edit={edit} />)
+  const done = jest.fn()
+  act(() => editor().pulling(null))
+  expect(editor().refuses('w', 134)).toBeNull()
+  if (when === 'before paint') act(() => editor().edit('w', 134, done, 124))
+  generation = '08d28016-bc3a-4bcb-b878-2c33420cf32a'
+  if (when === 'during drag') {
+    expect(editor().refuses('w', 136)).toMatch(/copy of the model changed/)
+    act(() => editor().edit('w', 136, done, 124))
+  }
+  act(() => { jest.advanceTimersByTime(PAINT_MS) })
+  expect(sent).toHaveLength(0)
+  expect(done).toHaveBeenCalledTimes(1)
+  expect(said()).toMatch(/copy of the model changed/)
+  settle(134)
+  expect(sent[0]?.[0]).toMatchObject({ expectedRevision: revision, exactCopy: { generation } })
 })

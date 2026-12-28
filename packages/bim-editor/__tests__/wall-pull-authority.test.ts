@@ -4,17 +4,18 @@ import { installFirstPartyAddOns } from '../../bim-first-party/src/index'
 import { SHOWCASE_HOLLOW_METAL, showcaseHollowMetalSheet } from '../../bim-first-party/src/seed/showcase-hollow-metal'
 import { HOLLOW_METAL_DEFAULT, HOLLOW_METAL_WALL_RULE, hollowMetalDetail, hollowMetalOpeningType, hollowMetalWallChange, readHollowMetal } from '@permitzip/bim-pack-architecture'
 import { pinWalkWallPull } from '../src/editor/wall-change-revision'
-import { PROTOCOL_FEATURES } from '@permitzip/bim-sync'
+import { serverProtocol } from '@permitzip/bim-sync'
 import { DEFAULT_LINT_CONFIG, LintEngine } from '@permitzip/bim-lint'
 
 test('a wall pull cannot leave a late authority frame stale; one retry undo preserves its placement', () => {
   installFirstPartyAddOns()
   const a = { id: 'qa-a', name: 'A', kind: 'human' as const }
   const b = { id: 'qa-b', name: 'B', kind: 'human' as const }
+  const copyGeneration = '79712bc6-647e-480b-806a-2a4aeab5abb1'
   let seq = 0
   const now = () => '2026-12-27T00:00:00Z'
   const decide = (m: ModelState, raw: unknown, actor = a, base = m.revision, since: Changeset[] = [], history: Changeset[] = since) =>
-    withUpgradePolicy(() => true, () => planCommit(m, since, { actor, baseRevision: base, idempotencyKey: 'qa-' + ++seq, command: commandSchema.parse(raw) }, now, history))
+    withUpgradePolicy(() => true, () => planCommit(m, since, { actor, baseRevision: base, idempotencyKey: 'qa-' + ++seq, command: commandSchema.parse(raw) }, now, history, { copyGeneration }))
   const commit = (m: ModelState, raw: unknown) => {
     const r = decide(m, raw)
     if (!r.ok) throw Error(r.error.message)
@@ -61,15 +62,15 @@ test('a wall pull cannot leave a late authority frame stale; one retry undo pres
   const exposed = decide(changed, stale.command, a, before.revision, [late.changeset])
   if (!exposed.ok) throw Error('Negative control unexpectedly refused')
   expect(lint(exposed.model)).toContainEqual(expect.arrayContaining(['second-frame', id]))
-  const features = [PROTOCOL_FEATURES.exactBatchRevision]
-  const bound = pinWalkWallPull(stale, before.revision, features)
+  const peer = { serverProtocolOf: serverProtocol, confirmedCopyGeneration: () => copyGeneration }
+  const bound = pinWalkWallPull(stale, before.revision, peer)
   if (!bound.ok) throw Error(bound.problems.join(' '))
   const fixed = decide(changed, bound.command, a, before.revision, [late.changeset])
   expect(fixed).toMatchObject({ ok: false, error: { message: expect.stringMatching(/previewed at Rev/) } })
   expect(width(changed)).toBe(124)
-  const next = pinWalkWallPull(replay, changed.revision, features)
+  const next = pinWalkWallPull(replay, changed.revision, peer)
   if (!next.ok) throw Error(next.problems.join(' '))
-  expect(pinWalkWallPull(replay, changed.revision, []).ok).toBe(false)
+  expect(pinWalkWallPull(replay, changed.revision, null).ok).toBe(false)
   const fresh = decide(changed, next.command, a)
   if (!fresh.ok) throw Error(fresh.error.message)
   expect(lint(fresh.model)).toEqual([])

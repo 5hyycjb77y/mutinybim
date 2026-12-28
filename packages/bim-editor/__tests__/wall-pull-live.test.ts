@@ -30,7 +30,7 @@ function frameThickness(model: kernel.ModelState, id: string) {
 
 function pull(session: ModelSession, count: number) {
   const model = session.confirmedModel()!
-  const change = pinWalkWallPull(hollowMetalWallChange(model, wall, 190), model.revision, session.serverFeatures())
+  const change = pinWalkWallPull(hollowMetalWallChange(model, wall, 190), model.revision, session.syncChannel())
   if (!change.ok) throw Error(change.problems.join(' '))
   expect(change.frames).toHaveLength(count)
   return change.command
@@ -44,7 +44,7 @@ test('two live editors reject a stale pull, retry with both frames, and undo onl
     command: kernel.commandSchema.parse({ type: 'create_level', levelId: 'L1', name: 'Level 1', elevationMm: 0 }) }, () => '2026-12-27T00:00:00Z')
   if (!level.ok) throw Error(level.error.message)
   const sessions = new Map([['test-a', a], ['test-b', b]])
-  const { hub, sequencer } = (await sync.InMemoryBranchHost.start(level.model, {
+  const { hub, sequencer, store } = (await sync.InMemoryBranchHost.start(level.model, {
     authorize: async hello => {
       const actor = sessions.get(hello.token ?? '')
       if (!actor || actor.id !== hello.actor.id) return { ok: false, reason: 'Unknown test session' }
@@ -63,8 +63,8 @@ test('two live editors reject a stale pull, retry with both frames, and undo onl
     for (const send of held.splice(0)) send()
   }
   server.on('connection', (socket, request) => {
-    const actor = request.url === '/' + a.id ? a : b
-    const conn = { id: actor.id, send(data: string) {
+    const actor = request.url?.split('?')[0] === '/' + a.id ? a : b
+    const conn = { id: request.url!, send(data: string) {
       if (paused && actor === a) held.push(() => socket.send(data))
       else socket.send(data)
     } }
@@ -74,6 +74,7 @@ test('two live editors reject a stale pull, retry with both frames, and undo onl
     socket.on('message', raw => { queue = queue.then(() => hub.handle(conn, raw.toString())) })
     socket.on('close', () => { void queue.then(() => hub.leave(conn)) })
   })
+  const addressFor = (actor: kernel.Actor) => 'ws://127.0.0.1:' + address.port + '/' + actor.id
   const editor = (actor: kernel.Actor) => {
     const events: SessionEvents = {
       onPhase: jest.fn(), onReferenceLoaded: jest.fn(), onReferenceRemoved: jest.fn(), onModel: jest.fn(),
@@ -83,7 +84,7 @@ test('two live editors reject a stale pull, retry with both frames, and undo onl
     const session = new ModelSession(document.createElement('div'), actor, events, async () => actor === a ? 'test-a' : 'test-b')
     // Skip starting WebGL. reconnect opens the same line used by the viewer.
     Object.assign(session, { kernel, syncModule: sync })
-    expect(session.reconnect({ modelId, url: 'ws://127.0.0.1:' + address.port + '/' + actor.id })).toBeNull()
+    expect(session.reconnect({ modelId, url: addressFor(actor) })).toBeNull()
     return session
   }
   const first = editor(a), second = editor(b)
@@ -142,6 +143,29 @@ test('two live editors reject a stale pull, retry with both frames, and undo onl
     await Promise.all([seen(first, before.revision + 3), seen(second, before.revision + 3)])
     expect(first.undoState().undo).toBe(door)
     await check(124)
+
+    // The same revision on a replaced copy must reject the old plan even before
+    // either editor hears about the replacement. Reconnect and explicitly replan.
+    const earlier = pull(first, 2)
+    const snapshot = store.headWithHistory()
+    await sequencer.serialize(() => store.replaceBranchState(snapshot.head, snapshot.history))
+    const fresh = await sequencer.headSnapshot()
+    expect(fresh.copyGeneration).toBeDefined()
+    expect(fresh.copyGeneration).not.toBe(earlier.exactCopy?.generation)
+    expect(await first.submitAndHear(earlier)).toMatch(/another copy/)
+    await check(124)
+    for (const [editor, actor] of [[first, a], [second, b]] as const) {
+      expect(editor.reconnect({ modelId, url: addressFor(actor) + '?fresh' })).toBeNull()
+      await seen(editor, snapshot.head.revision)
+      expect(editor.syncChannel()?.confirmedCopyGeneration()).toBe(fresh.copyGeneration)
+    }
+    expect(await first.submitAndHear(earlier)).toMatch(/another copy/)
+    const replanned = pull(first, 2)
+    expect(replanned.expectedRevision).toBe(earlier.expectedRevision)
+    expect(replanned.exactCopy?.generation).toBe(fresh.copyGeneration)
+    expect(await first.submitAndHear(replanned)).toBeNull()
+    await seen(second, snapshot.head.revision + 1)
+    await check(190)
   } finally {
     first.dispose()
     second.dispose()

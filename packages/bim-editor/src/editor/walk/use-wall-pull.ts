@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { canonicalJson, fineLengthText } from '@permitzip/bim-kernel'
 import type { HollowMetalWallChange } from '@permitzip/bim-pack-architecture'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
+import { WALL_COPY_CHANGED } from '../wall-change-revision'
 import type { SubmitCommand } from '../views-sheets/types'
 
 /** How a walk edits the model. Only an editor's page has one, and only for someone who may edit. */
@@ -40,6 +41,7 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
     if (!edit || !viewer.startWallPull) return
     let saving = false
     let holding = false
+    let heldCopy: string | undefined
     let over = false
     let cancelQueued: (() => void) | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -78,19 +80,25 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
       refuses(wallId, thicknessMm) {
         if (saving) return WAIT
         const change = edit.wall(wallId, thicknessMm)
-        return change.ok ? null : change.problems.join(' ')
+        if (!change.ok) return change.problems.join(' ')
+        const generation = change.command.exactCopy?.generation
+        heldCopy ??= generation
+        return heldCopy === generation ? null : WALL_COPY_CHANGED
       },
       pulling(problem) {
         holding = true
         say(problem ?? PULLING)
       },
       dropped(why) {
+        heldCopy = undefined
         holding = false
         if (saving) say(WAIT)
         else if (why === null) rest()
         else say(why, DROPPED_MS)
       },
       edit(wallId, thicknessMm, done, fromMm) {
+        const previewedCopy = heldCopy
+        heldCopy = undefined
         holding = false
         if (saving) {
           done()
@@ -106,6 +114,10 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
         if (!change.ok) {
           done()
           return say(change.problems.join(' '), REFUSED_MS)
+        }
+        if (previewedCopy && previewedCopy !== change.command.exactCopy?.generation) {
+          done()
+          return say(WALL_COPY_CHANGED, REFUSED_MS)
         }
         const label = change.command.label ?? 'Wall thickness'
         const queued = edit.reserve()
@@ -129,6 +141,7 @@ export function useWallPull(viewer: ModelViewer3D, edit: WalkEdit | null): strin
             if (!queued.active()) return ended(CHANGED, REFUSED_MS)
             // Someone may have set a frame in this wall since. This edit would change the wall and leave their frame as it was.
             const still = edit.wall(wallId, thicknessMm)
+            if (still.ok && still.command.exactCopy?.generation !== change.command.exactCopy?.generation) return ended(WALL_COPY_CHANGED, REFUSED_MS)
             // A bare wall command holds only the destination. Check its starting size as well.
             if (!same(edit.thickness(wallId), was) || !still.ok || canonicalJson(still.command) !== canonicalJson(change.command)) {
               return ended(CHANGED, REFUSED_MS)

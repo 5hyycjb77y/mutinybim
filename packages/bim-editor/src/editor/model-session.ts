@@ -510,7 +510,9 @@ export function modelForEdit(id: string | null, session: Pick<ModelSession, 'liv
 export function modelForWallPull(id: string | null, session: Pick<ModelSession, 'liveModelId' | 'confirmedModel' | 'syncChannel'> | null, shown: ModelState | null): ModelState | null {
   if (!modelForEdit(id, session, shown) || !session) return null
   const confirmed = session.confirmedModel()
-  if (!confirmed || shown?.revision !== confirmed.revision || (session.syncChannel()?.pendingCount() ?? 1) !== 0) return null
+  // With no predictions SyncClient.view() is the confirmed snapshot itself. A replacement
+  // can retain both modelId and revision while the viewer still shows the previous snapshot.
+  if (!confirmed || shown !== confirmed || (session.syncChannel()?.pendingCount() ?? 1) !== 0) return null
   return confirmed
 }
 

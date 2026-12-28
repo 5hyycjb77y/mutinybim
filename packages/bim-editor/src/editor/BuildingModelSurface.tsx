@@ -291,7 +291,7 @@ import { MeetButton } from './meet/MeetButton'
 import { useGuestLink } from './meet/use-guest-link'
 import { useWalk, useWalking } from './walk/use-walk'
 import { WalkShell } from './walk/WalkShell'
-import { pinWalkWallPull, wallPullChecksRevision, WALL_PULL_NEEDS_REVISION } from './wall-change-revision'
+import { pinWalkWallPull, wallPullRefusal } from './wall-change-revision'
 import { place3dView } from './walk/show-view-3d'
 import { NewVersionNotice, reloadWaitReason } from './page-build/NewVersionNotice'
 import { toolBlocker } from './tool-readiness'
@@ -1583,7 +1583,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     wall: (wallId: string, thicknessMm: number) => {
       const model = modelForWallPull(switchModelId, sessionRef.current, currentModel())
       // In millimeters, as they pull and as the shop drawing prints.
-      return model ? pinWalkWallPull(hollowMetalWallChange(model, wallId, thicknessMm, 'metric'), model.revision, sessionRef.current?.serverFeatures()) : { ok: false as const, problems: ['Wait for the current model edits to save.'] }
+      return model ? pinWalkWallPull(hollowMetalWallChange(model, wallId, thicknessMm, 'metric'), model.revision, sessionRef.current?.syncChannel()) : { ok: false as const, problems: ['Wait for the current model edits to save.'] }
     },
     thickness: (wallId: string) => {
       const wall = modelForWallPull(switchModelId, sessionRef.current, currentModel())?.elements[wallId]
@@ -1596,9 +1596,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       if (!session) return "Live editing isn't connected, so changes can't be saved."
       const confirmed = modelForWallPull(switchModelId, session, currentModel())
       if (!confirmed) return "The model changed or edits are still saving. Try again."
-      if (!wallPullChecksRevision(session.serverFeatures())) return WALL_PULL_NEEDS_REVISION
-      if (command.type !== 'batch_edits' || command.expectedRevision !== confirmed.revision) return "The model changed. Try the wall edit again."
-      return session.editPausedReason() ?? session.submitCommand(command, label, settled)
+      return wallPullRefusal(command, confirmed.revision, session.syncChannel())
+        ?? session.editPausedReason() ?? session.submitCommand(command, label, settled)
     },
   } : null, [mayEditInWalk, switchModelId, currentModel, modelStore])
   // Read once a light that shows lamps is on, or a game, which can bring its own light.
