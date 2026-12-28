@@ -4504,6 +4504,13 @@ export default defineScript({
     topics: ["fire resistance", "fire rating evidence", "assembly evidence", "engineering handoff", "reaction to fire", "fire separation", "missing evidence", "source pin"],
   },
   {
+    name: "checks.steerSlew",
+    summary: "Check an articulated vehicle that steers its hinge while its front axle stays put, such as a loader folding on the spot. It starts straight and both axles are the same distance from the hinge. Bodies are [back, front, right, left] millimetres from the hinge, x forward and y left. Obstacles are [min x, max x, min y, max y] from the front axle, x along its first heading. Each leg turns the hinge to an angle in radians, at most 1.25. Clear covers every angle on the way, blocked names one contact, and anything it can't settle reads not proven. Pass { witness } to replay a receipt against the current declaration. No model search, rolling axles, tire slip, loads or contact between its own bodies.",
+    signature: "steerSlew(input: SteerSlewInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: SteerSlewCheck }>",
+    example: kitExampleSource("check-steer-slew"),
+    topics: ["articulated steering", "hinge slew", "loader", "center pivot", "steer in place", "checks.steerSlew", "G-474"],
+  },
+  {
     name: "checks.heldTrack",
     summary: "Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn. The range is tan(angle / 2) between 0 and 1. Use millimetres, newtons and newton-metres. Pass { witness } to independently replay a stored receipt against the same declaration. No model search, friction, impact or external loads.",
     signature: "heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }>",
