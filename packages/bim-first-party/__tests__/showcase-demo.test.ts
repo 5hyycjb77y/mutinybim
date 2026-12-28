@@ -1817,6 +1817,7 @@ describe("createShowcaseDemoModel", () => {
       "M-101",
       "M-152",
       "M-153",
+      "M-154",
       "M-201",
       "M-202",
       "M-203",
@@ -2758,6 +2759,10 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["2A, two bedrooms", "52.7", "Not calculated", "Not supported"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m408-basis")).toBe(true);
+      } else if (sh.number === "M-154") {
+        // One note: the coverage read for the data hall's mechanical equipment (showcase-submittal-coverage-m154.test.ts).
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("1 not submitted");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-m154-submittal-coverage")).toBe(true);
       } else if (sh.number === "E-153") {
         // One live schedule: the bill of materials, with two long-lead rows (showcase-bill-of-materials.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
