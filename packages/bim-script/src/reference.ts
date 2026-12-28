@@ -12415,6 +12415,35 @@ interface ThermalEvidenceQuantity<K extends string, U extends string> {
   readonly unit: U;
 }
 
+export interface SavedNativeDesignDayRun {
+  readonly declaredOrigin: "retained_native_artifact" | "synthetic_fixture";
+  /** Native worker receipt, checked against the three original files. */
+  readonly receipt: unknown;
+  readonly epJsonText: string;
+  readonly nativeCsv: string;
+  readonly nativeErr: string;
+}
+interface DesignDayChange<U extends "W" | "m3/s"> { unit: U; baseline: number; candidate: number; delta: number }
+interface DesignDayMeasurements {
+  calculatedSensible: DesignDayChange<"W">; userSensible: DesignDayChange<"W">;
+  calculatedAirflow: DesignDayChange<"m3/s">; userAirflow: DesignDayChange<"m3/s">;
+  baselineDesignDay: string | null; candidateDesignDay: string | null;
+}
+type DesignDayEvidence = { state: "unresolved"; reason: string } | {
+  state: "artifact_readback"; modelId: string; modelRevision: number; epJsonDigest: string; engineBuild: string;
+  csvDigest: string; receiptDigest: string; observedErrDigest: string; declaredOrigin: "retained_native_artifact" | "synthetic_fixture";
+};
+export interface DesignDayComparison {
+  schema: "native-design-day-comparison/1"; basis: "descriptive_design_day_sensible_only";
+  baseline: DesignDayEvidence; candidate: DesignDayEvidence; status: "compared" | "blocked"; reasons: string[];
+  drift: null | {
+    exactInputBytesChanged: boolean; compilerVersionChanged: boolean; engineBuildChanged: boolean;
+    addedSpaceIds: string[]; removedSpaceIds: string[];
+    groups: { scope: "weather" | "envelope" | "loads" | "schedules" | "other"; baselineDigest: string; candidateDigest: string; changedSections: string[] }[];
+  };
+  rooms: { spaceId: string; baselineZoneName: string; candidateZoneName: string; heating: DesignDayMeasurements; cooling: DesignDayMeasurements }[];
+}
+
 export interface MechanicalDesignDayBasis {
   readonly schema: "thermal-design-day-basis/1";
   readonly method: "energyplus_design_day_zone_sensible_sizing";
