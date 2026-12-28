@@ -44,6 +44,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setWoodTrussData`](#buildingsetwoodtrussdata): Saves changed truss data to its type: every placed truss of that mark is cut again, checked as `building.woodTruss` checks it.
 - [`building.hollowMetalFrame`](#buildinghollowmetalframe): A pressed-steel (hollow metal) door frame and its leaf from one set of inputs: `wall` thickness and `hand` (from the pull side, hinges are left for `LHR` and `RH`, right for `RHR` and `LH`; the key is on the pull side for `LHR` and `RHR`, else the push side).
 - [`building.hollowMetalFrameInputs`](#buildinghollowmetalframeinputs): Read the saved inputs of a hollow metal opening by its part type id, including the id.
+- [`building.hollowMetalFrameWalls`](#buildinghollowmetalframewalls): Find the walls containing a placed hollow metal frame, using the same physical vertical-span and phase predicate as the wall-change planner.
 - [`building.hollowMetalWallChange`](#buildinghollowmetalwallchange): Change the thickness of a straight, center-placed wall together with its hollow metal frames, flat steel, cut list and generated shop drawing.
 - [`building.stemWall`](#buildingstemwall): A concrete stem wall along one continuous footing; returns its id.
 - [`building.stemWallRun`](#buildingstemwallrun): Stem walls around several continuous footings in order, one wall per footing; returns their ids.
@@ -1885,6 +1886,32 @@ export default defineScript({
     const frame = building.hollowMetalFrame(ctx, { mark: "HM-1" });
     const saved = building.hollowMetalFrameInputs(ctx, frame.opening);
     if (saved) ctx.report("Hand", saved.hand);
+  },
+});
+```
+
+</details>
+
+## building.hollowMetalFrameWalls
+
+Find the walls containing a placed hollow metal frame, using the same physical vertical-span and phase predicate as the wall-change planner. A unique host also returns same-thickness walls connected at vertically overlapping endpoints. An ambiguous host returns all candidates and no joined ids. Read only; requires reads: { all: true }.
+
+```ts
+hollowMetalFrameWalls(ctx: ScriptContext, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] }
+```
+
+Topics: hollow metal, frame host, wall thickness, joined walls
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Frame hosts", building.hollowMetalFrameWalls(ctx, "door-id"));
   },
 });
 ```

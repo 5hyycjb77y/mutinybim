@@ -53,8 +53,18 @@ export default defineScript({
   notes: { publicNote: "Built a one-bay shop from bare ground, with its steel, one door frame worked from the wall, and three sheets." },
   run(ctx, { step, wall }) {
     const does = (name: (typeof STEPS)[number]["value"]) => step === "all" || step === name;
-    // The same inputs under the same id give the same frame, so any step can ask for it.
-    const frame = (): HollowMetalFrameInfo => building.hollowMetalFrame(ctx, { id: "shop-frame", mark: MARK, hand: "RHR", wall });
+    // Every later step must use the existing physical wall and saved frame.
+    // A stale default must not resize a door already placed by an earlier step.
+    const frame = (): HollowMetalFrameInfo => {
+      const host = ctx.model.ofKind("wall").find(({ id }) => id === SOUTH_WALL);
+      if (!host || Math.abs(host.thickness - inMm(wall)) > 0.1) throw new Error("The shop wall is missing or has a different thickness. Use the saved wall thickness for this step.");
+      const existing = ctx.model.ofKind("part_type").some(({ id }) => id === "shop-frame");
+      const saved = existing ? building.hollowMetalFrameInputs(ctx, "shop-frame") : null;
+      if (existing && (!saved || saved.mark !== MARK || !saved.wall || Math.abs(inMm(saved.wall) - host.thickness) > 0.1 || saved.depth || saved.throat)) {
+        throw new Error("The saved shop frame cannot be reproduced from this wall. Use change-the-wall or repair the saved frame first.");
+      }
+      return building.hollowMetalFrame(ctx, saved ?? { id: "shop-frame", mark: MARK, hand: "RHR", wall });
+    };
 
     if (does("ground")) {
       if (!ctx.model.levels().some((level) => level.name === "Level 1")) building.level(ctx, { id: "shop-level-1", name: "Level 1", elevation: ft(0) });

@@ -950,8 +950,18 @@ export default defineScript({
   notes: { publicNote: "Built a one-bay shop from bare ground, with its steel, one door frame worked from the wall, and three sheets." },
   run(ctx, { step, wall }) {
     const does = (name: (typeof STEPS)[number]["value"]) => step === "all" || step === name;
-    // The same inputs under the same id give the same frame, so any step can ask for it.
-    const frame = (): HollowMetalFrameInfo => building.hollowMetalFrame(ctx, { id: "shop-frame", mark: MARK, hand: "RHR", wall });
+    // Every later step must use the existing physical wall and saved frame.
+    // A stale default must not resize a door already placed by an earlier step.
+    const frame = (): HollowMetalFrameInfo => {
+      const host = ctx.model.ofKind("wall").find(({ id }) => id === SOUTH_WALL);
+      if (!host || Math.abs(host.thickness - inMm(wall)) > 0.1) throw new Error("The shop wall is missing or has a different thickness. Use the saved wall thickness for this step.");
+      const existing = ctx.model.ofKind("part_type").some(({ id }) => id === "shop-frame");
+      const saved = existing ? building.hollowMetalFrameInputs(ctx, "shop-frame") : null;
+      if (existing && (!saved || saved.mark !== MARK || !saved.wall || Math.abs(inMm(saved.wall) - host.thickness) > 0.1 || saved.depth || saved.throat)) {
+        throw new Error("The saved shop frame cannot be reproduced from this wall. Use change-the-wall or repair the saved frame first.");
+      }
+      return building.hollowMetalFrame(ctx, saved ?? { id: "shop-frame", mark: MARK, hand: "RHR", wall });
+    };
 
     if (does("ground")) {
       if (!ctx.model.levels().some((level) => level.name === "Level 1")) building.level(ctx, { id: "shop-level-1", name: "Level 1", elevation: ft(0) });
@@ -1176,10 +1186,10 @@ export default defineScript({
     const doors = parts.filter((part) => part.mark === mark && !part.planned);
     const walls = ctx.model.ofKind("wall");
     const found = doors.flatMap((part) => {
-      const turn = ((part.rotationDeg ?? 0) * Math.PI) / 180, into = { x: -Math.sin(turn), y: Math.cos(turn) };
-      return walls.flatMap((host) => {
-        const center = along(host, part, into);
-        return center === null ? [] : [{ part, into, host, center }];
+      const { hostIds, joinedIds } = building.hollowMetalFrameWalls(ctx, part.id);
+      return hostIds.flatMap((id) => {
+        const host = walls.find((wall) => wall.id === id);
+        return host ? [{ part, host, joinedIds }] : [];
       });
     });
     const [only] = found;
@@ -1187,7 +1197,7 @@ export default defineScript({
       ctx.report("Nothing changed", only ? `${mark} matches more than one door or wall. Check the marks and host walls.` : `No door marked ${mark} stands in a wall here.`);
       return;
     }
-    const { part, into, host, center } = only;
+    const { part, host, joinedIds } = only;
     const inputs = building.hollowMetalFrameInputs(ctx, part.typeId);
     if (!inputs || inputs.depth || inputs.throat) {
       ctx.report("Nothing changed", inputs ? `${mark} has a depth set by hand, so it doesn't follow a wall.` : `The saved frame inputs for ${mark} cannot be reproduced.`);
@@ -1205,24 +1215,31 @@ export default defineScript({
     const cut = (made: HollowMetalFrameSizes) => made.pieces.map((piece) => `${piece.qty} x ${piece.mark}, ${piece.name}, ${inMm(piece.width)} x ${inMm(piece.length)}`);
 
     // Show the intermediate clash in this working copy. The complete edit remains one undo.
-    const connected = joined(walls, host);
+    const connected = walls.filter((wall) => joinedIds.includes(wall.id));
     ctx.edit({ type: "set_element_thickness", elementIds: [host.id], thicknessMm: inMm(thickness) });
     const says = () => checks.clashes(ctx, { ids: [part.id], involving: true, scope: "all" }).map(({ message }) => message);
     const wallOnly = says();
 
     // Use the same planner as Walk, so a second frame is never stranded on a joined wall.
-    const changes = building.hollowMetalWallChange(ctx, host.id, thickness);
-    const changed = changes.find(({ partId }) => partId === part.id);
+    const affected = [host, ...connected.filter((wall) => wall.id !== host.id)].flatMap((wall) =>
+      building.hollowMetalWallChange(ctx, wall.id, thickness).map((change) => ({ wall, change })));
+    const changed = affected.find(({ change }) => change.partId === part.id)?.change;
     if (!changed) throw new Error(`Check which wall owns ${mark} before resizing it.`);
     const { before, after } = changed;
     const listed = cut(before);
-    for (const wall of connected) if (wall.id !== host.id) building.hollowMetalWallChange(ctx, wall.id, thickness);
-    const middle = { x: part.position.x + into.x * center, y: part.position.y + into.y * center };
-    // The Main planner already updates its own generated drawings. Only the independent
-    // example's explicitly authored, stable dimensions need this supplementary step.
-    if (part.id === "shop-door" && part.typeId === "shop-frame") {
-      redraw(ctx, middle, into, { "WALL ": host.thickness, "THROAT ": inMm(before.throat), "DEPTH ": inMm(before.depth) },
-        { "WALL ": inMm(thickness), "THROAT ": inMm(after.throat), "DEPTH ": inMm(after.depth) }, inMm(after.depth) - inMm(before.depth));
+
+    // The Main planner updates its generated drawings. Supplement the independent
+    // example's own dimension IDs for ANY affected frame, regardless of selection.
+    // Every pose and wall thickness here is from the original model.
+    for (const { wall, change } of affected) {
+      const original = parts.find(({ id }) => id === change.partId);
+      if (original?.id !== "shop-door" || original.typeId !== "shop-frame") continue;
+      const turn = ((original.rotationDeg ?? 0) * Math.PI) / 180;
+      const into = { x: -Math.sin(turn), y: Math.cos(turn) };
+      const center = (wall.start.x - original.position.x) * into.x + (wall.start.y - original.position.y) * into.y;
+      const middle = { x: original.position.x + into.x * center, y: original.position.y + into.y * center };
+      redraw(ctx, middle, into, { "WALL ": wall.thickness, "THROAT ": inMm(change.before.throat), "DEPTH ": inMm(change.before.depth) },
+        { "WALL ": inMm(thickness), "THROAT ": inMm(change.after.throat), "DEPTH ": inMm(change.after.depth) }, inMm(change.after.depth) - inMm(change.before.depth));
     }
 
     const now = cut(after), worked = says();
@@ -1236,33 +1253,6 @@ export default defineScript({
 });
 
 type Script = Parameters<typeof building.level>[0];
-type Wall = ReturnType<Script["model"]["ofKind"]>[number] & { readonly kind: "wall" };
-
-/** How far into the wall its middle is from a door's pull face, or null when the door isn't in it. */
-function along(wall: Wall, door: { readonly position: Place; readonly levelId: string }, into: Place): number | null {
-  const { start, end } = wall, long = Math.hypot(end.x - start.x, end.y - start.y);
-  const run = { x: (end.x - start.x) / long, y: (end.y - start.y) / long }, from = { x: start.x - door.position.x, y: start.y - door.position.y };
-  const depth = from.x * into.x + from.y * into.y, station = -(from.x * run.x + from.y * run.y);
-  const square = Math.abs(run.x * into.x + run.y * into.y) < 1e-6;
-  return levelOf(wall) === door.levelId && square && station > 0 && station < long && depth > 0 && depth < wall.thickness ? depth : null;
-}
-
-const levelOf = (wall: Wall) => (wall.placement?.kind === "line" ? wall.placement.levelId : undefined);
-
-/** The wall, and every wall of the same thickness that meets it end to end. */
-function joined(walls: readonly Wall[], first: Wall): readonly Wall[] {
-  const all = [first];
-  const meet = (a: Place, b: Place) => Math.hypot(a.x - b.x, a.y - b.y) < 1;
-  // The list grows as it is walked, so a wall two corners away is reached too.
-  for (const wall of all) {
-    for (const other of walls) {
-      if (all.includes(other) || levelOf(other) !== levelOf(wall) || other.thickness !== first.thickness) continue;
-      if ([wall.start, wall.end].some((a) => meet(a, other.start) || meet(a, other.end))) all.push(other);
-    }
-  }
-  return all;
-}
-
 /** The separate example's three known dimension IDs only. The saved points must still
  * measure the old sizes about the wall's middle. Nearby hand-drawn labels are not evidence of ownership. */
 function redraw(ctx: Script, middle: Place, into: Place, oldSizes: Readonly<Record<string, number>>, sizes: Readonly<Record<string, number>>, grew: number): void {
@@ -1273,7 +1263,9 @@ function redraw(ctx: Script, middle: Place, into: Place, oldSizes: Readonly<Reco
     const item = items.find(({ id: candidate }) => candidate === id);
     if (!item) continue; // A drawing item intentionally deleted remains deleted.
     const old = oldSizes[prefix], size = sizes[prefix], [a, b] = item.points;
-    if (item.ownerId !== "shop-jamb" || item.dim?.prefix !== prefix || item.dim.textOverride !== undefined ||
+    if (item.ownerId !== "shop-jamb" || item.shape !== "dimension" || item.points.length !== 2 ||
+        item.dim?.kind !== "linear" || item.dim.direction !== "vertical" || item.dim.chain !== undefined ||
+        item.dim.prefix !== prefix || item.dim.textOverride !== undefined || item.dim.anchors3d?.length ||
         item.dim.refs?.length || old === undefined || size === undefined || !a || !b ||
         Math.abs(distance(a) + old / 2) > 0.1 || Math.abs(distance(b) - old / 2) > 0.1) {
       throw new Error(`The saved dimension ${id} was edited or no longer measures the old frame. Restore or remove it before changing the wall.`);

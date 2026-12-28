@@ -2365,6 +2365,13 @@ export default defineScript({
     topics: ["hollow metal", "frame inputs", "handing", "jamb depth", "change a frame"],
   },
   {
+    name: "building.hollowMetalFrameWalls",
+    summary: "Find the walls containing a placed hollow metal frame, using the same physical vertical-span and phase predicate as the wall-change planner. A unique host also returns same-thickness walls connected at vertically overlapping endpoints. An ambiguous host returns all candidates and no joined ids. Read only; requires reads: { all: true }.",
+    signature: "hollowMetalFrameWalls(ctx: ScriptContext, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] }",
+    example: layout(`    ctx.report("Frame hosts", building.hollowMetalFrameWalls(ctx, "door-id"));`, "{ all: true }"),
+    topics: ["hollow metal", "frame host", "wall thickness", "joined walls"],
+  },
+  {
     name: "building.hollowMetalWallChange",
     summary: "Change the thickness of a straight, center-placed wall together with its hollow metal frames, flat steel, cut list and generated shop drawing. Each frame includes before and after dimensions, pieces and prep positions. Use `reads: { all: true }` so the planner can see all placements and drawings. Pass the wall id and a length. Returns each affected frame’s part id, mark and blank widths before and after. A wall with no frame changes on its own. Type-controlled and layered walls, shared openings placed elsewhere and conflicting hand edits are refused. Check hand-added dimensions separately and verify sizes with the shop.",
     signature: "hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[]",
