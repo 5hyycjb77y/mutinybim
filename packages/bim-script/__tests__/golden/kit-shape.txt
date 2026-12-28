@@ -135,6 +135,7 @@ building.grid :: grid(ctx: ScriptContext, spec: GridSpec): string
 building.gridIntersection :: gridIntersection(ctx: ScriptContext, a: string, b: string, options?: { readonly near?: PlanPoint }): { readonly x: Measure; readonly y: Measure }
 building.groupAssignmentReview :: groupAssignmentReview(ctx: ScriptContext, spec: { ids: readonly string[]; group: string }): GroupAssignmentReview
 building.hollowMetalFrame :: hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo
+building.hollowMetalFrameInputs :: hollowMetalFrameInputs(ctx: ScriptContext, id: string): HollowMetalFrameSpec | null
 building.hollowMetalWallChange :: hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[]
 building.hollowRectangle :: hollowRectangle(ctx: ScriptContext, spec: { readonly for: "beam" | "column"; readonly width: Measure; readonly depth: Measure; readonly wall: Measure }): { readonly outline: readonly PlanPoint[]; readonly sectionHole: readonly PlanPoint[] }
 building.inspectAssembly :: inspectAssembly(ctx: ScriptContext, elementOrTypeId: string): AssemblyThermalInspection
