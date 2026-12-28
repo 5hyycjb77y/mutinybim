@@ -387,6 +387,7 @@ export type PipeSystemReport = WaterReport | DrainageReport | GasReport | NotCal
 interface PipeAnalysis {
   readonly report: PipeSystemReport;
   readonly own?: PipeLoadWalk["own"];
+  readonly load?: PipeLoadWalk["load"];
   readonly alsoRead?: readonly ElementId[];
   readonly groupIds?: readonly string[];
 }
@@ -510,7 +511,7 @@ function computePipeReport(elements: Elements, system: MepSystem, anchor: Elemen
   // Study valves carry an authored position. The generic pressure walk has no
   // valve-position topology semantics, so it cannot certify pressure through them.
   if (hasStudyValve) {
-    return { report: { kind: "not_calculated", reason: "This connected component contains a study valve. Generic water pressure reports do not model study valve position. Review the component in a separate hydraulic study.", ...b([]) }, own: lw.own, alsoRead: points.alsoRead as ElementId[], groupIds: lw.groupIds };
+    return { report: { kind: "not_calculated", reason: "This connected component contains a study valve. Generic water pressure reports do not model study valve position. Review the component in a separate hydraulic study.", ...b([]) }, own: lw.own, load, alsoRead: points.alsoRead as ElementId[], groupIds: lw.groupIds };
   }
   const report = service === "drainage" ? drainage(elements, system, walk, load, design, b) : pressureWalk(elements, system, walk, load, design, service, options, warnings, b, service === "water" ? fixtureFlowCeilings(elements, lw) : null);
   return { report, own: lw.own, alsoRead: points.alsoRead as ElementId[], groupIds: lw.groupIds };
@@ -1002,10 +1003,14 @@ function coefficient(ctx: Context, system: MepSystem, rf: ResolvedFitting, f: Ru
   return resolveCoefficient(q, sources, f.coefficientOverride);
 }
 
+/** Direct-flow designs carry gallons per minute on their edges and fixture labels. */
+export function directWaterFlow(system: MepSystem, design = system.design?.pipe): boolean {
+  return design?.demandMethod === "flow_is_gpm" || system.systemKind === "domestic_hot_water_return" || primaryQuantity(system.systemKind) === "gpm_fixed";
+}
+
 /** Design demand is still known when the pressure walk cannot model a component. */
 export function waterDemandBasis(elements: Elements, system: MepSystem, design = mergePipeDesign(undefined, system.design?.pipe)) {
-  const isDhwr = system.systemKind === "domestic_hot_water_return";
-  const gpmLoads = design.demandMethod === "flow_is_gpm" || isDhwr || primaryQuantity(system.systemKind) === "gpm_fixed";
+  const gpmLoads = directWaterFlow(system, design);
   const table = design.demandTable?.map((p) => ({ x: p.fu, y: p.gpm })) ?? [];
   const demandMethod = gpmLoads ? "flow_is_gpm" : design.demandMethod ?? PIPE_DESIGN_DEFAULTS.demandMethod;
   const projectSettings = projectPlumbingSettings(elements);

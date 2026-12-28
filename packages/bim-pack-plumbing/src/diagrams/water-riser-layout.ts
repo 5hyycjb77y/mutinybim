@@ -56,9 +56,11 @@ function parseLoadNumber(load: string | undefined): number {
   return m ? Number(m[0]) : 0;
 }
 
-function formatWfu(n: number): string {
+const directFlowLabel = (load?: string): boolean => /\bgpm$/i.test(load?.trim() ?? "");
+
+function formatWaterLoad(n: number, like?: string): string {
   const r = Math.round(n * 100) / 100;
-  return `${r.toLocaleString("en-US")} WFU`;
+  return `${r.toLocaleString("en-US")} ${directFlowLabel(like) ? "gpm" : "WFU"}`;
 }
 
 function isCapOrOpen(n: DiagramNode): boolean {
@@ -538,27 +540,15 @@ function extractWaterNetwork(root: DiagramNode, levels: readonly RiserLevel[], e
       const group = (x: MergedFixture) => (x.cw && !x.hw ? 0 : x.cw && x.hw ? 1 : 2);
       return group(a) - group(bFix) || a.order - bFix.order;
     });
-    const cwSum = list.reduce((s, f) => s + (f.cw ? parseLoadNumber(f.cw.node.lines[1]?.text) : 0), 0);
-    const hwSum = list.reduce((s, f) => s + (f.hw ? parseLoadNumber(f.hw.node.lines[1]?.text) : 0), 0);
-    if (cwSum > 0) {
-      const info = ensureFloor(cwFloorInfo, b);
-      // On upper floors, always display the exact floor/riser WFU load (never leaked L1 total!)
-      if (b !== rootBand) {
-        info.loadNum = cwSum;
-        info.load = formatWfu(cwSum);
-      } else if (cwSum > info.loadNum) {
-        info.loadNum = cwSum;
-        info.load = formatWfu(cwSum);
-      }
-    }
-    if (hwSum > 0) {
-      const info = ensureFloor(hwFloorInfo, b);
-      if (b !== rootBand) {
-        info.loadNum = hwSum;
-        info.load = formatWfu(hwSum);
-      } else if (hwSum > info.loadNum) {
-        info.loadNum = hwSum;
-        info.load = formatWfu(hwSum);
+    // A floor carries the sum of its own fixtures, in the units of that service.
+    for (const side of ["cw", "hw"] as const) {
+      const loads = list.map((fixture) => fixture[side]?.node.lines[1]?.text);
+      const sum = loads.reduce((total, load) => total + parseLoadNumber(load), 0);
+      if (!(sum > 0)) continue;
+      const info = ensureFloor(side === "cw" ? cwFloorInfo : hwFloorInfo, b);
+      if (b !== rootBand || sum > info.loadNum) {
+        info.loadNum = sum;
+        info.load = formatWaterLoad(sum, loads.find(directFlowLabel) ?? info.load);
       }
     }
   });
@@ -1291,24 +1281,25 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
   // A drawing can show one service while another, unrelated service still has a pressure report.
   const waterFor = (edge: DiagramEdge | undefined, source: DiagramNode, service: string) => {
     const elements = opts.elements;
-    if (!elements || !(showCapacity || highlightCriticalPath)) return null;
+    if (!elements || !(showCapacity || showLoad || highlightCriticalPath)) return null;
     for (const id of [...(edge?.elementIds ?? []), edge?.linkId, source.elementId]) {
       const el = id ? elements[id] : undefined;
       const member = el?.kind === "run_segment" || el?.kind === "run_fitting" ? el : undefined;
       const system = member ? elements[member.systemId] : el;
       if (system?.kind !== "mep_system" || system.systemKind !== service) continue;
-      const report = pipeSystemReportOf(elements, system.id, {}, member?.id);
+      // System identity supplies units and a curve. Only a member identifies a connected component.
+      const report = member && (showCapacity || highlightCriticalPath) ? pipeSystemReportOf(elements, system.id, {}, member.id) : null;
       return { report: report?.kind === "water" ? report : null, demand: waterDemandBasis(elements, system) };
     }
-    // A schematic without a member link must not borrow another service's pressure or curve.
-    const matches = Object.values(elements).filter((e) => e.kind === "mep_system" && e.systemKind === service);
-    const only = matches.length === 1 ? matches[0] : undefined;
-    return only?.kind === "mep_system" ? { report: null, demand: waterDemandBasis(elements, only) } : null;
+    return null;
   };
-  const formatWfuWithCapacity = (water: ReturnType<typeof waterFor>, loadText: string | undefined, fallbackWsfu = 0): string => {
+  const formatLoadWithCapacity = (water: ReturnType<typeof waterFor>, loadText: string | undefined, fallbackWsfu = 0): string => {
     const wsfu = parseLoadNumber(loadText) || fallbackWsfu;
     if (!(wsfu > 0)) return showLoad && loadText ? loadText : "";
-    if (!showCapacity || (opts.elements && !water)) return showLoad ? (loadText || formatWfu(wsfu)) : "";
+    if (water?.demand.demandMethod === "flow_is_gpm" || directFlowLabel(loadText)) {
+      return showCapacity || showLoad ? `${Math.round(wsfu * 100) / 100} gpm` : "";
+    }
+    if (!showCapacity || (opts.elements && !water)) return showLoad ? (loadText || formatWaterLoad(wsfu)) : "";
     const report = water?.report;
     const flow = report && Math.abs(wsfu - report.totalFixtureUnits) < 0.5
       ? report.peakGpm
@@ -1464,18 +1455,17 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
     let criticalFixture: MergedFixture | null = null;
     if (highlightCriticalPath && (!opts.elements || primaryWaterReport)) {
       const reportCritId = primaryWaterReport?.critical?.elementId ?? null;
-      const reportCritLabel = primaryWaterReport?.critical?.label?.toUpperCase() ?? null;
       for (const [, flist] of Array.from(net.fixturesByBand.entries())) {
         for (const f of flist) {
           const primary = primaryNodeOf(f);
-          if ((reportCritId && primary.elementId === reportCritId) || (reportCritLabel && primary.name.toUpperCase() === reportCritLabel)) {
+          if (reportCritId && primary.elementId === reportCritId) {
             criticalFixture = f;
             break;
           }
         }
         if (criticalFixture) break;
       }
-      if (!criticalFixture) {
+      if (!criticalFixture && !opts.elements) {
         // Fallback: pick highest (lowest band index) rightmost fixture
         for (const b of [...sortedBands].reverse()) {
           const flist = net.fixturesByBand.get(b) ?? [];
@@ -1507,7 +1497,7 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
     pushCritPt(prevPt);
     const entryCode = rootIsHwrOnly ? "HWR" : rootIsHotOnly ? "HW" : "CW";
     const entryLen = lengthSuffix(net.entryEdge);
-    const entryCap = formatWfuWithCapacity(primaryService, net.cwTotalLoad);
+    const entryCap = formatLoadWithCapacity(primaryService, net.cwTotalLoad);
     const entryTag = [
       showSize && net.serviceSize ? `${net.serviceSize} ${entryCode}` : showSize && net.entryEdge?.label ? net.entryEdge.label : "",
       entryCap,
@@ -1760,7 +1750,7 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
           );
           const hdrSize = b === net.rootBand ? net.mainSizeAfterEntry : cwInfo?.size;
           const hdrLoad = b === net.rootBand ? net.cwTotalLoad : cwInfo?.load;
-          const hdrCap = formatWfuWithCapacity(primaryService, hdrLoad, b === net.rootBand ? parseLoadNumber(net.cwTotalLoad) : (cwInfo?.loadNum ?? 0));
+          const hdrCap = formatLoadWithCapacity(primaryService, hdrLoad, b === net.rootBand ? parseLoadNumber(net.cwTotalLoad) : (cwInfo?.loadNum ?? 0));
           const hdrLen = lengthSuffix(cwInfo?.edge ?? (b === net.rootBand ? net.entryEdge : undefined));
           const hdrParts = [showSize && hdrSize ? `${hdrSize} CW` : "", hdrCap, hdrLen].filter(Boolean);
           if (hdrParts.length > 0) {
@@ -1802,7 +1792,7 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
           const hwHdrSeg = pipeSeg(`hw-hdr:${b}`, `L${b} HW header`, hwInfo?.edge ?? hwMainEdge, { x: startX, y: hy }, { x: endX, y: hy }, true);
           const hwSz = b === net.rootBand ? (net.hwTotalSize ?? hwInfo?.size) : hwInfo?.size;
           const hwLd = b === net.rootBand ? (net.hwTotalLoad ?? hwInfo?.load) : hwInfo?.load;
-          const hwCap = formatWfuWithCapacity(hot, hwLd, hwInfo?.loadNum ?? 0);
+          const hwCap = formatLoadWithCapacity(hot, hwLd, hwInfo?.loadNum ?? 0);
           const hwLen = lengthSuffix(hwInfo?.edge ?? (b === net.rootBand ? hwMainEdge : undefined));
           const hwParts = [showSize && hwSz ? `${hwSz} HW` : "", hwCap, hwLen].filter(Boolean);
           if (hwParts.length > 0) {
@@ -1997,7 +1987,7 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       for (const b of cwRiser.bands.slice(1, -1)) teeDot(items, { x: cwRiserX, y: cwHeaderY(b) }, "cw-riser");
       const riserLbl: string[] = [];
       if (showSize && upperInfo?.size) riserLbl.push(`${upperInfo.size} CW`);
-      const riserCap = formatWfuWithCapacity(primaryService, undefined, riserLoadNum);
+      const riserCap = formatLoadWithCapacity(primaryService, riserLoadNum > 0 ? formatWaterLoad(riserLoadNum, upperInfo?.load ?? net.cwTotalLoad) : undefined);
       if (riserCap) riserLbl.push(riserCap);
       const riserLen = lengthSuffix(upperInfo?.edge);
       if (riserLen) riserLbl.push(riserLen);
@@ -2018,7 +2008,7 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       for (const b of hwRiser.bands.slice(1, -1)) teeDot(items, { x: hwRiserX, y: hwHeaderY(b) }, "hw-riser");
       const riserLbl: string[] = [];
       if (showSize && upperInfo?.size) riserLbl.push(`${upperInfo.size} HW`);
-      const hwRiserCap = formatWfuWithCapacity(hot, undefined, riserLoadNum);
+      const hwRiserCap = formatLoadWithCapacity(hot, riserLoadNum > 0 ? formatWaterLoad(riserLoadNum, upperInfo?.load ?? net.hwTotalLoad) : undefined);
       if (hwRiserCap) riserLbl.push(hwRiserCap);
       const hwRiserLen = lengthSuffix(upperInfo?.edge);
       if (hwRiserLen) riserLbl.push(hwRiserLen);

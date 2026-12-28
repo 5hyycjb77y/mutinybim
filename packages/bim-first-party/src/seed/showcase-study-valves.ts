@@ -38,15 +38,15 @@ export function showcaseStudyValves(): readonly Command[] {
     ...commands,
     { type: "create_group", groupId, name: "P-001 valve comparison", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
-    { type: "create_view", viewId, name: "Water pressure and study valves", viewType: "floor_plan",
+    { type: "create_view", viewId, name: "Study valves", viewType: "floor_plan",
       crop: { min: { x: x - 500, y: y - 2250 }, max: { x: x + 5000, y: y + 550 } },
-      props: { level: "Level 1", discipline: "plumbing", scale: 25, showLineCodes: false, groupDisplay: { [groupId]: "show" } } },
-    { type: "place_viewport", viewportId: "vp-p001-study-valves", sheetId: "sheet-p001", viewId, center: { x: 215, y: 500 }, scale: 25 },
-    { type: "create_text_note", itemId: "note-p001-study-valves", ownerId: "sheet-p001", at: { x: 45, y: 380 }, width: 340,
+      props: { level: "Level 1", discipline: "plumbing", scale: 64, showLineCodes: false, groupDisplay: { [groupId]: "show" } } },
+    { type: "place_viewport", viewportId: "vp-p001-study-valves", sheetId: "sheet-p001", viewId, center: { x: 727, y: 540 }, scale: 64, titleRuleMm: 50 },
+    { type: "create_text_note", itemId: "note-p001-study-valves", ownerId: "sheet-p001", at: { x: 680, y: 474 }, width: 95, textSize: 2.2,
       paragraphs: [
         { runs: [{ text: "WATER PRESSURE / VALVE COMPARISON", bold: true }] },
-        { runs: [{ text: "Top to bottom: ordinary ball valve, open study ball valve, closed study gate valve. Each service has a 100 WSFU design load." }] },
-        { runs: [{ text: "Select each service and compare pressure reports. Only the ordinary valve has a generic pressure result. Study valve positions require a separate hydraulic study." }] },
+        { runs: [{ text: "From top: ordinary ball, open study ball, closed study gate. Each service has a 100 WSFU load." }] },
+        { runs: [{ text: "Compare the pressure reports. Only the ordinary valve gives a result. The other two require a separate hydraulic study." }] },
       ] },
   ];
 }
