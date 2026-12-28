@@ -12,7 +12,7 @@ export function showcaseDockLevellerSheet(): readonly Command[] {
     { key: "reason", label: "REASON", widthMm: 75 },
   ];
   return [
-    { type: "create_sheet", sheetId, number: "G-478", name: "DECLARED DOCK SUPPORT TRANSFER", discipline: "general", group: "Coordination", sortOrder: 8478, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId, number: "G-478", name: "DOCK SUPPORT TRANSFER", discipline: "general", group: "Coordination", sortOrder: 8478, titleBlock: "ansi_b_mutinybim" },
     { type: "create_3d_view", viewId, name: "Nominal dock context", projection: "perspective", showCropBox: false,
       camera: { eye: { x: 73_500, y: 464_500, z: 2200 }, target: { x: 71_000, y: 467_600, z: 400 }, up: { x: 0, y: 0, z: 1 }, fovDeg: 45, orthoHeightMm: 4000 },
       cropBox: { center: { x: 71_000, y: 467_600, z: 650 }, halfSize: { x: 2500, y: 2100, z: 1200 }, rotationDeg: 0 },

@@ -31,4 +31,7 @@ export {
   proveLoadedHandover, type LoadHandoverInput, type Holder as LoadHandoverHolder, type Status as LoadedHandoverStatus,
 } from "./geometry/loaded-handover";
 export { checkLoadedHandoverForRequest } from "./geometry/loaded-handover-witness";
+
+// Declared symmetric scissor section, interpreted by the existing joint graph.
+export { proveScissorLift, readScissorLiftWitness, type ScissorLiftInput, type ScissorLiftSectionRect, type ScissorLiftAnswer } from "./geometry/scissor-lift";
 export { solveDockLeveller, readDockLeveller, type DockLevellerFixture, type DockLevellerReceipt } from "./geometry/dock-leveller";
