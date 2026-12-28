@@ -11951,6 +11951,32 @@ export interface PlacePlumbingAccessoryResult {
   readonly id: string; readonly segmentId: string; readonly atMm: number; readonly mode: "accessory" | "inline_part";
   readonly family?: string; readonly partTypeId?: string;
 }
+export interface WetTeeStudy {
+  readonly systemId: string;
+  readonly teeId: string;
+  readonly mainK: number;
+  readonly branchK: number;
+  readonly source: string;
+}
+
+export interface WetTeeLoss {
+  readonly id: string;
+  readonly markerId: string;
+  readonly role: "main" | "branch";
+  readonly source: string;
+  readonly k: number;
+  readonly referenceIn: number;
+  readonly psi: number;
+}
+
+export interface WetTeeWitness extends WetTeeLoss {
+  readonly markerVersion: number | null;
+  readonly section: number;
+  readonly runId: string;
+  readonly flowGpm: number;
+  readonly velocityFps: number;
+}
+
 export interface WetTreeReport {
   readonly systemId: string;
   readonly modelId: string;
@@ -11958,12 +11984,18 @@ export interface WetTreeReport {
   readonly entryPsi: number;
   readonly totalGpm: number;
   readonly receipt: { readonly snapshotDigest: string; readonly studyDigest: string; readonly resultDigest: string };
-  readonly rows: readonly { readonly runId: string; readonly flowGpm: number; readonly outletPsi: number }[];
+  readonly rows: readonly { readonly runId: string; readonly flowGpm: number; readonly outletPsi: number; readonly teeLoss?: WetTeeLoss }[];
   readonly audit: {
     readonly criticalPaths: readonly { readonly headId: string; readonly sectionIds: readonly number[] }[];
-    readonly junctions: readonly { readonly id: string; readonly loss: string }[];
+    readonly junctions: readonly {
+      readonly id: string; readonly hostId: string | null; readonly stationMm: number | null;
+      readonly parent: number; readonly children: readonly number[];
+      readonly loss: "tee losses included" | "tee loss omitted";
+    }[];
+    readonly teeLosses?: readonly WetTeeWitness[];
   };
 }
+
 export interface IndirectWasteReviewSpec {
   readonly segment: string;
   readonly end: "start" | "end";
