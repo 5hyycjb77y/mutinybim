@@ -53,8 +53,8 @@ export function showcaseArticulatedYardSheet(): readonly Command[] {
     { type: "assign_elements_to_group", groupId, ids },
     { type: "create_view", viewId, name: "Articulated yard, declared rectangles", viewType: "floor_plan", crop: { min: at(-2300, -800), max: at(5500, 1050) }, props: { discipline: "architecture", groupDisplay: { [groupId]: "show" }, level: "Level 1", scale: 40, detailLevel: "medium" } },
     { type: "create_sheet", sheetId, number: "G-473", name: "DECLARED ARTICULATED YARD", discipline: "general", group: "Coordination", sortOrder: 8473, titleBlock: "ansi_b_mutinybim" },
-    { type: "place_viewport", viewportId: "vp-g473-articulated-yard", sheetId, viewId, center: { x: 210, y: 112 }, scale: 40 },
-    { type: "create_text_note", itemId: "note-g473-articulated-yard", ownerId: sheetId, at: { x: 22, y: 20 }, width: 350, textSize: 3.0,
+    { type: "place_viewport", viewportId: "vp-g473-articulated-yard", sheetId, viewId, center: { x: 154, y: 142 }, scale: 40 },
+    { type: "create_text_note", itemId: "note-g473-articulated-yard", ownerId: sheetId, at: { x: 22, y: 20 }, width: 254, textSize: 3.0,
       paragraphs: [
         { runs: [{ text: "DECLARED PLANAR START POSES — AY-1 LEFT, AY-2 RIGHT", bold: true }] },
         ...rows,
