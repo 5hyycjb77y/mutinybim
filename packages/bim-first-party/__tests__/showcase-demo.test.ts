@@ -412,6 +412,10 @@ describe("createShowcaseDemoModel", () => {
     expect(viewport).toMatchObject({ kind: "viewport", sheetId: "sheet-p001", viewId: "view-p001-study-valves" });
     const riser = model.elements["view-plumb-riser-water"];
     const plan = buildViewScene(model, "view-p001-study-valves").scene;
+    for (const sheet of [model, showcaseInUnits(model, "metric")]) {
+      const proof = sheetProof(sheet, "sheet-p001", { projectName: "MutinyBIM Showcase" });
+      expect(proof.counts).toMatchObject({ collision: 0, note_overhang: 0, viewport_overhang: 0, viewport_overlap: 0 });
+    }
     for (const id of ["ordinary", "open", "closed"]) {
       const system = `sys-p001-valve-${id}`;
       expect(riser?.kind === "view" && riser.props?.diagram?.hints?.hidden).toContain(system);
