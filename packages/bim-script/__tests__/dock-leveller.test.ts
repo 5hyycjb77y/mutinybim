@@ -19,6 +19,21 @@ it("finds and replays a bound support-transfer receipt", async () => {
   expect(await checks.dockLeveller({ ...fixture, lipSeatLimitN: 155 }, { receipt: good.receipt })).toMatchObject({ receipt: null, verdict: "rejected" });
   expect(await checks.dockLeveller({ ...fixture, lipSeatLimitN: 155 })).toMatchObject({ verdict: "short" });
 });
+it("binds the declaration and receipt before asynchronous replay", async () => {
+  const requested = { ...fixture };
+  const good = await checks.dockLeveller(requested);
+  const wire = JSON.parse(JSON.stringify(good.receipt));
+  const pending = checks.dockLeveller(requested, { receipt: wire });
+  requested.lipSeatLimitN = 155;
+  wire.fixture.lipSeatLimitN = 155;
+  const result = await pending;
+  expect(result.verdict).toBe("met");
+  expect(result.receipt).toEqual(good.receipt);
+  expect(result.receipt).not.toBe(wire);
+  const stale = checks.dockLeveller(requested, { receipt: good.receipt });
+  requested.lipSeatLimitN = fixture.lipSeatLimitN;
+  expect(await stale).toMatchObject({ receipt: null, verdict: "rejected" });
+});
 it("does not solve with malformed replay or getter", async () => {
   const good = await checks.dockLeveller(fixture);
   const read = jest.fn(() => good.receipt);
