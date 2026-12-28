@@ -45,7 +45,7 @@ export function showcaseVehicleSteerSheet(): readonly Command[] {
     { type: "create_text_note", itemId: "note-g479-vehicle-steer", ownerId: sheetId, at: { x: 22, y: 20 }, width: 254, textSize: 3,
       paragraphs: [
         { runs: [{ text: "DECLARED START POSES: STEER-1 LEFT, STEER-2 RIGHT", bold: true }] },
-        { runs: [{ text: "Remote post: Clear. Diagonal post: Blocked during the spin, clear prefix 0.479 s. Turning requirement met in both. Recorded results from the independent checks.vehicleSteer replay." }] },
+        { runs: [{ text: `Remote post: Clear. Diagonal post: Blocked during the spin, clear through ${(Math.floor(VEHICLE_STEER_SHOWCASE.cases[1].clearRange[1] * 1000) / 1000).toFixed(3)} s. Turning requirement met in both. Recorded results from the independent checks.vehicleSteer replay.` }] },
         { runs: [{ text: "Run check-vehicle-steer. Declared static rectangles only; not a building, terrain, vertical, load or equipment-safety check." }] },
       ] },
   ];
