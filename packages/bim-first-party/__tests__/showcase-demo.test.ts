@@ -1974,6 +1974,7 @@ describe("createShowcaseDemoModel", () => {
       "S-654",
       "S-655",
       "S-656",
+      "S-657",
       "S-660",
       doorHoleSheet,
       storefrontSheet,
