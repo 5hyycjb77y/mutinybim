@@ -118,6 +118,7 @@ export type { CommissioningApplies, CommissioningChecklist, CommissioningCheckli
 export type { MarkSafetyZoneSpec, SafetyZone, SafetyZoneSet, SafetyZonesSpec } from "./kit-site-zones";
 export type { InstallProgress, InstallProgressProblem, InstallQuantity, InstallStatus, InstallStatusRead, InstallStatusRow, ProgressBlock, ScheduleProgressOptions, SetInstallStatusSpec, StageInstallProgress } from "./kit-install-status";
 export type { InstallPartLine, InstallSequence, InstallSequenceInput, InstallSequenceSpec, InstallSheetResult, InstallSheetSpec, InstallStep, InstallStepInput, InstallUnreadable } from "./kit-install-sheet";
+export type { MetricDefinition, MetricReadId, MetricSet, MetricValue, MetricsPackage, MetricsPackageSpec } from "./kit-metrics-package";
 export * from "./kit-electrical";
 export * from "./kit-fire-alarm";
 export * from "./kit-plumbing";

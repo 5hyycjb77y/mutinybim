@@ -2341,6 +2341,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["bcf", "bcf 3.0", "bcf export", "issues", "coordination", "rfi", "questions", "topics", "viewpoint", "ifc globalid", "solibri", "navisworks", "bimcollab", "documents.bcfTopics", "G-980"],
   },
   {
+    name: "metrics-package",
+    title: "Metrics package for a performance-based contract",
+    fixture: "showcase",
+    builds: "Computes an agreed metric set on the saved revision (slab plan area, rooms, open questions, a saved RTU-1 analysis value and the site's energy use intensity), each value with its unit, source and state, and the set and result digests both parties can compare; writes the package as a JSON file (G-997 on Showcase). The site EUI has no saved run, so it reads not_available with the reason, never filled in.",
+    topics: ["metrics package", "metrics", "kpi", "performance-based contract", "integrated project delivery", "ipd", "shared savings", "agreed metrics", "digest", "sha512", "metrics-json", "documents.metricsPackage", "G-997"],
+  },
+  {
     name: "bcf-import",
     title: "A BCF file back into questions",
     fixture: "showcase",
