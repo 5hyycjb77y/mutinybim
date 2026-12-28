@@ -242,6 +242,7 @@ import { showcaseFindingGameSheet } from "./showcase-finding-game";
 import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
 import { showcasePlugCheckParts, showcasePlugCheckSheet } from "./showcase-plug-check";
 import { showcaseWinterSheet, showcaseWinterViews } from "./showcase-winter-site";
+import { showcaseDockLevellerSheet } from "./showcase-dock-leveller";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
 import { showcaseArticulatedYardSheet } from "./showcase-articulated-yard";
 import { showcaseSkinsSheet, withSkinFiles } from "./showcase-skins";
@@ -366,6 +367,7 @@ import { showcaseIfcHoles, showcaseIfcHolesSheet } from "./showcase-ifc-holes";
 import { showcaseIfcRecordEvidenceSheet } from "./showcase-ifc-record-evidence";
 import { showcaseIfcWorkScheduleSheet } from "./showcase-ifc-work-schedule";
 import { showcaseRecordEvidenceDecision, showcaseRecordEvidenceSheet } from "./showcase-record-evidence";
+import { showcaseIfcExportCoverageSheet } from "./showcase-ifc-export-coverage";
 import { showcaseQuantityAllowanceSheet } from "./showcase-quantity-allowance";
 import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
 import { showcaseScanToWallsSheet } from "./showcase-scan";
@@ -4365,7 +4367,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
       ...WALL_TYPES_SCHEDULE,
       // Use the same building inventory as the campus quantity schedules.
-      filters: [...WALL_TYPES_SCHEDULE.filters, EXCLUDE_SHOWCASE_STUDIES],
+      filters: [...WALL_TYPES_SCHEDULE.filters, ...EXCLUDE_SHOWCASE_STUDIES],
     } } },
 
     { type: "create_sheet", sheetId: "sheet-a101", number: "A-101", name: "LEVEL 1 ARCHITECTURAL FLOOR PLAN", discipline: "architecture", group: "Architectural", sortOrder: 101 },
@@ -9196,6 +9198,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSiteVehiclesSheet());
   // G-473: actual recorded declared changing-articulation checks, exposed by the script kit.
   m = runCmds(m, showcaseArticulatedYardSheet());
+  // G-478: recorded synthetic dock support transfer, separately from the visual yard.
+  m = runCmds(m, showcaseDockLevellerSheet());
   // G-447: a room whose switch, breakers, power door and fan work the way its circuits and control link say.
   m = runCmds(m, showcasePoweredRoomSheet());
   // G-449: hoses that bend with an arm, and a fox to wear, each one surface that follows several bodies.
@@ -10593,6 +10597,9 @@ function buildShowcase(modelId: string): ModelState {
   // documents.recordEvidence(ctx, recordId) lists them. Two schedule cells disagree and stay on separate rows.
   m = runCmds(m, [showcaseRecordEvidenceDecision()]);
   m = runCmds(m, showcaseRecordEvidenceSheet(m));
+  // Sheet G-932 (#2155): which IFC classes an export gives their own property and quantity sets, as a read-only script
+  // reads it with ifc.exportReport(ctx) before any file is written.
+  m = runCmds(m, showcaseIfcExportCoverageSheet());
   // Sheet A-1099: path of travel from each Level 1 room to its exterior doors, past every wall, desk and table placed above.
   m = runCmds(m, showcaseStudioBase(m));
   m = runCmds(m, showcasePathOfTravel(m));
