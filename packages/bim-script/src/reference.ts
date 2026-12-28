@@ -9856,6 +9856,27 @@ export type VehicleSteerWitnessCheck =
   | { readonly ok: true; readonly verdict: "Clear" | "Blocked" | "Not proven"; readonly verifiedRange: readonly [0, number] | null;
       readonly clearRange: readonly [0, number] | null; readonly turning: "met" | "short" | "not proven" }
   | { readonly ok: false; readonly reason: "shape" | "schema" | "digest" | "stale" | "travel" | "gate" | "turning" | "offtrack" | "cell" | "contact" | "prefix" | "verdict"; readonly index?: number };
+type FlexPaveBox = readonly [readonly [number, number], readonly [number, number]];
+type FlexMeasureBox = readonly [readonly [Measure, Measure], readonly [Measure, Measure]];
+type FlexPaveBase = {
+  readonly obstacles: readonly FlexMeasureBox[];
+  readonly folds: number;
+  readonly layer: Measure;
+  readonly foldReach: Measure;
+  readonly deployed: Measure;
+  readonly halfDepth: Measure;
+  readonly allowance: Measure;
+  readonly heightLimit: Measure;
+  readonly maxDepth: number;
+};
+/** Caller-declared guided blind or pleated shade, in a typed 2D section. */
+export type FlexPaveInput = FlexPaveBase & (
+  | { readonly kind: "blind"; readonly driver: FlexPaveBox }
+  | { readonly kind: "shade"; readonly driver: FlexMeasureBox }
+);
+export type FlexPaveCheck =
+  | { readonly ok: true; readonly verdict: "met" | "short" | "not_proven"; readonly stop: "certified" | "height-violation" | "rail-order" | "outer-overlap" | "interval-limit" | "invalid-input" }
+  | { readonly ok: false; readonly reason: "shape" | "stale" | "proof" };
 export interface HeldTrackInput {
   /** Dimensionless tangent-half-angle, not degrees. Supported quarter-turn from 0 to 1. */
   readonly range: readonly [number, number];

@@ -91,9 +91,9 @@ export type { SteerSlewInput } from "@permitzip/bim-moves";
 import { routedTension } from "./kit-routed-tension";
 export type { RoutedTensionFixture } from "@permitzip/bim-moves";
 export type { VehicleSteerInput } from "./kit-move";
-import { articulatedYard, heldTrack, loadedHandover, drivenMotion, move, timedVehiclePair, uses, scissorLift, momentBalance, vehicleSteer } from "./kit-move";
-export type { ArticulatedYardCheck, HeldTrackCheck, LoadedHandoverCheck, DeclaredGraphCheck } from "./kit-move";
-export type { ArticulatedYardInput, LoadHandoverInput, HeldTrackInput, TierCheck, TierFixture, ScissorLiftInput, ScissorLiftSectionRect, MomentBalanceInput, VehicleSteerWitnessCheck } from "@permitzip/bim-moves";
+import { blindShade, articulatedYard, heldTrack, loadedHandover, drivenMotion, move, timedVehiclePair, uses, scissorLift, momentBalance, vehicleSteer } from "./kit-move";
+export type { FlexPaveInput, ArticulatedYardCheck, HeldTrackCheck, LoadedHandoverCheck, DeclaredGraphCheck } from "./kit-move";
+export type { FlexPaveCheck, ArticulatedYardInput, LoadHandoverInput, HeldTrackInput, TierCheck, TierFixture, ScissorLiftInput, ScissorLiftSectionRect, MomentBalanceInput, VehicleSteerWitnessCheck } from "@permitzip/bim-moves";
 import { trailerHitch, type TrailerHitchCheck } from "./kit-trailer-hitch";
 export type { TrailerHitchCheck };
 export type { TrailerHitchInput } from "@permitzip/bim-moves";
@@ -1693,6 +1693,7 @@ export function runClashCheck(ctx: ScriptContext, spec: ClashCheckSpec, checked?
 }
 
 export const checks = {
+  blindShade,
   /** Fire evidence for a handoff, one row per assembly. Read-only; never a pass. */
   assemblyFireEvidence,
   steerSlew,

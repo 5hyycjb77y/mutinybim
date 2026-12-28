@@ -4542,6 +4542,13 @@ export default defineScript({
     topics: ["vehicle steer", "crab steering", "articulated", "differential drive", "Mecanum", "turning circle", "swept path", "checks.vehicleSteer", "replay"],
   },
   {
+    name: "checks.blindShade",
+    summary: "Check a declared guided blind or pleated shade over two driver ranges in a 2D section. Use typed length measures for dimensions, projected obstacles and shade rail heights; normalized to millimetres (for example units.mm(52)). Blind drivers are fold count and tan(tilt/2) between 0 and 1; shade drivers are the top and bottom rail heights, down positive. met checks the full declared box; short witnesses a height or rail-order limit. Outer-envelope overlap is not proof of material contact and can only remain not_proven. No model read, forces, skew, fabric stretch or actual contact claim. Pass { witness } to replay the strict SHA384-bound flex receipt against the current declaration without a new solve.",
+    signature: "blindShade(input: FlexPaveInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: FlexPaveCheck }>",
+    example: kitExampleSource("check-blind-shade"),
+    topics: ["blind", "pleated shade", "fold", "height limit", "outer envelope", "checks.blindShade"],
+  },
+  {
     name: "checks.heldTrack",
     summary: "Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn. The range is tan(angle / 2) between 0 and 1. Use millimetres, newtons and newton-metres. Pass { witness } to independently replay a stored receipt against the same declaration. No model search, friction, impact or external loads.",
     signature: "heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }>",

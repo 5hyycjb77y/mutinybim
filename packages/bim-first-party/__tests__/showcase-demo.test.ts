@@ -2201,6 +2201,7 @@ describe("createShowcaseDemoModel", () => {
         // One part down and raised: its hoses follow both of its bodies.
         const svg = sceneToSvg(scene);
         for (const mark of ["ARM-1", "ARM-2", "FOX-1"]) expect(svg).toContain(mark);
+        for (const text of ["Space meets", "40 mm interior", "height-violation", "40 mm end only", "Outer envelope only", "outer-overlap", "Pleated shade meets", "Crossed rails", "rail-order"]) expect(svg).toContain(text);
         const arm = model.elements["showcase-skins-arm-up"];
         const type = arm?.kind === "part" ? model.elements[arm.typeId] : undefined;
         const [hoses] = type?.kind === "part_type" ? partDrawnSkins(type.definition) : [];
