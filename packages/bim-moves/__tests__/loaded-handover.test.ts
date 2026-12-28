@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createHash } from "node:crypto";
+import { runInNewContext } from "node:vm";
 import { canonicalJson } from "@permitzip/bim-kernel";
 import { evaluateLoadedHandoverCell, LOADED_HANDOVER_PRESETS, proveLoadedHandover, sealLoadedHandover, type LoadHandoverInput } from "../src/geometry/loaded-handover";
 import { checkLoadedHandoverForRequest, checkLoadedHandoverWitness } from "../src/geometry/loaded-handover-witness";
@@ -209,4 +210,37 @@ test("declared load and evidence replay with independently computed SHA-384 dige
     expect(storedDigest).toBe(hash(body));
     expect(checkLoadedHandoverForRequest(JSON.parse(JSON.stringify({ ...body, digest, storedDigest })), input).accepted).toBe(true);
   }
+});
+
+test("receipts and requests from the script realm replay while inherited and computed claims fail", () => {
+  const w = proveLoadedHandover(met);
+  const foreign = (value: unknown): unknown => runInNewContext("JSON.parse(text)", { text: JSON.stringify(value) });
+  expect(checkLoadedHandoverForRequest(foreign(w), foreign(met))).toEqual({ accepted: true, reason: null });
+  expect(checkLoadedHandoverForRequest(w, foreign({ ...met, loadN: [96, 100] })).accepted).toBe(false);
+  const inherited: unknown = Object.assign(Object.create({ extension: 1 }), met);
+  expect(checkLoadedHandoverForRequest(w, inherited).accepted).toBe(false);
+  expect(checkLoadedHandoverForRequest(w, { ...met, get domain() { return met.domain; } }).accepted).toBe(false);
+  expect(checkLoadedHandoverForRequest(w, Object.assign(new Date(), met)).accepted).toBe(false);
+});
+
+test("loading and replay reject nested fields, array accessors and hidden claims", () => {
+  const computed = jest.fn(() => 95);
+  const ordinary = proveLoadedHandover(met);
+  expect(ordinary.result).toMatchObject({ verdict: "met", verified: [0, 10] });
+  expect(checkLoadedHandoverForRequest(ordinary, met).accepted).toBe(true);
+  const inputs: LoadHandoverInput[] = [
+    { ...met, loadN: Object.defineProperty([95, 100] as const, "0", { get: computed }) },
+    { ...met, holders: Object.defineProperty([...met.holders], "extra", { value: true }) },
+    { ...met, domain: Object.assign([0, 10] as const, { [Symbol("extra")]: true }) },
+    { ...met, holders: met.holders.map(h => ({ ...h, capacityN: Object.assign([...h.capacityN] as const, { extra: true }) })) },
+  ];
+  for (const input of inputs) {
+    const w = proveLoadedHandover(input);
+    expect(w.result).toMatchObject({ verdict: "not_proven", stop: "unsupported_input", verified: null, failure: null, cells: [], transfers: [] });
+    expect(w.request).toBeNull();
+    expect(read(w).accepted).toBe(true);
+    expect(read({ ...ordinary, request: input }).accepted).toBe(false);
+    expect(checkLoadedHandoverForRequest(ordinary, input).accepted).toBe(false);
+  }
+  expect(computed).not.toHaveBeenCalled();
 });
