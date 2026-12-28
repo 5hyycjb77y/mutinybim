@@ -53195,6 +53195,40 @@ export default defineScript({
 });
 ```
 
+## Check whether a reached route reaches its requested point
+
+Builds a wall and reports a relocated plan target, an exact target, a fixed-phase checkpoint refusal, a fixed door and an obstructed door. The displacement is measured to the actual selected destination. A layout check, not a code determination.
+
+Run it: `npm run example -- path-of-travel-endpoints`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/path-of-travel-endpoints.ts`](../../packages/bim-script/examples/path-of-travel-endpoints.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check whether a reached route actually reaches its requested point." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const mm = units.mm;
+    const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    const level = building.level(ctx, { name: "Endpoint example", elevation: mm(0) });
+    const walls = building.walls(ctx, { level, points: [at(3150, -2000), at(3150, 2000)], thickness: mm(300), height: mm(3000) });
+    const base = { level, width: mm(800), grid: mm(50), area: { min: at(-1000, -2000), max: at(4000, 2000) } };
+    const from = { at: at(0, 0), label: "Start" };
+    const near = { at: at(2950, 0), label: "Near wall" };
+    const exact = { at: at(2450, 0), label: "Exact point" };
+    ctx.report("Vicinity route", building.pathOfTravel(ctx, { ...base, from: [from], to: [{ at: at(3150, 0), label: "Inside wall" }, near] }).routes[0]);
+    ctx.report("Exact route", building.pathOfTravel(ctx, { ...base, from: [from], to: [exact] }).routes[0]);
+    ctx.report("Fixed phase checkpoint", building.pathOfTravelInPhases(ctx, { ...base, from, to: near, phaseIds: ["phase-new"] }).phases[0]);
+    building.door(ctx, { wall: walls.element(1), along: mm(2000), width: mm(914), height: mm(2134), mark: "D1" });
+    ctx.report("Fixed door", building.pathOfTravel(ctx, { ...base, from: [from], to: ["D1"] }).routes[0]);
+    ctx.report("Blocked door", building.pathOfTravel(ctx, { ...base, from: [from], to: ["D1"], keepOut: [{ label: "Obstruction", outline: [at(3075, -100), at(3225, -100), at(3225, 100), at(3075, 100)] }] }).routes[0]);
+  },
+});
+```
+
 ## Line-of-sight study for rooftop equipment
 
 A one-story building with a 3'-0" parapet, a rooftop unit and an exhaust fan, tested from three eye-level viewpoints at 5'-6" (sightlines.study): hidden, partly visible or visible, the share of sample lines seen, the screen the critical sightline grazes and the clearance at the equipment's top. Saves an eye-level view from each viewpoint, cuts two sightline sections with the eye, the line over the parapet and the clearance dimension, and puts them on sheet A-801 with a verdict table.

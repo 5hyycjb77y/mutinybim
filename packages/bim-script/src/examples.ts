@@ -3389,6 +3389,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["path of travel", "egress", "exit access", "travel distance", "accessible route", "wheelchair", "aisle", "occupied seating", "restaurant", "dining room", "furniture", "door clear width", "pinch point", "circulation"],
   },
   {
+    name: "path-of-travel-endpoints",
+    title: "Check whether a reached route reaches its requested point",
+    builds: "Builds a wall and reports a relocated plan target, an exact target, a fixed-phase checkpoint refusal, a fixed door and an obstructed door. The displacement is measured to the actual selected destination. A layout check, not a code determination.",
+    topics: ["path of travel", "target displacement", "route endpoint", "snap", "fixed phase checkpoint", "fixed door"],
+  },
+  {
     name: "sightline-study",
     title: "Line-of-sight study for rooftop equipment",
     builds: "A one-story building with a 3'-0\" parapet, a rooftop unit and an exhaust fan, tested from three eye-level viewpoints at 5'-6\" (sightlines.study): hidden, partly visible or visible, the share of sample lines seen, the screen the critical sightline grazes and the clearance at the equipment's top. Saves an eye-level view from each viewpoint, cuts two sightline sections with the eye, the line over the parapet and the clearance dimension, and puts them on sheet A-801 with a verdict table.",
