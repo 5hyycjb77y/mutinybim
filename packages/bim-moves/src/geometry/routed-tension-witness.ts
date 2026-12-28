@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-/** Zero-import binding reader. Reconstruct the exact G5 question from the
+import type { SiInput } from "@permitzip/bim-units";
+type Metres = SiInput<"length", "m">;
+type Newtons = SiInput<"force", "N">;
+type Stiffness = SiInput<"linear_stiffness", "N/m">;
+type Pair<T> = readonly [T, T];
+/** Standalone binding reader (no runtime imports). Reconstruct the exact G5 question from the
  * authored route. The independent native graph reader replays that question;
  * mere agreement with this binding alone is not a motion or tension proof. */
 type Band = readonly [number, number];
-type Triple = readonly [number, number, number];
+type Triple = readonly [Metres, Metres, Metres];
 type Axis = 0 | 1 | 2;
 type Expr = number | { d: number } | { lash: number }
   | { op: "+" | "-" | "*"; a: Expr; b: Expr }
@@ -19,20 +24,20 @@ export type TensionRoute =
   | { readonly kind: "eyes"; readonly anchors: readonly TensionAnchor[] }
   /** The existing G4 exact two-disc formula. No idler/tracking/traction claim. */
   | { readonly kind: "open-belt"; readonly a: TensionAnchor; readonly b: TensionAnchor;
-      readonly radiiM: Band; readonly engagedGeometryBandN: Band }
+      readonly radiiM: Pair<Metres>; readonly engagedGeometryBandN: Pair<Newtons> }
   /** Outer tangents around a strictly convex CCW polygon of equal-radius discs. */
-  | { readonly kind: "convex-rollers"; readonly centers: readonly TensionAnchor[]; readonly radiusM: number };
+  | { readonly kind: "convex-rollers"; readonly centers: readonly TensionAnchor[]; readonly radiusM: Metres };
 export interface RoutedTensionMember {
   readonly id: string;
   readonly route: TensionRoute;
-  readonly freeM: Band;
-  readonly stiffnessNPerM: Band;
+  readonly freeM: Pair<Metres>;
+  readonly stiffnessNPerM: Pair<Stiffness>;
   /** Positive draws material out of the free path. One affine driver, or constant. */
-  readonly takeUp: { baseM: number; driver?: number; mPerUnit?: number };
-  readonly takeUpLimitsM: Band;
-  readonly capN: number;
+  readonly takeUp: { baseM: Metres; driver?: number; mPerUnit?: number };
+  readonly takeUpLimitsM: Pair<Metres>;
+  readonly capN: Newtons;
   readonly mode: "taut" | "declared-slack";
-  readonly slackLimitM?: number;
+  readonly slackLimitM?: Metres;
 }
 interface GraphBase {
   readonly drivers: readonly { id: string; range: Band }[];
@@ -63,19 +68,22 @@ function isArray(value: unknown): value is readonly unknown[] { return Array.isA
 
 /** Snapshot finite, dense JSON data into this module's realm. Never invoke
  * accessors or inherited serialization hooks while constructing a graph. */
-export function snapshotRoutedTensionData<T>(input: T): T {
+export function snapshotRoutedTensionData<T>(input: T, receipt = false): T {
+  // Native graph receipts can be substantially larger than the authored fixture.
+  const budget = receipt ? 4_000_000 : 100_000, maxDepth = receipt ? 256 : 96;
   let visited = 0;
   const ancestors = new Set<object>();
   const invalid = () => { throw new TypeError("Routed tension requires finite, dense JSON fixture data"); };
   function visit(value: unknown, depth: number): unknown {
-    if (++visited > 100000 || depth > 96) return invalid();
+    if (++visited > budget || depth > maxDepth) return invalid();
     if (value === null || typeof value === "boolean" || typeof value === "string") return value;
     if (typeof value === "number") return Number.isFinite(value) ? value : invalid();
     if (typeof value !== "object" || ancestors.has(value)) return invalid();
     ancestors.add(value);
     const descriptors = Object.getOwnPropertyDescriptors(value);
     const keys = Reflect.ownKeys(value);
-    const dense = !isArray(value) || keys.length === value.length + 1 && Array.from({ length: value.length }, (_, i) => String(i)).every(k => Object.hasOwn(descriptors, k));
+    const dense = !isArray(value) || keys.length <= budget - visited + 1 && keys.length === value.length + 1 &&
+      keys.every((key, i) => key === (i === keys.length - 1 ? "length" : String(i)));
     const proto: unknown = Object.getPrototypeOf(value);
     // Accept plain data from another JS realm, without consulting Symbol.toStringTag.
     const plainRecord = proto === null || (typeof proto === "object" && Object.getPrototypeOf(proto) === null);
@@ -134,6 +142,7 @@ function flatRollerChain(a: TensionAnchor, j: GraphBase["joints"]) {
 export function routeTensionQuestion<G extends GraphBase>(f: RoutedTensionFixture<G>) {
   requireValue(isRoutedTensionData(f) && fields(f, ["graph", "members"]) && f && f.graph && isArray(f.graph.joints) && isArray(f.graph.drivers) &&
     isArray(f.members) && f.members.length >= 1 && f.members.length <= 8, "invalid route fixture");
+  requireValue(f.graph.hooks === undefined || fields(f.graph.hooks, ["inflate", "require"]), "unknown or incomplete graph hooks");
   const g = f.graph, lash = [...g.lash ?? []], names = new Set<string>(), require: Reading[] = [];
   const guards: Reading[] = [];
   const bands = (b: Band): Expr => ({ lash: lash.push(b) - 1 });

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Tension over a declared routed member, compiled into native G5 readings. */
 import { solveGraph } from "./joint-graph";
-import { evaluateGraph, inspectGraph, readGraph, type Band, type GraphRequest, type GraphWitness, type JointGraph } from "./joint-graph-witness";
+import { evaluateGraph, graphGrammar, inspectGraph, readGraph, type Band, type GraphRequest, type GraphWitness, type JointGraph } from "./joint-graph-witness";
 import {
   snapshotRoutedTensionData, readRoutedTensionBinding, routeTensionQuestion, sameRoutedTensionFixture,
   type RoutedTensionFixture as Fixture, type RoutedTensionMember, type TensionAnchor,
@@ -15,12 +15,23 @@ export interface RoutedTensionReceipt {
 }
 export function solveRoutedTension(input: RoutedTensionFixture): RoutedTensionReceipt {
   const fixture = snapshotRoutedTensionData(input);
+  // Authored references must resolve before the compiler appends its own material bands.
+  graphGrammar(fixture.graph);
   const { request } = routeTensionQuestion(fixture);
   return { model: "routed-tension/v1", fixture, witness: solveGraph(request as GraphRequest) };
 }
 export function readRoutedTension(input: unknown, expected?: RoutedTensionFixture): ReturnType<typeof readGraph> {
   try {
-    const w = input as RoutedTensionReceipt;
+    return readSnapshot(snapshotRoutedTensionData(input, true) as RoutedTensionReceipt,
+      expected === undefined ? undefined : snapshotRoutedTensionData(expected));
+  } catch {
+    return { status: "rejected", reason: "invalid route receipt" };
+  }
+}
+
+function readSnapshot(w: RoutedTensionReceipt, expected?: RoutedTensionFixture): ReturnType<typeof readGraph> {
+  try {
+    graphGrammar(w.fixture.graph);
     if (w?.model !== "routed-tension/v1" || typeof w !== "object" || Array.isArray(w) ||
       Object.keys(w).length !== 3 || !["model", "fixture", "witness"].every(k => Object.hasOwn(w, k)) || !w.witness ||
       !readRoutedTensionBinding(w.fixture, w.witness.request) ||
@@ -38,17 +49,19 @@ export function readRoutedTension(input: unknown, expected?: RoutedTensionFixtur
 }
 
 const clampPositive = ([lo, hi]: Band): Band => [Math.max(0, lo), Math.max(0, hi)];
-export function inspectRoutedTension(w: RoutedTensionReceipt, expected: RoutedTensionFixture) {
-  const checked = readRoutedTension(w, expected);
+export function inspectRoutedTension(input: RoutedTensionReceipt, expected: RoutedTensionFixture) {
+  const w = snapshotRoutedTensionData(input, true);
+  const checked = readSnapshot(w, expected === undefined ? undefined : snapshotRoutedTensionData(expected));
   if (checked.status !== "ok") throw Error(checked.reason);
   const native = inspectGraph(w.witness);
   // This display entry point may inspect the fixture's explicit joints only.
   // Native graph still certifies implicit graphs, but its inspectGraph report
   // doesn't expose the per-leaf implicit enclosure to this layer.
   const graph = w.witness.request.graph;
+  const { measurements } = routeTensionQuestion(w.fixture);
   const bands = graph.seed.length ? null : native.cells.map(cell => {
     const state = evaluateGraph(graph, cell.drivers, []);
-    return { drivers: cell.drivers, members: routeTensionQuestion(w.fixture).measurements.map(m => {
+    return { drivers: cell.drivers, members: measurements.map(m => {
       const ext = state.expr(m.extension).v;
       return { id: m.id, lengthM: state.expr(m.length).v, takeUpM: state.expr(m.takeUp).v,
         slackM: clampPositive([-ext[1], -ext[0]]), tensionN: clampPositive(state.expr(m.signedN).v) };
