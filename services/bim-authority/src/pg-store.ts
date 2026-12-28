@@ -306,6 +306,9 @@ export class PostgresCommitStore implements PipelinedCommitStore {
   private branchBaseRevision: number | null;
   /** Monotonic counter bumped on every branch rebase so an older in-flight head load never clobbers the rebased cache. */
   private rebaseEpoch = 0;
+  // A process reopening this copy deliberately issues a new generation. Old pending exact-copy
+  // commands must re-preview even if the numerical revision survived the handoff.
+  private copyGeneration = globalThis.crypto.randomUUID();
 
   constructor(
     private readonly sql: Sql,
@@ -412,7 +415,17 @@ export class PostgresCommitStore implements PipelinedCommitStore {
     return (await this.headSnapshot()).model;
   }
 
-  async headSnapshot(): Promise<CachedHead> {
+  async headSnapshot(): Promise<CachedHead & { readonly copyGeneration?: string }> {
+    const head = await this.readHeadSnapshot();
+    const copyGeneration = this.copyGenerationFor(head.model);
+    return { ...head, ...(copyGeneration ? { copyGeneration } : {}) };
+  }
+
+  copyGenerationFor(head: ModelState): string | undefined {
+    return head === this.cache?.model ? this.copyGeneration : undefined;
+  }
+
+  private async readHeadSnapshot(): Promise<CachedHead> {
     // Decided edits not yet written are ahead of the database on purpose; the next write checks it hasn't moved.
     if (this.cache && this.unflushed.length > 0) return this.cache;
     const cached = this.cache;
@@ -946,6 +959,7 @@ export class PostgresCommitStore implements PipelinedCommitStore {
     });
 
     this.rebaseEpoch += 1;
+    this.copyGeneration = globalThis.crypto.randomUUID();
     this.branchBaseRevision = newBaseRevision;
     this.adopt({ model, epoch });
     this.answered.clear();
@@ -963,6 +977,10 @@ export class PostgresCommitStore implements PipelinedCommitStore {
 
   /** Only ever called with nothing decided and unwritten (a load, or the serial path after a drain). */
   private adopt(head: CachedHead): void {
+    // React only to replacement/recreation (or a conservatively uncertain reload), not ordinary commits.
+    if (!this.cache || this.cache.epoch !== head.epoch || this.cache.model.revision > head.model.revision) {
+      this.copyGeneration = globalThis.crypto.randomUUID();
+    }
     this.cache = head;
     this.recent = [];
     this.unflushed = [];
