@@ -881,6 +881,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["install sheet", "install sequence", "installation steps", "assembly", "parts list", "staged view", "rooftop unit", "crew", "unassigned", "live block"],
   },
   {
+    name: "design-metrics",
+    title: "Live design metrics: area and cost before and after an edit",
+    builds: "Draws three tagged floors and one with no use on two levels, reads the design metrics (gross area by use and level, counts) priced with placeholder rates per area, grows one floor, reads them again and prints the change, then makes a live design metrics schedule.",
+    topics: ["design metrics", "gross area", "area by use", "area by level", "live cost", "cost per area", "change", "massing", "feasibility", "schedule"],
+  },
+  {
     name: "bill-of-materials",
     title: "Bill of materials by product type",
     builds: "Places two switchboards with a product and a cut sheet reference and one generic fan, stores the switchboard's lead time with its source, then reads the bill and creates a live schedule that flags it long-lead and says the fan is generic, not selected.",
