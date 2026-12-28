@@ -99,3 +99,27 @@ it("a high-valence native wheel sample reports its budget separately from missin
   expect(answer.pass).toBe(false);
   expect(answer.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({kind:"sampled_support_budget",marginMm:null})]));
 });
+
+it("includes a sub-mm² incident face even when the drawing and legacy height omit it", () => {
+  const flat = terraces(false, 1100, 0);
+  // A 0.25 mm² triangle touches the first front wheel. Its area is below
+  // the rendering threshold, but the decoded face is not collinear.
+  const withPatch = (height: number, dy = 0.5) => ({
+    ...flat,
+    points: [...flat.points,
+      { id: "tip", easting: 0, northing: 1100, elevation: height },
+      { id: "l", easting: -0.5, northing: 1100 + dy, elevation: height },
+      { id: "r", easting: 0.5, northing: 1100 + dy, elevation: height },
+    ],
+    faces: [...flat.faces, { a: 8, b: 9, c: 10 }],
+  });
+  const conflicting = withPatch(100);
+  const q = gradingSurfaceQuery(conflicting);
+  expect(q?.elevationAt(0, 1100)).toBe(0);
+  expect(q?.sampledSupportAt(0, 1100).status).toBe("ambiguous_surface");
+  const answer = check(conflicting);
+  expect(answer.status).toBe("NOT_EVALUATED");
+  expect(answer.conflicts).toContainEqual(expect.objectContaining({ stationMm: 0, kind: "ambiguous_surface", marginMm: null }));
+  expect(check(withPatch(0)).status).toBe("PASS");
+  expect(check(withPatch(100, 0)).status).toBe("PASS");
+});
