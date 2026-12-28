@@ -803,8 +803,12 @@ describe("examples: every showcase script runs through the core tools", () => {
         value: { status: "CONFLICT", firstConflictMm: 0, findings: [expect.stringContaining(kind)] },
       })),
       { label: "C-107 route B · custom yard truck", value: {
-        vehicleId: "yard-18", vehicleSource: "custom", surfaceId: "gs-c107-ramp", maxGradePct: 10,
+        vehicleId: "yard-18", vehicleSource: "custom", trackWidthFt: 6.5, surfaceId: "gs-c107-ramp", maxGradePct: 10,
         status: "CONFLICT", peakGradePct: expect.closeTo(12, 6), firstConflictMm: 7800,
+      } },
+      { label: "C-108 shoulder · measured wheel spacing", value: {
+        assumed: { status: "CONFLICT", firstConflictMm: 0 },
+        measured: { status: "PASS", firstConflictMm: null },
       } },
       { label: "C-108 trench · 5 ft request", value: {
         planOnly: { status: "PASS", firstConflictMm: null },
