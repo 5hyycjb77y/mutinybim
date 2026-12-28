@@ -9806,6 +9806,28 @@ export interface SteerSlewInput {
 export type SteerSlewCheck =
   | { readonly ok: true; readonly verdict: "clear" | "blocked" | "not proven"; readonly checkedRange: { readonly leg: number; readonly toRad: number } | null }
   | { readonly ok: false; readonly reason: "shape" | "seal" | "physics" | "receiving" };
+/** Caller-declared steering; Measure lengths and velocities, radians and seconds. No model inventory. */
+type VehicleSteerRect = readonly [xmin: Measure, xmax: Measure, ymin: Measure, ymax: Measure];
+type VehicleSteerWheelRates = readonly [fl: number, fr: number, rl: number, rr: number];
+interface VehicleSteerBase {
+  readonly start: { readonly x: Measure; readonly y: Measure; readonly yaw: number };
+  readonly obstacles: readonly { readonly id: string; readonly rect: VehicleSteerRect }[];
+  readonly maxTurningDiameter: Measure;
+}
+export type VehicleSteerInput = VehicleSteerBase & (
+  | { readonly kind: "all-wheel"; readonly body: VehicleSteerRect; readonly frontAxle: Measure; readonly rearAxle: Measure;
+      readonly halfTrack: Measure; readonly steerLimit: number; readonly program: readonly { readonly duration: number; readonly mode: "crab" | "all-wheel"; readonly speed: Measure; readonly front: number; readonly rear: number }[] }
+  | { readonly kind: "articulated"; readonly frontBody: VehicleSteerRect; readonly rearBody: VehicleSteerRect; readonly frontAxle: Measure; readonly rearAxle: Measure;
+      readonly hingeLimit: number; readonly program: readonly { readonly duration: number; readonly speed: Measure; readonly hinge: number }[] }
+  | { readonly kind: "differential"; readonly body: VehicleSteerRect; readonly wheelRadius: Measure; readonly track: Measure;
+      readonly program: readonly { readonly duration: number; readonly left: number; readonly right: number }[] }
+  | { readonly kind: "mecanum"; readonly body: VehicleSteerRect; readonly wheelRadius: Measure; readonly halfLength: Measure; readonly halfWidth: Measure;
+      readonly wheelLimit: VehicleSteerWheelRates; readonly program: readonly ({ readonly duration: number } & ({ readonly wheels: VehicleSteerWheelRates } | { readonly command: { readonly vx: Measure; readonly vy: Measure; readonly w: number } }))[] }
+);
+export type VehicleSteerWitnessCheck =
+  | { readonly ok: true; readonly verdict: "Clear" | "Blocked" | "Not proven"; readonly verifiedRange: readonly [0, number] | null;
+      readonly clearRange: readonly [0, number] | null; readonly turning: "met" | "short" | "not proven" }
+  | { readonly ok: false; readonly reason: "shape" | "schema" | "digest" | "stale" | "travel" | "gate" | "turning" | "offtrack" | "cell" | "contact" | "prefix" | "verdict"; readonly index?: number };
 export interface HeldTrackInput {
   /** Dimensionless tangent-half-angle, not degrees. Supported quarter-turn from 0 to 1. */
   readonly range: readonly [number, number];

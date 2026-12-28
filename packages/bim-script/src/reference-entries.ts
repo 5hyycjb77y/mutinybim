@@ -4527,6 +4527,13 @@ export default defineScript({
     topics: ["articulated steering", "hinge slew", "loader", "center pivot", "steer in place", "checks.steerSlew", "G-474"],
   },
   {
+    name: "checks.vehicleSteer",
+    summary: "Check a caller-declared planar vehicle program: all-wheel crab/steering, constant-articulation, differential drive or X-layout Mecanum. Use Measure lengths and linear velocities, angles in radians, durations in seconds and wheel rates in radians per second. Use { witness } to replay an independent receipt against the exact declaration; malformed or stale receipts are rejected, never solved again. Reports clearance of only listed rectangular bodies and static obstacles, a checked prefix and a separate minimum steady outer turning diameter requirement. Does not read the model, linked geometry or terrain; no height, traction, dynamic load, actuator transition or equipment safety claim. Changing articulation is not supported here.",
+    signature: "vehicleSteer(input: VehicleSteerInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: VehicleSteerWitnessCheck }>",
+    example: kitExampleSource("check-vehicle-steer"),
+    topics: ["vehicle steer", "crab steering", "articulated", "differential drive", "Mecanum", "turning circle", "swept path", "checks.vehicleSteer", "replay"],
+  },
+  {
     name: "checks.heldTrack",
     summary: "Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn. The range is tan(angle / 2) between 0 and 1. Use millimetres, newtons and newton-metres. Pass { witness } to independently replay a stored receipt against the same declaration. No model search, friction, impact or external loads.",
     signature: "heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }>",
