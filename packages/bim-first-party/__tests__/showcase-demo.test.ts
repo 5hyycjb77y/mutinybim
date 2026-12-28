@@ -1658,6 +1658,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1141",
       "A-1143",
       "A-1158",
+      "A-1165",
       "A-1170",
       "A-1260",
       "A-151",
@@ -1830,6 +1831,7 @@ describe("createShowcaseDemoModel", () => {
       "G-930",
       "G-931",
       "G-933",
+      "G-934",
       "G-935",
       "G-937",
       "G-938",
@@ -2584,6 +2586,11 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-939") {
         expect(scene.primitives.length).toBeGreaterThan(30);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("INSULATION ON A CONICAL TAP IN THE IFC FILE");
+      } else if (sh.number === "A-1165") {
+        // The Level 1 plan and the note of what the two reads find.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DO THE LEVEL 1 ROOMS MEET THE BRIEF?");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1158") {
         // Six pieces of furniture and the live list, with a note.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -3014,6 +3021,13 @@ describe("createShowcaseDemoModel", () => {
         // A small piping plan and its schematic: each coil's own flow on its box, its supply and its return.
         const printed = [...sceneToSvg(scene).replace(/\u00a0/g, " ").matchAll(/(\d+ GPM)</g)].map((m) => m[1]).sort();
         expect(printed).toEqual(["15 GPM", "15 GPM", "15 GPM", "30 GPM", "30 GPM", "30 GPM", "5 GPM", "5 GPM", "5 GPM", "50 GPM"]);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-934") {
+        // A table of the import receipt's object checks and a small plan of five objects (showcase-ifc-import-checks-g934.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["Preserved", "Changed", "Unread", "Not carried"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g934-ifc-import-checks")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-942") {
         // The linked fire basis page and the fire evidence table, read on the saved model (showcase-fire-evidence.test.ts).

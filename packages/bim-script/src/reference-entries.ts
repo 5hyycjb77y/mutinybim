@@ -2963,6 +2963,22 @@ export default defineScript({
     example: kitExampleSource("countertop"),
   },
   {
+    name: "building.spaceAdjacency",
+    summary: "Read only. For 1 to 64 named pairs of spaces { a, b, relation }, with relation \"required\", \"preferred\" or \"prohibited\", says what lies between them on plan (nothing, a wall, or a room separator line) and lists the doors and empty openings from the floor up in a shared wall. Windows and small or high openings such as duct holes don't count, and a shared wall alone is not a connection. A room separator counts as a connection. Each pair gets outcome met, not_met or violated, and a blocker in words when it fails, naming the wall. Built on the analytical space boundaries (building.spaceBoundaries). Read levels and the kinds space, wall, opening, space_separator, ceiling, slab and roof (or reads.all); otherwise, or for a space with no closed outline, the report is not_checked with the reason, never a guess. A modeled connection is not an egress or passability finding.",
+    signature: "spaceAdjacency(ctx: ScriptContext, pairs: readonly SpaceAdjacencyPair[]): SpaceAdjacencyReport",
+    example: kitExampleSource("space-adjacency"),
+    searchPhrases: ["do these rooms connect", "check required adjacencies", "which rooms must not open onto each other", "is there a door between two rooms"],
+    topics: ["adjacency", "space adjacency", "room relationships", "door between rooms", "shared wall", "required", "preferred", "prohibited", "brief", "program", "A-1165"],
+  },
+  {
+    name: "building.roomProgramComparison",
+    summary: "Read only. Compares a named brief of up to 16 targets { use: { libraryId, useId }, requiredCount?, targetAreaPerSpace? } with up to 64 supplied space IDs. Matches by space use (library and ID), never by room name. Each row counts and measures the supplied spaces of that use and gives the count difference; each space is measured (with its area against the target), outside_program, or not_checked with a reason (unread, not_a_space, no_use, unplaced, unreviewed_detection, open_boundary, unsupported_bounds, invalid_outline). A row's actualCount is null when a space not checked could change it, so a partial count never looks complete. Only the supplied spaces are counted, not the whole model. Space uses from the built-in catalog have libraryId \"builtin:space-uses\".",
+    signature: "roomProgramComparison(ctx: ScriptContext, spec: RoomProgramSpec): RoomProgramComparison",
+    example: kitExampleSource("room-program"),
+    searchPhrases: ["compare rooms with the brief", "check the room program", "how many offices does the brief need", "room areas against targets"],
+    topics: ["room program", "space program", "brief", "room counts", "target area", "planned versus modeled", "space use", "A-1165"],
+  },
+  {
     name: "building.furnitureList",
     summary: "Counts the furniture and casework placed in the model by mark, name, size and product, with their ids and rooms, and says what doesn't add up. problems names pieces with no mark or product, pieces in no room, one mark on different pieces, two marks on the same piece, and two pieces on one spot. Give `expected`, the lines of a supplier's or owner's list, to find counts and products that differ and lines on one side only. Give `schedule`, a schedule view's id, to find placed pieces it leaves out. Product is the manufacturer and model on the piece or its type. A blank stays blank and is never guessed. `rooms` or `ids` narrow it, and ids can name placed library parts, which aren't counted otherwise. It checks and edits nothing: print the schedule itself with documents.schedule and classes: [\"arch.component\"]. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.furniture_list\", at, { options: { spaceIds, expected: \"T-1 = 1; C-1 = 4 = Sample Co. C100\" } }). Set reads: { all: true }.",
     signature: "furnitureList(ctx: ScriptContext, spec?: FurnitureListSpec): FurnitureListResult",
@@ -4512,7 +4528,7 @@ export default defineScript({
   },
   {
     name: "checks.vehicleSteer",
-    summary: "Check a caller-declared planar vehicle program: all-wheel crab/steering, constant-articulation, differential drive or X-layout Mecanum. Use millimetres, radians and seconds; wheel rates are radians per second. Use { witness } to replay an independent receipt against the exact declaration; malformed or stale receipts are rejected, never solved again. Reports clearance of only listed rectangular bodies and static obstacles, a checked prefix and a separate minimum steady outer turning diameter requirement. Does not read the model, linked geometry or terrain; no height, traction, dynamic load, actuator transition or equipment safety claim. Changing articulation is not supported here.",
+    summary: "Check a caller-declared planar vehicle program: all-wheel crab/steering, constant-articulation, differential drive or X-layout Mecanum. Use Measure lengths and linear velocities, angles in radians, durations in seconds and wheel rates in radians per second. Use { witness } to replay an independent receipt against the exact declaration; malformed or stale receipts are rejected, never solved again. Reports clearance of only listed rectangular bodies and static obstacles, a checked prefix and a separate minimum steady outer turning diameter requirement. Does not read the model, linked geometry or terrain; no height, traction, dynamic load, actuator transition or equipment safety claim. Changing articulation is not supported here.",
     signature: "vehicleSteer(input: VehicleSteerInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: VehicleSteerWitnessCheck }>",
     example: kitExampleSource("check-vehicle-steer"),
     topics: ["vehicle steer", "crab steering", "articulated", "differential drive", "Mecanum", "turning circle", "swept path", "checks.vehicleSteer", "replay"],
@@ -8202,6 +8218,14 @@ export default defineScript({
     example: kitExampleSource("ifc-classification"),
     searchPhrases: ["what cost code does this wall have", "classification codes in the IFC export", "does the IFC file carry our CSI codes", "type code or instance code", "IfcClassificationReference for an element", "group by classification in another tool"],
     topics: ["classification", "cost code", "CSI", "MasterFormat", "UniFormat", "ifc", "export", "IfcClassification", "IfcClassificationReference", "IfcRelAssociatesClassification", "element type", "qto", "estimating"],
+  },
+  {
+    name: "ifc.importChecks",
+    summary: "Whether an element brought in from an IFC file kept what the file says of it. Pass what the file states (`{ entity, storeyId, systemId, slabBottomMm, slabThicknessMm }`; leave out anything it doesn't say unambiguously). Returns `{ elementId, ifcGlobalId, checks }`, each check `{ field, label, status, file, landed, sourceField }` with status `preserved`, `changed`, `unread` or `not_carried`. Class is checked against the landed class's registered IFC entity; storey only against a level made from that storey (a level matched by name or height carries none); system for a pipe or duct run or fitting; bottom and thickness for a flat slab. Compares one record, not a whole file. Read the level (`levels: true`) and a run's system.",
+    signature: "importChecks(ctx: ScriptContext, elementId: string, file: IfcImportFileReads): IfcImportChecksRead",
+    example: kitExampleSource("ifc-import-checks"),
+    searchPhrases: ["did the import keep the IFC class", "check the storey of an imported object", "is the imported duct still in its system", "import report object checks", "slab bottom after IFC import"],
+    topics: ["ifc", "import", "import report", "receipt", "fidelity", "class", "storey", "system", "slab", "IfcBuildingStorey", "IfcDistributionSystem", "round trip"],
   },
   {
     name: "ifc.roomBody",

@@ -5,7 +5,7 @@ import { solveVehicleSteer } from "@permitzip/bim-moves";
 import steeringExample from "../examples/check-vehicle-steer";
 import { VEHICLE_STEER_SHOWCASE } from "../../bim-first-party/src/seed/showcase-vehicle-steer";
 import { isShowcaseStudyGroup } from "../../bim-first-party/src/seed/showcase-takeoff";
-import { checks, kitDeclarations, kitExample, runScript, searchReference, sliceModel, type VehicleSteerInput } from "../src";
+import { units, checks, kitDeclarations, kitExample, runScript, searchReference, sliceModel, type VehicleSteerInput } from "../src";
 import { typeCheck } from "./support/type-check";
 
 jest.mock("@permitzip/bim-moves", () => {
@@ -35,8 +35,8 @@ async function checkReplayData(
 }
 
 const declaredSpin = {
-  kind: "differential", start: { x: 0, y: 0, yaw: 0 }, body: [-400, 400, -100, 100],
-  wheelRadius: 300, track: 600, maxTurningDiameter: 900,
+  kind: "differential", start: { x: units.mm(0), y: units.mm(0), yaw: 0 }, body: [units.mm(-400), units.mm(400), units.mm(-100), units.mm(100)],
+  wheelRadius: units.mm(300), track: units.mm(600), maxTurningDiameter: units.mm(900),
   program: [{ duration: Math.PI / 2, left: -1, right: 1 }], obstacles: [],
 } satisfies VehicleSteerInput;
 
@@ -44,7 +44,7 @@ it("exposes declared steering with independent replay and never solves bad store
   expect(searchReference("checks.vehicleSteer", 3).map(hit => hit.name)).toContain("checks.vehicleSteer");
   const spy = jest.mocked(solveVehicleSteer);
   spy.mockClear();
-  const input = { ...declaredSpin, obstacles: [{ id: "diagonal", rect: [245, 255, 245, 255] as const }] };
+  const input = { ...declaredSpin, obstacles: [{ id: "diagonal", rect: [units.mm(245), units.mm(255), units.mm(245), units.mm(255)] as const }] };
   const answer = await checks.vehicleSteer(input);
   expect(answer.check).toMatchObject({ ok: true, verdict: "Blocked" });
   expect(spy).toHaveBeenCalledTimes(1);
@@ -62,11 +62,23 @@ it("exposes declared steering with independent replay and never solves bad store
   expect(spy).toHaveBeenCalledTimes(2);
 });
 
+it("normalizes SI and millimetre declarations to the same replay and rejects bare or wrong dimensions", async () => {
+  const result = await checks.vehicleSteer(declaredSpin);
+  const metres = { ...declaredSpin, wheelRadius: units.m(0.3), track: units.m(0.6), maxTurningDiameter: units.m(0.9) };
+  expect(await checks.vehicleSteer(metres, { witness: result.witness })).toEqual(result);
+  const spy = jest.mocked(solveVehicleSteer);
+  spy.mockClear();
+  // @ts-expect-error A bare SI value must not be read as millimetres.
+  expect(await checks.vehicleSteer({ ...declaredSpin, track: 0.6 })).toMatchObject({ check: { ok: false } });
+  expect(await checks.vehicleSteer({ ...declaredSpin, track: units.acFt(3) })).toMatchObject({ check: { ok: false } });
+  expect(spy).not.toHaveBeenCalled();
+});
+
 it("keeps unsupported hinge transitions not proven rather than adding unlanded slew capability", async () => {
   const input: VehicleSteerInput = {
-    kind: "articulated", start: { x: 0, y: 0, yaw: 0 }, obstacles: [], maxTurningDiameter: 12000,
-    frontBody: [0, 850, -300, 300], rearBody: [-1200, 0, -300, 300], frontAxle: 700, rearAxle: 1100, hingeLimit: 0.6,
-    program: [{ duration: 3, speed: 700, hinge: -0.45 }, { duration: 1, speed: 700, hinge: -0.3 }],
+    kind: "articulated", start: { x: units.mm(0), y: units.mm(0), yaw: 0 }, obstacles: [], maxTurningDiameter: units.mm(12000),
+    frontBody: [units.mm(0), units.mm(850), units.mm(-300), units.mm(300)], rearBody: [units.mm(-1200), units.mm(0), units.mm(-300), units.mm(300)], frontAxle: units.mm(700), rearAxle: units.mm(1100), hingeLimit: 0.6,
+    program: [{ duration: 3, speed: units.of("velocity", 0.7, "m/s"), hinge: -0.45 }, { duration: 1, speed: units.of("velocity", 0.7, "m/s"), hinge: -0.3 }],
   };
   const answer = await checks.vehicleSteer(input);
   expect(answer.check).toMatchObject({ ok: true, verdict: "Not proven", verifiedRange: [0, 3], clearRange: [0, 3] });
@@ -85,7 +97,7 @@ it("runs the discoverable steering example with no model reads or edits", async 
 });
 
 it("snapshots declarations and stored witnesses before the asynchronous import", async () => {
-  const input = { ...declaredSpin, obstacles: [{ id: "diagonal", rect: [245, 255, 245, 255] as const }] };
+  const input = { ...declaredSpin, obstacles: [{ id: "diagonal", rect: [units.mm(245), units.mm(255), units.mm(245), units.mm(255)] as const }] };
   const original = await checks.vehicleSteer(input);
   const fresh = { ...input, obstacles: [...input.obstacles] };
   const pendingFresh = checks.vehicleSteer(fresh);
