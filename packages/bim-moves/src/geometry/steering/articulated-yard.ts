@@ -7,7 +7,7 @@
  * Primes here are per leg fraction, NOT per second. The denominator is
  * positive throughout the supported hinge sector. No pose resets at knots.
  */
-import { canonicalJson, copyPlainData, sha256HexOf } from "@permitzip/bim-kernel";
+import { canonicalJson, copyPlainData, sha384Digest } from "@permitzip/bim-kernel";
 import { add, sub, scale, mul, recip, pt, sqr, sqrtI, type I } from "./interval";
 import { steerSin as sin, steerCos as cos } from "./steer-sweep";
 import { isSteerArray } from "./steer-shape";
@@ -36,7 +36,7 @@ const assumptions = [
   "Front axle starts at (0,0) facing +X. Left is +Y. Ideal planar rolling at both axle centres.",
   "Piecewise quadratic steering and signed front speed. Continuous hinge, no slew-rate or load check.",
   "Only declared rigid rectangles versus static posts. No self, link, tyre, slip or site claims.",
-  "Minimum steady wall-to-wall diameter over permitted locks, not a circle fitted to the transient route.",
+  "Minimum steady wall-to-wall diameter over permitted locks for midpoint-bounded lateral offsets, not a circle fitted to the transient route.",
 ];
 type Pose = readonly [I,I,I];
 type Hit = {ms:number;body:"front"|"rear";post:string;pointMm:readonly [number,number]};
@@ -51,6 +51,7 @@ function validate(f:ArticulatedYardInput){
   if(!(ownKeys(f,"budget front frontMm legs limitMrad maxDiameterMm posts rear rearMm")&&[f.frontMm,f.rearMm].every(v=>integer(v,10000)&&v>=100)&&
     integer(f.limitMrad,1200)&&f.limitMrad>0&&integer(f.maxDiameterMm,1e8)&&f.maxDiameterMm>0&&
     [f.front,f.rear].every(r=>rect(r)&&r[2]<=0&&r[3]>=0)&&
+    Math.abs(f.front[2]+f.front[3])<=2*f.rearMm&&Math.abs(f.rear[2]+f.rear[3])<=2*f.frontMm&&
     f.front[0]<=f.frontMm&&f.frontMm<=f.front[1]&&f.rear[0]<=-f.rearMm&&-f.rearMm<=f.rear[1]&&
     integer(f.budget,1024)&&f.budget>=0&&isSteerArray(f.legs)&&f.legs.length>0&&f.legs.length<=16&&
     f.legs.every(l=>ownKeys(l,"mmPerSec mrad ms")&&integer(l.ms,10000)&&l.ms>0&&triple(l.mrad,1800)&&triple(l.mmPerSec,5000))&&
@@ -79,9 +80,11 @@ function steering(f:ArticulatedYardInput){
 const mm=(r:I):I=>[Math.floor(r[0]-1e-6),Math.ceil(r[1]+1e-6)];
 const milli=(x:I)=>mul(x,recip(pt(1000)));
 /** In the two hinge frames the common steady ICR is (a, ±Rf), (−b, ±Rr).
- * Both radii strictly decrease with |γ| in (0,1.2]. Each body spans y=0,
- * so its farthest lateral corner distance also decreases. Thus the smaller
- * of the two full-lock outer diameters is the global steady minimum. */
+ * For |γ|≤1.2, the front ICR radius is at least the rear axle span and
+ * the rear radius is at least the front axle span. The lateral midpoint
+ * guards make the opposite lateral endpoint farthest for either sign.
+ * Radius decreases with |γ|, so both farthest corner distances decrease.
+ * The smaller full-lock outer diameter is the global steady minimum. */
 function circle(f:ArticulatedYardInput){
   const g=milli(pt(f.limitMrad)),s=sin(g),c=cos(g);
   const rf=mul(add(pt(f.rearMm),scale(f.frontMm,c)),recip(s));
@@ -159,7 +162,7 @@ function witness(f:ArticulatedYardInput,p:Pose,g:I,ms:number):Hit|null{
   return null;
 }
 
-const sha=(v:unknown)=>"sha256:"+sha256HexOf(canonicalJson(v));
+const sha=(v:unknown)=>sha384Digest(new TextEncoder().encode(canonicalJson(v)));
 export function proveArticulatedYard(data:ArticulatedYardInput){
   const f=copyPlainData(data,invalid,{depth:12,entries:2048,characters:16384});validate(f);
   const {posts:items,...input}=f,hinge=steering(f),turning=circle(f);

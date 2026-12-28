@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import {canonicalJson,sha256HexOf} from "@permitzip/bim-kernel";
+import {canonicalJson,sha256HexOf,sha384Digest} from "@permitzip/bim-kernel";
 import {proveArticulatedYard as solve,readArticulatedYardWitness as read,type ArticulatedYardInput,type ArticulatedYardReceipt} from "../src";
 
 const f: ArticulatedYardInput = {
@@ -88,7 +88,7 @@ test("refuse malformed, outside domain, oversized and duplicate inputs",()=>{
 });
 
 // Recompute all four seals independently. Digest mismatches cannot explain these failures.
-const sha=(x:unknown)=>"sha256:"+sha256HexOf(canonicalJson(x));
+const sha=(x:unknown)=>sha384Digest(new TextEncoder().encode(canonicalJson(x)));
 function reseal(w:ArticulatedYardReceipt){
   const {schema,kind,assumptions,travel,obstacles}=w;
   const {knots:_knots,turning,...rest}=travel,{hit,...ob}=obstacles;
@@ -232,4 +232,32 @@ test("independent RK4 knot enclosure across signed commands and unequal spans",(
       }
     }
   }
+});
+
+
+test("refuse a lateral midpoint outside the proven full-lock monotonic domain",()=>{
+  const d:ArticulatedYardInput={...f,posts:[],front:[140,950,-1,10000]};
+  expect(()=>solve(d)).toThrow(RangeError);
+  expect(()=>solve({...d,maxDiameterMm:12000})).toThrow(RangeError);
+  const rf=(900+600*Math.cos(.3))/Math.sin(.3),rr=(600+900*Math.cos(.3))/Math.sin(.3);
+  expect(2*Math.max(Math.hypot(460,rf+1),Math.hypot(460,rf-10000),Math.hypot(740,rr+155))).toBeLessThan(12000);
+  const q=trial({...f,posts:[]});
+  Object.assign(q.travel.input,{front:d.front});
+  Object.assign(q.travel.turning,{status:"met",leftMm:[5278,5279],rightMm:[24958,24959],minimumMm:[5278,5279]});
+  expect(read(reseal(q),d)).toBe(false);
+  expect(read(reseal(q))).toBe(false);
+  const frontEdge:ArticulatedYardInput={...f,posts:[],front:[140,950,-1,1801]};
+  trial(frontEdge);expect(()=>solve({...frontEdge,front:[140,950,-1,1802]})).toThrow(RangeError);
+  const rearEdge:ArticulatedYardInput={...f,posts:[],rear:[-1160,-160,-1201,1]};
+  trial(rearEdge);expect(()=>solve({...rearEdge,rear:[-1160,-160,-1202,1]})).toThrow(RangeError);
+});
+test("new yard receipts use SHA-384; a legacy SHA-256 seal is not accepted",()=>{
+  for(const value of [free.travelDigest,free.obstacleDigest,free.digest,free.storedDigest])
+    expect(value.startsWith("sha384:")).toBe(true);
+  const {schema,kind,assumptions,travel,obstacles}=free;
+  const {knots:_knots,turning,...rest}=travel,{hit,...ob}=obstacles;
+  const old=(x:unknown)=>"sha256:"+sha256HexOf(canonicalJson(x));
+  const head={schema,kind,assumptions,travelDigest:old({...rest,turning:turning.status}),
+    obstacleDigest:old({...ob,hit:hit?[hit.body,hit.post]:null})};
+  expect(read({...head,travel,obstacles,digest:old(head),storedDigest:old({...head,travel,obstacles})},f)).toBe(false);
 });

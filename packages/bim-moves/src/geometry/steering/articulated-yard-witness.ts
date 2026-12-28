@@ -2,9 +2,9 @@
 /** Independent wire reader. R20 adjacent-float arithmetic and separate trig
  * recurrence; re-integrate the program from the command, never from claimed
  * poses or AABBs. No use of submitted poses as premises. */
-import { canonicalJson, copyPlainData, sha256HexOf } from "@permitzip/bim-kernel";
+import { canonicalJson, copyPlainData, sha384Digest } from "@permitzip/bim-kernel";
 /** Only data hygiene and digests are shared; all geometry is replayed independently. */
-const sha = (part: unknown) => `sha256:${sha256HexOf(canonicalJson(part))}`;
+const sha = (part: unknown) => sha384Digest(new TextEncoder().encode(canonicalJson(part)));
 function present<T>(value:T|undefined|null):T {
   if(value===undefined||value===null)throw new Error("Missing internal replay value");
   return value;
@@ -108,7 +108,7 @@ const assumptions=[
   "Front axle starts at (0,0) facing +X. Left is +Y. Ideal planar rolling at both axle centres.",
   "Piecewise quadratic steering and signed front speed. Continuous hinge, no slew-rate or load check.",
   "Only declared rigid rectangles versus static posts. No self, link, tyre, slip or site claims.",
-  "Minimum steady wall-to-wall diameter over permitted locks, not a circle fitted to the transient route.",
+  "Minimum steady wall-to-wall diameter over permitted locks for midpoint-bounded lateral offsets, not a circle fitted to the transient route.",
 ];
 type Command={ms:number;angle:readonly [number,number,number];speed:readonly [number,number,number]};
 // Stationary point in power basis. At u=-B/(2A), q=C+B*u/2.
@@ -166,7 +166,7 @@ function check(w:unknown,expectedInput?:unknown){
   const {frontMm:a,rearMm:b,front,rear,limitMrad:m,maxDiameterMm:limit,legs,budget}=input;
   if(!int(a,10000,100)||!int(b,10000,100)||!int(m,1200,1)||!int(limit,1e8,1)||!int(budget,1024,0)||
     !box(front)||!box(rear)||front[0]>a||front[1]<a||rear[0]>-b||rear[1]<-b||
-    [front,rear].some(v=>v[2]>0||v[3]<0)||!Array.isArray(legs)||!legs.length||legs.length>16||
+    [front,rear].some(v=>v[2]>0||v[3]<0)||abs(front[2]+front[3])>2*b||abs(rear[2]+rear[3])>2*a||!Array.isArray(legs)||!legs.length||legs.length>16||
     !Array.isArray(obstacles.items)||obstacles.items.length>32)return false;
   const commands:Command[]=[],posts:{id:string;rect:Rect}[]=[];
   for(const l of legs){
