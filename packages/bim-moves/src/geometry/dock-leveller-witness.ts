@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-/** M132. Zero-import physical question binder and seam reader. Pair with
+import { z } from "zod";
+/** M132. Physical question binder and seam reader (no solver imports). Pair with
  * joint-graph-witness for the outward arithmetic on all closed cells.
  * Synthetic section in X,Z. Angles in degrees, geometry in metres. */
 type B = readonly [number, number];
@@ -16,6 +17,16 @@ export interface DockLevellerFixture {
   camLimitN: number;
   depth: number;
 }
+const bounded = (lo: number, hi: number) => z.number().min(lo).max(hi);
+const boundedBand = (lo: number, hi: number) => z.tuple([bounded(lo, hi), bounded(lo, hi)])
+  .refine(([a, b]) => a <= b);
+export const dockLevellerFixtureSchema = z.strictObject({
+  liftDeg: bounded(1, 15), springNmRad: boundedBand(500, 1800), pivotMu: boundedBand(0, 1),
+  lipWeightN: boundedBand(100, 600), camThroughDeg: bounded(0, 18), anchorChartEnd: bounded(1, 2),
+  footLimitN: bounded(1, 5000), deckSeatLimitN: bounded(1, 5000), lipSeatLimitN: bounded(1, 5000),
+  camLimitN: bounded(1, 5000), depth: z.number().int().min(0).max(8),
+}) satisfies z.ZodType<DockLevellerFixture>;
+
 export type DockLevellerPhase = "walk" | "transfer";
 type E = number | { d: 0 } | { lash: number }
   | { op: "point"; frame: number; point: readonly [number, number, number]; axis: 0 | 2 }

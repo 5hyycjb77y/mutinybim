@@ -34,3 +34,18 @@ test("a receipt accessor and alternate authored fixture cannot certify a transfe
   expect(reads).toBe(0);
   expect(readDockLeveller(copy(receipt), dockLevellerFixture({ anchorChartEnd: 1.5 })).status).toBe("rejected");
 });
+
+test("reject envelope, fixture and native receipt shapes before interpreting proof", () => {
+  for (const invalid of [null, [], {}, { ...receipt, extra: 0 },
+    { ...receipt, fixture: { ...fixture, depth: "6" } },
+    { ...receipt, fixture: { ...fixture, pivotMu: [.2, .1] } },
+    { ...receipt, fixture: { ...fixture, extra: 0 } },
+    { ...receipt, answer: [] },
+    { ...receipt, native: { walk: receipt.native.walk } },
+    { ...receipt, native: { walk: [], transfer: null } },
+    { ...receipt, declaredDigest: "fake" }]) {
+    expect(readDockLeveller(invalid, fixture)).toMatchObject({ status: "rejected", reason: "Error: receipt shape" });
+  }
+  expect(() => solveDockLeveller({ ...fixture, depth: 6.5 })).toThrow();
+  expect(() => solveDockLeveller({ ...fixture, springNmRad: [1130, 1100] })).toThrow();
+});

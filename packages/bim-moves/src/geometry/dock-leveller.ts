@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
+import { z } from "zod";
 import { solveGraph } from "./joint-graph";
 import { auditGraph, evaluateGraph, type Band, type GraphWitness } from "./joint-graph-witness";
 import { canonicalJson, copyPlainData, sha384Digest } from "@permitzip/bim-kernel";
-import { dockLevellerQuestion, readDockLevellerSeat, sameDockLeveller, type DockLevellerFixture, type DockLevellerPhase } from "./dock-leveller-witness";
+import { dockLevellerFixtureSchema, dockLevellerQuestion, readDockLevellerSeat, sameDockLeveller, type DockLevellerFixture, type DockLevellerPhase } from "./dock-leveller-witness";
 export type { DockLevellerFixture } from "./dock-leveller-witness";
 
 const dockLevellerSha = (value: unknown) => sha384Digest(new TextEncoder().encode(canonicalJson(value)));
 const snapshot = <T>(input: T): T => copyPlainData(input, () => { throw Error("invalid dock-leveller wire data"); });
-function exactRecord(value: unknown, fields: readonly string[]) {
-  return value !== null && typeof value === "object" && !Array.isArray(value) &&
-    Object.keys(value).length === fields.length && fields.every(key => Object.hasOwn(value, key));
+function parseFixture(input: unknown): DockLevellerFixture {
+  const parsed = dockLevellerFixtureSchema.safeParse(snapshot(input));
+  if (!parsed.success) throw Error("invalid dock-leveller fixture");
+  return parsed.data;
 }
 
 export function dockLevellerFixture(changes: Partial<DockLevellerFixture> = {}): DockLevellerFixture {
@@ -25,7 +27,7 @@ const schema = "mutiny.spatial/3", kind = "dock-leveller/v1";
 type Native = { walk: GraphWitness; transfer: GraphWitness | null };
 type Failed = { phase: DockLevellerPhase; id: string; cell: Band; value: Band; limit: number; relation: string };
 
-function evidence(f: DockLevellerFixture, phase: DockLevellerPhase, w: GraphWitness) {
+function evidence(f: DockLevellerFixture, phase: DockLevellerPhase, w: unknown) {
   const { request, metrics } = dockLevellerQuestion(f, phase);
   const check = auditGraph(w, request);
   if (check.status !== "ok") throw Error(check.reason);
@@ -76,12 +78,12 @@ function evidence(f: DockLevellerFixture, phase: DockLevellerPhase, w: GraphWitn
   return { summary, cells, failure, arrival, settled };
 }
 
-function answerOf(f: DockLevellerFixture, native: Native) {
+function answerOf(f: DockLevellerFixture, native: { walk: unknown; transfer: unknown }) {
   const walk = evidence(f, "walk", native.walk);
   if ((walk.summary.verdict === "clear") !== !!native.transfer || (!native.transfer && native.transfer !== null)) {
     throw Error("handover requires exactly one full approach");
   }
-  const transfer = native.transfer && evidence(f, "transfer", native.transfer);
+  const transfer = native.transfer === null ? null : evidence(f, "transfer", native.transfer);
   const last = transfer ?? walk;
   const verified = last.summary.verified?.[0]?.[1] ?? (transfer ? 1 : null);
   const verdict = last.summary.verdict === "clear" ? "met" : last.failure ? "short" : "not proven";
@@ -94,12 +96,23 @@ export function sealDockLeveller({ schema, kind, fixture, answer, native }: Decl
   return { ...declared, native, declaredDigest: dockLevellerSha(declared), storedDigest: dockLevellerSha(native) };
 }
 export type DockLevellerReceipt = ReturnType<typeof sealDockLeveller>;
+// Graph witnesses remain unknown to this boundary; auditGraph validates the
+// nested proof against the freshly authored request before any use. Answer
+// fields remain untyped and are compared against independently replayed values.
+const receiptRecord = z.record(z.string(), z.unknown());
+const receiptDigest = z.string().regex(/^sha384:[0-9a-f]{96}$/u);
+const dockLevellerReceiptSchema = z.strictObject({
+  schema: z.literal(schema), kind: z.literal(kind), fixture: dockLevellerFixtureSchema,
+  answer: receiptRecord, native: z.strictObject({ walk: receiptRecord, transfer: receiptRecord.nullable() }),
+  declaredDigest: receiptDigest, storedDigest: receiptDigest,
+});
+
 /** Bounded synthetic fixed-profile deck/lip and anchor discharge only. The
  * authored load bands and limits are not actual equipment ratings; the native
  * graph checks only the declared pit-floor pairs. There is no site, truck,
  * occupant, obstruction-inventory or structural-capacity claim. */
 export function solveDockLeveller(input: DockLevellerFixture): DockLevellerReceipt {
-  const fixture = snapshot(input);
+  const fixture = parseFixture(input);
   const walk = solveGraph(dockLevellerQuestion(fixture, "walk").request);
   const native = { walk, transfer: walk.summary.verdict === "clear"
     ? solveGraph(dockLevellerQuestion(fixture, "transfer").request) : null };
@@ -110,15 +123,14 @@ export function solveDockLeveller(input: DockLevellerFixture): DockLevellerRecei
  * never solve again or accept unverified digest-only summaries. */
 export function readDockLeveller(input: unknown, expected?: DockLevellerFixture) {
   try {
-    const w = snapshot(input) as DockLevellerReceipt;
-    if (!exactRecord(w, ["schema", "kind", "fixture", "answer", "native", "declaredDigest", "storedDigest"]) ||
-        w.schema !== schema || w.kind !== kind || !exactRecord(w.native, ["walk", "transfer"]))
-      throw Error("receipt shape");
-    if (expected !== undefined && !sameDockLeveller(snapshot(expected), w.fixture)) throw Error("wrong fixture");
+    const parsed = dockLevellerReceiptSchema.safeParse(snapshot(input));
+    if (!parsed.success) throw Error("receipt shape");
+    const w = parsed.data;
+    if (expected !== undefined && !sameDockLeveller(parseFixture(expected), w.fixture)) throw Error("wrong fixture");
     const answer = answerOf(w.fixture, w.native);
     if (!sameDockLeveller(answer, w.answer)) throw Error("inconsistent force, gap or coverage");
-    const next = sealDockLeveller(w);
-    if (w.declaredDigest !== next.declaredDigest || w.storedDigest !== next.storedDigest) throw Error("receipt digest");
+    const declared = { schema: w.schema, kind: w.kind, fixture: w.fixture, answer };
+    if (w.declaredDigest !== dockLevellerSha(declared) || w.storedDigest !== dockLevellerSha(w.native)) throw Error("receipt digest");
     // A valid serialized receipt answers some question. Without the caller's
     // independently retained fixture it is only suitable for display.
     return expected === undefined ? { status: "unbound" as const, answer, reason: "no expected fixture" }

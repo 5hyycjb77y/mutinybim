@@ -81,6 +81,8 @@ import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Point3Spec } from "./kit-documents";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
+import { dockLeveller } from "./kit-dock-leveller";
+export type { DockLevellerFixture } from "@permitzip/bim-moves";
 import { routedTension } from "./kit-routed-tension";
 export type { RoutedTensionFixture } from "@permitzip/bim-moves";
 import { heldTrack, loadedHandover, drivenMotion, move, uses } from "./kit-move";
@@ -1645,6 +1647,7 @@ export const checks = {
     });
   },
   routedTension,
+  dockLeveller,
   uses,
   /** Attach the current sprinkler evidence tag to every dependent code note. */
   sprinklered(ctx: ScriptContext, notes: readonly string[] = []): SprinkleredReport {
