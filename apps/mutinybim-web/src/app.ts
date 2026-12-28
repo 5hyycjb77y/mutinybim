@@ -24,15 +24,15 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import postcss from "postcss";
 import { WebSocketServer, type WebSocket } from "ws";
-import { parseAgentSubject, parseBranchModelId, timedWork } from "@permitzip/bim-kernel";
-import { createDefaultThermalAnalysisRunner, RenderJobError, renderServiceRenderer, resolveThermalWorkerEnv, scriptMachineRunner, TOOL_FAMILIES, type PresentationRenderer, type RenderServiceClientOptions, type ScriptMachineClientOptions } from "@permitzip/bim-mcp";
+import { meshFileNamed, parseAgentSubject, parseBranchModelId, timedWork } from "@permitzip/bim-kernel";
+import { CHILD_SHARES, childMemory, createDefaultThermalAnalysisRunner, RenderJobError, renderServiceRenderer, resolveThermalWorkerEnv, scriptMachineRunner, TOOL_FAMILIES, type PresentationRenderer, type RenderServiceClientOptions, type ScriptMachineClientOptions } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
   AnalyticalDesignDaySolver,
   HttpThermalSolver,
   compileModelToEpJson,
   extractThermalEnvelopeAndAssumptions,
-  validateEpJsonDocument,
+  preflightEpJson,
 } from "@permitzip/bim-pack-thermal";
 import { previewPart } from "@permitzip/bim-script-runner";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
@@ -55,7 +55,9 @@ import { openSupabaseStore } from "./db-supabase";
 import { createThermalWorkerFetch } from "./thermal-fetch";
 import { messagesNamed, startRequest } from "./loop-delay";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
-import { DEFAULT_STARTER, type ModelStore, isStarterKind, previewOfStarter, summarize, TEMPLATE_START } from "./models";
+import { DEFAULT_STARTER, type ModelStore, isStarterKind, previewOfStarter, TEMPLATE_START } from "./models";
+import { summarize } from "./model-summary";
+import { ModelsBusy } from "./open-models";
 import { createLocalWebStorage, type WebModelHub, type WebModels, type WebStorage, type WebStorageFactory } from "./web-storage";
 import { watchReview } from "./review-watch";
 import { parseReviewPublicationRequest, parseReviewPublicationResponse } from "./model-reviews";
@@ -73,6 +75,7 @@ import { readReviewFeedback, requestedPlanReview } from "./approval-feedback";
 import { earlyAccessPage, invitationStatus, readChoice, type EarlyAccessProvider } from "./early-access";
 import { approvalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, approvalStanding, outdatedWords, type ApprovalPlanEvidence, type ApprovalStanding } from "./approval-plan";
+import type { LargeModelFile } from "./model-file-size";
 import { hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch, type MeetRow, meetPage } from "./pages";
 import { confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
 import { INVITATION_DAYS, normalizeInviteEmail, type InvitationRole } from "./model-invitations";
@@ -239,7 +242,7 @@ function scriptsFor(config: WebConfig): { readonly scripts: HostedScripts; reado
     const runner = new LocalScriptRunner({ repoRoot: path.resolve(APP_DIR, "../..") });
     return { scripts: localScripts(runner), dispose: () => runner.dispose() };
   }
-  const box = () => new ScriptSandbox({ runnerDir: chosen.runnerDir ?? DEFAULT_RUNNER_DIR, workDir: path.join(os.tmpdir(), "mutinybim-script-requests"), ...(chosen.maxRunning ? { maxRunning: chosen.maxRunning } : {}) });
+  const box = () => new ScriptSandbox({ runnerDir: chosen.runnerDir ?? DEFAULT_RUNNER_DIR, workDir: path.join(os.tmpdir(), "mutinybim-script-requests"), holdMemory: () => childMemory.take(CHILD_SHARES.script), ...(chosen.maxRunning ? { maxRunning: chosen.maxRunning } : {}) });
   return { scripts: scriptMachineFor(config, box) ?? sealedScripts(box()) };
 }
 
@@ -498,6 +501,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const afterReply = new Set<Promise<void>>();
   const ipOf = (req: IncomingMessage): string => clientIp(req, Boolean(config.trustProxy));
   const syncUrl = `${config.origin.replace(/^http/, "ws")}/sync`;
+  const summaryOf = async (modelId: string) => models.summaryOf ? models.summaryOf(modelId) : summarize(await models.head(modelId));
+  const revisionOf = async (baseModelId: string, modelId: string) => models.revisionOf
+    ? models.revisionOf(baseModelId, modelId) : (await models.headFor(baseModelId, modelId))?.revision ?? null;
   const canReviewPlan = async (personId: string, modelId: string): Promise<boolean> => {
     const baseId = baseModelOf(modelId);
     const found = await db.accessTo(personId, baseId);
@@ -811,9 +817,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         !await models.copyAdmission(model.id, requested, user.id, access !== "view"))) {
       throw new Refusal(404, NOT_YOURS);
     }
-    const head = await models.headFor(model.id, requested);
-    if (!head) throw new Refusal(404, NOT_YOURS);
-    return head.revision;
+    const revision = await revisionOf(model.id, requested);
+    if (revision === null) throw new Refusal(404, NOT_YOURS);
+    return revision;
   }
 
   /** Renaming, deleting and sharing are the owner's alone. */
@@ -888,7 +894,16 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (response === "later" && early?.state === "later") notice = { kind: "ok", text: "We’ll show the invitation again in two weeks. You can join sooner in Settings." };
     if (response === "decline" && early?.state === "declined") notice = { kind: "ok", text: "Invitation dismissed. You can join later in Settings." };
     if (response === "withdraw" && early?.state === "declined") notice = { kind: "ok", text: "You’re off the list. No signup details are on file." };
-    return { status, body: modelsPage(config, user, own, shared, flash ?? notice ?? undefined, linked, pending, inbox, invitations, usage, offer) };
+    const large = new Map<string, LargeModelFile>();
+    for (const { id, is_template } of own) {
+      // A size that can't be read costs the warning, never the list.
+      const file = is_template ? null : await models.largeFile?.(id).catch((err: unknown) => {
+        console.error("[mutinybim-web] a model file's size couldn't be read", { modelId: id, err });
+        return null;
+      });
+      if (file) large.set(id, file);
+    }
+    return { status, body: modelsPage(config, user, own, shared, flash ?? notice ?? undefined, linked, pending, inbox, invitations, usage, offer, large) };
   }
 
   /** One of the person's own templates. Null for any other model: a form can name any id. */
@@ -1368,11 +1383,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       // Every refusal reads the same, so an answer never says that a file, a branch or a model exists.
       const digest = safeDecodeUriComponent(meshFile[2] ?? "");
       if (!digest || !await liveFileGrant(req, user, admitted())) throw new Refusal(404, NO_FILE);
-      const bytes = await namedMeshFile(base, await models.headFor(base, copy), digest, meshFiles);
-      if (!bytes || !await liveFileGrant(req, user, admitted())) throw new Refusal(404, NO_FILE);
-      // The browser keeps the file and asks each time, so access is checked each time without sending it again.
+      const head = await models.headFor(base, copy);
+      // The browser keeps the file and asks each time, so access is checked each time without reading or sending it again.
+      const has = hasMeshFile(req.headers["if-none-match"], digest) && head !== null && meshFileNamed(head.elements, digest) !== null;
+      const bytes = has ? null : await namedMeshFile(base, head, digest, meshFiles);
+      if ((!has && !bytes) || !await liveFileGrant(req, user, admitted())) throw new Refusal(404, NO_FILE);
       const headers = { "cache-control": "private, no-cache", etag: `"${digest}"`, "x-content-type-options": "nosniff" };
-      if (hasMeshFile(req.headers["if-none-match"], digest)) {
+      if (!bytes) {
         res.writeHead(304, headers).end();
         return;
       }
@@ -1996,7 +2013,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const forkRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/fork$/);
     if (user && forkRoute?.[1] && (method === "GET" || method === "POST")) {
       const source = await ownModel(user, forkRoute[1]);
-      if (method === "GET") return html(res, 200, forkPage(config, user, source, (await models.head(source.id)).revision));
+      if (method === "GET") return html(res, 200, forkPage(config, user, source, (await summaryOf(source.id)).revision));
       const form = await readForm(req);
       const nonce = form.get("creation_key") ?? "";
       const name = (form.get("name") ?? "").trim();
@@ -2607,7 +2624,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       let summary = null;
       if (chosen) {
         try {
-          summary = summarize(await models.head(chosen.id));
+          summary = await summaryOf(chosen.id);
         } catch (err) {
           console.error("[mutinybim-web] the quote page couldn't read the model summary; showing the page without it", { modelId: chosen.id, err });
         }
@@ -2850,7 +2867,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const summaryRoute = pathname.match(/^\/api\/hosted\/models\/([a-z0-9-]+)\/summary$/);
     if (user && method === "GET" && summaryRoute?.[1]) {
       const { model } = await reachableModel(user, summaryRoute[1]);
-      return json(res, 200, summarize(await models.head(model.id)));
+      return json(res, 200, await summaryOf(model.id));
     }
     const buildingModel = pathname.match(/^\/api\/projects\/([^/]+)\/building-model$/);
     if (user && method === "GET" && buildingModel?.[1]) {
@@ -2877,9 +2894,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
 
       if (method === "POST" && pathname === "/api/thermal/run") {
         const compiled = compileModelToEpJson(head);
-        const validation = validateEpJsonDocument(compiled.epJson);
+        const validation = preflightEpJson(compiled);
         if (!validation.ok) {
-          return json(res, 422, { ok: false, engine: "epjson_compiler", errors: validation.errors, warnings: compiled.warnings });
+          return json(res, 422, { ok: false, engine: "epjson_compiler", errors: validation.errors, warnings: validation.warnings });
         }
         const remoteUrl = (process.env.MUTINYBIM_THERMAL_WORKER_URL ?? process.env.THERMAL_WORKER_URL ?? "").trim();
         if (remoteUrl) {
@@ -2986,6 +3003,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     if (closing) { res.destroy(); return; }
     const answered = startRequest(req);
     track(requestWithSession(req, res).finally(answered).catch(async (err: unknown) => {
+      if (err instanceof ModelsBusy) err = new Refusal(503, err.message);
       if (err instanceof Refusal) {
         const user = await sessionUser(req).catch(() => null);
         if ((req.url ?? "").startsWith("/api/")) return json(res, err.status, { error: err.words });
@@ -3323,7 +3341,15 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
             console.warn("[mutinybim-web] a model connection asked for a model its person can't reach", { userId: person.id, actorId: resolvedActorId });
             return deny(NOT_YOURS);
           }
-          const admitted = await models.copyAdmission(base, requested, person.id, found.access !== "view");
+          // The first read of the model opens it. With no room for it now, the page or assistant hears why, and tries again.
+          const admitted = await models.copyAdmission(base, requested, person.id, found.access !== "view")
+            .catch((err: unknown) => {
+              if (!(err instanceof ModelsBusy)) throw err;
+              conn.send(JSON.stringify({ type: "error", message: err.message }));
+              endpoint.close(1013, err.message);
+              return undefined;
+            });
+          if (admitted === undefined) return;
           if (!admitted) return deny("That branch was closed or no longer exists. Switch back to Main.");
           const hub = await models.hubFor(base, requested);
           if (!hub) return deny("That branch was closed or no longer exists. Switch back to Main.");
@@ -3391,6 +3417,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
     canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
     bearerExportDownloads: !options.withVerifiedSession,
+    describeFiles: fileStore.describe,
     setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input),
     ...(renderer ? { renderer } : {}),
     ...(ifc ? { ifcPlans: ifc.plans, ifcSurfaces: ifc.surfaces, ifcRegistrationEmpty: ifc.registrationEmpty, ifcRevisions: ifc.revisions } : {}),
