@@ -63,6 +63,7 @@ import {
   type QuantityDelta,
   type QuantityDeltaEvidence,
   deltaDigest,
+  modelDiffElementCounts,
   roomWallFinishes,
   wallFinishBands,
   type WallBandFace,
@@ -89,7 +90,7 @@ import { schematicProForma, type ProFormaInput, type ProFormaReport } from "@per
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf, workingSlice } from "./working";
-import type { ScriptVersionDelta } from "./slice";
+import type { ScriptVersionDelta, ScriptVersionElementCounts } from "./slice";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 
 export type { RoofEdge, RoofEdgeKind, RoofEdgeSet, RoofEdgeTakeoff, RoofEdgeUnclassifiedReason, RoofNotMeasuredReason } from "@permitzip/bim-pack-architecture";
@@ -250,6 +251,8 @@ export interface QuantityChangeRead {
   readonly missing: readonly string[];
   /** One line per measure and group: `measure`, `group`, `delta`, `unit`, `label` and the `contributors` behind it. */
   readonly lines: readonly QuantityDeltaEvidence[];
+  /** The present elements counted per kind (`byKind`), all `added`: what the block prints beside the lines. */
+  readonly elements: ScriptVersionElementCounts;
   /** `sha256:<hex>` of the lines without contributors, as a change order signs them. */
   readonly digest: string;
 }
@@ -301,6 +304,11 @@ export interface VersionDelta {
   readonly toRevision: number;
   /** Elements that changed between the two revisions. */
   readonly changedCount: number;
+  /**
+   * Those elements counted as `added`, `modified` and `removed`, in all and per kind (`byKind`), from the model
+   * diff of the same records. An element edited and then put back as it was counts in `changedCount` only.
+   */
+  readonly elements: ScriptVersionElementCounts;
   /** One line per measure and group: `measure`, `group`, `delta`, `unit`, `label` and the `contributors` behind it. */
   readonly lines: readonly QuantityDeltaEvidence[];
   /** `sha256:<hex>` of the lines without contributors, as a change order signs them. */
@@ -726,8 +734,8 @@ export const cost = {
   /**
    * The quantity change between two saved versions of this model (#2274), read by the host before the
    * script runs: declare `reads: { versionDelta: { from, to } }` with each version's id or exact name from
-   * the Versions panel, earlier first. Returns the versions it resolved, how many elements changed, one
-   * line per measure and group (`"+98 ft of 15\" reinforced concrete pipe"`, with the elements that account
+   * the Versions panel, earlier first. Returns the versions it resolved, how many elements changed (and
+   * `elements`: how many of each kind were added, modified and removed), one line per measure and group (`"+98 ft of 15\" reinforced concrete pipe"`, with the elements that account
    * for it) and the lines' digest. Quantities only: pass `lines` to `cost.priceDelta` with your own book.
    * A version of another model, a backwards pair or more changed elements than one comparison reads
    * (20,000) is refused in words.
@@ -757,6 +765,7 @@ export const cost = {
       fromRevision: read.from.revision,
       toRevision: read.to.revision,
       changedCount: read.changedCount,
+      elements: read.elements,
       lines: read.lines,
       digest: read.digest,
     };
@@ -776,7 +785,7 @@ export const cost = {
     return onCompleteWorking(ctx, helper, (model) =>
       withPackSet(modelPackSet(model.modelId), () => {
         const change = quantityChangeOf(model, added);
-        return { present: change.present, missing: change.missing, lines: change.lines, digest: deltaDigest(change.lines) };
+        return { present: change.present, missing: change.missing, lines: change.lines, elements: modelDiffElementCounts(change.elementCounts), digest: deltaDigest(change.lines) };
       }),
     );
   },

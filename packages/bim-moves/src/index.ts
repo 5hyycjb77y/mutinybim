@@ -20,6 +20,9 @@ export { checkVehicleSteerWitness, readVehicleSteerWitness, type VehicleSteerWit
 export type { VehicleSteerInput, RoadCrabInput, RoadHingeInput, DifferentialInput, MecanumInput, SteerRect, WheelRates } from "./geometry/steering/vehicle-steer-types";
 export { inspectRoutedTension, readRoutedTension, solveRoutedTension, type RoutedTensionFixture, type RoutedTensionReceipt } from "./geometry/routed-tension";
 export type { RoutedTensionMember, TensionAnchor, TensionRoute } from "./geometry/routed-tension-witness";
+// Equal-span stationary-front-axle hinge slew, not arbitrary steering transitions.
+export { proveSteerSlew, type SteerSlewInput, type SteerSlewWitness } from "./geometry/steering/steer-slew";
+export { checkSteerSlewWitness } from "./geometry/steering/steer-slew-witness";
 export { checkDeclaredTierWitness, paveTier, tierPoseAt, type TierAnswer } from "./geometry/tier-pave";
 export {
   tierProblem, type TierBody, type TierCheck, type TierDrive, type TierDriver,
@@ -32,6 +35,5 @@ export {
 } from "./geometry/loaded-handover";
 export { checkLoadedHandoverForRequest } from "./geometry/loaded-handover-witness";
 
-// Equal-span stationary-front-axle hinge slew, not arbitrary steering transitions.
-export { proveSteerSlew, type SteerSlewInput, type SteerSlewWitness } from "./geometry/steering/steer-slew";
-export { checkSteerSlewWitness } from "./geometry/steering/steer-slew-witness";
+// Declared symmetric scissor section, interpreted by the existing joint graph.
+export { proveScissorLift, readScissorLiftWitness, type ScissorLiftInput, type ScissorLiftSectionRect, type ScissorLiftAnswer } from "./geometry/scissor-lift";
