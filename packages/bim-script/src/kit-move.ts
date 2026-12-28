@@ -1,4 +1,4 @@
-import { canonicalJson, copyPlainData, sha384Digest, type ModelState } from "@permitzip/bim-kernel";
+import { canonicalJson, copyPlainData, isReadonlyArray, sha384Digest, type ModelState } from "@permitzip/bim-kernel";
 import type { ArticulatedYardInput, ArticulatedYardReceipt, HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, StraightMove, TierCheck, TierFixture, TimedVehicleDeclaration, TimedVehicleAnswer, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer, ScissorLiftInput, MomentBalanceInput } from "@permitzip/bim-moves";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
@@ -307,13 +307,53 @@ export function momentBalance(input: MomentBalanceInput, replay?: { witness: unk
   return checkGraph(input, replay, moves => ({ prove: moves.proveMomentBalance, read: moves.readMomentBalanceWitness }));
 }
 
-/** Declared upright rectangular vehicle, mm in its own axle frame; speed is m/s,
- * clock seconds, headings degrees. No model or link inventory is read. */
-export type TimedVehicleSpec = TimedVehicleDeclaration;
+/** Upright boxes in the axle frame. Give lengths and speeds as measures,
+ * headings in degrees and the shared clock in seconds. */
+export interface TimedVehicleSpec {
+  readonly id: string;
+  readonly pieces: readonly VehiclePieceSpec[];
+  readonly start: { readonly x: Measure; readonly y: Measure; readonly headingDeg: number };
+  readonly startS?: number | readonly [number, number];
+  readonly legs: readonly (
+    | { readonly kind: "straight"; readonly length: Measure; readonly speed: Measure }
+    | { readonly kind: "wait"; readonly durationS: number }
+    | { readonly kind: "arc"; readonly side: "left" | "right"; readonly radius: Measure; readonly deg: number; readonly speed: Measure }
+  )[];
+}
 export type TimedVehiclePairSpec = readonly [TimedVehicleSpec, TimedVehicleSpec];
 export type TimedVehiclePairCheck =
   | { readonly ok: true; readonly answer: TimedVehicleAnswer }
   | { readonly ok: false; readonly reason: string };
+
+const TIMED_OPTIONS = knownOptionKeys<TimedVehicleSpec>({ id: true, pieces: true, start: true, startS: true, legs: true });
+type TimedLeg = TimedVehicleSpec["legs"][number];
+const TIMED_LEG_OPTIONS = new Map<string, ReadonlySet<string>>([
+  ["straight", knownOptionKeys<OfKind<TimedLeg, "straight">>({ kind: true, length: true, speed: true })],
+  ["wait", knownOptionKeys<OfKind<TimedLeg, "wait">>({ kind: true, durationS: true })],
+  ["arc", knownOptionKeys<OfKind<TimedLeg, "arc">>({ kind: true, radius: true, side: true, deg: true, speed: true })],
+]);
+
+/** Normalize the captured input once. Replay compares and solves in the engine's units. */
+function timedDeclaration(spec: TimedVehicleSpec): TimedVehicleDeclaration {
+  assertKnownOptions(spec, TIMED_OPTIONS, "checks.timedVehiclePair");
+  assertKnownOptions(spec.start, START_OPTIONS, "checks.timedVehiclePair start");
+  const pieces = spec.pieces.map(piece => {
+    assertKnownOptions(piece, PIECE_OPTIONS, "checks.timedVehiclePair piece");
+    const { id, x, y, z } = piece;
+    if (![x, y, z].every(s => isReadonlyArray(s) && s.length === 2)) throw new ScriptBuildError("Give two lengths per span.");
+    return { id, x: span(x), y: span(y), z: span(z) };
+  });
+  const legs = spec.legs.map((leg): TimedVehicleDeclaration["legs"][number] => {
+    assertKnownKind(leg, TIMED_LEG_OPTIONS, "checks.timedVehiclePair leg");
+    if (leg.kind === "wait") return leg;
+    if (leg.speed?.kind !== "velocity" || !Number.isFinite(leg.speed.value)) throw new ScriptBuildError("Give a finite velocity.");
+    const speed = measureIn(leg.speed, "m/s");
+    return leg.kind === "straight"
+      ? { kind: leg.kind, lengthMm: mm(leg.length), speed }
+      : { kind: leg.kind, radiusMm: mm(leg.radius), side: leg.side, deg: leg.deg, speed };
+  });
+  return { ...spec, pieces, start: { ...spec.start, x: mm(spec.start.x), y: mm(spec.start.y) }, legs };
+}
 
 const timedPairSchema = "mutiny.timed-vehicle-pair/1";
 function timedPairDigest(value: unknown): string { return sha384Digest(new TextEncoder().encode(canonicalJson(value))); }
@@ -341,13 +381,14 @@ function timedAnswerShape(input: unknown): boolean {
 export async function timedVehiclePair(input: TimedVehiclePairSpec, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TimedVehiclePairCheck }> {
   const reject = (reason: string) => ({ witness: null, check: { ok: false as const, reason } });
   const invalid = (): never => { throw Error("timed vehicle pair needs plain data"); };
-  let request: TimedVehiclePairSpec;
+  let request: readonly [TimedVehicleDeclaration, TimedVehicleDeclaration];
   let saved: Record<string, unknown> | undefined;
   try {
     const field = replayField(replay, "witness");
     if (field === null) return reject("shape");
-    request = copyPlainData(input, invalid, { depth: 12, entries: 16384, characters: 65536 });
-    if (!Array.isArray(request) || request.length !== 2) return reject("shape");
+    const captured = copyPlainData(input, invalid, { depth: 12, entries: 16384, characters: 65536 });
+    if (!isReadonlyArray(captured) || captured.length !== 2) return reject("shape");
+    request = [timedDeclaration(captured[0]), timedDeclaration(captured[1])];
     if (field) {
       const envelope = copyPlainData(replay, invalid, { depth: 16, entries: 32768, characters: 131072 });
       if (!timedPairFields(envelope, ["witness"])) return reject("shape");
@@ -360,8 +401,6 @@ export async function timedVehiclePair(input: TimedVehiclePairSpec, replay?: { w
     }
   } catch { return reject("shape"); }
   const { checkTimedVehiclePair } = await import("@permitzip/bim-moves");
-  // Only the explicit named mm/s/m/s/deg values are transferred; the kernel
-  // validates all fields and rejects unknown geometry or clocks.
   const [a, b] = request;
   const answer = checkTimedVehiclePair(a, b);
   if (!timedAnswerShape(answer)) return reject("answer");

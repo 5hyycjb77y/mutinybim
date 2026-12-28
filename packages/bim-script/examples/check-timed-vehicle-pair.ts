@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Delayed and simultaneous straight crossings of two declared vehicles.
  * Reads only the two saved starts; changes nothing. The shapes and clock are declared. */
-import { checks, defineScript, type TimedVehicleSpec } from "@permitzip/bim-script";
+import { checks, defineScript, units, type TimedVehicleSpec } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
@@ -9,6 +9,7 @@ export default defineScript({
   reads: { kinds: ["part"] },
   parameters: {},
   async run(ctx) {
+    const { mm, m } = units;
     const saved = ctx.model.ofKind("part");
     const find = (mark: string, typeId: string) => {
       const matches = saved.filter(p => p.mark === mark && p.typeId === typeId);
@@ -24,9 +25,9 @@ export default defineScript({
       const pos = p.position, heading = p.rotationDeg, offset = p.offsetMm, id = p.mark;
       if (typeof id !== "string" || !pos || typeof pos !== "object" || !("x" in pos && "y" in pos) ||
           typeof pos.x !== "number" || typeof pos.y !== "number" || typeof heading !== "number" || typeof offset !== "number") return null;
-      return { id, pieces: [{ id, x: [-1000, 1000], y: [-500, 500], z: [offset, offset + 1000] }],
-        start: { x: pos.x, y: pos.y, headingDeg: heading }, startS,
-        legs: [{ kind: "straight", lengthMm: 10000, speed: 1 }] };
+      return { id, pieces: [{ id, x: [m(-1), m(1)], y: [mm(-500), mm(500)], z: [mm(offset), mm(offset + 1000)] }],
+        start: { x: mm(pos.x), y: mm(pos.y), headingDeg: heading }, startS,
+        legs: [{ kind: "straight", length: m(10), speed: units.of("velocity", 1, "m/s") }] };
     };
     const a = spec(left);
     for (const startS of [5, 0]) {

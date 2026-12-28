@@ -304,7 +304,7 @@ export default defineScript({
 
 ## checks.timedVehiclePair
 
-Compare two declared upright rectangular vehicles simultaneously on one clock. Each has its own axle pose, start time (seconds, defaults to zero), signed straight lengths in mm, positive speeds in m/s, and waits in seconds. Parked before its start and after its finish. Unlike checks.move's model-drive pair, this is a simultaneous clock and does not read model or link inventory. Clear gives a proven lower gap in mm and a closest-approach time; blocked gives the first-contact bracket (at most 1 ms), conservatively including rounding-level grazing; unresolved reads not-proven. Arcs and any start range are unsupported. Pass { witness } to replay the same declared question; stale or malformed receipts are refused without solving. Not an operational or safety clearance approval.
+Compare two declared upright rectangular vehicles simultaneously on one clock. Give box spans, axle coordinates and signed straight lengths as length measures, and positive speeds as velocity measures. Heading is in degrees. Start time (defaults to zero) and waits are in seconds. Replay stores millimetres and m/s. Parked before its start and after its finish. Unlike checks.move's model-drive pair, this is a simultaneous clock and does not read model or link inventory. Clear gives a proven lower gap in mm and a closest-approach time; blocked gives the first-contact bracket (at most 1 ms), conservatively including rounding-level grazing; unresolved reads not-proven. Arcs and any start range are unsupported. Pass { witness } to replay the same declared question; stale or malformed receipts are refused without solving. Not an operational or safety clearance approval.
 
 ```ts
 timedVehiclePair(input: TimedVehiclePairSpec, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TimedVehiclePairCheck }>
@@ -318,7 +318,7 @@ Topics: two machines, vehicle pair, shared clock, time window, wait, speed, cros
 // SPDX-License-Identifier: Apache-2.0
 /** Delayed and simultaneous straight crossings of two declared vehicles.
  * Reads only the two saved starts; changes nothing. The shapes and clock are declared. */
-import { checks, defineScript, type TimedVehicleSpec } from "@permitzip/bim-script";
+import { checks, defineScript, units, type TimedVehicleSpec } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
@@ -326,6 +326,7 @@ export default defineScript({
   reads: { kinds: ["part"] },
   parameters: {},
   async run(ctx) {
+    const { mm, m } = units;
     const saved = ctx.model.ofKind("part");
     const find = (mark: string, typeId: string) => {
       const matches = saved.filter(p => p.mark === mark && p.typeId === typeId);
@@ -341,9 +342,9 @@ export default defineScript({
       const pos = p.position, heading = p.rotationDeg, offset = p.offsetMm, id = p.mark;
       if (typeof id !== "string" || !pos || typeof pos !== "object" || !("x" in pos && "y" in pos) ||
           typeof pos.x !== "number" || typeof pos.y !== "number" || typeof heading !== "number" || typeof offset !== "number") return null;
-      return { id, pieces: [{ id, x: [-1000, 1000], y: [-500, 500], z: [offset, offset + 1000] }],
-        start: { x: pos.x, y: pos.y, headingDeg: heading }, startS,
-        legs: [{ kind: "straight", lengthMm: 10000, speed: 1 }] };
+      return { id, pieces: [{ id, x: [m(-1), m(1)], y: [mm(-500), mm(500)], z: [mm(offset), mm(offset + 1000)] }],
+        start: { x: mm(pos.x), y: mm(pos.y), headingDeg: heading }, startS,
+        legs: [{ kind: "straight", length: m(10), speed: units.of("velocity", 1, "m/s") }] };
     };
     const a = spec(left);
     for (const startS of [5, 0]) {

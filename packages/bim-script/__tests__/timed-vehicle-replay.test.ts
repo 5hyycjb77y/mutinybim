@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { canonicalJson, DEFAULT_SETTINGS, executeCommand, sha384Digest, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { checkTimedVehiclePair } from "@permitzip/bim-moves";
-import { checks, checkScriptOutput, searchReference, kitDeclarations, kitExample, lintScript, runScript, sliceModel, type TimedVehicleSpec } from "../src";
+import { units, checks, checkScriptOutput, searchReference, kitDeclarations, kitExample, lintScript, runScript, sliceModel, type TimedVehicleSpec } from "../src";
 import example from "../examples/check-timed-vehicle-pair";
 import { showcaseTimedVehiclePairSheet, TIMED_VEHICLE_PAIR_GROUP } from "../../bim-first-party/src/seed/showcase-timed-vehicle-pair";
 import { isShowcaseStudyGroup } from "../../bim-first-party/src/seed/showcase-takeoff";
@@ -13,9 +13,11 @@ jest.mock("@permitzip/bim-moves", () => {
   return { ...actual, checkTimedVehiclePair: jest.fn(actual.checkTimedVehiclePair) };
 });
 
-const box = (id: string) => ({ id, x: [-1000, 1000], y: [-500, 500], z: [0, 1000] } as const);
-const a: TimedVehicleSpec = { id: "A", pieces: [box("A")], start: { x: -5000, y: 0, headingDeg: 0 }, legs: [{ kind: "straight", lengthMm: 10000, speed: 1 }] };
-const b = (startS: number): TimedVehicleSpec => ({ id: "B", pieces: [box("B")], start: { x: 0, y: -7990, headingDeg: 90 }, startS, legs: [{ kind: "straight", lengthMm: 10000, speed: 1 }] });
+const { mm, m } = units;
+const speed = units.of("velocity", 1, "m/s");
+const box = (id: string) => ({ id, x: [mm(-1000), mm(1000)], y: [mm(-500), mm(500)], z: [mm(0), mm(1000)] } as const);
+const a: TimedVehicleSpec = { id: "A", pieces: [box("A")], start: { x: m(-5), y: mm(0), headingDeg: 0 }, legs: [{ kind: "straight", length: m(10), speed }] };
+const b = (startS: number): TimedVehicleSpec => ({ id: "B", pieces: [box("B")], start: { x: mm(0), y: mm(-7990), headingDeg: 90 }, startS, legs: [{ kind: "straight", length: mm(10000), speed }] });
 const cloned = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const digest = (v: unknown) => sha384Digest(new TextEncoder().encode(canonicalJson(v)));
 
@@ -30,6 +32,36 @@ it("discovers the shared-clock check, and reproduces the delayed and simultaneou
   }
   const unresolved = await checks.timedVehiclePair([a, { ...b(0), startS: [0,0] }]);
   expect(unresolved.check).toMatchObject({ ok: true, answer: { state: "not-proven" } });
+});
+
+it("normalizes equivalent lengths and speeds to the same native replay", async () => {
+  const result = await checks.timedVehiclePair([a, b(0)]);
+  expect(result.witness).toMatchObject({ request: [
+    { pieces: [{ x: [-1000, 1000], y: [-500, 500], z: [0, 1000] }], start: { x: -5000, y: 0 }, legs: [{ lengthMm: 10000, speed: 1 }] },
+    { start: { x: 0, y: -7990, headingDeg: 90 }, startS: 0 },
+  ] });
+  const other = { ...a, start: { ...a.start, x: mm(-5000) }, legs: [{ kind: "straight", length: mm(10000), speed: units.of("velocity", 3.6, "km/h") }] } as const;
+  expect(await checks.timedVehiclePair([other, b(0)], { witness: cloned(result.witness) })).toEqual(result);
+  const arc = await checks.timedVehiclePair([{ ...a, legs: [{ kind: "arc", radius: m(2), side: "left", deg: 30, speed }] }, b(0)]);
+  expect(arc).toMatchObject({ check: { ok: true, answer: { state: "not-proven" } } });
+  expect(arc.witness).toMatchObject({ request: [{ legs: [{ radiusMm: 2000 }] }, { id: "B" }] });
+});
+
+it("refuses raw lengths, wrong dimensions, extra limits and mixed native inputs before solving", async () => {
+  const native = jest.mocked(checkTimedVehiclePair);
+  native.mockClear();
+  const getter = jest.fn(() => m(1));
+  for (const changes of [
+    { start: { ...a.start, x: 0 } }, { start: { ...a.start, get x() { return getter(); } } },
+    { pieces: [{ ...box("A"), x: [-1000, 1000] }] }, { pieces: [{ ...box("A"), z: [mm(0), mm(10), mm(1000)] }] },
+    { legs: [{ kind: "straight", length: 10, speed }] }, { legs: [{ kind: "straight", length: speed, speed }] },
+    { legs: [{ kind: "straight", length: m(10), speed: m(1) }] }, { legs: [{ kind: "straight", length: m(10), speed: 1 }] },
+    { legs: [{ kind: "straight", length: m(10), lengthMm: 1, speed }] }, { legs: [{ kind: "arc", radius: 20, deg: 20, side: "left", speed }] },
+  ]) {
+    expect(await checks.timedVehiclePair([{ ...a, ...changes } as unknown as TimedVehicleSpec, b(0)])).toMatchObject({ witness: null, check: { ok: false, reason: "shape" } });
+  }
+  expect(native).not.toHaveBeenCalled();
+  expect(getter).not.toHaveBeenCalled();
 });
 
 it("never calls the native solve on malformed, stale or unsealed receipts", async () => {
