@@ -4497,6 +4497,13 @@ export default defineScript({
     topics: ["scissor lift", "ram limits", "deck clearance", "checks.scissorLift", "G-446"],
   },
   {
+    name: "checks.momentBalance",
+    summary: "Check the opening moment of a hinged deck with a constrained lip over the declared angle and load ranges. Use radians for nonnegative deck and relative lip angles, with their sum at most 72 degrees. Use metres, newtons, newton metres, and newton metres per radian. Pass { witness } to replay. A clear result applies only to this static margin and does not establish stability, actuator capacity or safety.",
+    signature: "momentBalance(input: MomentBalanceInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>",
+    example: kitExampleSource("check-moment-balance"),
+    topics: ["moment balance", "deck hinge", "torsion spring", "checks.momentBalance", "G-446"],
+  },
+  {
     name: "checks.drivenMotion",
     summary: "Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees. Each joint has a parent index (-1 for ground), local origin, axis (0 x, 1 y, 2 z) and driver terms. Tests only listed boxes against world obstacles and stated limits. No model search, self-contact or lifting capacity check. Returns a receipt and independent check. Pass { witness } to replay against the current declaration. A rejected receipt has no verdict. A valid one can still report blocked or not_proven.",
     signature: "drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>",
