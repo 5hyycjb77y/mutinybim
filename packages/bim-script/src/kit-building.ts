@@ -214,6 +214,7 @@ export type { CampusFootprint, CampusFootprintReview, CampusScaffold, CampusFoot
 import { existingLevel, levelOf } from "./levels";
 import { passageBottleneckEvidence } from "./passage-evidence";
 import { foundationAnchors } from "./kit-foundation-anchors";
+import { massing } from "./kit-massing";
 import { materialFlow } from "./kit-material-flow";
 import { pathOfTravel } from "./kit-path-of-travel";
 import { daylight } from "./kit-daylight";
@@ -5194,6 +5195,8 @@ export const building = {
   },
   /** Associative placement for footings: `anchor`, `unanchor`, `supports` and their reads (`supportedBy`, `foundationsOf`, `anchoredTo`, `anchorStatus`, `gridIntersection`). */
   ...foundationAnchors,
+  /** Massing options: `stackFloors` stacks floors from a plan outline in bands of storeys and checks them against a zoning envelope. */
+  ...massing,
 };
 
 export interface ElementRatingsOptions {
