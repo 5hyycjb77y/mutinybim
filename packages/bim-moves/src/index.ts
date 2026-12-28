@@ -31,3 +31,6 @@ export {
   proveLoadedHandover, type LoadHandoverInput, type Holder as LoadHandoverHolder, type Status as LoadedHandoverStatus,
 } from "./geometry/loaded-handover";
 export { checkLoadedHandoverForRequest } from "./geometry/loaded-handover-witness";
+
+// Declared static deck-hinge moment margin, interpreted by the existing joint graph.
+export { proveMomentBalance, readMomentBalanceWitness, type MomentBalanceInput, type MomentBalanceAnswer } from "./geometry/moment-balance";
