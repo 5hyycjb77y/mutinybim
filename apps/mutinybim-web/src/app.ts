@@ -783,7 +783,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const found = file && reader.reaches(file.model_id) ? await db.accessTo(person.id, file.model_id) : null;
     if (!file || !found) throw new Refusal(404, NO_FILE);
     const manifest = Boolean(fileRoute[2]);
-    if (manifest && (!fileStore.remoteDownloads || file.kind !== "issued_set" || !/\/issues\/[^/]+\/[^/]+\.pdf$/.test(file.storage_key))) {
+    if (manifest && (file.kind !== "issued_set" || !/\/issues\/[^/]+\/[^/]+\.pdf$/.test(file.storage_key))) {
       throw new Refusal(404, NO_FILE);
     }
     const key = manifest ? file.storage_key.replace(/[^/]+$/, "manifest.json") : file.storage_key;
