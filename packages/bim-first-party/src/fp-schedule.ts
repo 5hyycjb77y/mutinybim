@@ -44,7 +44,7 @@ export function readTree(model: ModelState, systemId: string) {
   if (design?.frictionMethod !== "hazen_williams" || typeof c !== "number" || !pipeDesignSchema.safeParse(design).success)
     throw Error("Explicit Hazen-Williams system C required");
   if (design.fixedLossesPsi) throw Error("Fixed system losses unsupported");
-  validateTeeMarkers(model,sys.id);
+  const markers = validateTeeMarkers(model, sys.id);
   const devices = new Map(readFpDevices(model,sys.id).map(d => [d.id,d] as const));
   const pipes: Pipe[] = [];
   const seen = new Set<string>();
@@ -262,7 +262,7 @@ export function readTree(model: ModelState, systemId: string) {
   for (const [parent,id] of splits) {
     const tee = e[id];
     if (tee?.kind !== "run_fitting" || !tee.host) continue;
-    const marker = readTee(model,id);
+    const marker = markers.get(id) ?? readTee(model, id);
     if (!marker) continue;
     const children = edges[parent]?.children;
     const side = tee.ports[0]?.link?.elementId;

@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { type Command, evaluateFormSchedule, sheetProof } from "@permitzip/bim-kernel";
-import { showcaseWetNetwork, showcaseWetSheet } from "../src/seed/showcase-fp-wet";
+import { showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet } from "../src/seed/showcase-fp-wet";
 import { FP_PIN, FP_SCHEDULE } from "../src/fp-schedule";
 import { WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { commandSchema, executeCommand, withUpgradePolicy, asElementId, asRevision, canonicalJson, DEFAULT_SETTINGS, pipeDims, contentDigestOfSync, utf8Bytes, specOfSize, validateModel, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
@@ -313,6 +313,24 @@ test("FP-602 prints the actual connected wet read and both rated minimums", () =
   if (view?.kind !== "view" || !view.props?.formSchedule) throw Error("Missing minimum schedule");
   expect(evaluateFormSchedule(model,view.props.formSchedule).grid.rows.map(r=>r[0])).toEqual(["FP602-A","FP602-B"]);
   expect(sheetProof(model,"sheet-fp602",{projectName:"Showcase"}).findings).toEqual([]);
+
+  const parallel = showcaseWetNetwork("fp604").reduce(build, model);
+  const marked = build(parallel, showcaseWetMarker(parallel));
+  const both = showcaseWetSheet(marked, "fp604").reduce(build, marked);
+  const study = FP_SCHEDULE.run(both, { ...pin(both), systemId: "sys-fp604" }, WHOLE_MODEL_READ_SCOPE);
+  if ("refused" in study) throw Error(study.refused);
+  expect(study.audit.teeLosses).toHaveLength(2);
+  const printed = canonicalJson(both.elements["note-fp604"]);
+  for (const loss of study.audit.teeLosses ?? []) {
+    const k = loss.role === "main" ? 0.35 : 1.25;
+    const velocity = 0.4085 * loss.flowGpm / (26.645 / 25.4) ** 2;
+    expect(loss.psi).toBeCloseTo(0.433 * k * velocity ** 2 / 64.348, 10);
+    expect(printed).toContain(loss.psi.toFixed(4) + " psi loss");
+  }
+  expect(sheetProof(both, "sheet-fp604", { projectName: "Showcase" }).findings).toEqual([]);
+  const original = FP_SCHEDULE.run(both, { ...pin(both), systemId: "sys-fp602" }, WHOLE_MODEL_READ_SCOPE);
+  expect(original).toMatchObject({ entryPsi: result.entryPsi, totalGpm: result.totalGpm });
+  expect(original).not.toHaveProperty("audit.teeLosses");
 });
 
 test("a native demand on the entry port cannot be omitted from the pinned hydraulic study", () => {

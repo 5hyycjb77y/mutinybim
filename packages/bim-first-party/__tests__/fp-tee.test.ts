@@ -1,6 +1,7 @@
 /** @jest-environment node */
-import { canonicalJson, partTypeDefinitionSchema, readModelSnapshot, segmentLength3, validateModel, type ModelState } from "@permitzip/bim-kernel";
+import { commandSchema, executeCommand, withUpgradePolicy, canonicalJson, partTypeDefinitionSchema, readModelSnapshot, segmentLength3, validateModel, type ModelState } from "@permitzip/bim-kernel";
 import { fpTeeCommand, readTee } from "../src/fp-tee";
+import { readTree } from "../src/fp-schedule";
 import { applyCommand as apply, fixture, pin, read, run } from "./fp-fixture";
 
 const id = "tee-b-f1";
@@ -245,4 +246,42 @@ test("reject malformed saved marker relations and non-native type fields before 
   const empty = readModelSnapshot(canonicalJson({...m,elements:{...m.elements,
     [markerId]:{...m.elements[markerId],links:{},served:{},feeds:[]}}}),"actual empty relation containers");
   expect(run(empty)).toHaveProperty("receipt");
+});
+
+
+test("a native load anchored or attached to the study marker invalidates a fresh hydraulic pin", () => {
+  const marked = mark(fixture(0));
+  const edit = (model: ModelState, command: unknown) => {
+    const result = withUpgradePolicy(() => true, () => executeCommand(model, commandSchema.parse(command)));
+    if (!result.ok) throw Error(result.error.message);
+    return result.model;
+  };
+  const load = (anchor: unknown) => edit(marked, {
+    type: "create_load", loads: [{ id: "load1", anchor, values: { gpm_fixed: 12 } }],
+  });
+  const anchored = load({ kind: "part", partId: markerId });
+  const row = load({ kind: "none" });
+  expect(run(row)).toHaveProperty("receipt");
+  const attached = edit(row, { type: "attach_part_to_load_point", loadPointId: "load1", partId: markerId });
+  for (const model of [anchored, attached]) {
+    expect(validateModel(model)).toEqual([]);
+    expect(run(model)).toHaveProperty("refused", expect.stringMatching(/^TEE_BINDING/));
+  }
+});
+
+test("checks incoming relationships once for two marked tees in one hydraulic read", () => {
+  let model = apply(fixture(0), { type: "route_run", idPrefix: "spur", levelId: "deck", domain: "pipe", elevationMm: 2500,
+    system: { id: "s", kind: "fire_protection_wet", name: "FP wet" },
+    size: { shape: "pipe", nominalMm: 25.4, material: "black_steel", spec: "sch40" },
+    from: { kind: "run_branch", segmentId: "fp-s1" }, points: [{ x: 2500, y: 0 }, { x: 2500, y: 2000 }] });
+  model = apply(model, { type: "place_part", partId: "QA-3", typeId: "QA-2-type", levelId: "deck", mark: "QA-3",
+    position: { x: 2500, y: 2000 }, offsetMm: 2500 });
+  model = apply(model, { type: "connect_runs", a: { elementId: "spur-s1", port: "end" }, b: { elementId: "QA-3", port: "inlet" } });
+  model = mark(model);
+  model = apply(model, fpTeeCommand(model, "spur-f1", 0.3, 0.85, "Synthetic T2"));
+  let reads = 0;
+  const counted = { ...model, get connections() { reads++; return model.connections; } };
+  const result = readTree(counted, "s");
+  expect(result.audit.teeLosses?.map(l => l.k).sort()).toEqual([0.3, 0.35, 0.85, 1.25]);
+  expect(reads).toBe(1);
 });

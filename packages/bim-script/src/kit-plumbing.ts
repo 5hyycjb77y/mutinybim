@@ -1596,6 +1596,8 @@ export interface WetTeeStudy {
   readonly source: string;
 }
 
+const WET_TEE_OPTIONS = knownOptionKeys<WetTeeStudy>({ systemId: true, teeId: true, mainK: true, branchK: true, source: true });
+
 export interface WetTeeLoss {
   readonly id: string;
   readonly markerId: string;
@@ -1636,6 +1638,7 @@ export interface WetTreeReport {
 export const plumbing = {
   /** Store both outgoing coefficients together. Re-pin with wetTree after placement. */
   markWetTee(ctx: ScriptContext, spec: WetTeeStudy): string {
+    assertKnownOptions(spec, WET_TEE_OPTIONS, "plumbing.markWetTee");
     const prepared = ctx.read<{ command: Command; geometryDigest: string }>("fire_protection.prepare_tee", spec);
     ctx.edit(prepared.command);
     return prepared.geometryDigest;

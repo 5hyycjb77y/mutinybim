@@ -1,4 +1,4 @@
-import { canonicalJson, commandSchema, elementsOfKind, isLiveElement, partTypeDefinitionSchema, contentDigestOfSync, utf8Bytes, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { anchorTargetOf, isReadonlyArray, loadAnchorOf, canonicalJson, commandSchema, elementsOfKind, isLiveElement, partTypeDefinitionSchema, contentDigestOfSync, utf8Bytes, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
 type Model = Pick<ModelState,"elements">;
 type Connected = Pick<ModelState,"elements" | "connections">;
@@ -64,28 +64,43 @@ export function fpTeeCommand(model:Model,id:string,mainK:number,branchK:number,s
       fp_tee_main:coefficient(mainK),fp_tee_branch:coefficient(branchK)}};
 }
 
-// A study marker has no ports. Check incoming references as well as its own links.
-function requireUnwired(model:Connected,id:string) {
-  const marker = (target:string | undefined) => target===id || target===id+"-type";
-  const invalid = () => { throw Error("TEE_BINDING Invalid connection evidence for " + id); };
+// A study marker has no ports. Check all incoming references in one pass per hydraulic read.
+function requireUnwired(model: Connected, ids: readonly string[]) {
+  if (!ids.length) return;
+  const forbidden = new Set(ids.flatMap(id => [id, id + "-type"]));
+  const check = (target: string | undefined | null) => {
+    if (target && forbidden.has(target)) throw Error("TEE_BINDING Invalid connection evidence for " + target);
+  };
   const connections = model.connections;
-  if (!Array.isArray(model.connections)) invalid();
+  if (!isReadonlyArray(connections)) throw Error("TEE_BINDING Missing connection evidence");
   for (const c of connections) {
-    if (!c?.a?.elementId || !c.b?.elementId || !c.a.end || !c.b.end ||
-        marker(c.a.elementId) || marker(c.b.elementId)) invalid();
+    if (!c?.a?.elementId || !c.b?.elementId || !c.a.end || !c.b.end) throw Error("TEE_BINDING Invalid connection evidence");
+    check(c.a.elementId);
+    check(c.b.elementId);
   }
-  for (const e of elementsOfKind(model.elements,"part","run_segment","run_fitting","mep_system","service_link")) {
+  for (const e of elementsOfKind(model.elements, "part", "run_segment", "run_fitting", "mep_system", "service_link", "load_point")) {
     if (!isLiveElement(e)) continue;
-    if (e.kind==="service_link") {
-      if (marker(e.source.elementId) || e.members.some(m=>marker(m.elementId)) || e.realizedBy?.some(marker)) invalid();
-    } else if (e.kind==="run_fitting") {
-      if (marker(e.host?.segmentId) || e.ports.some(p=>marker(p.link?.elementId))) invalid();
-    } else if (e.kind==="mep_system") {
-      if (marker(e.entryId)) invalid();
+    if (e.kind === "load_point") {
+      check(anchorTargetOf(loadAnchorOf(e)));
+      check(e.attachedPartId);
+      check(e.joinedTo?.elementId);
+    } else if (e.kind === "service_link") {
+      check(e.source.elementId);
+      for (const member of e.members) check(member.elementId);
+      e.realizedBy?.forEach(check);
+    } else if (e.kind === "run_fitting") {
+      check(e.host?.segmentId);
+      for (const port of e.ports) check(port.link?.elementId);
+    } else if (e.kind === "mep_system") {
+      check(e.entryId);
     } else {
-      if (Object.values(e.links ?? {}).some(ref=>marker(ref?.elementId))) invalid();
-      if (e.kind==="run_segment" ? e.branches.some(marker) :
-          e.feeds?.some(marker) || Object.values(e.served ?? {}).some(marker) || marker(e.supportedRunId)) invalid();
+      for (const ref of Object.values(e.links ?? {})) check(ref?.elementId);
+      if (e.kind === "run_segment") e.branches.forEach(check);
+      else {
+        e.feeds?.forEach(check);
+        Object.values(e.served ?? {}).forEach(check);
+        check(e.supportedRunId);
+      }
     }
   }
 }
@@ -100,7 +115,13 @@ function emptyMarkerMap(value:unknown) {
   return (proto === Object.prototype || proto === null) && Reflect.ownKeys(value).length === 0;
 }
 
-export function readTee(model:Connected,teeId:string) {
+export function readTee(model: Connected, teeId: string) {
+  const marker = markerOf(model, teeId);
+  if (marker) requireUnwired(model, [marker.id]);
+  return marker;
+}
+
+function markerOf(model: Connected, teeId: string) {
   const id=markerId(teeId);
   const p=model.elements[id];
   if (!p) {
@@ -115,7 +136,6 @@ export function readTee(model:Connected,teeId:string) {
       !commandSchema.safeParse({type:"place_part",partId:p.id,typeId:p.typeId,levelId:p.levelId,
         position:p.position,offsetMm:p.offsetMm,rotationDeg:p.rotationDeg,mark:p.mark,values:p.values}).success)
     throw Error("TEE_BINDING Inactive or connected tee study");
-  requireUnwired(model,id);
   const {tee,geometry,offsetMm}=target(model,teeId);
   const t=model.elements[p.typeId];
   const v=p.values;
@@ -134,6 +154,7 @@ export function readTee(model:Connected,teeId:string) {
 }
 
 export function validateTeeMarkers(model:Connected,systemId:string) {
+  const markers = new Map<string, NonNullable<ReturnType<typeof markerOf>>>();
   // A type left behind without a live marker is not equivalent to deliberate omission.
   for (const t of elementsOfKind(model.elements,"part_type")) {
     if (!isLiveElement(t)) continue;
@@ -154,6 +175,10 @@ export function validateTeeMarkers(model:Connected,systemId:string) {
     if (typeof id!=="string" || !id || p.id!==markerId(id) || model.elements[p.id]!==p) throw Error("Ambiguous tee study");
     const tee=model.elements[id];
     if (tee?.kind==="run_fitting" && tee.systemId!==systemId && p.values.fp_tee_system===tee.systemId) continue;
-    readTee(model,id);
+    const marker = markerOf(model, id);
+    if (!marker) throw Error("Missing tee study " + id);
+    markers.set(id, marker);
   }
+  requireUnwired(model, [...markers.values()].map(m => m.id));
+  return markers;
 }
