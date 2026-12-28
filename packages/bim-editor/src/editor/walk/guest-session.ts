@@ -1,10 +1,12 @@
 import { elementsOfKind, meshFileBodies, PLAY_MODEL_ID, playDisplayContext, siteOf, viewCropBox3d, type Actor, type ModelState, type ViewElement } from '@permitzip/bim-kernel'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
+import type { EditorWalkPeoplePort } from '@permitzip/bim-editor-host'
 import { GuestClient } from '@permitzip/bim-sync/guest-client'
 import { loadAddOns } from '../../contracts/building-model/add-ons'
 import { initPartGeometry } from '../../contracts/bim/part-geometry'
 import { place3dView } from './show-view-3d'
 import { GuestShapes, type GuestMeshFile } from './guest-shapes'
+import { WalkPeople } from './walk-people'
 import { WalkLine } from './walk-line'
 
 /** How long a dropped guest tries to come back. The server keeps their place about as long. */
@@ -39,6 +41,8 @@ export interface GuestLine {
   readonly closedCode: number
   /** Fetches an imported object's exact shape. Without it, such objects aren't drawn. */
   readonly meshFile?: GuestMeshFile
+  /** The people the host offers to whoever walks. Without it, whoever chose nobody is drawn plain. */
+  readonly walkPeople?: EditorWalkPeoplePort
 }
 
 /**
@@ -49,6 +53,7 @@ export class GuestSession {
   readonly walks = new WalkLine({ viewer: () => this.state.viewer, line: () => (this.state.online ? this.client : null), me: () => this.state.me.id, guest: true })
   private readonly client: GuestClient
   private readonly shapes: GuestShapes | null
+  private readonly people: WalkPeople | undefined
   private socket: WebSocket | null = null
   private state: GuestState = { me: { id: 'guest', kind: 'human', name: 'Guest' }, viewer: null, model: null, view: null, views: [], ready: false, online: false, arrived: 0, problem: null, endsAt: null }
   private readonly listeners = new Set<() => void>()
@@ -59,14 +64,14 @@ export class GuestSession {
   private over = false
   private module: typeof import('@permitzip/bim-viewer-3d') | null = null
   /** What the building was last shown as. Undefined: not shown yet. */
-  private shownView: ViewElement | null | undefined
+  private showing: { view: ViewElement | null } | undefined
   private placing: Promise<void> = Promise.resolve()
+  /** Whether the building stands. Until it does, `show` draws the newest there is. */
+  private stands = false
 
   constructor(private readonly container: HTMLElement, private readonly line: GuestLine, private readonly out: (why: string) => void) {
-    this.shapes = line.meshFile ? new GuestShapes(line.meshFile, () => {
-      const { viewer, model } = this.state
-      if (viewer && model) viewer.setAuthored(model, model)
-    }) : null
+    this.shapes = line.meshFile ? new GuestShapes(line.meshFile, () => this.redraw()) : null
+    this.people = line.walkPeople && new WalkPeople(line.walkPeople)
     this.client = new GuestClient((text) => {
       if (this.socket?.readyState !== WebSocket.OPEN) return false
       this.socket.send(text)
@@ -117,10 +122,11 @@ export class GuestSession {
         workerUrl: '/api/building-model/fragments-worker',
         // Only the pictures a character's own file brings. The project's stay in the project.
         pictures: async ({ fileId }) => {
-          const picture = meshFileBodies.picture(PLAY_MODEL_ID, fileId)
+          const picture = meshFileBodies.picture(PLAY_MODEL_ID, fileId) ?? this.people?.picture(fileId)
           if (!picture) throw new Error('a guest has no such picture')
           return picture
         },
+        walkPeople: this.people,
       })
       viewer.setPaused(true)
       this.change({ viewer })
@@ -140,19 +146,39 @@ export class GuestSession {
   private draw(): void {
     const { module, state: { viewer, model, view } } = this
     if (!viewer || !model || !module) return
-    const first = this.shownView === undefined
     // An edit elsewhere never moves anybody.
-    if (!first && this.shownView === view) return viewer.setAuthored(model, model)
-    this.shownView = view
-    this.placing = this.placing.then(() => this.show(module, viewer, view, first)).catch((err: unknown) => {
+    if (this.showing?.view === view) return this.redraw()
+    const showing = { view }
+    this.showing = showing
+    const cancelled = () => this.over || this.showing !== showing
+    this.placing = this.placing.then(() => this.show(module, viewer, view, cancelled)).catch((err: unknown) => {
+      if (cancelled()) return
+      // The next copy can retry this view, even when the host has no starting view.
+      this.showing = undefined
+      this.stands = false
       console.error('[guest] the building could not be shown', err)
       this.change({ problem: "The building couldn't be shown. Reload the page to try again." })
     })
   }
 
-  private async show({ atmosphereStateFromView, kernelToScene, liveView }: typeof import('@permitzip/bim-viewer-3d'), viewer: ModelViewer3D, view: ViewElement | null, first: boolean): Promise<void> {
+  private redraw(): void {
+    const { viewer, model } = this.state
+    if (this.stands && viewer && model) viewer.setAuthored(model, model)
+  }
+
+  private async show({ atmosphereStateFromView, kernelToScene, liveView }: typeof import('@permitzip/bim-viewer-3d'), viewer: ModelViewer3D, view: ViewElement | null, cancelled: () => boolean): Promise<void> {
+    const first = !this.state.ready
+    if (cancelled() || !this.state.model) return
+    if (first) {
+      // Said before the building is drawn, or all of it would be, only to be narrowed.
+      viewer.setAuthoredLevels(view ? liveView(this.state.model, view).levels : null)
+      try {
+        await viewer.shapesAhead(this.state.model, cancelled)
+      } catch (err: unknown) {
+        if (!cancelled()) console.error('[guest] shapes were not worked out ahead', err)
+      }
+    }
     const { model } = this.state
-    const cancelled = () => this.over || this.shownView !== view
     if (cancelled() || !model) return
     const { basePoint } = siteOf(model)
     const origin = kernelToScene(basePoint.x, basePoint.y, basePoint.z)
@@ -166,12 +192,14 @@ export class GuestSession {
     viewer.setProjection(view?.props?.projection ?? 'perspective')
     viewer.setAtmosphere(atmosphereStateFromView(view?.props?.atmosphere))
     viewer.setCropBox(view ? viewCropBox3d(model, view) : null, { crop: view?.props?.cropView !== false, show: false })
+    this.stands = true
     viewer.setAuthored(model, model)
     viewer.setPaused(false)
     // Somebody already walking stays where they are.
     if (first && view) {
       if (!await place3dView(viewer, model, view, { levels: liveView(model, view).levels, cancelled })) return
     } else if (first) await viewer.frame(undefined, false)
+    if (cancelled()) return
     this.change({ ready: true })
     this.shapes?.begin()
   }
@@ -221,6 +249,7 @@ export class GuestSession {
     clearTimeout(this.timer)
     this.client.dispose()
     this.shapes?.dispose()
+    this.people?.dispose()
     this.walks.dropped()
     this.socket?.close()
     this.socket = null

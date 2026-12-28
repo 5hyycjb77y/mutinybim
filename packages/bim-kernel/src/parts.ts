@@ -1,4 +1,6 @@
 import { parameterUnit, fromSI, isLegacyParamUnit, isUnitCode, kindsOfUnit, unitAllowed, LEGACY_PARAM_UNIT_SUFFIXES, LEGACY_PARAM_UNITS, PARAM_UNIT_BINDINGS, toSI, UNITS, type Kind, type UnitBinding, type UnitCode } from "@permitzip/bim-units";
+import { PART_HOSTING_MODES, type PartHostingMode } from "./part-hosting-modes";
+export { PART_HOSTING_MODES, PARTS_HUNG_HOSTING_FEATURE, isHungHosting, knownHostingMode, type PartHostingMode } from "./part-hosting-modes";
 import { rotatePlanVector } from "./geometry";
 import { z } from "zod";
 import type { ClassId, ParameterDef } from "./registry/types";
@@ -570,15 +572,6 @@ export function openingWrapOf(def: PartTypeDefinition) {
   return widthMm && heightMm && throatMm && offsetMm !== null ? { widthMm, heightMm, throatMm, offsetMm } : null;
 }
 
-/** Default mounting/hosting behavior declared by a part type (discipline-neutral). */
-export const PART_HOSTING_MODES = ["free", "wall_face", "ceiling", "floor"] as const;
-export type PartHostingMode = (typeof PART_HOSTING_MODES)[number];
-
-/** A stored mounting this version knows. One a newer version wrote reads as blank; it stays saved as it is. */
-export function knownHostingMode(raw: unknown): PartHostingMode | undefined {
-  return PART_HOSTING_MODES.find((mode) => mode === raw);
-}
-
 export const PARTS_DATUM_FRAMES_FEATURE = "parts:datum_frames";
 
 /** A part-owned datum: authored local point plus an upright orientation, never a face index. */
@@ -724,7 +717,7 @@ function visitPartDimensions(def: PartTypeDefinition, visit: (field: string, dim
     }
   }
   for (const { id, grip } of def.interactions ?? []) {
-    if (grip) for (const d of [...grip.at, grip.thicknessMm]) if (d !== undefined) visit(`interactions.${id}.grip`, d);
+    if (grip) for (const d of [...grip.at, grip.thicknessMm, grip.depthMm]) if (d !== undefined) visit(`interactions.${id}.grip`, d);
   }
   if (def.model && "symbols" in def.model) {
     for (const symbol of def.model.symbols) for (const label of symbol.texts ?? []) {
@@ -1714,6 +1707,44 @@ export interface ResolvedConnector {
   readonly endType?: string;
 }
 
+/** What one modeled type's boxes hang on besides its record, and the boxes worked out so far. */
+interface TypeBoxes {
+  /** What of it is shaped by a file: one that loads later makes new boxes. */
+  readonly files: ReturnType<typeof shapesFromFiles>;
+  readonly boxes: Map<string, readonly ResolvedPrimitive[]>;
+}
+
+const typeBoxes = new WeakMap<PartTypeDefinition, TypeBoxes>();
+const BOXES_KEPT_PER_TYPE = 1024;
+
+/**
+ * A modeled part's feature boxes. Working them out solves every sketch of its model, and a plan asks several times for
+ * each part it draws, so parts of a type share them while the values and files the model reads are the same.
+ */
+function modelBoxes(def: PartTypeDefinition, model: NonNullable<PartTypeDefinition["model"]>, values: Readonly<Record<string, ParamValue>>): readonly ResolvedPrimitive[] {
+  let held = typeBoxes.get(def);
+  if (!held) typeBoxes.set(def, (held = { files: shapesFromFiles(model.features), boxes: new Map() }));
+  const own = modelParams(def).map((name) => `${typeof values[name]}:${values[name]}`);
+  const key = JSON.stringify([own, fileShapeKeys(held.files, "fine")]);
+  const hit = held.boxes.get(key);
+  if (hit) return hit;
+  const { forId } = featureMaterials(model);
+  const supports = supportFeatures(model);
+  const boxes = resolvePartModel(model, (d) => resolveDim(def, values, d)).featureBounds.map((b): ResolvedPrimitive => {
+    const material = forId(b.id);
+    return {
+      kind: "box",
+      center: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2],
+      size: [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]],
+      ...(material ? { material } : {}),
+      ...(supports.has(b.id) ? { support: true as const } : {}),
+    };
+  });
+  if (held.boxes.size >= BOXES_KEPT_PER_TYPE) held.boxes.clear();
+  held.boxes.set(key, boxes);
+  return boxes;
+}
+
 /**
  * The type's 3D primitives with every parameter resolved, in the local frame.
  * A modeled part answers with one box per solid feature (its bounds), in that
@@ -1722,20 +1753,7 @@ export interface ResolvedConnector {
  * (part-model/engine.ts).
  */
 export function resolveGeometry(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}): ResolvedPrimitive[] {
-  if (def.model) {
-    const { forId } = featureMaterials(def.model);
-    const supports = supportFeatures(def.model);
-    return resolvePartModel(def.model, (d) => resolveDim(def, values, d)).featureBounds.map((b): ResolvedPrimitive => {
-      const material = forId(b.id);
-      return {
-        kind: "box",
-        center: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2],
-        size: [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]],
-        ...(material ? { material } : {}),
-        ...(supports.has(b.id) ? { support: true as const } : {}),
-      };
-    });
-  }
+  if (def.model) return [...modelBoxes(def, def.model, values)];
   const r = (d: Dim) => resolveDim(def, values, d);
   const v3 = (t: readonly [Dim, Dim, Dim]): Vec3 => [r(t[0]), r(t[1]), r(t[2])];
   return def.geometry.map((p): ResolvedPrimitive => {

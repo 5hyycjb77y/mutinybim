@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import { execFile } from "node:child_process";
 import { createWriteStream, existsSync } from "node:fs";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,13 +7,13 @@ import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { planRequest, type CutInput } from "./ifc-plan-input";
 import { z } from "zod";
 import { BRANCH_SEPARATOR, isReferencePlan, modelLevels, type ModelState, type ReferencePlan, type SheetReference, type ViewElement } from "@permitzip/bim-kernel";
 import { backgroundCutFor, sheetReferenceOf } from "@permitzip/bim-editor/contracts/building-model/view-background-request";
 import type { IfcReference } from "@permitzip/bim-script/model-files";
 import { packagePlanWorker } from "./ifc-plan-package";
+import { CHILD_SHARES, execNodeWithin, ShortOfMemoryError } from "@permitzip/bim-mcp";
 import { matchesRegistration } from "@permitzip/bim-mcp/linked-ifc";
 import type { HostedUploads } from "./uploads";
 
@@ -36,6 +35,7 @@ const planMessages = {
   frame: "Could not verify the linked IFC placement. Check its units, levels and placed geometry.",
   cut: "Could not cut the linked IFC plan. Check the storey and view range.",
   busy: "The linked plan renderer is busy. Wait for a running cut to finish and retry.",
+  memory: "The server is short of memory for this linked plan right now. Retry in a minute.",
   count: "Plan rendering supports up to 8 linked IFC files per model. Review the active links.",
   bytes: "The visible IFC files exceed 150 MiB for this plan. Hide unneeded links in the view and retry.",
   output: "The linked plan worker reached its output limit. Reduce the linked detail or view range and retry.",
@@ -98,10 +98,11 @@ export function hostedPlans(list: (model: string) => Promise<readonly IfcReferen
           const spec: CutInput = { id: ref.id, label: ref.label, cut, placement: placement(ref.adjustment),
             discipline };
           const worker = existsSync(imageWorker) ? imageWorker : await packagePlanWorker(folder);
-          const output = await promisify(execFile)(process.execPath,
+          const output = await execNodeWithin(CHILD_SHARES.linkedPlan,
             ["--max-old-space-size=1536", worker, file, JSON.stringify(spec)], {
-              timeout: 45000, killSignal: "SIGKILL", maxBuffer: 12 * 1024 ** 2, env: { PATH: process.env.PATH, TMPDIR: folder },
+              timeout: 45000, maxBuffer: 12 * 1024 ** 2, env: { PATH: process.env.PATH, TMPDIR: folder },
             }).catch((error: unknown) => {
+              if (error instanceof ShortOfMemoryError) return "memory" as const;
               if (error instanceof Error && "code" in error && error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return "output" as const;
               if (error instanceof Error && "killed" in error && error.killed && "signal" in error && error.signal === "SIGKILL") return "timeout" as const;
               throw error;
@@ -133,7 +134,8 @@ export async function scriptPlans(model: ModelState, views: readonly ViewElement
     const cut = backgroundCutFor(view, levels, [], { elements: model.elements });
     if (cut?.kind !== "plan") continue;
     const key = JSON.stringify(cut);
-    if (!byCut.has(key)) {
+    let references = byCut.get(key);
+    if (!references) {
       if (byCut.size >= 8) throw new Error("Render fewer linked plans together.");
       // Process failures can include the command line, local paths and user-supplied linked file labels.
       const answer = await read(model.modelId, cut, allowed).catch((error: unknown) => {
@@ -141,9 +143,10 @@ export async function scriptPlans(model: ModelState, views: readonly ViewElement
         throw new Error("The linked plan is unavailable. Check access and the current IFC revision before retrying.");
       });
       if (answer.skipped.length) throw new Error("Choose a linked storey in view properties before rendering.");
-      byCut.set(key, answer.backgrounds.map(b => sheetReferenceOf(b.plan)));
+      references = answer.backgrounds.map(b => sheetReferenceOf(b.plan));
+      byCut.set(key, references);
     }
-    result[view.id] = byCut.get(key)!;
+    result[view.id] = references;
   }
   return result;
 }

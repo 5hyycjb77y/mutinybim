@@ -9,7 +9,7 @@ For a runnable, step-by-step example, start with [Your first add-on: a planter](
 The contract lives in `@permitzip/bim-pack`. Its full, versioned reference is
 `packages/bim-pack/PACK-CONTRACT.md`; this page is the short version.
 
-> **Status.** The contract is at version 1.41.0. It is versioned and enforced
+> **Status.** The contract is at version 1.42.0. It is versioned and enforced
 > by tests, and changes within a major version are additive. Until the first
 > tagged public release it may still change; we will say so in the changelog
 > of `PACK-CONTRACT.md` when it does.
@@ -107,6 +107,9 @@ When a class needs authoring inputs that its IFC entity cannot supply, set
 `exportOnly: true` in its IFC mapping. The exporter still writes that entity.
 The reverse class lookup skips this mapping. For example, an `IfcCovering`
 alone cannot identify the two rafters supporting an insulation field.
+Add `importsStated: true` with an `import` rule when a file this app wrote,
+which names the class on the product, can bring its instances back. Saved
+steel joists do this. An `IfcBeam` from another program is never taken.
 
 For IFC relationships, contract 1.14.0 accepts `{ synthetic: key }` in either
 endpoint to name a synthetic object. Use that form for generated parts: a

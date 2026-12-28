@@ -17,6 +17,7 @@ import { drawScheduleTable, layoutScheduleTable, type DocumentUrlResolver, type 
 export { columnDisplayOverride };
 
 export interface SchedulePaperOptions {
+  readonly phase?: ScheduleEngineContext["phase"];
   /** Host-neutral resolver for logical cut-sheet / document refs carried in schedule cells. */
   readonly resolveDocumentUrl?: DocumentUrlResolver;
 }
@@ -115,10 +116,11 @@ function paperColumns(rows: RowSet, def: ScheduleDefinitionV2, profile: DisplayP
     const columnKey = d && "path" in d && d.path ? d.path : column.id;
     const source = staticColumns?.get(columnKey);
     const widthMm = d?.widthMm ?? source?.widthMm;
+    const align = d?.align ?? source?.align;
     const base = {
       columnId: column.id, columnKey, hideWhenEmpty: d?.hideWhenEmpty === true,
       ...(widthMm === undefined ? {} : { widthMm }),
-      ...(source?.align ? { align: source.align } : {}),
+      ...(align ? { align } : {}),
     };
     if (column.kind === "expand") {
       const paper = d?.kind === "expand" ? d.paper : "nested";
@@ -129,7 +131,7 @@ function paperColumns(rows: RowSet, def: ScheduleDefinitionV2, profile: DisplayP
         continue;
       }
       for (const child of column.childColumns ?? []) {
-        out.push({ hideWhenEmpty: base.hideWhenEmpty, heading: `${column.heading} ${child.heading}`, item: () => "", child: { expandId: column.id, column: child } });
+        out.push({ hideWhenEmpty: base.hideWhenEmpty, ...(align ? { align } : {}), heading: `${column.heading} ${child.heading}`, item: () => "", child: { expandId: column.id, column: child } });
       }
       continue;
     }
@@ -241,7 +243,7 @@ export function evaluateScheduleV2(rows: RowSet, def: ScheduleDefinitionV2, unit
     elementIds: ids,
     rowStyles: styles,
     widthsMm: columns.map((c) => c.widthMm),
-    ...(def.source.kind === "static" ? { columnAlignments: columns.map((c) => c.align ?? "center") } : {}),
+    ...(def.source.kind === "static" || columns.some((c) => c.align) ? { columnAlignments: columns.map((c) => c.align ?? "center") } : {}),
     columnIds: columns.map((c) => (c.child ? null : (c.columnId ?? null))),
     columnKeys: columns.map((c) => (c.child ? null : (c.columnKey ?? c.columnId ?? null))),
   };
@@ -267,8 +269,8 @@ function problemTable(def: ScheduleDefinitionV2, messages: readonly string[]): S
  * with every field provider, as the model server's grid opens it. Never a v1
  * schedule: its bare column names keep their v1 reading.
  */
-function buildPaperRows(model: ScheduleModel, def: ScheduleDefinitionV2, ctx: ScheduleEngineContext): RowSet {
-  return ctx === PAPER_CONTEXT ? scheduleRowsOf(model, def).rows : openScheduleWithFallback(model, def, ctx).rows();
+function buildPaperRows(model: ScheduleModel, def: ScheduleDefinitionV2, ctx: ScheduleEngineContext, phase?: ScheduleEngineContext["phase"]): RowSet {
+  return ctx === PAPER_CONTEXT ? scheduleRowsOf(model, def, phase).rows : openScheduleWithFallback(model, def, phase ? { ...ctx, phase } : ctx).rows();
 }
 
 /** The schedule as it prints, at this model state. */
@@ -305,7 +307,7 @@ function scheduleV2PaperInScope(model: ScheduleModel, def: ScheduleDefinitionV2,
   }
   let rows: RowSet;
   try {
-    rows = buildPaperRows(model, def, ctx);
+    rows = buildPaperRows(model, def, ctx, opts?.phase);
   } catch (err) {
     if (err instanceof ScheduleDefinitionError) {
       console.error("[scheduleV2Paper] definition refused; printing its problems", { name: def.name, problems: err.problems });

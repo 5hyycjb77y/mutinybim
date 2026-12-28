@@ -1,3 +1,4 @@
+import { gridArcLineCrossings, gridArcOf } from "../datums/grid-curve";
 import { elementViewCategory } from "../categories/element";
 import { ceilingForm, storedCeilingThicknessMm } from "../ceilings/read";
 import type { Ceiling } from "../ceilings/types";
@@ -6,7 +7,7 @@ import { add, distance, perp, scale, segmentSpansInOutline, sub, tiltedZ, unit }
 import { kindRowOf } from "../kinds/rows";
 import { unitSystemOf } from "../display-units";
 import { activeClassRegistry } from "../registry";
-import { classSectionGraphicsFace } from "../registry/class-plan-graphics-point";
+import { classGraphicsRowOf } from "../registry/class-plan-graphics-point";
 import type { SectionGraphicsContext } from "../registry/kind-row-faces";
 import { modelLevels } from "../levels";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
@@ -40,9 +41,9 @@ export function sectionFrame(stored: CutLine, marginMm: number, model: ModelStat
   });
   // A class adds to the body. A kind can replace it, or return null to project
   // the solid. Fitting and drawing must use the same frame for both.
-  const overlay = (el: BimElement) => classSectionGraphicsFace(el, elements, registry);
+  const classGraphics = (el: BimElement) => classGraphicsRowOf(el, elements, registry);
   const graphics = (el: BimElement, floorMm: number) => kindRowOf(el.kind)?.sectionGraphics?.(el, context(floorMm));
-  return { cut, axis, reach, projector, overlay, context, graphics, cutLen: distance(cut.start, cut.end) };
+  return { cut, axis, reach, projector, classGraphics, context, graphics, cutLen: distance(cut.start, cut.end) };
 }
 
 /**
@@ -136,4 +137,25 @@ export function slabSectionCuts(el: Extract<BimElement, { kind: "slab" }>, store
     });
   }
   return polygons;
+}
+
+/** Where segment c→d crosses a→b, as a fraction along a→b, or null. */
+export function crossing(a: Vec2, b: Vec2, c: Vec2, d: Vec2): number | null {
+  const r = sub(b, a);
+  const s = sub(d, c);
+  const denom = r.x * s.y - r.y * s.x;
+  if (Math.abs(denom) < 1e-9) return null;
+  const ac = sub(c, a);
+  const t = (ac.x * s.y - ac.y * s.x) / denom;
+  const u = (ac.x * r.y - ac.y * r.x) / denom;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
+}
+
+/** Positions on the finite cut using the same margin as the grid bubbles on paper. */
+export function sectionGridOffsets(grid: Extract<BimElement, { kind: "grid" }>, start: Vec2, end: Vec2, length: number, min: number, max: number): number[] {
+  const arc = gridArcOf(grid);
+  const straight = arc ? null : crossing(start, end, grid.start, grid.end);
+  // A curved datum can cross the section twice.
+  const fractions = arc ? gridArcLineCrossings(arc, start, end).map(({ s }) => s) : straight === null ? [] : [straight];
+  return fractions.filter(t => t >= 0 && t <= 1).map(t => t * length).filter(x => x >= min - 500 && x <= max + 500);
 }

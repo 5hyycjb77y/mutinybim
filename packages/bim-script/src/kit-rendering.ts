@@ -347,6 +347,12 @@ export interface RealisticViewSpec {
 export interface WalkerBodySpec {
   /** True starts the walk seen from behind the walker, false from their eyes. Default: the way that person last chose. They can switch with 2. */
   readonly startBehind?: boolean;
+  /**
+   * Who people look like when they chose no avatar: ids of part types with an avatar (PartBuilder.avatar), built-in ones, or people the host offers,
+   * such as "people.construction-man". Each person keeps one of them. One nobody here has is passed over. []: the plain person.
+   * Default: the host's own, people in work clothes on MutinyBIM.
+   */
+  readonly wear?: readonly string[];
   /** Up to 16 probe heights above the floor. Obstacles between samples may be missed. Default: tested near the eyes. */
   readonly bands?: readonly Measure[];
   /** The highest riser or threshold it steps over. Default 450 mm. */
@@ -1088,7 +1094,7 @@ const REALISTIC_VIEW_OPTIONS = knownOptionKeys<RealisticViewSpec>({
 
 const WALK_PROFILE_OPTIONS = knownOptionKeys<WalkerBodySpec>({
   bands: true, maxStep: true, ledge: true, radius: true, crouchEyeHeight: true, walkSpeed: true, sprintSpeed: true,
-  crouchSpeed: true, ladderSpeed: true, jumpSpeed: true, gravity: true, abilities: true, startBehind: true,
+  crouchSpeed: true, ladderSpeed: true, jumpSpeed: true, gravity: true, abilities: true, startBehind: true, wear: true,
 });
 
 /** The stored body a script's stands for. */
@@ -1099,7 +1105,7 @@ function walkProfileOf(spec: WalkerBodySpec, eyeHeightMm: number | undefined): W
   if (bands !== undefined && (!Array.isArray(bands) || bands.length < 1 || bands.length > 16)) {
     throw new ScriptRunError("rendering.walkthroughPreset: provide 1 to 16 walkProfile bands.");
   }
-  const length = (key: Exclude<keyof WalkerBodySpec, "bands" | "abilities" | "startBehind">) => {
+  const length = (key: Exclude<keyof WalkerBodySpec, "bands" | "abilities" | "startBehind" | "wear">) => {
     const value = spec[key];
     return value === undefined ? undefined : mm(value, `${path} ${key}`);
   };
@@ -1107,7 +1113,7 @@ function walkProfileOf(spec: WalkerBodySpec, eyeHeightMm: number | undefined): W
     eyeHeightMm, bandsMm: spec.bands?.map((h) => mm(h, "rendering.walkthroughPreset probe")), maxStepMm: length("maxStep"),
     ledgeMm: length("ledge"), radiusMm: length("radius"), crouchEyeHeightMm: length("crouchEyeHeight"),
     walkMmPerSec: length("walkSpeed"), sprintMmPerSec: length("sprintSpeed"), crouchMmPerSec: length("crouchSpeed"),
-    ladderMmPerSec: length("ladderSpeed"), jumpMmPerSec: length("jumpSpeed"), gravityMmPerSec2: length("gravity"), abilities, startBehind: spec.startBehind,
+    ladderMmPerSec: length("ladderSpeed"), jumpMmPerSec: length("jumpSpeed"), gravityMmPerSec2: length("gravity"), abilities, startBehind: spec.startBehind, wear: spec.wear,
   };
   const parsed = walkProfileSchema.safeParse(Object.fromEntries(Object.entries(said).filter(([, value]) => value !== undefined)));
   if (parsed.success) return parsed.data;
@@ -2028,8 +2034,8 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     const body = spec.walkProfile;
     if (body !== undefined && (!body || typeof body !== "object")) throw new ScriptRunError("rendering.walkthroughPreset walkProfile must be an object.");
     // Only choosing the camera leaves each person the eye height of what they wear.
-    const onlyCamera = spec.eyeHeight === undefined && !!body && Object.entries(body).every(([key, value]) => key === "startBehind" || value === undefined);
-    const profile = body && walkProfileOf(body, onlyCamera ? undefined : eyeHeightMm);
+    const noBody = spec.eyeHeight === undefined && !!body && Object.entries(body).every(([key, value]) => key === "startBehind" || key === "wear" || value === undefined);
+    const profile = body && walkProfileOf(body, noBody ? undefined : eyeHeightMm);
     return savePerspective({
       ...(spec.id !== undefined ? { id: spec.id } : {}),
       name: viewName,
@@ -2565,7 +2571,8 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     const flythrough: Flythrough = parsed.data;
 
     // The view opens on the first shot, so the browser and a sheet show the opening frame.
-    const first = flythrough.shots[0]!;
+    const [first] = flythrough.shots;
+    if (!first) throw new ScriptRunError(`${caller}: the flythrough has no shots.`);
     const dist = Math.hypot(first.targetMm.x - first.eyeMm.x, first.targetMm.y - first.eyeMm.y, first.targetMm.z - first.eyeMm.z);
     const camera: View3dCamera = {
       eye: first.eyeMm,
@@ -2611,10 +2618,9 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
   function flythroughs(): readonly SavedFlythroughInfo[] {
     return onWorking(ctx, "rendering.flythroughs", (model) =>
       elementsOfKind(model.elements, "view")
-        .filter((v) => !v.deleted && v.viewType === "three_d" && v.props?.flythrough)
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((v) => {
-          const f = v.props!.flythrough!;
+        .flatMap((v) => (!v.deleted && v.viewType === "three_d" && v.props?.flythrough ? [{ v, f: v.props.flythrough }] : []))
+        .sort((a, b) => a.v.name.localeCompare(b.v.name))
+        .map(({ v, f }) => {
           return {
             id: v.id,
             name: v.name,
@@ -2763,7 +2769,8 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       if (!(b.north > b.south) || !(b.east > b.west)) throw new ScriptRunError(`${caller}: boundsWgs84 needs north > south and east > west.`);
       drape = buildSiteImageryDrapeFromGeoBounds(spec.uri, b, resolveGeoOrigin(spec.origin, caller), credit);
     } else {
-      const b = spec.boundsProjected!;
+      const b = spec.boundsProjected;
+      if (!b) throw new ScriptRunError(`${caller}: give exactly one of boundsWgs84 (north-up lat/lon box) or boundsProjected (grid-north-up box in the site CRS).`);
       if (!(b.maxEasting > b.minEasting) || !(b.maxNorthing > b.minNorthing)) {
         throw new ScriptRunError(`${caller}: boundsProjected needs maxEasting > minEasting and maxNorthing > minNorthing.`);
       }

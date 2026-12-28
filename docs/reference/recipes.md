@@ -591,16 +591,17 @@ Check a simply supported pretensioned precast member (double tee, inverted tee, 
 
 Uses: `ctx.calc`, `building.beam`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
-## Wood beam, header or joist check (NDS 2018)
+## Wood beam, header or joist check (NDS 2018 or 2024)
 
 Task: wood beam
 
-Check a simply supported wood header, joist, beam or girder with `struct.wood_beam`: sawn lumber (one or more plies) or structural composite lumber (LVL, PSL, LSL), by allowable stress design to the 2018 NDS. Bending with beam stability, shear, bearing, live and total deflection. There are no built-in species, grade or product values: state Fb, Fv, Fc-perp, E and Emin and their source. A design aid, not a code compliance finding.
+Check a simply supported wood header, joist, beam or girder with `struct.wood_beam`: sawn lumber (one or more plies) or structural composite lumber (LVL, PSL, LSL), by allowable stress design to the 2018 or 2024 NDS. Bending with beam stability, shear, bearing, live and total deflection. There are no built-in species, grade or product values: state Fb, Fv, Fc-perp, E and Emin and their source. A design aid, not a code compliance finding.
 
 1. ctx.calc({ calc: "struct.wood_beam", inputs }) with the actual (dressed) size of one ply (thickness_in, depth_in), plies, span_ft, dead_plf (own weight included), live_plf, point_loads [{ dead_lbf, live_lbf, at_ft }], the design values (fb_psi, fv_psi, fc_perp_psi, e_psi, emin_psi, design_value_source), compression_edge (continuously_braced or unbraced), bearing_length_in, live_deflection_limit and total_deflection_limit (360 for L/360).
-2. Factors: size_factor (CF, lumber under 5 in. nominal) or volume_factor (CV, composite lumber) is needed; load_duration_factor (default 1.0; dead load alone is always checked too, at 0.9), repetitive_member, incised, wet_service with its cm_ values, and sustained_temperature_f when they apply. Several plies buckle one at a time unless plies_buckle_as_one is true.
-3. Read run.values by key (passes, governing, max_utilisation, utilisation_<check>) and run.issues: every check over its limit is an error. Not covered: load combinations, uplift, posts, notches, holes, connections, ply fastening, and sloped, continuous or overhanging members.
-4. On a sheet: documents.placeCalcBlock(ctx, sheet, "struct.wood_beam", at, { subjectId: beamId, options }) reads span, size and mark from the beam. Options are flat, so write one point load as point_dead_lbf, point_live_lbf, point_at_ft and point_label.
+2. State nds: { edition, source_reference }, the project's Code of Record, for 2024: it cites that edition's own clauses. With no nds the 2018 NDS is used and the result says so.
+3. Factors: size_factor (CF, lumber under 5 in. nominal) or volume_factor (CV, composite lumber) is needed; load_duration_factor (default 1.0; dead load alone is always checked too, at 0.9), repetitive_member, incised, wet_service with its cm_ values, and sustained_temperature_f when they apply. Several plies buckle one at a time unless plies_buckle_as_one is true.
+4. Read run.values by key (passes, governing, max_utilisation, utilisation_<check>) and run.issues: every check over its limit is an error. Not covered: load combinations, uplift, posts, notches, holes, connections, ply fastening, and sloped, continuous or overhanging members.
+5. On a sheet: documents.placeCalcBlock(ctx, sheet, "struct.wood_beam", at, { subjectId: beamId, options }) reads span, size and mark from the beam. Options are flat, so write the edition as nds_edition and nds_source, and one point load as point_dead_lbf, point_live_lbf, point_at_ft and point_label.
 
 Uses: `ctx.calc`, `building.beam`, `documents.sheet`, `documents.placeCalcBlock`, `ctx.report`
 
@@ -963,6 +964,20 @@ Route every seat, room or point on a level to the nearest exit door for a body o
 
 Uses: `building.pathOfTravel`, `building.furniture`, `documents.planView`, `drafting.chain`, `documents.sheet`, `documents.place`
 
+## Suggest a room layout as a script
+
+Task: room layout
+
+Lay out furniture or fixtures in a room for a person to approve: read the room's constraints, place round them, then check your own result and report it in the preview.
+
+1. Declare reads: { all: true }. Take the room the person named or selected (a space's id or number).
+2. Run building.roomConstraints(ctx, { space }) and place nothing in an obstruction or a keepOut zone (door swings, door clear paths, part clearances).
+3. Place with building.furniture (generic boxes) or the parts the person chose.
+4. Check the result: building.pathOfTravel from every seat to room.doors, building.roomConstraints again (no new id in any keepOut standing), checks.doorClearance on the level.
+5. Report each check with ctx.report, so the preview says, for example, that every desk has a 36 in. route to an exit. Then bim_check_output, bim_run_script, and bim_apply_output only after the person approves.
+
+Uses: `building.roomConstraints`, `building.furniture`, `building.pathOfTravel`, `checks.doorClearance`
+
 ## A chart on a sheet
 
 Task: chart
@@ -1021,10 +1036,10 @@ Uses: `PartBuilder.connector`, `PartBuilder.connectorAt`, `parts.part`
 
 Task: connector system kinds
 
-Exact registered systemKind IDs accepted by connectors, routes, and part checks (duct: 7, pipe: 35, electrical: 10). Call parts.systemKinds(domain?) inside any script to inspect them live; use "other" for unlisted specialty fluids.
+Exact registered systemKind IDs accepted by connectors, routes, and part checks (duct: 7, pipe: 37, electrical: 10). Call parts.systemKinds(domain?) inside any script to inspect them live; use "other" for unlisted specialty fluids.
 
 1. duct: `supply_air` (Supply air), `return_air` (Return air), `exhaust_air` (Exhaust air), `outside_air` (Outside air), `mechanical.flue` (Flue gas), `mechanical.combustion_air` (Combustion air), `mechanical.transfer_air` (Transfer air).
-2. pipe: `domestic_cold_water` (Domestic cold water, CW), `domestic_hot_water` (Domestic hot water, HW), `domestic_hot_water_return` (Domestic hot water return, HWR), `sanitary` (Sanitary, SAN), `vent` (Vent, V), `storm` (Storm, ST), `natural_gas` (Natural gas, G), `hydronic_supply` (Hydronic supply, HWS), `hydronic_return` (Hydronic return, HWR), `condensate` (Condensate, CD), `refrigerant` (Refrigerant, REF), `other` (Other), `grease_waste` (Grease waste, GW), `indirect_waste` (Indirect waste, IW), `fire_protection_wet` (Fire protection, wet, FP), `fire_protection_dry` (Fire protection, dry, FPD), `chilled_water_supply` (Chilled water supply, CWS), `chilled_water_return` (Chilled water return, CWR), `heating_water_supply` (Heating water supply, HWS), `heating_water_return` (Heating water return, HWR), `compressed_air` (Compressed air, CA), `vacuum` (Vacuum, VAC), `process_water` (Process water, PW), `plumbing_gas.force_main` (Sewage force main), `plumbing_gas.sump_discharge` (Pumped stormwater), `plumbing_gas.detergent` (Detergent), `plumbing_gas.rinse_agent` (Rinse agent), `plumbing_gas.diesel_supply` (Diesel supply), `plumbing_gas.diesel_return` (Diesel return), `plumbing_gas.regulator_vent` (Gas regulator vent), `civil.storm` (Storm (site)), `civil.water` (Water (site), W), `civil.fire_water` (Fire water (site), FP), `civil.sanitary` (Sanitary sewer (site), SS), `civil.gas_site` (Gas (site), G).
+2. pipe: `domestic_cold_water` (Domestic cold water, CW), `domestic_hot_water` (Domestic hot water, HW), `domestic_hot_water_return` (Domestic hot water return, HWR), `sanitary` (Sanitary, SAN), `vent` (Vent, V), `storm` (Storm, ST), `natural_gas` (Natural gas, G), `hydronic_supply` (Hydronic supply, HWS), `hydronic_return` (Hydronic return, HWR), `condensate` (Condensate, CD), `refrigerant` (Refrigerant, REF), `other` (Other), `grease_waste` (Grease waste, GW), `indirect_waste` (Indirect waste, IW), `fire_protection_wet` (Fire protection, wet, FP), `fire_protection_dry` (Fire protection, dry, FPD), `chilled_water_supply` (Chilled water supply, CWS), `chilled_water_return` (Chilled water return, CWR), `heating_water_supply` (Heating water supply, HWS), `heating_water_return` (Heating water return, HWR), `compressed_air` (Compressed air, CA), `vacuum` (Vacuum, VAC), `process_water` (Process water, PW), `plumbing_gas.force_main` (Sewage force main), `plumbing_gas.sump_discharge` (Pumped stormwater), `plumbing_gas.detergent` (Detergent), `plumbing_gas.rinse_agent` (Rinse agent), `plumbing_gas.diesel_supply` (Diesel supply), `plumbing_gas.diesel_return` (Diesel return), `plumbing_gas.regulator_vent` (Gas regulator vent), `mechanical.steam_supply` (Steam supply, STM), `mechanical.steam_condensate_return` (Steam condensate return, SCR), `civil.storm` (Storm (site)), `civil.water` (Water (site), W), `civil.fire_water` (Fire water (site), FP), `civil.sanitary` (Sanitary sewer (site), SS), `civil.gas_site` (Gas (site), G).
 3. electrical: `power` (Power), `lighting` (Lighting), `data` (Data), `fire_alarm` (Fire alarm, FA), `electrical.data_tray` (Data cable tray), `electrical.busway_path` (Busway coordination envelope), `electrical.controls` (Control signal), `electrical.battery_dc` (Battery DC bus), `civil.electric_site` (Electric (site), E), `civil.telecom` (Telecom (site), T).
 4. Unregistered systemKind IDs are rejected by PartBuilder.build(), bim_check_output, and bim_save_part_type before a part can be saved to the library.
 5. For a room-to-room transfer duct, use mechanical.transfer_air on both grille necks and the route. See air-terminals-and-wall-caps. The generic other service routes in pipe.

@@ -52,7 +52,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Schematic development pro forma from the model": { stage: "check" },
   "Concrete footings and columns (ACI 318-19)": { stage: "check", packs: ["struct"] },
   "Prestressed precast member check": { stage: "check", packs: ["struct"] },
-  "Wood beam, header or joist check (NDS 2018)": { stage: "check", packs: ["struct"] },
+  "Wood beam, header or joist check (NDS 2018 or 2024)": { stage: "check", packs: ["struct"] },
   "Receptacles by code spacing": { stage: "model", packs: ["electrical"] },
   "Room and space schedules": { stage: "document" },
   "Stack DFU schedule": { stage: "document", packs: ["plumbing_gas"] },
@@ -95,6 +95,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "A railing of many pieces": { stage: "model" },
   "Line-of-sight study": { stage: "check" },
   "Path of travel past furniture": { stage: "check" },
+  "Suggest a room layout as a script": { stage: "model" },
   "A chart on a sheet": { stage: "document" },
 } satisfies Record<AuthoredRecipeName, RecipePlanning>;
 

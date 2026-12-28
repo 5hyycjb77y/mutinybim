@@ -1,5 +1,6 @@
 import {
   builtinPartType,
+  elementsOfKind,
   withLeadTime,
   type LeadTimeInput,
   ASSET_CARE_KEYS,
@@ -64,6 +65,7 @@ import {
   type PartConnector,
   AVATAR_BEHAVIOR,
   DRIVE_BEHAVIOR,
+  LEAN_BEHAVIOR,
   STATIONARY_DRIVE_BEHAVIOR,
   LOAD_BEHAVIOR,
   RIDES_BEHAVIOR,
@@ -459,7 +461,10 @@ export interface PartStart {
   /** One of the kernel's part categories. */
   readonly category: (typeof PART_CATEGORIES)[number];
   readonly description?: string;
-  /** Optional placement hosting rule: `"wall_face"` snaps flush onto wall finish faces (+Y into room) and auto-rotates on hover/drag. */
+  /**
+   * What it mounts on: `"wall_face"` snaps flush onto wall finish faces (+Y into room) and auto-rotates on hover/drag.
+   * `"suspended"` hangs on rods or cables at any height; `"ceiling_space"` goes above the ceiling.
+   */
   readonly hosting?: PartHostingMode;
   /** What a tag shows, in order: parameter names, or "mark" / "type_name". */
   readonly tagFields?: readonly string[];
@@ -1357,6 +1362,8 @@ export interface PartGripSpec {
   readonly free?: readonly [number, number, number];
   /** How thick what the fingers close round is. */
   readonly thickness?: Length;
+  /** For a bar that isn't round, such as a flat rail: its measure from the face `out` looks from to its back. `thickness` is then how wide that face is. */
+  readonly depth?: Length;
 }
 
 /** What a person can do with a part while walking (`PartBuilder.interaction`). */
@@ -1401,11 +1408,12 @@ export interface PartInteractionSpec {
   readonly turns?: { readonly off?: string; readonly position?: number };
 }
 
-function gripOf({ kind, at, out, along, free, thickness }: PartGripSpec): NonNullable<PartInteraction["grip"]> {
+function gripOf({ kind, at, out, along, free, thickness, depth }: PartGripSpec): NonNullable<PartInteraction["grip"]> {
   return {
     kind, at: [mm(at[0], "A grip's x"), mm(at[1], "A grip's y"), mm(at[2], "A grip's z")], out: [...out],
     ...(along ? { along: [...along] } : {}), ...(free ? { free: [...free] } : {}),
     ...(thickness !== undefined ? { thicknessMm: mm(thickness, "A grip's thickness") } : {}),
+    ...(depth !== undefined ? { depthMm: mm(depth, "A grip's depth") } : {}),
   };
 }
 
@@ -1483,11 +1491,12 @@ function fixedMm(value: Length, what: string): number {
 }
 
 /** A driver's grip, whose sizes can't follow a parameter. */
-function heldGrip({ at: [x, y, z], thickness, body, ...grip }: DriveGripSpec) {
+function heldGrip({ at: [x, y, z], thickness, depth, body, ...grip }: DriveGripSpec) {
   const { kind, out, along, free } = gripOf({ ...grip, at: [x, y, z] });
   return {
     kind, at: [fixedMm(x, "A grip's x"), fixedMm(y, "A grip's y"), fixedMm(z, "A grip's z")] satisfies [number, number, number], out,
     ...(along ? { along } : {}), ...(free ? { free } : {}), ...(thickness !== undefined ? { thicknessMm: fixedMm(thickness, "A grip's thickness") } : {}),
+    ...(depth !== undefined ? { depthMm: fixedMm(depth, "A grip's depth") } : {}),
     ...(body !== undefined ? { body } : {}),
   };
 }
@@ -1545,8 +1554,11 @@ export interface PartAvatarSpec {
   readonly look?: string;
   /** An angle parameter that follows how far to the left of its body the wearer looks: the head turns first, and the body after it. */
   readonly turn?: string;
-  /** Colours of the hands the wearer sees in front of them, as materials: `#ffd21f` or one the model has. */
-  readonly hands?: { readonly hand: string; readonly sleeve?: string };
+  /**
+   * The hands the wearer sees in front of them. Colours are materials: `#ffd21f` or one the model has.
+   * `finish: "skin"` is a bare hand with nails and creases, and without a `sleeve` a bare arm. Default: gloves.
+   */
+  readonly hands?: { readonly hand: string; readonly sleeve?: string; readonly finish?: "skin" | "glove" };
   /** What it does, by when. Each is one pose held, or several gone through in order and round again. Absent: it glides. */
   readonly motions?: readonly {
     /** `still`: always, under the others. `walk`, `crouch`, `air` (a jump or a flight), `climb`, `sit` (driving something with a seat). `use`: over them all while the wearer reaches for something, so name only the arm. */
@@ -1663,6 +1675,21 @@ export class PartBuilder {
    */
   load(spec: { readonly massKg?: number } = {}): this {
     return this.behavior({ kind: LOAD_BEHAVIOR.kind, ...spec });
+  }
+
+  /**
+   * People can stand the part against a wall or an edge and climb it, once
+   * they carry it there as an item of a game. Draw it standing straight up on
+   * its base, as long as `length`, to be climbed facing its +y. It then leans
+   * by itself: `tiltDeg` from the floor (75.5, a quarter as far out as up). It
+   * should reach `past` an edge (0.9 m), so there is something to hold.
+   */
+  leans(spec: { readonly length: Length; readonly tiltDeg?: number; readonly past?: Length }): this {
+    const { length, tiltDeg, past } = spec;
+    return this.behavior({
+      kind: LEAN_BEHAVIOR.kind, lengthMm: fixedMm(length, "How long it leans"),
+      ...(tiltDeg !== undefined ? { tiltDeg } : {}), ...(past !== undefined ? { pastMm: fixedMm(past, "How far past the edge it goes") } : {}),
+    });
   }
 
   /**
@@ -1860,7 +1887,11 @@ export class PartBuilder {
     if (!(HVAC_HEATING_TYPES as readonly string[]).includes(ratings.heating)) {
       throw new PartBuildError(`hvacRatings: heating is one of ${HVAC_HEATING_TYPES.join(", ")} (got ${describeInvalidValue(ratings.heating)}).`);
     }
-    const def = (name: string) => HVAC_RATING_PARAM_DEFS.find((d) => d.name === name)!;
+    const def = (name: string) => {
+      const found = HVAC_RATING_PARAM_DEFS.find((d) => d.name === name);
+      if (!found) throw new PartBuildError(`hvacRatings: there is no rating named ${name}.`);
+      return found;
+    };
     const heating = def(HVAC_RATING_PARAMS.heatingType);
     this.param(heating.name, { kind: "choice", label: heating.label, choices: heating.choices, value: ratings.heating });
     if (ratings.economizer !== undefined) {
@@ -1949,6 +1980,8 @@ export class PartBuilder {
    * factor at each airflow. Each placed unit then takes a
    * `dehumidification_setpoint_rh_pct` value: the room humidity that calls for
    * those modes. It has no default.
+   * A stage that runs up to 3% outside its table's airflows reads the nearest
+   * one printed, and is marked. Farther out, the unit is refused.
    * `thermal.compileEpJson` runs the unit's DX coil from the tables, one speed
    * per stage, and `mechanical.selectUnit` checks loads against them.
    * `coolingTableReport()` says what in them is not the maker's own.
@@ -1988,7 +2021,8 @@ export class PartBuilder {
    * How much of each table given to `coolingCapacityTables` is the maker's own:
    * cells published, cells that can't exist, cells from the maker's dry bulb
    * correction, and every extrapolated cell by its conditions. `notes` says the
-   * same in words, with airflows that repeat each other. Put it in the result:
+   * same in words, with airflows that repeat each other and a stage that runs
+   * outside its table's airflows. Put it in the result:
    * `ctx.report("Capacity tables", unit.coolingTableReport().notes)`.
    */
   coolingTableReport(): CoolingTableReport {
@@ -3146,7 +3180,7 @@ export const parts = {
       const terms = wordsIn(key).map((word) => [word, word.length > 3 ? word.replace(/(ch|sh|ss|x|z)es$|s$/, "$1") : word] as const);
       if (!terms.length) return [];
       return entries.filter((entry) => {
-        const { hosting, typeValues } = entry.definition;
+        const { hosting = entry.hosting, typeValues } = entry.definition;
         const text = Object.values(typeValues).filter((v) => typeof v === "string").join(" ");
         const tokens = new Set(wordsIn(`${label(entry)} ${hosting ?? ""} ${text}`));
         return terms.every(([word, singular]) => tokens.has(word) || tokens.has(singular));
@@ -3232,8 +3266,11 @@ export const parts = {
    */
   setWarrantyStart(ctx: ScriptContext, partRef: string, date: string | null): { readonly partId: string } {
     const partId = onWorking(ctx, "parts.setWarrantyStart", (model) => {
+      const exact = model.elements[partRef];
       const low = partRef.trim().toLowerCase();
-      const part = Object.values(model.elements).find((e): e is Extract<typeof e, { kind: "part" }> => e.kind === "part" && (e.id === partRef || e.mark.trim().toLowerCase() === low));
+      const matches = exact?.kind === "part" ? [exact] : low ? elementsOfKind(model.elements, "part").filter((e) => e.mark.trim().toLowerCase() === low) : [];
+      if (matches.length > 1) throw new ScriptRunError(`parts.setWarrantyStart: more than one placed part has mark "${partRef}". Pass the part ID instead.`);
+      const part = matches[0];
       if (!part) throw new ScriptRunError(`parts.setWarrantyStart: no placed part "${partRef}" (by id or mark).`);
       const type = model.elements[part.typeId];
       if (type?.kind !== "part_type" || !type.definition.instanceParams.some((p) => p.name === WARRANTY_START_PARAM)) {

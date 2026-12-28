@@ -554,7 +554,7 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     }
     offCampus.push(...eastWalls, ...storefrontWalls);
     // These isolated studies sit east of the campus DWG, including the G-058 device host. Check each wall’s actual location before counting it.
-    for (const [groupId, count] of [["group-g058-trial", 1], ["group-g441-playable-parts", 2], ["group-a1096-basin", 8], ["group-a1095-water", 4], ["group-a1098-door-holes", 1], ["group-a1103-renovation", 10], ["group-a203-shell", 5], ["group-a204-studs", 4], ["group-a205-indoor-decks", 14], ["group-a1104-furniture-plans", 4], ["group-a1105-headers", 3], ["group-a1108-wall-type-thickness", 2], ["group-a1110-mediterranean", 4], ["group-a1102-landscape", 4], ["group-g917-ifc-layers", 3], ["group-m307-thermal-shell", 6], ["group-m409-dryer-exhaust", 1], ["group-s604-frame-parts", 2], ["group-s531-stem-walls", 6], ["group-s606-wood-trusses", 2], ["group-a206-ceiling-crossings", 1]] as const) {
+    for (const [groupId, count] of [["group-g058-trial", 1], ["group-g441-playable-parts", 2], ["group-a1096-basin", 8], ["group-a1095-water", 4], ["group-a1098-door-holes", 1], ["group-a1103-renovation", 10], ["group-a203-shell", 5], ["group-a204-studs", 4], ["group-a205-indoor-decks", 14], ["group-a1104-furniture-plans", 4], ["group-a1105-headers", 3], ["group-a1108-wall-type-thickness", 6], ["group-a1110-mediterranean", 4], ["group-a1102-landscape", 4], ["group-g917-ifc-layers", 3], ["group-m307-thermal-shell", 6], ["group-m409-dryer-exhaust", 1], ["group-s604-frame-parts", 2], ["group-s531-stem-walls", 6], ["group-s606-wood-trusses", 2], ["group-a206-ceiling-crossings", 1]] as const) {
       const exampleWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId);
       expect(exampleWalls).toHaveLength(count);
       for (const wall of exampleWalls) {
@@ -576,12 +576,14 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       ["group-s622-portal-frames", 4],
       ["group-s623-concealed-spaces", 5],
       ["group-s624-load-path", 2],
+      ["group-s627-service-coordination", 6],
       ["group-s625-house-setup", 12],
       ["group-s628-floor-openings", 5],
       ["group-s631-steel-framing", 4],
-      ["group-s632-masonry", 6],
+      ["group-s632-masonry", 9],
       ["group-s617-foundation", 32],
-      ["group-s635-steel-decks", 12],
+      ["group-s635-steel-decks", 23],
+      ["group-s643-wood-engineering", 6],
     ] as const) {
       // The Level 1 plan is checked against Level 1 walls: a two-story study's upper walls aren't compared with it.
       const studyWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === groupId && levelOf(showcase.elements, el)?.id === "L1");
@@ -648,6 +650,11 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       expect(Math.min(wall.start.y, wall.end.y) - wall.thickness / 2).toBeGreaterThan(extents.max.y + searchRadiusMm);
       offCampus.push(wall.id);
     }
+    // S-602's girt runs along a wall of its own, on that sheet's strip far east of the building.
+    const girtWall = showcase.elements["st-wall-1"];
+    if (girtWall?.kind !== "wall") throw new Error("Missing S-602 wall W-1");
+    expect(Math.min(girtWall.start.x, girtWall.end.x) - girtWall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
+    offCampus.push(girtWall.id);
     const wallIds = Object.values(showcase.elements)
       .filter((el) => el.kind === "wall" && !("deleted" in el && el.deleted))
       .map((el) => asElementId(el.id));
@@ -670,7 +677,12 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
         expect(align.items.find(item => item.elementId === outerId)?.status).toBe("aligned");
       }
     }
-    const expectedUnmatched = [...offCampus, ...seamWalls];
+    // A-1140 is another isolated sample wall to the north of the A-103
+    // comparison. It must not gain an invented match in the base DWG.
+    const rated = showcase.elements["rating-swap-wall"];
+    if (rated?.kind !== "wall" || rated.groupId !== "group-a1140-rating-swap") throw new Error("Missing A-1140 rating sample");
+    expect(align.items.find(item => item.elementId === rated.id)?.status).toBe("unmatched");
+    const expectedUnmatched = [...offCampus, ...seamWalls, rated.id];
     expect(align.alignedCount).toBeGreaterThan(5);
     expect(align.alignedCount).toBe(align.checkedCount - expectedUnmatched.length);
     expect(align.shiftedCount).toBe(0);

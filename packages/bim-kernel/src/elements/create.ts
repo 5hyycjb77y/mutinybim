@@ -27,6 +27,8 @@ import { elementsOfKind } from "../store";
 import { MARK_MAX_LENGTH, asElementId, type BimElement, type Beam, type Column, type Component, type ElementId, type ElementTypeElement, type GridLine, type Level, type Opening, type ParamValue, type Partition, type SectionPoint, type Slab, type Vec2, type Wall } from "../types";
 import { ELEMENTS_CREATE_FEATURE, ELEMENTS_CREATE_LONG_VALUES_FEATURE, ELEMENTS_CREATE_POLYLINE_FEATURE, GRIDS_ARC_FEATURE } from "./create-feature";
 import { PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX } from "../text-limits";
+import { BEAMS_DEPTH_SQUARE_FEATURE, BEAM_DEPTH_MEASURES } from "./beam-depth";
+import { SQUARE_DEPTH_OLDER_PEER } from "./beam-depth-gate";
 import { ELEMENT_TYPES_FEATURE, isCoreElement, peerReads, type CoreElement } from "./feature";
 import { elementTypeSize, starterElementType, starterTypeRecord } from "./starter-types";
 import { componentHeightRefusal, keepsOwnHeight, roundedComponentHeightMm } from "./component-box";
@@ -126,6 +128,9 @@ const drawPlacementSchema = z.discriminatedUnion("kind", [
     .strict(),
 ]);
 
+export const ELEMENT_LABEL_MAX_LENGTH = 120;
+export const CREATE_MAX_BASE_OFFSET_MM = 100_000;
+
 const common = {
   kind: kindSchema,
   /** Optional explicit class id (`zz.partition`). Absent: recognised from kind and values. */
@@ -135,7 +140,7 @@ const common = {
   values: drawValuesSchema.optional(),
   size: sizeSchema.optional(),
   /** A name or label (a grid's "A", a wall's mark, a beam's section name, a component's type name). Absent: a grid takes the next label. */
-  label: z.string().trim().min(1).max(120).optional(),
+  label: z.string().trim().min(1).max(ELEMENT_LABEL_MAX_LENGTH).optional(),
   /** Component category when `kind: "component"`. */
   category: z.string().trim().min(1).max(60).optional(),
   /** Material name when `kind: "column"`. */
@@ -149,7 +154,7 @@ const common = {
   /** Line-drawn kinds with a height: the base stands on the floor under the line (or one element's face). */
   baseSurface: surfaceBindingSchema.optional(),
   /** Elevation offset above the element's level, mm (never beside baseSurface, which carries its own offset). A sloped beam: its start's. */
-  baseOffsetMm: z.number().finite().min(-100_000).max(100_000).optional(),
+  baseOffsetMm: z.number().finite().min(-CREATE_MAX_BASE_OFFSET_MM).max(CREATE_MAX_BASE_OFFSET_MM).optional(),
   /** A sloped beam: its end's offset above the level, mm, when it differs from the start's (`baseOffsetMm`). Beams drawn one at a time only. */
   endOffsetMm: z.number().finite().min(-100_000).max(100_000).optional(),
   /**
@@ -159,6 +164,8 @@ const common = {
    */
   sectionOutline: z.array(vec2Schema).min(3).max(SECTION_OUTLINE_MAX_POINTS).optional(),
   sectionHole: z.array(vec2Schema).min(3).max(SECTION_OUTLINE_MAX_POINTS).optional(),
+  /** Beams: which way the depth is measured when the beam slopes, `square` to the member (as its size is sold) or `vertical`. Absent: vertical. */
+  depthMeasured: z.enum(BEAM_DEPTH_MEASURES).optional(),
 };
 
 export const createCommandSchemas = [
@@ -207,7 +214,7 @@ export type CreateCommand = CreateElement | CreateElements | CreateHosted;
 export const CREATE_COMMAND_TYPES: readonly string[] = createCommandSchemas.map(schema => schema.shape.type.value);
 
 type DrawPlacement = CreateElement["placement"];
-type Common = Pick<CreateElement, "kind" | "classId" | "typeId" | "values" | "size" | "label" | "category" | "material" | "topLevelId" | "topOffsetMm" | "topSurface" | "baseSurface" | "baseOffsetMm" | "endOffsetMm" | "sectionOutline" | "sectionHole">;
+type Common = Pick<CreateElement, "kind" | "classId" | "typeId" | "values" | "size" | "label" | "category" | "material" | "topLevelId" | "topOffsetMm" | "topSurface" | "baseSurface" | "baseOffsetMm" | "endOffsetMm" | "sectionOutline" | "sectionHole" | "depthMeasured">;
 
 /** How each kernel kind is drawn: on a line, an area or a point. Kinds missing here are made by their own commands. */
 const DRAWN: Readonly<Record<string, "line" | "area" | "point">> = {
@@ -475,13 +482,13 @@ export function checkedKindPlacement(p: DrawPlacement, id: ElementId): KindCreat
 /** Steepest slope a drawn beam or floor takes: 45°. A beam's depth and a floor's thickness are plumb, which stops describing the member past that. */
 const MAX_DRAWN_PITCH = 1;
 
-/** Refuses, in words, a beam steeper than 45°: its ends are plumb and its depth vertical, so a steeper member is a brace or a column. */
+/** Refuses, in words, a beam steeper than 45°: its ends are plumb, so a steeper member is a brace or a column. */
 function checkBeamSlope(d: Draft, start: Vec2, end: Vec2, startOffsetMm: number, endOffsetMm: number): void {
   const run = Math.hypot(end.x - start.x, end.y - start.y);
   const rise = Math.abs(endOffsetMm - startOffsetMm);
   if (rise <= MAX_DRAWN_PITCH * run) return;
   const units = unitSystemOf(d.reader.model);
-  refuse("invalid_value", `The beam rises ${lengthText(rise, units)} over ${lengthText(run, units)}, steeper than 45°; a beam is drawn with plumb ends and a vertical depth, so draw a member that steep as a brace or a column`);
+  refuse("invalid_value", `The beam rises ${lengthText(rise, units)} over ${lengthText(run, units)}, steeper than 45°; a beam is drawn with plumb ends, so draw a member that steep as a brace or a column`);
 }
 
 /** A floor's slope as stored, or a refusal in words: a floor steeper than 45° (1 in 1) is a wall. */
@@ -497,6 +504,8 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
   const eid = fresh(d, id);
   if (input.sectionHole !== undefined && (input.sectionOutline === undefined || (input.kind !== "beam" && input.kind !== "column"))) refuse("invalid_value", `A section void goes with a beam's or column's own section outline: give sectionOutline with it, on a beam or a column`, [eid]);
   if (input.sectionOutline !== undefined && input.kind !== "beam" && input.kind !== "column") refuse("invalid_value", `Only a beam or a column takes a section outline; leave sectionOutline out of ${article(words(input.kind)).toLowerCase()}`, [eid]);
+  if (input.depthMeasured !== undefined && input.kind !== "beam") refuse("invalid_value", `Only a beam's depth can be measured square to it or vertically; leave depthMeasured out of ${article(words(input.kind)).toLowerCase()}`, [eid]);
+  if (input.depthMeasured === "square" && !peerReads(BEAMS_DEPTH_SQUARE_FEATURE)) refuse("invalid_value", SQUARE_DEPTH_OLDER_PEER, [eid]);
   const type = typeFor(d, input.typeId, input.kind);
   if (input.classId !== undefined) checkClassId(input.classId, input.kind);
   const base = { id: eid, version: 0, authoredRev: {} };
@@ -568,6 +577,7 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
           ...(outline ? { widthMm: outline.widthMm, depthMm: outline.depthMm, sectionOutline: outline.points, ...(outline.hole ? { sectionHole: outline.hole } : {}) } : {}),
           ...(!outline && size.widthMm !== undefined ? { widthMm: size.widthMm } : {}),
           ...(!outline && size.depthMm !== undefined ? { depthMm: size.depthMm } : {}),
+          ...(input.depthMeasured === "square" ? { depthMeasured: "square" } : {}),
           placement: p,
         };
         el = finished(beam, level);
