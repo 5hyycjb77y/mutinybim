@@ -242,6 +242,7 @@ import { showcaseFindingGameSheet } from "./showcase-finding-game";
 import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
 import { showcasePlugCheckParts, showcasePlugCheckSheet } from "./showcase-plug-check";
 import { showcaseWinterSheet, showcaseWinterViews } from "./showcase-winter-site";
+import { showcaseDockLevellerSheet } from "./showcase-dock-leveller";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
 import { showcaseArticulatedYardSheet } from "./showcase-articulated-yard";
 import { showcaseVehicleSteerSheet } from "./showcase-vehicle-steer";
@@ -9197,6 +9198,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSiteVehiclesSheet());
   // G-473: actual recorded declared changing-articulation checks, exposed by the script kit.
   m = runCmds(m, showcaseArticulatedYardSheet());
+  // G-478: recorded synthetic dock support transfer, separately from the visual yard.
+  m = runCmds(m, showcaseDockLevellerSheet());
   // G-479: two declared differential steering spins and their independent scripted receipts.
   m = runCmds(m, showcaseVehicleSteerSheet());
   // G-447: a room whose switch, breakers, power door and fan work the way its circuits and control link say.

@@ -1799,6 +1799,7 @@ describe("createShowcaseDemoModel", () => {
       "G-473",
       "G-474",
       "G-477",
+      "G-478",
       "G-479",
       "G-700",
       "G-704",
@@ -2239,6 +2240,9 @@ describe("createShowcaseDemoModel", () => {
         const drive = type?.kind === "part_type" ? driveOf(type.definition) : null;
         expect(drive?.controls?.map((c) => c.param)).toEqual(["raise", "extend"]);
         expect(drive).toMatchObject({ rolled: "rolled", steered: "steer", seatBody: "deck", standing: true, grips: { left: { kind: "bar" }, right: { kind: "bar" } } });
+      } else if (sh.number === "G-478") {
+        const svg = sceneToSvg(scene);
+        for (const text of ["Both seats", "MET", "Lip limit", "SHORT", "Cam ends", "NOT PROVEN", "lip seat load N"]) expect(svg).toContain(text);
       } else if (sh.number === "G-447") {
         // A room that works as it is wired: its switch, its breakers and its thermostat, read from the model's own links.
         const svg = sceneToSvg(scene);

@@ -10049,6 +10049,12 @@ export interface RoutedTensionMember {
   readonly mode: "taut" | "declared-slack";
   readonly slackLimitM?: number;
 }
+/** Synthetic fixed-profile deck/lip and anchor discharge; angles in degrees, forces N. */
+export interface DockLevellerFixture {
+  liftDeg: number; springNmRad: readonly [number, number]; pivotMu: readonly [number, number];
+  lipWeightN: readonly [number, number]; camThroughDeg: number; anchorChartEnd: number;
+  footLimitN: number; deckSeatLimitN: number; lipSeatLimitN: number; camLimitN: number; depth: number;
+}
 export interface RoutedTensionFixture { graph: CordJointGraph; members: readonly RoutedTensionMember[] }
 export interface UseCheckSpec {
   /** A placed part, or its id. */
