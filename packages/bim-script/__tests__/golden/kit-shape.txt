@@ -461,6 +461,8 @@ documents.censusSpecReferences :: censusSpecReferences(spec: SpecSheetTableSpec,
 documents.checkKeynoteConsistency :: checkKeynoteConsistency(ctx: ScriptContext, input: KeynoteConsistencyOptions): KeynoteConsistencyReport
 documents.checkUnderlayAlignment :: checkUnderlayAlignment(ctx: ScriptContext, underlayRef: string, opts?: { elementIds?: readonly string[]; kinds?: readonly string[]; tolerance?: Measure; searchRadius?: Measure; angleToleranceDeg?: number; planeThickness?: Measure }): UnderlayAlignmentReport
 documents.codeReferences :: codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }): readonly CodeReferenceSummary[]
+documents.commissioningChecklist :: commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist
+documents.commissioningChecklistBlock :: commissioningChecklistBlock(spec: CommissioningChecklistBlockSpec): CommissioningChecklistBlock
 documents.compareUnderlayLinework :: compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number }): UnderlayLineworkComparison
 documents.componentCatalogDigest :: componentCatalogDigest(catalog: ComponentCatalog): string
 documents.componentFootprints :: componentFootprints(ctx: ScriptContext, viewId: string, spec: ComponentFootprintsSpec): void

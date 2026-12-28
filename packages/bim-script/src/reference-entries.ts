@@ -228,6 +228,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("asset-register"),
   },
   {
+    name: "documents.commissioningChecklist",
+    summary: "Commissioning checklist for any equipment from supplied templates (never bundled). A template names the equipment it is for (applies: part categories and family names) and its steps. Each placed part a template takes gets one row per step that applies. A step drops out by what the part has (when / unless: a connector, a section or a stated value) and every dropped step is listed with the reason. A step's target names the design value it checks against (airflow at design: param exhaust_cfm, unit cfm): read from the part, else its type, with its source; MISSING when the model holds none, no-unit when the parameter states no unit, withheld when it is another quantity. Also lists parts whose type is missing, parts not placed, named ids not in the model and named ids no template takes. Reads part and part_type in full. Read only.",
+    signature: "commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist",
+    topics: ["commissioning", "commissioning checklist", "functional test", "prefunctional", "start-up", "fan", "pump", "design target", "airflow at design", "equipment checklist", "handover"],
+    example: kitExampleSource("commissioning-checklist"),
+  },
+  {
+    name: "documents.commissioningChecklistBlock",
+    summary: "A live commissioning checklist for a sheet (Showcase M-710). Pass one template and optionally elements; hand the returned template and options to documents.placeCalcBlock. The block stores the template and reads the model each time the sheet draws or prints: which parts it takes, which steps drop out and each design target, so a changed value, a retyped or deleted part, or an undo, changes the print.",
+    signature: "commissioningChecklistBlock(spec: CommissioningChecklistBlockSpec): CommissioningChecklistBlock",
+    topics: ["commissioning", "commissioning checklist", "live block", "calc block", "sheet", "placeCalcBlock", "M-710"],
+    example: kitExampleSource("commissioning-checklist"),
+  },
+  {
     name: "documents.installSequence",
     summary: "Read an assembly's install sequence against the model. Pass assembly (its name), members (every element it is made of) and steps ({ title, elements, note }, 1 to 8, in the person's order). Returns each step's parts list (parts by type with a count, duct and pipe by size with their length, fittings by name, with marks) and what doesn't add up: unknown (a step names a non-member), unassigned (a member no step names), repeated (in two steps), missing (no longer in the model) and unreadable (a quantity it can't read). Nothing proposes or changes the order. Needs reads: { all: true }.",
     signature: "installSequence(ctx: ScriptContext, spec: InstallSequenceSpec): InstallSequence",
