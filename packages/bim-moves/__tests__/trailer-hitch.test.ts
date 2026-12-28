@@ -91,3 +91,24 @@ it("curve sign is antisymmetric in the centered pin, no absolute curvature colla
   expect(b.endRad[1]).toBeLessThan(0);
   expect(a.endRad[0]).toBeCloseTo(-b.endRad[1],10);
 });
+
+it("state-changing endpoint accessors cannot promote a real reverse-limit crossing",()=>{
+ const f:TrailerHitchInput={...base,initialAngleRad:[.1,.1],limitRad:.3,segments:[{signedLengthM:-12,curvaturePerM:0}]};
+ const w=prove(f);expect(w.verdict).toBe("outside_declared_limit");expect(analytic(0,-12,.1,8)).toBeGreaterThan(.3);
+ let calls=0;const forged={...w,endpoints:w.endpoints.map(states=>states.map((good,i)=>{
+  let lo=0,hi=0;const final=i+1===states.length,pair:number[]=[];
+  Object.defineProperty(pair,"0",{enumerable:true,get(){calls++;lo++;return lo<=3||(!final&&lo===6)?good[0]:.1;}});
+  Object.defineProperty(pair,"1",{enumerable:true,get(){calls++;hi++;return hi<=2||(!final&&hi===5)?good[1]:.1;}});return pair;
+ })),endRad:[.1,.1],rangeRad:[.1,.1],verdict:"within_declared_limit"};
+ expect(readTrailerHitchWitness(forged,f).status).toBe("rejected");expect(calls).toBe(0);
+ const impure={...f,get initialAngleRad(){calls++;return f.initialAngleRad;}};
+ expect(proveTrailerHitch(impure).status).toBe("not_proven");expect(readTrailerHitchWitness(w,impure).status).toBe("rejected");expect(calls).toBe(0);
+ const sparse=Array<number>(2);sparse[0]=.1;expect(proveTrailerHitch({...f,initialAngleRad:sparse as unknown as Interval}).status).toBe("not_proven");
+ const bad=structuredClone(w);Object.defineProperty(bad.endpoints[0]!,"5",{value:sparse,enumerable:true});expect(readTrailerHitchWitness(bad,f).status).toBe("rejected");
+ const receipt=structuredClone(w),r=readTrailerHitchWitness(receipt,f);if(r.status!=="accepted")throw Error(r.reason);Object.defineProperty(receipt.endpoints[0]!.at(-1)!,"0",{value:999,enumerable:true});expect(r.endRad[0]).toBeLessThan(1);
+});
+it("bounded snapshot accepts a maximum-size feasible multi-leg transcript",()=>{
+ const lengths=[10.241,10.241,10.241,5.121,2.561,1.281,.161,.152];
+ const long:TrailerHitchInput={...base,initialAngleRad:[0,0],limitRad:1.4,segments:lengths.map(signedLengthM=>({signedLengthM,curvaturePerM:0}))};
+ const w=prove(long);expect(w.endpoints.flat().length).toBeGreaterThan(7900);
+});

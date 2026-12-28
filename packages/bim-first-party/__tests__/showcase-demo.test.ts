@@ -1739,6 +1739,7 @@ describe("createShowcaseDemoModel", () => {
       "G-465",
       "G-466",
       "G-467",
+      "G-477",
       "G-700",
       "G-704",
       "G-705",
@@ -2258,6 +2259,10 @@ describe("createShowcaseDemoModel", () => {
         // A supplier's CSV pasted into a schedule. showcase-csv-fill.test.ts checks what each line wrote.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["CSV SCHEDULE EDITS", "SCHEDULE CELLS FROM A PASTED CSV", "CSV-1", "NO ROW WITH THIS MARK"]) expect(svg).toContain(text);
+      } else if (sh.number === "G-477") {
+        // bim-script's trailer-hitch-check test replays these answers.
+        const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["WITHIN", "OUTSIDE", "NOT PROVEN", "25.34°", "DECLARED LIMIT 0.3 RAD"]) expect(svg).toContain(text);
       } else if (sh.number === "G-461") {
         // What each wall gives whoever looks into it. bim-script's look-inside test asks the same walls.
         const svg = sceneToSvg(scene);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { add, exactly, mul, outward, reciprocal, sine, sub, type Interval } from "../interval";
-import { hitchSteps, readTrailerHitchWitness, validTrailerHitch, type TrailerHitchInput, type TrailerHitchVerdict, type TrailerHitchWitness } from "./trailer-hitch-witness";
+import { hitchSteps, readTrailerHitchWitness, snapshotTrailerHitch, type TrailerHitchInput, type TrailerHitchVerdict, type TrailerHitchWitness } from "./trailer-hitch-witness";
 
 export type TrailerHitchAnswer =
   | { readonly status: "checked"; readonly witness: TrailerHitchWitness }
@@ -19,8 +19,8 @@ function step(x: number,h: number,k: number,length: number): Interval {
 }
 export function proveTrailerHitch(authored: TrailerHitchInput): TrailerHitchAnswer {
   try {
-    if(!validTrailerHitch(authored)) return {status:"not_proven",reason:"unsupported hitch declaration",witness:null};
-    const request: TrailerHitchInput={trailerAxleDistanceM:authored.trailerAxleDistanceM,initialAngleRad:[...authored.initialAngleRad],limitRad:authored.limitRad,segments:authored.segments.map(s=>({signedLengthM:s.signedLengthM,curvaturePerM:s.curvaturePerM}))};
+    const request=snapshotTrailerHitch(authored);
+    if(!request) return {status:"not_proven",reason:"unsupported hitch declaration",witness:null};
     const endpoints: Interval[][]=[];
     let current=request.initialAngleRad, range=current;
     let outside=current[0]>request.limitRad || current[1]<-request.limitRad;

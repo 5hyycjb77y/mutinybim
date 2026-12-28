@@ -7,6 +7,8 @@
  * not a formal libm error guarantee.
  */
 import { add, exactly, mul, reciprocal, sine, sub, type Interval } from "../interval";
+import { copyPlainData } from "@permitzip/bim-kernel";
+import { z } from "zod";
 
 export interface TrailerHitchSegment {
   readonly signedLengthM: number;
@@ -32,30 +34,17 @@ export interface TrailerHitchWitness {
 export type TrailerHitchRead =
   | { readonly status: "accepted"; readonly verdict: TrailerHitchVerdict; readonly endRad: Interval; readonly rangeRad: Interval }
   | { readonly status: "rejected"; readonly reason: string };
-type Obj = Record<string, unknown>;
-function object(v: unknown): v is Obj {
-  if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
-  const proto: unknown = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
+const HITCH_DATA_LIMITS = {depth:8,entries:30000,characters:16384};
+const invalidWire = (): never => { throw new RangeError("Invalid trailer hitch wire data"); };
+const intervalSchema = z.tuple([z.number().min(-10000).max(10000),z.number().min(-10000).max(10000)]).refine(([lo,hi])=>lo<=hi);
+const segmentSchema = z.strictObject({signedLengthM:z.number().min(-20).max(20).refine(x=>Math.abs(x)>=0.001),curvaturePerM:z.number().min(-1).max(1)});
+const requestSchema: z.ZodType<TrailerHitchInput> = z.strictObject({trailerAxleDistanceM:z.number().min(0.5).max(20),initialAngleRad:intervalSchema.refine(([lo,hi])=>lo>=-1.4&&hi<=1.4),limitRad:z.number().min(0.001).max(1.4),segments:z.array(segmentSchema).min(1).max(8).refine(x=>x.reduce((s,v)=>s+Math.abs(v.signedLengthM),0)<=40)});
+const witnessSchema: z.ZodType<TrailerHitchWitness> = z.strictObject({schema:z.literal("mutiny.trailer-hitch/1"),assurance:z.literal("hardened-host-trig"),request:requestSchema,endpoints:z.array(z.array(intervalSchema).min(1).max(2048)).min(1).max(8),endRad:intervalSchema,rangeRad:intervalSchema,verdict:z.enum(["within_declared_limit","outside_declared_limit","not_proven"])});
+function snapshot<T>(v:unknown,schema:z.ZodType<T>):T|null {
+  const parsed=schema.safeParse(copyPlainData(v,invalidWire,HITCH_DATA_LIMITS));
+  return parsed.success?parsed.data:null;
 }
-const exact = (v: Obj, keys: readonly string[]) => Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v,k));
-const num = (v: unknown, lo: number, hi: number): v is number => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
-function dense(v: unknown): v is readonly unknown[] {
-  return Array.isArray(v) && Object.keys(v).length === v.length && Object.keys(v).every((k,i)=>k===String(i));
-}
-function interval(v: unknown): v is Interval {
-  return dense(v) && v.length===2 && num(v[0],-10000,10000) && num(v[1],v[0],10000);
-}
-function segment(v: unknown): v is TrailerHitchSegment {
-  return object(v) && exact(v,["signedLengthM","curvaturePerM"]) && num(v.signedLengthM,-20,20)
-    && Math.abs(v.signedLengthM)>=0.001 && num(v.curvaturePerM,-1,1);
-}
-export function validTrailerHitch(v: unknown): v is TrailerHitchInput {
-  return object(v) && exact(v,["trailerAxleDistanceM","initialAngleRad","limitRad","segments"])
-    && num(v.trailerAxleDistanceM,0.5,20) && interval(v.initialAngleRad) && v.initialAngleRad[0]>=-1.4 && v.initialAngleRad[1]<=1.4
-    && num(v.limitRad,0.001,1.4) && dense(v.segments) && v.segments.length>=1 && v.segments.length<=8
-    && v.segments.every(segment) && v.segments.reduce((s,x)=>s+Math.abs(x.signedLengthM),0)<=40;
-}
+export function snapshotTrailerHitch(v:unknown):TrailerHitchInput|null {return snapshot(v,requestSchema);}
 export function hitchSteps(s: TrailerHitchSegment): number {
   let n=1;
   while(Math.abs(s.signedLengthM)/n>0.01) n*=2;
@@ -83,12 +72,10 @@ function checkedEndpoint(x: number, h: number, k: number, length: number): Inter
   const error=mul(mul(exactly(0.5),mul(ds,ds)),acc)[1];
   return add(first,[-error,error]);
 }
-export function readTrailerHitchWitness(witness: unknown, expected: TrailerHitchInput): TrailerHitchRead {
+export function readTrailerHitchWitness(authored: unknown, requested: TrailerHitchInput): TrailerHitchRead {
   try {
-    if(!validTrailerHitch(expected) || !object(witness) || !exact(witness,["schema","assurance","request","endpoints","endRad","rangeRad","verdict"])
-      || witness.schema!=="mutiny.trailer-hitch/1" || witness.assurance!=="hardened-host-trig"
-      || !validTrailerHitch(witness.request) || !sameRequest(witness.request,expected) || !dense(witness.endpoints)
-      || witness.endpoints.length!==expected.segments.length || !interval(witness.endRad) || !interval(witness.rangeRad))
+    const expected=snapshotTrailerHitch(requested),witness=snapshot(authored,witnessSchema);
+    if(!expected||!witness||!sameRequest(witness.request,expected)||witness.endpoints.length!==expected.segments.length)
       return {status:"rejected",reason:"invalid or stale declaration"};
     let current=expected.initialAngleRad, range=current;
     let outside=current[0]>expected.limitRad || current[1]<-expected.limitRad;
@@ -96,9 +83,8 @@ export function readTrailerHitchWitness(witness: unknown, expected: TrailerHitch
       const s=expected.segments[j], states=witness.endpoints[j];
       if (!s) return {status:"rejected",reason:"missing segment"};
       const n=hitchSteps(s), h=s.signedLengthM/n;
-      if(!dense(states) || states.length!==n) return {status:"rejected",reason:"incomplete grid"};
+      if(!states || states.length!==n) return {status:"rejected",reason:"incomplete grid"};
       for(const next of states) {
-        if(!interval(next)) return {status:"rejected",reason:"invalid endpoint"};
         const lo=checkedEndpoint(current[0],h,s.curvaturePerM,expected.trailerAxleDistanceM);
         const hi=checkedEndpoint(current[1],h,s.curvaturePerM,expected.trailerAxleDistanceM);
         if(!contains(next,hull(lo,hi))) return {status:"rejected",reason:"endpoint enclosure too small"};

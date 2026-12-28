@@ -86,6 +86,9 @@ export type { RoutedTensionFixture } from "@permitzip/bim-moves";
 import { heldTrack, loadedHandover, scissorLift, drivenMotion, move, uses } from "./kit-move";
 export type { DeclaredGraphCheck, HeldTrackCheck, LoadedHandoverCheck } from "./kit-move";
 export type { ScissorLiftInput, ScissorLiftSectionRect, LoadHandoverInput, HeldTrackInput, TierCheck, TierFixture } from "@permitzip/bim-moves";
+import { trailerHitch, type TrailerHitchCheck } from "./kit-trailer-hitch";
+export type { TrailerHitchCheck };
+export type { TrailerHitchInput } from "@permitzip/bim-moves";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, unreadLinksWords, type ModelSlice } from "./slice";
 import { ScriptBuildError, comparingResults, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
@@ -1634,6 +1637,7 @@ export const checks = {
   loadedHandover,
   scissorLift,
   drivenMotion,
+  trailerHitch,
   move,
   /** Ask about an unmarked split only when all saved dividers and floor cuts are visible. */
   openSpaceBoundaries(ctx: ScriptContext, spec: OpenSpaceBoundariesSpec): OpenSpaceBoundariesResult {

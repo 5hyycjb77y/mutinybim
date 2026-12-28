@@ -1655,6 +1655,12 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
   }, 120_000);
 
+  it("check-trailer-hitch tells the three declared paths apart without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-trailer-hitch"] ?? "", { repoRoot: REPO_ROOT });
+    expect(result.steps).toBe(0);
+    expect(result.report?.map((row) => row.value)).toEqual(["within_declared_limit", "outside_declared_limit", "not_proven"]);
+  }, 120_000);
+
   it("check-driven-arm independently replays the G-451 stick at the peg without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-driven-arm"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
