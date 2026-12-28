@@ -1038,6 +1038,7 @@ structural.lateralSystem :: lateralSystem(ctx: ScriptContext, spec: LateralSyste
 structural.lateralSystemOf :: lateralSystemOf(ctx: ScriptContext, id: string): LateralSystemInfo
 structural.lateralSystems :: lateralSystems(ctx: ScriptContext): LateralSystemInfo[]
 structural.layFoundation :: layFoundation(ctx: ScriptContext, spec: FoundationSpec): LaidFoundation
+structural.linkedServiceContacts :: linkedServiceContacts(ctx: ScriptContext, options?: LinkedServiceContactsOptions): LinkedServiceContactsInfo
 structural.liveLoadReduction :: liveLoadReduction(ctx: ScriptContext, spec: { readonly kind: "floor"; readonly psf: number; readonly kll: number; readonly tributaryFt2: number; readonly floors: number; readonly allowed: boolean } | { readonly kind: "roof"; readonly psf: number; readonly tributaryFt2: number; readonly risePerFoot: number }): { readonly psf: number; readonly reason: string }
 structural.loadCombinations :: loadCombinations(ctx: ScriptContext, spec: { readonly method: "ASD" | "LRFD"; readonly cases: readonly WoodLoadCase[] }): readonly WoodLoadCombination[]
 structural.loadCriteria :: loadCriteria(ctx: ScriptContext, input?: { readonly levelId?: string }): StructuralLoadCriteriaReadResult
@@ -1094,6 +1095,7 @@ structural.steelWall :: steelWall(ctx: ScriptContext, spec: SteelWallSpec): stri
 structural.steelWallOf :: steelWallOf(ctx: ScriptContext, id: string): SteelWallInfo
 structural.steelWallOptions :: steelWallOptions(ctx: ScriptContext, id: string, options: SteelWallOptionInput[], limits?: { readonly verifiedOnly?: boolean; readonly rollFormer?: SteelRollFormer }): SteelWallOption[]
 structural.steelWalls :: steelWalls(ctx: ScriptContext): SteelWallInfo[]
+structural.suggestNetworkRoutes :: suggestNetworkRoutes(ctx: ScriptContext, spec: NetworkRoutesSpec): NetworkRouteSuggestions
 structural.suggestServiceRoutes :: suggestServiceRoutes(ctx: ScriptContext, spec: ServiceRoutesSpec): ServiceRouteSuggestions
 structural.tagMasonryLintels :: tagMasonryLintels(ctx: ScriptContext, id: string, options: { readonly view: string; readonly styleId?: string }): string[]
 structural.trussReactions :: trussReactions(ctx: ScriptContext, spec: TrussReactionsSpec): Readonly<Record<string, readonly { readonly case: string; readonly verticalN: number; readonly horizontalN?: number }[]>>
@@ -1103,6 +1105,7 @@ structural.unsaveRoofFraming :: unsaveRoofFraming(ctx: ScriptContext, idOrRoof: 
 structural.unsaveSteelFloor :: unsaveSteelFloor(ctx: ScriptContext, idOrFloor: string): { deleted: number }
 structural.unsaveSteelRoof :: unsaveSteelRoof(ctx: ScriptContext, idOrRoof: string): { deleted: number }
 structural.unsaveWallFraming :: unsaveWallFraming(ctx: ScriptContext, idOrWall: string): { readonly deleted: number }
+structural.useNetworkRoute :: useNetworkRoute(ctx: ScriptContext, from: Pick<NetworkRouteSuggestions, "spec" | "basis">, candidate: Pick<NetworkRouteCandidate, "commands" | "rank">): { readonly pieces: readonly string[]; readonly contacts: readonly ServiceContactInfo[]; readonly notes: readonly string[] }
 structural.useServiceRoute :: useServiceRoute(ctx: ScriptContext, from: Pick<ServiceRouteSuggestions, "run" | "basis" | "clearance">, route: Pick<ServiceRouteCandidate, "points" | "slopeInPerFt" | "rank">, options?: { readonly holeRules?: readonly HoleRuleSpec[] }): { readonly pieces: readonly string[]; readonly contacts: readonly ServiceContactInfo[] }
 structural.wallBracing :: wallBracing(ctx: ScriptContext, spec: WallBracingSpec): string
 structural.wallBracingOf :: wallBracingOf(ctx: ScriptContext, id: string): WallBracingInfo
