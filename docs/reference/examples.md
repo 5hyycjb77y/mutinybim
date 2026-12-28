@@ -27936,6 +27936,31 @@ function buildPlant(ctx: ScriptContext): void {
 }
 ```
 
+## Check modeled power connections from a named source
+
+On E-201, traces the native MDP links to RTU-1 and HP-1, and reports an exact source, link and port witness only for a supported single-path radial chain. Reads the whole model; changes nothing. Not energized state or a rating.
+
+Run it: `npm run example -- electrical-supply-path --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/electrical-supply-path.ts`](../../packages/bim-script/examples/electrical-supply-path.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Reads the native MDP tree represented on E-201. No physical switching,
+ * voltage, protection, equipment rating or energized-state claim. */
+import { defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Positive modeled path from MDP", ctx.read("electrical.supply_path", {
+      sourceId: "mdp",
+      loadIds: ["rtu-1", "hp-1"],
+    }));
+  },
+});
+```
+
 ## Fire-alarm panel, devices and circuits
 
 Places a panel and devices, connects two logical circuits and leaves detector SD-3 for review. No capacity, coverage or code checks.

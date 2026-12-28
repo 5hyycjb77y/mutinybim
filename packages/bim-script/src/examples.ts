@@ -1551,6 +1551,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical", "outage", "open breaker", "fed from", "what loses power", "rooms", "mechanical equipment", "electrical.outage", "add-on read"],
   },
   {
+    name: "electrical-supply-path",
+    title: "Check modeled power connections from a named source",
+    fixture: "showcase",
+    builds: "On E-201, traces the native MDP links to RTU-1 and HP-1, and reports an exact source, link and port witness only for a supported single-path radial chain. Reads the whole model; changes nothing. Not energized state or a rating.",
+    topics: ["electrical", "positive modeled path", "named source", "radial", "host supply", "service links", "electrical.supply_path", "E-201"],
+  },
+  {
     name: "fire-alarm-circuits",
     title: "Fire-alarm panel, devices and circuits",
     builds: "Places a panel and devices, connects two logical circuits and leaves detector SD-3 for review. No capacity, coverage or code checks.",
