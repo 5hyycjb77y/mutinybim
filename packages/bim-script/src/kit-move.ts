@@ -1,5 +1,5 @@
 import { copyPlainData, type ModelState } from "@permitzip/bim-kernel";
-import type { ArticulatedYardInput, ArticulatedYardReceipt, HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, StraightMove, TierCheck, TierFixture, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer, ScissorLiftInput, MomentBalanceInput } from "@permitzip/bim-moves";
+import type { ArticulatedYardInput, ArticulatedYardReceipt, HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, StraightMove, TierCheck, TierFixture, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer, ScissorLiftInput, MomentBalanceInput, VehicleSteerInput, VehicleSteerWitnessCheck } from "@permitzip/bim-moves";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -240,6 +240,33 @@ export async function articulatedYard(input: ArticulatedYardInput, replay?: { wi
   return { witness, check: { ok: true, verdict: receipt.obstacles.verdict, clearMs: receipt.obstacles.clearMs,
     turning: receipt.travel.turning.status, minimumMm: receipt.travel.turning.minimumMm, hit: receipt.obstacles.hit } };
 }
+
+/** Snapshot strict JSON-like data without invoking accessors. A stored proof is
+ * caller-controlled; it is not an opportunity to calculate a replacement. */
+function steeringData<T>(value: T): T | null {
+  try {
+    return copyPlainData(value, () => { throw new ScriptBuildError("Invalid steering proof data."); },
+      { depth: 16, entries: 100_000, characters: 4 * 1024 * 1024 });
+  } catch { return null; }
+}
+
+export async function vehicleSteer(input: VehicleSteerInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: VehicleSteerWitnessCheck }> {
+  const rejected = { witness: null, check: { ok: false, reason: "shape" } } as const;
+  const field = replayField(replay, "witness");
+  if (field === null) return rejected;
+  const declaration = steeringData(input);
+  if (!declaration || typeof declaration !== "object" || Array.isArray(declaration)) return rejected;
+  // An own data field (even undefined) means replay, not a fresh solve. Copy
+  // both paths so a returned receipt cannot mutate shared engine assumptions.
+  const saved = field ? steeringData(field.value) : undefined;
+  if (field && (saved === null || saved === undefined)) return rejected;
+  const { solveVehicleSteer, checkVehicleSteerWitness } = await import("@permitzip/bim-moves");
+  const witness = field ? saved : steeringData(solveVehicleSteer(declaration));
+  if (witness === null) return rejected;
+  const check = checkVehicleSteerWitness(witness, declaration);
+  return { witness: check.ok ? witness : null, check };
+}
+
 
 export type HeldTrackCheck =
   | { readonly ok: true; readonly verdict: "met" | "short" | "not proven"; readonly checkedRange: readonly [number, number] | null }

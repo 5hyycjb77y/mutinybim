@@ -1787,6 +1787,7 @@ describe("createShowcaseDemoModel", () => {
       "G-473",
       "G-474",
       "G-477",
+      "G-479",
       "G-700",
       "G-704",
       "G-705",
@@ -2335,6 +2336,10 @@ describe("createShowcaseDemoModel", () => {
         // bim-script's trailer-hitch-check test replays these answers.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["WITHIN", "OUTSIDE", "NOT PROVEN", "25.34°", "DECLARED LIMIT 0.3 RAD"]) expect(svg).toContain(text);
+      } else if (sh.number === "G-479") {
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["DECLARED START POSES", "Remote post: Clear", "Diagonal post: Blocked", "check-vehicle-steer"]) expect(printed).toContain(text);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-461") {
         // What each wall gives whoever looks into it. bim-script's look-inside test asks the same walls.
         const svg = sceneToSvg(scene);
