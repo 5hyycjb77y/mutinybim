@@ -5883,6 +5883,14 @@ export interface PathOfTravelResult { readonly level: string; readonly band: { r
   readonly approximate: readonly string[]; readonly unread: readonly string[]; readonly blockedTargets: readonly string[];
   readonly obstructedDoors: readonly { readonly door: string; readonly by: readonly string[] }[]; readonly routes: readonly PathOfTravelRoute[];
   readonly summary: { readonly reached: number; readonly noRoute: number; readonly notFound: number; readonly notChecked: number; readonly longest: Measure | null; readonly overLimit: number } }
+/** Construction checkpoints use the same fixed endpoints and width. */
+export interface PathOfTravelInPhasesSpec extends Omit<PathOfTravelSpec, "from" | "to"> {
+  readonly from: PathOfTravelPlace; readonly to: PathOfTravelPlace; readonly phaseIds: readonly string[] }
+export interface PathOfTravelPhaseCheck {
+  readonly phaseId: string; readonly verdict: "clear" | "blocked" | "not_proven"; readonly reason: string; readonly result?: PathOfTravelResult }
+export interface PathOfTravelInPhasesResult {
+  readonly checkpoint: "after_demolition_with_temporary_work"; readonly allClear: boolean; readonly firstNonClear: PathOfTravelPhaseCheck | null;
+  readonly phases: readonly PathOfTravelPhaseCheck[] }
 /** What building.roomConstraints reads: a space's id or number; band floorClearance (default 50 mm) up to height (default 2000 mm); each door's clear path approach deep (default 48 in., a layout default). */
 export interface RoomConstraintsSpec { readonly space: string; readonly height?: Measure; readonly floorClearance?: Measure; readonly approach?: Measure }
 /** One swinging leaf as the plan draws it: closed and open free ends, and the quarter disc it sweeps. */
