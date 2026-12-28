@@ -1955,6 +1955,8 @@ export interface VerticalViewSpec {
   readonly sortOrder?: number;
   /** Optional parent plan view id that owns/references this section or elevation cut. */
   readonly referencingView?: string;
+  /** Limit the mark to referencingView, for example on a comparison sheet. */
+  readonly markOnSourceOnly?: boolean;
   /** Disciplines whose plans print this section/elevation callout marker (e.g. `["architecture"]`; absent or `["all"]`: every plan). */
   readonly showInDisciplines?: readonly string[];
   readonly hide?: ViewProps["hiddenCategories"];
@@ -2252,6 +2254,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
 }
 
 function verticalView(ctx: ScriptContext, viewType: "section" | "elevation", spec: VerticalViewSpec): string {
+  if (spec.markOnSourceOnly && !spec.referencingView) throw new ScriptRunError("markOnSourceOnly requires referencingView.");
   const viewId = spec.id ?? ctx.id("view");
   const start = { x: mm(spec.from.x, `${viewType} start x`), y: mm(spec.from.y, `${viewType} start y`) };
   const end = { x: mm(spec.to.x, `${viewType} end x`), y: mm(spec.to.y, `${viewType} end y`) };
@@ -2282,6 +2285,7 @@ function verticalView(ctx: ScriptContext, viewType: "section" | "elevation", spe
       ...(spec.tailExt !== undefined ? { tailExtMm: mm(spec.tailExt, "Section tail extension") } : {}),
       ...(spec.splitGap !== undefined ? { splitGap: spec.splitGap } : {}),
       ...(spec.referencingView ? { referencingViewId: spec.referencingView } : {}),
+      ...(spec.markOnSourceOnly ? { markOnSourceOnly: true } : {}),
       ...(spec.showInDisciplines ? { showInDisciplines: [...spec.showInDisciplines] } : {}),
     },
   };
