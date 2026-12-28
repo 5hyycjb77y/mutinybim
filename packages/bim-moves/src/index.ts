@@ -31,3 +31,7 @@ export {
   proveLoadedHandover, type LoadHandoverInput, type Holder as LoadHandoverHolder, type Status as LoadedHandoverStatus,
 } from "./geometry/loaded-handover";
 export { checkLoadedHandoverForRequest } from "./geometry/loaded-handover-witness";
+
+// Declared continuous articulated chassis; does not inspect model inventories.
+export { proveArticulatedYard, type ArticulatedYardInput, type ArticulatedYardLeg, type ArticulatedYardReceipt } from "./geometry/steering/articulated-yard";
+export { readArticulatedYardWitness } from "./geometry/steering/articulated-yard-witness";
