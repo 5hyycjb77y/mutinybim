@@ -9603,6 +9603,66 @@ export interface MoveAnswer {
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
 }
 /** One thing people can use on a placed part, or one of its clear spaces, to be tried where the part stands. */
+export type CordBand = readonly [number, number];
+export type CordTriple = readonly [number, number, number];
+export type CordAxis3 = 0 | 1 | 2;
+export type CordScalar = number | { d: number } | { x: number } | { lash: number }
+  | { op: "+" | "-" | "*" | "/"; a: CordScalar; b: CordScalar }
+  | { op: "sin" | "cos" | "sqrt" | "rad" | "square"; a: CordScalar }
+  | { op: "point"; frame: number; point: CordTriple; axis: CordAxis3 }
+  | { op: "axis"; frame: number; local: CordAxis3; axis: CordAxis3 }
+  | { op: "cam"; driver: number; knots: readonly (readonly [number, number, number])[]; law?: "hermite" | "cycloidal" | "harmonic"; at?: number }
+  | { op: "sheaves"; span: CordScalar; radius: number; secondRadius?: number; tension: CordBand };
+export interface CordJoint3 {
+  id: string; parent: number; at: CordTriple; kind: "R" | "P" | "C" | "U" | "S" | "H" | "E" | "plumb" | "fixed";
+  axis: CordAxis3; q: readonly CordScalar[]; lead?: number;
+}
+export type CordConstraint3 =
+  | { kind: "zero"; value: CordScalar }
+  | { kind: "distance"; a: number; b: number; from: CordTriple; to: CordTriple; length: CordScalar }
+  | { kind: "SE3" | "SO3" | "planar-pack"; a: number; b: number; normal?: CordAxis3; otherNormal?: CordAxis3 }
+  | { kind: "gear" | "bevel" | "roll" | "screw"; input: CordScalar; output: CordScalar; factor: number; lash?: number };
+export interface CordReading3 { id: string; value: CordScalar; relation: ">=" | "<=" | ">"; limit: number }
+export type CordShape3 = { kind: "box"; center: CordTriple; half: CordTriple }
+  | { kind: "capsule"; a: CordTriple; b: CordTriple; radius: number }
+  | { kind: "cylinder"; center: readonly [number, number]; radius: number; height?: CordBand }
+  | { kind: "hull"; vertices: readonly CordTriple[]; throughZ?: boolean };
+export interface CordBody3 { id: string; frame: number; shape: CordShape3; envelopeOnly?: boolean }
+export interface CordJointGraph {
+  drivers: readonly { id: string; range: CordBand }[];
+  joints: readonly CordJoint3[];
+  seed: readonly CordBand[]; constraints: readonly CordConstraint3[]; lash?: readonly CordBand[];
+  rows: readonly CordReading3[]; bodies: readonly CordBody3[];
+  pairs: readonly (readonly [number, number])[]; excludeAdjacent: boolean;
+  hooks?: { inflate: readonly { body: number; radius: CordScalar }[]; require: readonly CordReading3[] };
+  guards?: readonly CordReading3[];
+  maxDepth: number; maxLeaves: number;
+}
+export interface TensionAnchor {
+  readonly frame: number;
+  readonly point: CordTriple;
+}
+export type TensionRoute =
+  /** Ordered, zero-radius frictionless eyes. Not finite sheave tangencies. */
+  | { readonly kind: "eyes"; readonly anchors: readonly TensionAnchor[] }
+  /** The existing G4 exact two-disc formula. No idler/tracking/traction claim. */
+  | { readonly kind: "open-belt"; readonly a: TensionAnchor; readonly b: TensionAnchor;
+      readonly radiiM: CordBand; readonly engagedGeometryBandN: CordBand }
+  /** Outer tangents around a strictly convex CCW polygon of equal-radius discs. */
+  | { readonly kind: "convex-rollers"; readonly centers: readonly TensionAnchor[]; readonly radiusM: number };
+export interface RoutedTensionMember {
+  readonly id: string;
+  readonly route: TensionRoute;
+  readonly freeM: CordBand;
+  readonly stiffnessNPerM: CordBand;
+  /** Positive draws material out of the free path. One affine driver, or constant. */
+  readonly takeUp: { baseM: number; driver?: number; mPerUnit?: number };
+  readonly takeUpLimitsM: CordBand;
+  readonly capN: number;
+  readonly mode: "taut" | "declared-slack";
+  readonly slackLimitM?: number;
+}
+export interface RoutedTensionFixture { graph: CordJointGraph; members: readonly RoutedTensionMember[] }
 export interface UseCheckSpec {
   /** A placed part, or its id. */
   part: string | { readonly id: string };
