@@ -9016,7 +9016,7 @@ export type SavedSliderStatus =
       readonly resolution: Extract<SliderResolution, { state: "resolved" }>; readonly expected: SliderPlacement; readonly actual: SliderPlacement };
 export interface SectionalDuctCheck {
   readonly search: "quick" | "detailed";
-  readonly evidence: "none" | "height_bound" | "point" | "interval";
+  readonly evidence: "none" | "height_bound" | "axial_bound" | "point" | "interval";
   readonly hypotheticalRaiseMm: number;
   readonly doorId: string;
   readonly ductId: string;
@@ -9024,6 +9024,7 @@ export interface SectionalDuctCheck {
   readonly scope: string;
   readonly state: "blocked" | "separated" | "not_proven";
   readonly envelope: { continuous: true; panelTopBoundMm: number; ductBottomMm: number; verticalGapLowerBoundMm: number } | null;
+  readonly axialGapLowerBoundMm?: number;
   readonly reason: string;
   readonly phasesChecked: number;
   readonly phasesTotal: number;

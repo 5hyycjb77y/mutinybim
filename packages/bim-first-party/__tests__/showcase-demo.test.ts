@@ -25,7 +25,7 @@ import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SHELL_CROSSINGS_IDS } from "../src/seed/showcase-shell-crossings";
 import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { HUNG_PANELS_IDS } from "../src/seed/showcase-hung-panels";
-import { activeClassRegistry, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { activeClassRegistry, classSolidsOf, asElementId, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, planReferenceViews, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, executeCommand, withUpgradePolicy, viewPlacement, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, sliceModel, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord, discoverBuildingGeometry, readSurfacePonding } from "@permitzip/bim-pack-civil";
@@ -1216,6 +1216,83 @@ describe("createShowcaseDemoModel", () => {
     const elements = { ...model.elements };
     delete elements[duct.id];
     expect(await read({ ...model, elements })).toMatchObject({ state: "not_proven", phasesChecked: 0, contact: null });
+  }, 60000);
+
+  it("A-109 checks the selected straight duct after the native mitred elbow cutback, not its authored axis", async () => {
+    const { defineScript, runScript, sliceModel, units, workcells } = await import("@permitzip/bim-script");
+    const routed = withUpgradePolicy(() => true, () => executeCommand(model, {
+      type: "route_run", idPrefix: "garage-cutback", levelId: "L1", domain: "duct",
+      size: { shape: "rect", width: 600, height: 400 }, elevationMm: 3300, insulation: null,
+      system: { id: "garage-cutback-air", kind: "supply_air", name: "Garage cutback trial" },
+      fittings: { elbow_rect: { family: "duct.elbow.mitred" } },
+      points: [{ x: 107300, y: 53000 }, { x: 107300, y: 51000 }, { x: 110300, y: 51000 }],
+    }));
+    if (!routed.ok) throw new Error(routed.error.message);
+    const selected = routed.model.elements["garage-cutback-s2"];
+    if (selected?.kind !== "run_segment") throw new Error("Missing second duct leg");
+    const elbow = routed.model.elements[selected.links.start?.elementId ?? ""];
+    if (elbow?.kind !== "run_fitting") throw new Error("Missing mitred elbow");
+    expect(elbow.family).toBe("duct.elbow.mitred");
+    const routedRevision = routed.model.revision, saved = JSON.stringify(selected);
+    expect(selected.start.x).toBe(107300); // Authored axis overlaps the panels by 200 mm.
+    expect(straightPiece(routed.model.elements, selected)).toMatchObject({
+      cutStart: 300, cutEnd: 0, lengthMm: 2700,
+      start: { x: 107600, y: 51000, z: 3300 }, end: { x: 110300, y: 51000, z: 3300 },
+    });
+    const report = async (input: typeof model, ductId = selected.id, raise = 0) => {
+      const script = defineScript({
+        kind: "report", reads: { all: true }, parameters: {},
+        async run(ctx) {
+          const answer = await workcells.checkSectionalDuct(ctx, "showcase-ohdoor-door", ductId, units.mm(raise));
+          ctx.report("Selected straight duct", { ...answer });
+        },
+      });
+      const output = await runScript(script, { slice: sliceModel(input, { all: true }), values: {}, scriptHash: "sha256:garage-cutback" });
+      expect(output).toMatchObject({ kind: "edits", steps: 0, batches: [] });
+      return output.report?.[0]?.value;
+    };
+    // Panel edge x=107500; the straight duct begins at x=107600, 100 mm beyond.
+    expect(await report(routed.model)).toMatchObject({
+      state: "separated", evidence: "axial_bound", axialGapLowerBoundMm: 100,
+      envelope: { verticalGapLowerBoundMm: -214 }, contact: null, phasesChecked: 14, phasesTotal: 14, unresolvedPhases: [],
+      reason: expect.stringContaining("Fitting bodies are not checked"),
+    });
+    // An actual untrimmed route at the same authored endpoints still witnesses contact.
+    const bare = withUpgradePolicy(() => true, () => executeCommand(model, {
+      type: "route_run", idPrefix: "garage-bare", levelId: "L1", domain: "duct",
+      size: { shape: "rect", width: 600, height: 400 }, elevationMm: 3300, insulation: null,
+      system: { id: "garage-bare-air", kind: "supply_air", name: "Bare control" },
+      points: [{ x: 107300, y: 51000 }, { x: 110300, y: 51000 }],
+    }));
+    if (!bare.ok) throw new Error(bare.error.message);
+    expect(await report(bare.model, asElementId("garage-bare-s1"))).toMatchObject({
+      state: "blocked", evidence: "point", contact: { phase: 5, panel: "S6 panel" }, unresolvedPhases: [1, 2, 3, 4, 5],
+    });
+    // A physical cut ending precisely at the panel edge cannot prove a strict gap.
+    const edge = withUpgradePolicy(() => true, () => executeCommand(model, {
+      type: "route_run", idPrefix: "garage-edge", levelId: "L1", domain: "duct",
+      size: { shape: "rect", width: 600, height: 400 }, elevationMm: 3300, insulation: null,
+      system: { id: "garage-edge-air", kind: "supply_air", name: "Axial edge control" },
+      fittings: { elbow_rect: { family: "duct.elbow.mitred" } },
+      points: [{ x: 107200, y: 53000 }, { x: 107200, y: 51000 }, { x: 110300, y: 51000 }],
+    }));
+    if (!edge.ok) throw new Error(edge.error.message);
+    expect(await report(edge.model, asElementId("garage-edge-s2"))).toMatchObject({
+      state: "not_proven", evidence: "axial_bound", axialGapLowerBoundMm: 0, contact: null, phasesChecked: 14,
+    });
+    // A missing or unsupported linked fitting cannot silently default to an authored-axis box.
+    const broken = { ...routed.model.elements, [elbow.id]: { ...elbow, family: "unresolved-test-family" } };
+    expect(await report({ ...routed.model, elements: broken }, selected.id, 300)).toMatchObject({
+      state: "not_proven", evidence: "none", envelope: null, phasesChecked: 0, contact: null,
+    });
+    const missing = { ...routed.model.elements };
+    delete missing[elbow.id];
+    expect(await report({ ...routed.model, elements: missing }, selected.id, 300)).toMatchObject({
+      state: "not_proven", evidence: "none", envelope: null, phasesChecked: 0, contact: null,
+    });
+    expect(await report(routed.model, elbow.id, 300)).toMatchObject({ state: "not_proven", evidence: "none", contact: null });
+    expect(routed.model.revision).toBe(routedRevision);
+    expect(JSON.stringify(routed.model.elements[selected.id])).toBe(saved);
   }, 60000);
 
   it("seeds the A-109 duct 70 mm inside each specified track and 200 mm into the headroom zone", () => {

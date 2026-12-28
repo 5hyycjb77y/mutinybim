@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementLevel, elementTypeValue, fineLengthText, hostLineOf, isLiveElement, openingFillOffsetMm, openingSillMm, organizationOf, phasesCoexist, unitSystemOf, wallBaseAtMm, type ModelState } from "@permitzip/bim-kernel";
+import { cutsStraightEnd, fittingBody, straightPiece, elementLevel, elementTypeValue, fineLengthText, hostLineOf, isLiveElement, openingFillOffsetMm, openingSillMm, organizationOf, phasesCoexist, unitSystemOf, wallBaseAtMm, type ModelState, type RunPoint } from "@permitzip/bim-kernel";
 import { solveGraph } from "./geometry/joint-graph";
 import { sectionalEnvelope } from "./geometry/sectional-envelope";
 import { auditGraph, type Body3 } from "./geometry/joint-graph-witness";
@@ -7,7 +7,7 @@ import { sectionalGraphRequest, sectionalPhases } from "./geometry/sectional-mot
 
 export interface SectionalDuctCheck {
   readonly search: "quick" | "detailed";
-  readonly evidence: "none" | "height_bound" | "point" | "interval";
+  readonly evidence: "none" | "height_bound" | "axial_bound" | "point" | "interval";
   readonly hypotheticalRaiseMm: number;
   readonly doorId: string;
   readonly ductId: string;
@@ -15,6 +15,8 @@ export interface SectionalDuctCheck {
   readonly scope: string;
   readonly state: "blocked" | "separated" | "not_proven";
   readonly envelope: { continuous: true; panelTopBoundMm: number; ductBottomMm: number; verticalGapLowerBoundMm: number } | null;
+  /** Strict lower bound along an axis-aligned host; independent of the vertical envelope. */
+  readonly axialGapLowerBoundMm?: number;
   readonly reason: string;
   /** Intervals covered by the height bound or queried. Partial intervals also appear in unresolvedPhases. */
   readonly phasesChecked: number;
@@ -32,6 +34,21 @@ interface SectionalTrack {
   readonly minimumReturnMm: (heightMm: number, radiusMm: number) => number;
 }
 
+/** Every ideal panel keeps the same X extent along the roller axis throughout travel.
+ * For a cardinal host the signed world coordinates are that axis exactly. Round each
+ * source outward before adding (all bounded terms fit in 53 bits at 2^-20 mm).
+ * Other host angles still use the vertical bound and graph; do not infer a strict
+ * axial certificate from floating-point projected coordinates. */
+function axialGap(start: number, end: number, origin: number, offset: number, width: number): number | null {
+  if (![start, end, origin, offset, width].every(v => Number.isFinite(v) && Math.abs(v) <= 100_000_000)) return null;
+  const scale = 2 ** 20;
+  const lower = (mm: number) => Math.floor(mm * scale) / scale;
+  const upper = (mm: number) => Math.ceil(mm * scale) / scale;
+  const half = Math.ceil(width * (scale / 2)) / scale;
+  return Math.max(lower(Math.min(start, end)) - upper(origin) - upper(offset) - half,
+    lower(origin) + lower(offset) - half - upper(Math.max(start, end)));
+}
+
 /** Read-only, illustrative coordination check. A hit is local to one phase.
  * Separate seed boxes cannot establish continuity through the phase joins. */
 export function checkSectionalDuct(model: ModelState, doorId: string, ductId: string, track: SectionalTrack, hypotheticalRaiseMm = 0, search: SectionalDuctCheck["search"] = "quick"): SectionalDuctCheck {
@@ -45,7 +62,7 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   const basis = {
     doorId, ductId, hypotheticalRaiseMm, search, evidence: "none" as SectionalDuctCheck["evidence"], revision: Number(model.revision), phasesChecked: 0, phasesTotal: 0, unresolvedPhases,
     envelope: null as ReturnType<typeof sectionalEnvelope>,
-    scope: `Ideal track, panels against one bare duct only. Assumed ${dimension(panelThicknessMm)} panels, ${dimension(track.panelGapMm)} gaps, ${dimension(rollerToPanelFaceMm)} roller offset, ${dimension(track.depthMm)} track depth and a return as long as the door height. Excludes hardware, self-contact and other obstacles.`,
+    scope: `Ideal track, panels against one bare straight duct piece only. Assumed ${dimension(panelThicknessMm)} panels, ${dimension(track.panelGapMm)} gaps, ${dimension(rollerToPanelFaceMm)} roller offset, ${dimension(track.depthMm)} track depth and a return as long as the door height. Excludes fitting bodies, hardware, self-contact and other obstacles.`,
   };
   const unknown = (reason: string): SectionalDuctCheck => ({ ...basis, state: "not_proven", reason, contact: null });
   const e = model.elements, door = e[doorId], duct = e[ductId];
@@ -74,16 +91,55 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   const dx = line.end.x - line.start.x, dy = line.end.y - line.start.y, length = Math.hypot(dx, dy);
   const across = openingFillOffsetMm(door) ?? 0;
   const side = door.values?.["host.side"] === -1 ? -1 : 1;
-  const { start: a, end: b, size } = duct;
-  if (!(length > 0) || a.z !== b.z || (b.x - a.x) * dy !== (b.y - a.y) * dx)
+  const { start: authoredStart, end: authoredEnd, size } = duct;
+  if (!(length > 0) || authoredStart.z !== authoredEnd.z || (authoredEnd.x - authoredStart.x) * dy !== (authoredEnd.y - authoredStart.y) * dx)
     return unknown("Use a horizontal segment parallel to the door wall.");
+  // The authored route axis extends into adjacent fittings, whose own bodies are
+  // not the selected straight piece. The kernel uses the same straightPiece in
+  // drawing solids and clash checks. Its zero default is not proof of a missing
+  // or unresolved fitting, so validate fitted ends before accepting cutbacks.
+  const faces: Partial<Record<"start" | "end", RunPoint>> = {};
+  let piece: ReturnType<typeof straightPiece>;
+  try {
+    for (const end of ["start", "end"] as const) {
+      const link = duct.links[end];
+      if (!link) continue;
+      const other = e[link.elementId];
+      if (!isLiveElement(other)) return unknown("A connected duct end is missing or unsupported.");
+      if (other.kind !== "run_fitting") continue;
+      const port = other.ports.find(p => p.id === link.port);
+      if (other.domain !== "duct" || other.levelId !== duct.levelId || !phasesCoexist(org, duct, other)
+        || !cutsStraightEnd(other) || port?.link?.elementId !== duct.id || port.link.port !== end)
+        return unknown("The fitted duct end has no supported straight-piece geometry.");
+      const body = fittingBody(e, other), takeoff = body.takeoffs[link.port], face = body.faces[link.port];
+      if (!body.family || (other.family !== undefined && body.family.id !== other.family)
+        || (!body.tubes.length && !body.plates.length) || !face
+        || typeof takeoff !== "number" || !Number.isFinite(takeoff) || takeoff <= 0)
+        return unknown("The fitted duct end has no supported straight-piece geometry.");
+      faces[end] = face.center;
+    }
+    piece = straightPiece(e, duct);
+  } catch {
+    return unknown("Could not resolve the selected straight duct's fitting cutbacks.");
+  }
+  const { start: a, end: b } = piece;
+  if (![piece.lengthMm, piece.cutStart, piece.cutEnd, a.x, a.y, a.z, b.x, b.y, b.z].every(Number.isFinite)
+    || piece.lengthMm <= 0 || piece.cutStart < 0 || piece.cutEnd < 0 || a.z !== b.z)
+    return unknown("The selected straight duct has no supported positive-length geometry.");
+  for (const end of ["start", "end"] as const) {
+    const face = faces[end], tip = piece[end];
+    if (face && ![face.x, face.y, face.z].every(Number.isFinite))
+      return unknown("The fitting face is not resolved.");
+    if (face && Math.hypot(face.x - tip.x, face.y - tip.y, face.z - tip.z) > 1e-6)
+      return unknown("The fitting face does not match the selected straight duct end.");
+  }
   const x = (a.x + b.x) / 2 - line.start.x, y = (a.y + b.y) / 2 - line.start.y;
   const base = wallBaseAtMm(wall, door.offset), sill = openingSillMm(door, e);
   if (!Number.isFinite(hypotheticalRaiseMm) || hypotheticalRaiseMm < 0 || hypotheticalRaiseMm > 100_000_000)
     return unknown("Supply a finite duct rise from 0 to 100,000,000 mm.");
   const center = a.z + hypotheticalRaiseMm;
   const z = center - base - sill;
-  const span = Math.hypot(b.x - a.x, b.y - a.y);
+  const span = piece.lengthMm;
   if (![span, size.width, size.height].every(v => Number.isFinite(v) && v > 0)
     || ![x, y, z, length, door.offset].every(Number.isFinite)) return unknown("Check the duct dimensions and wall placement.");
   const obstacle: Body3 = { id: "duct", frame: -1, shape: { kind: "box",
@@ -95,13 +151,31 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   basis.envelope = sectionalEnvelope(spec, a.z, size.height, base, sill, hypotheticalRaiseMm);
   const phases = sectionalPhases(spec);
   basis.phasesTotal = phases.length;
-  // This is a sufficient bound for every interval, including all joins. A zero
-  // gap rules out penetration but cannot certify strict separation.
-  if (basis.envelope && basis.envelope.verticalGapLowerBoundMm >= 0) {
+  // Height and axial bounds are independent sufficient checks across every phase.
+  // Keep the existing height evidence when it establishes a strict gap.
+  const widthGap = dy === 0
+    ? axialGap(Math.sign(dx) * a.x, Math.sign(dx) * b.x, Math.sign(dx) * line.start.x, door.offset, door.width)
+    : dx === 0
+      ? axialGap(Math.sign(dy) * a.y, Math.sign(dy) * b.y, Math.sign(dy) * line.start.y, door.offset, door.width)
+      : null;
+  if (basis.envelope && basis.envelope.verticalGapLowerBoundMm > 0) {
     basis.evidence = "height_bound";
     basis.phasesChecked = phases.length;
-    if (basis.envelope.verticalGapLowerBoundMm > 0) return { ...basis, state: "separated", contact: null,
+    return { ...basis, state: "separated", contact: null,
       reason: "The continuous height bound covers every phase. The duct stays strictly above the ideal panel sweep." };
+  }
+  if (widthGap !== null && widthGap >= 0) {
+    basis.evidence = "axial_bound";
+    basis.phasesChecked = phases.length;
+    if (widthGap > 0) return { ...basis, state: "separated", contact: null, axialGapLowerBoundMm: widthGap,
+      reason: "The selected straight duct is strictly beyond the panels along their roller axis in every phase. Fitting bodies are not checked." };
+    unresolvedPhases.push(...phases.map((_, i) => i + 1));
+    return { ...unknown("The axial bound reaches the panel edge. A zero gap cannot prove separation."), axialGapLowerBoundMm: widthGap };
+  }
+  // A zero vertical gap rules out penetration but cannot certify strict separation.
+  if (basis.envelope && basis.envelope.verticalGapLowerBoundMm === 0) {
+    basis.evidence = "height_bound";
+    basis.phasesChecked = phases.length;
     unresolvedPhases.push(...phases.map((_, i) => i + 1));
     return unknown("The height bound reaches the duct. A zero gap cannot prove separation.");
   }
