@@ -1,4 +1,5 @@
-import { emForCapHeight, textWidth } from "../../annotation/text-layout";
+import { paperTextWidth as measure } from "../../annotation/text-layout";
+import { templateColumnKeys } from "./support";
 import type { Primitive } from "../../drawing/sheet";
 import {
   pushTableFillRect,
@@ -33,13 +34,6 @@ const DEFAULT_TEXT_MM = 2.0;
 const PAD_MM = 1.2;
 const MIN_COL_MM = 5;
 const MAX_COL_MM = 70;
-/** The note font's metrics run a few percent narrower than printed Helvetica. */
-const WIDTH_SAFETY = 1.08;
-
-function measure(text: string, size: number, bold: boolean): number {
-  return textWidth(bold ? "bold" : "regular", text, emForCapHeight(size)) * WIDTH_SAFETY;
-}
-
 /** Columns are sized to exactly their longest text; the slack absorbs float rounding so that text is never clipped. */
 const FIT_SLACK_MM = 0.01;
 
@@ -49,16 +43,6 @@ function fit(text: string, width: number, size: number, bold: boolean): string {
   let out = text;
   while (out.length > 1 && measure(`${out}…`, size, bold) > room) out = out.slice(0, -1);
   return `${out}…`;
-}
-
-const SINGLE_PLACEHOLDER_RE = /^\{\s*([A-Za-z0-9_.-]+)\s*\}$/;
-
-function templateColumnKeys(def: FormScheduleDefinition): readonly (string | null)[] {
-  if (def.template.body.layout !== "rows") return [];
-  return def.template.body.columns.map((col) => {
-    const m = SINGLE_PLACEHOLDER_RE.exec(col.value.trim());
-    return m?.[1] ?? null;
-  });
 }
 
 function widthsFor(

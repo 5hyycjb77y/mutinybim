@@ -1,14 +1,22 @@
 /** @jest-environment node */
+import { showcaseFpMinimum } from "../src/seed/showcase-fp-minimum";
 import { asRevision, buildSheetSceneFor, canonicalJson, commandSchema, DEFAULT_SETTINGS, drawingCaps,
-  evaluateFormSchedule, executeCommand, formScheduleKinds, formScheduleSchema, paperTextWidth,
+  evaluateFormSchedule, executeCommand, formScheduleKinds, formScheduleSchema, paperTextWidth, sheetProof,
   partTypeDefinitionSchema, withDrawingCapitals, withUpgradePolicy, type FormScheduleDefinition,
   type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
-import { installFirstPartyAddOns } from "../src/index";
-import { fpDeviceType, readFpDevices } from "../src/fp-devices";
+import { measure } from "@permitzip/bim-units";
+import { installFirstPartyAddOns, fpDeviceType, type FpDeviceKind } from "../src/index";
+import { readFpDevices } from "../src/fp-devices";
 import { FP_MINIMUM } from "../src/fp-minimum";
 import { demandGpm } from "../src/fp-water";
 
 installFirstPartyAddOns();
+function ratedType(type: PartTypeDefinition, kind: FpDeviceKind, k?: number, pressure?: number) {
+  return fpDeviceType(type, kind,
+    k === undefined ? undefined : measure("k_factor", k, "gpm/psi^0.5"),
+    pressure === undefined ? undefined : measure("pressure", pressure, "psi"));
+}
+
 const wet = "fire_protection_wet" as const;
 const long = "Qa-ffffffffffffffffffffffffffffffff";
 const kName = "fp_k_gpm_sqrt_psi", pName = "fp_min_psi";
@@ -40,7 +48,7 @@ function fixture(ids = [long,"QA-unrated","QA-suppression"], runIds = ["run0","r
     if (p?.kind !== "run_segment") throw Error("Missing run");
     const { x,y,z } = p.end;
     add({type:"place_part",partId:id,typeId:id+"-type",levelId:"deck",mark:id,
-      partType:fpDeviceType({...base,typeName:id},i===2?"suppression":"sprinkler",i===0?5.6:undefined,i===0?7:undefined),
+      partType:ratedType({...base,typeName:id},i===2?"suppression":"sprinkler",i===0?5.6:undefined,i===0?7:undefined),
       position:{x,y},offsetMm:z});
     add({type:"connect_runs",a:{elementId:p.id,port:"end"},b:{elementId:id,port:"inlet"}});
   }
@@ -60,7 +68,7 @@ const expectedRows = [
 test("only the native minimum form is registered, with live typed linked rows and no system total", () => {
   expect(formScheduleKinds().filter(k=>k.startsWith("fp_"))).toEqual(["fp_minimum_demand"]);
   formScheduleSchema.parse(def);
-  const rated=partTypeDefinitionSchema.parse(fpDeviceType(base,"sprinkler",5.6,7));
+  const rated=partTypeDefinitionSchema.parse(ratedType(base,"sprinkler",5.6,7));
   expect(rated.typeParams).toEqual(expect.arrayContaining([
     expect.objectContaining({name:kName,kind:"number",unit:"gpm/psi^0.5"}),
     expect.objectContaining({name:pName,kind:"number",unit:"psi"}),
@@ -82,9 +90,9 @@ test("only the native minimum form is registered, with live typed linked rows an
 });
 test("genuinely omitted/partial values remain Unrated; invalid and underflow/overflow never produce zero", () => {
   const m=fixture();
-  const partial=withDefinition(m,fpDeviceType(base,"sprinkler",5.6));
+  const partial=withDefinition(m,ratedType(base,"sprinkler",5.6));
   expect(evaluate(partial).grid.rows[2]).toEqual([long,"run0-s1","sprinkler","5.60","Unknown","Unrated"]);
-  const small=withDefinition(m,fpDeviceType(base,"sprinkler",0.0001,0.0001));
+  const small=withDefinition(m,ratedType(base,"sprinkler",0.0001,0.0001));
   expect(evaluate(small).grid.rows[2]?.slice(3)).toEqual(["1.00e-4","1.00e-4","1.00e-6"]);
   expect(demandGpm(5.6,7)).toBeCloseTo(14.816207341962,10);
   for(const bad of [0,-1,NaN,Infinity,Number.MIN_VALUE]){
@@ -92,14 +100,17 @@ test("genuinely omitted/partial values remain Unrated; invalid and underflow/ove
     expect(()=>demandGpm(5.6,bad)).toThrow();
   }
   expect(()=>demandGpm(Number.MAX_VALUE,9)).toThrow();
-  expect(()=>fpDeviceType(base,"sprinkler",-1)).toThrow();
-  for(const type of [fpDeviceType(base,"sprinkler",Number.MAX_VALUE,9),fpDeviceType(base,"sprinkler",Number.MIN_VALUE,7)]){
+  expect(()=>ratedType(base,"sprinkler",-1)).toThrow();
+  expect(() => ratedType(base, "sprinkler", Number.MIN_VALUE, 7)).toThrow();
+  const valid = ratedType(base, "sprinkler", 5.6, 9);
+  for(const k of [Number.MAX_VALUE, Number.MIN_VALUE]){
+    const type = { ...valid, typeValues: { ...valid.typeValues, [kName]: k } };
     const result=evaluate(withDefinition(m,type));
     expect(result.problem).toBeTruthy();expect(result.grid.rows).toEqual([]);
   }
 });
 test("malformed linked rating declarations refuse, both asymmetric links refuse, other system is excluded", () => {
-  const m=fixture(), rated=fpDeviceType(base,"sprinkler",5.6,7);
+  const m=fixture(), rated=ratedType(base,"sprinkler",5.6,7);
   const mutParam=(change: object)=>rated.typeParams.map(p=>p.name===kName?{...p,...change}:p);
   const malformed: PartTypeDefinition[] = [
     {...rated,typeParams:mutParam({unit:"mm"})},
@@ -175,5 +186,52 @@ test("paper identity refuses unsupported glyphs, whitespace and distinct IDs tha
       expect(result.grid.rows).toEqual([]);
       expect(result.grid.rowIds).toEqual([]);
     }
+  }
+});
+
+test("convert typed metric ratings exactly once and reject unitless or wrong-kind inputs", () => {
+  const k = measure("k_factor", 80, "L/min/bar^0.5");
+  const pressure = measure("pressure", 0.5, "bar");
+  const type = fpDeviceType(base, "sprinkler", k, pressure);
+  const row = evaluate(withDefinition(fixture(), type)).grid.rows[2];
+  expect(row?.slice(3)).toEqual(["5.55", "7.25", "14.94"]);
+  expect(() => fpDeviceType(base, "sprinkler", pressure, k)).toThrow();
+  expect(() => fpDeviceType(base, "sprinkler", k, measure("stress", 7, "psi"))).toThrow();
+  // @ts-expect-error Untyped scripts cannot pass bare pressure magnitudes either.
+  expect(() => fpDeviceType(base, "sprinkler", k, 0.5)).toThrow();
+});
+
+test("keep title and header placeholders live on the bound wet system", () => {
+  const m = fixture();
+  const system = m.elements.s;
+  if (system?.kind !== "mep_system") throw Error("Missing system");
+  const bound = { ...def, template: { ...def.template, title: "SYSTEM {name}",
+    header: { columns: 1, fields: [{ label: "System", value: "{name}" }] } } };
+  for (const name of ["FP wet", "Sprinkler wing"]) {
+    const form = evaluate({ ...m, elements: { ...m.elements, s: { ...system, name } } }, bound);
+    expect(form.problem).toBeNull();
+    expect(form.title).toBe("SYSTEM " + name.toUpperCase());
+    expect(form.header).toEqual([{ label: "System", value: name }]);
+    expect(form.grid.rows).toEqual(expectedRows);
+  }
+});
+
+test("FP-601 shows each rating case from its linked wet branch", () => {
+  const empty: ModelState = { modelId: "fp-601", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const level = edit(empty, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
+  const m = showcaseFpMinimum().reduce(edit, level);
+  const view = m.elements["list-fp601"];
+  if (view?.kind !== "view" || !view.props?.formSchedule) throw Error("Missing FP-601 schedule");
+  expect(evaluate(m, view.props.formSchedule).grid.rows.map(row => row[5])).toEqual(["14.82", "Unrated", "N/A"]);
+  expect(sheetProof(m, "sheet-fp601", { projectName: "Showcase" }).findings).toEqual([]);
+});
+
+test("custom templates must still expose the printed outlet and its run", () => {
+  const model = fixture();
+  for (const missing of ["{device}", "{run}"]) {
+    const columns = def.template.body.columns.filter(column => column.value !== missing);
+    const result = evaluate(model, { ...def, template: { ...def.template, body: { layout: "rows", columns } } });
+    expect(result.problem).toMatch(/identify each outlet/);
+    expect(result.grid.rowIds).toEqual([]);
   }
 });

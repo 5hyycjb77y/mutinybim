@@ -1,32 +1,13 @@
-import { elementsOfKind, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { fpDeviceService, type FpDeviceKind } from "@permitzip/bim-library";
+import { elementsOfKind, type ModelState } from "@permitzip/bim-kernel";
 
 export interface FpDevice {
   id: string; systemId: string; levelId: string; runId: string;
-  kind: "sprinkler" | "suppression";
+  kind: FpDeviceKind;
   kGpmSqrtPsi: number | null; minPsi: number | null;
 }
 const positive = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
 const service = (s: string) => s === "fire_protection_wet" || s === "fire_protection_dry";
-
-export function fpDeviceType(base: PartTypeDefinition, kind: FpDevice["kind"], k?: number, pressure?: number): PartTypeDefinition {
-  if (kind !== "sprinkler" && kind !== "suppression") throw Error("Unknown device kind");
-  if (base.connectors.length !== 1 || base.category !== "pipe_accessory" || !base.connectors.some(c =>
-      c.id === "inlet" && c.domain === "pipe" && c.role === "load" && c.flowDirection === "in" && service(c.systemKind))) throw Error("Expected FP inlet");
-  const typeParams = [...base.typeParams];
-  const typeValues = { ...base.typeValues, fp_device_kind: kind };
-  const fields = [["fp_k_gpm_sqrt_psi", "K (gpm / sqrt(psi))", k], ["fp_min_psi", "Minimum pressure (psi)", pressure]] as const;
-  const names = new Set<string>(["fp_device_kind", ...fields.map(f => f[0])]);
-  if ([...typeParams, ...base.instanceParams].some(p => names.has(p.name)) ||
-      Object.keys(base.typeValues).some(n => names.has(n))) throw Error("Duplicate device parameters");
-  typeParams.push({ name: "fp_device_kind", label: "Device kind", kind: "text", required: true });
-  for (const [name, label, value] of fields) {
-    if (value === undefined) continue;
-    if (positive(value) === null) throw Error("Invalid " + label);
-    typeParams.push({ name, label, kind: "number", unit: name === "fp_min_psi" ? "psi" : "gpm/psi^0.5" });
-    Object.assign(typeValues, { [name]: value });
-  }
-  return { ...base, typeParams, typeValues };
-}
 
 export function readFpDevices(model: Pick<ModelState, "elements">, systemId: string): FpDevice[] {
   const e = model.elements;
@@ -63,10 +44,7 @@ export function readFpDevices(model: Pick<ModelState, "elements">, systemId: str
     const d = type.definition;
     const v = d.typeValues;
     const kind = v.fp_device_kind;
-    const inlet = d.connectors[0];
-    if (d.category !== "pipe_accessory" || d.connectors.length !== 1 || !inlet ||
-        inlet.id !== "inlet" || inlet.domain !== "pipe" || inlet.systemKind !== sys.systemKind ||
-        inlet.role !== "load" || inlet.flowDirection !== "in" ||
+    if (fpDeviceService(d) !== sys.systemKind ||
         (kind !== "sprinkler" && kind !== "suppression"))
       throw Error("Incompatible linked FP device " + p.id);
     const declared = (name: string, unit: string) => {

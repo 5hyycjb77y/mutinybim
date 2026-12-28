@@ -5,12 +5,10 @@
  * been stored since round 1; a record keeps it until a person or an add-on
  * assigns one of the children on a later edit.
  *
- * Its design rows (heads, devices, hydraulics) join in a later round; until
- * then it contributes disciplines and the wet and dry sprinkler services
- * (round 14: round 13's kernel rows byte for byte).
+ * Wet systems can list minimum demand at each declared outlet from saved
+ * type data and reciprocal links. This does not solve system hydraulics.
  */
-import { DISCIPLINE_POINT, LINKED_PLAN_DISPLAY_POINT, SERVICES_REGISTRY_FEATURE, SERVICE_LINE_CODE_POINT, SERVICE_POINT, type DisciplineDef, type DisciplineGroup, type LinkedPlanDisplayRow, type ServiceLineCodeDef, type ServiceRow } from "@permitzip/bim-kernel";
-import { FORM_SCHEDULE_POINT } from "@permitzip/bim-kernel";
+import { FORM_SCHEDULE_POINT, DISCIPLINE_POINT, LINKED_PLAN_DISPLAY_POINT, SERVICES_REGISTRY_FEATURE, SERVICE_LINE_CODE_POINT, SERVICE_POINT, type DisciplineDef, type DisciplineGroup, type LinkedPlanDisplayRow, type ServiceLineCodeDef, type ServiceRow } from "@permitzip/bim-kernel";
 import { FP_MINIMUM } from "./fp-minimum";
 import { FIRE_PROTECTION_MANIFEST, contribute, definePack, type Pack } from "@permitzip/bim-kernel/packs";
 

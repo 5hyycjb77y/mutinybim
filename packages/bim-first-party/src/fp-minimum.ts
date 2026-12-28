@@ -1,4 +1,3 @@
-import { fitFpList } from "./fp-fit";
 import { drawingCaps, elementsOfKind, formScheduleSupport as forms, type FormScheduleDef } from "@permitzip/bim-kernel";
 import { readFpDevices } from "./fp-devices";
 import { demandGpm } from "./fp-water";
@@ -43,21 +42,24 @@ export const FP_MINIMUM: FormScheduleDef = {
     if (!sys || sys.kind !== "mep_system" || sys.systemKind !== "fire_protection_wet" || sys.domain !== "pipe")
       return forms.empty(def, def.template.title, "Choose a wet sprinkler system");
     try {
-    const devices = readFpDevices(model, sys.id);
-    const problem = identityProblem(devices.map(d=>d.id),"outlet",true) ??
-      identityProblem(devices.map(d=>d.runId),"run");
-    if (problem) return forms.empty(def,def.template.title,problem);
-    const rows = devices.map(d => {
-      const values: Record<string,string> = { device: d.id, run: d.runId, kind: d.kind,
-        k: rating(d.kGpmSqrtPsi), pressure: rating(d.minPsi),
-        flow: d.kind !== "sprinkler" ? "N/A" : d.kGpmSqrtPsi && d.minPsi ?
-          rating(demandGpm(d.kGpmSqrtPsi,d.minPsi)) : "Unrated" };
-      return { ids: [d.id,d.runId], value: (path: string) => values[path] ?? "" };
-    });
-    const form = forms.listForm(model,def,rows);
-    return fitFpList({ ...form, notes: [...form.notes,
-      "Stored reciprocal links only; physical fit not checked.",
-      "Per linked outlet at authored minimum only. Not a balanced system demand."] },def);
+      const devices = readFpDevices(model, sys.id);
+      const problem = identityProblem(devices.map(d=>d.id),"outlet",true) ??
+        identityProblem(devices.map(d=>d.runId),"run");
+      if (problem) return forms.empty(def,def.template.title,problem);
+      const columns = forms.templateColumnKeys(def);
+      if (!columns.includes("device") || !columns.includes("run"))
+        return forms.empty(def, def.template.title, "Include separate {device} and {run} columns to identify each outlet and its stored link");
+      const rows = devices.map(d => {
+        const values: Record<string,string> = { device: d.id, run: d.runId, kind: d.kind,
+          k: rating(d.kGpmSqrtPsi), pressure: rating(d.minPsi),
+          flow: d.kind !== "sprinkler" ? "N/A" : d.kGpmSqrtPsi && d.minPsi ?
+            rating(demandGpm(d.kGpmSqrtPsi,d.minPsi)) : "Unrated" };
+        return { ids: [d.id,d.runId], value: (path: string) => values[path] ?? "" };
+      });
+      const form = forms.listForm(model,def,rows,sys.id);
+      return forms.fitSingleLineList({ ...form, notes: [...form.notes,
+        "Stored reciprocal links only; physical fit not checked.",
+        "Per linked outlet at authored minimum only. Not a balanced system demand."] },def);
     } catch { return forms.empty(def, def.template.title, "Check linked device roles, ratings, units and numerical range"); }
   }
 };
