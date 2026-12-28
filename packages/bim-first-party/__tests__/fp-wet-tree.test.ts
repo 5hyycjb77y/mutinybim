@@ -1,6 +1,9 @@
 /** @jest-environment node */
+import { type Command, evaluateFormSchedule, sheetProof } from "@permitzip/bim-kernel";
+import { showcaseWetNetwork, showcaseWetSheet } from "../src/seed/showcase-fp-wet";
+import { FP_SCHEDULE } from "../src/fp-schedule";
 import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
-import { GEOMETRY_SOLID_PROGRAM_2_FEATURE, canonicalJson, pipeDims, specOfSize, sha256HexOf, PARTS_UNIT_CODES_FEATURE, CONNECTOR_ROLE_FEATURE, withUpgradePolicy, SERVICES_REGISTRY_FEATURE, asElementId, asRevision, commandSchema, DEFAULT_SETTINGS, executeCommand, validateModel, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { GEOMETRY_SOLID_PROGRAM_2_FEATURE, canonicalJson, pipeDims, specOfSize, contentDigestOfSync, utf8Bytes, PARTS_UNIT_CODES_FEATURE, CONNECTOR_ROLE_FEATURE, withUpgradePolicy, SERVICES_REGISTRY_FEATURE, asElementId, asRevision, commandSchema, DEFAULT_SETTINGS, executeCommand, validateModel, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { FIRST_PARTY_ADDONS, installFirstPartyAddOns } from "../src/index";
 import { fpDeviceType } from "@permitzip/bim-library";
 import { measure } from "@permitzip/bim-units";
@@ -54,7 +57,7 @@ function fixture(levelElevation: number) {
 const read = PackSet.create(FIRST_PARTY_ADDONS).rowsByPack(PACK_READ_POINT)
   .flatMap(p => p.rows).find(p => p.id === "fire_protection.hydraulic_schedule");
 function pin(m: ModelState) {
-  return { modelId:m.modelId, revision:m.revision, snapshotSha256:sha256HexOf(canonicalJson(m)), systemId:"s" };
+  return { modelId:m.modelId, revision:m.revision, snapshotDigest:contentDigestOfSync(utf8Bytes(canonicalJson(m))), systemId:"s" };
 }
 function run(m: ModelState, input: unknown = pin(m)) {
   if (!read) throw Error("Missing native wet-tree read");
@@ -65,7 +68,7 @@ test.each([0,1000])("native wet tree at level %s mm", elevation => {
   const m = fixture(elevation);
   const before = canonicalJson(m);
   const result = run(m);
-  expect(result).toMatchObject({systemId:"s",receipt:{snapshotSha256:pin(m).snapshotSha256}});
+  expect(result).toMatchObject({systemId:"s",receipt:{snapshotDigest:pin(m).snapshotDigest}});
   expect(result).toHaveProperty("rows.length",4);
   expect(result).toHaveProperty("audit.criticalPaths.0.sectionIds",[0,2,3]);
   expect(result).toHaveProperty("audit.junctions.0",expect.objectContaining({
@@ -87,9 +90,9 @@ test("scope, exact snapshot, receipt and unsupported inputs", () => {
   const result = run(m);
   if (!result || typeof result !== "object" || !("receipt" in result)) throw Error("missing receipt");
   const {receipt,modelId,revision,...solved} = result as Record<string,unknown>;
-  const snapshotSha256 = pinned.snapshotSha256;
-  const studySha256 = sha256HexOf(canonicalJson(pinned));
-  expect(receipt).toEqual({snapshotSha256,studySha256,resultSha256:sha256HexOf(canonicalJson({snapshotSha256,studySha256,solved}))});
+  const snapshotDigest = pinned.snapshotDigest;
+  const studyDigest = contentDigestOfSync(utf8Bytes(canonicalJson(pinned)));
+  expect(receipt).toEqual({snapshotDigest,studyDigest,resultDigest:contentDigestOfSync(utf8Bytes(canonicalJson({snapshotDigest,studyDigest,solved})))});
   expect({modelId,revision}).toEqual({modelId:m.modelId,revision:m.revision});
   for (const extra of [{supply:{}},{fittings:[]},{pipes:[]},{revision:0},{modelId:"other"}])
     expect(run(m,{...pinned,...extra})).toHaveProperty("refused");
@@ -277,4 +280,93 @@ test("a listed non-pressure drainage bore cannot produce a wet-tree receipt", ()
   expect(run(edited)).toEqual({refused:expect.stringContaining("not listed for water service")});
   expect(canonicalJson(edited)).toBe(snapshot);
   expect(run(model)).toHaveProperty("receipt");
+});
+
+
+// Persisted parameter containers rejected by native authoring must not silently
+// inherit valid family defaults in a complete, freshly pinned wet-tree read.
+test("refuse malformed saved hosted tee parameter containers", () => {
+  const original = fixture(0);
+  for (const params of [null, [], 0, false, ""]) {
+    expect(commandSchema.safeParse({type:"swap_fitting", fittingId:"tee-b-f1", family:"pipe.tee", params}).success).toBe(false);
+    const m = JSON.parse(canonicalJson(original)) as ModelState;
+    const tee = m.elements["tee-b-f1"];
+    if (tee?.kind !== "run_fitting") throw Error("missing hosted tee");
+    Object.assign(tee,{params});
+    expect(run(m)).toHaveProperty("refused",expect.stringContaining("Malformed hosted tee parameter container"));
+  }
+  expect(run(original)).toHaveProperty("receipt");
+});
+
+test("a stale authored side cannot be hidden by a matching port and branch", () => {
+  const m = fixture(0);
+  const tee = m.elements["tee-b-f1"];
+  if (tee?.kind !== "run_fitting" || !tee.host) throw Error("missing tee");
+  const changed = {...m,elements:{...m.elements,[tee.id]:{...tee,host:{...tee.host,side:-1 as const}}}};
+  const before = canonicalJson(changed);
+  expect(run(changed)).toHaveProperty("refused");
+  expect(canonicalJson(changed)).toBe(before);
+  expect(run(m)).toHaveProperty("receipt");
+});
+
+test("parse only a strict plain snapshot and never invoke request accessors", () => {
+  const model = fixture(0);
+  const valid = pin(model);
+  let calls = 0;
+  const accessor = Object.defineProperty({...valid},"systemId",{enumerable:true,get(){calls++;return "s";}});
+  const hidden = Object.defineProperty({...valid},"extra",{value:1});
+  for (const input of [accessor,hidden,Object.create(valid),{...valid,[Symbol("extra")]:true},
+    {...valid,extra:undefined},{...valid,revision:"0"},{...valid,systemId:1},{...valid,systemId:""},
+    {...valid,snapshotDigest:"sha256:"+"0".repeat(64)}, {...valid,snapshotDigest:"sha384:00"},
+    {...valid,snapshotDigest:"0".repeat(128)}, {...valid,snapshotSha256:"legacy"}])
+    expect(run(model,input)).toHaveProperty("refused");
+  expect(calls).toBe(0);
+  expect(run(model,valid)).toHaveProperty("receipt");
+});
+
+test.each(["sha384","sha512"] as const)("verify all %s pins on a reopened model", algorithm => {
+  const m = fixture(0);
+  const hash = (x:unknown) => contentDigestOfSync(utf8Bytes(canonicalJson(x)),algorithm);
+  const snapshotDigest = hash(m);
+  const study = {...pin(m),snapshotDigest};
+  const result = run(m,study);
+  if (!result || typeof result !== "object" || !("receipt" in result)) throw Error("missing receipt");
+  const {receipt,modelId,revision,...solved} = result as Record<string,unknown>;
+  const studyDigest = hash(study);
+  expect(receipt).toEqual({snapshotDigest,studyDigest,resultDigest:hash({snapshotDigest,studyDigest,solved})});
+  expect({modelId,revision}).toEqual({modelId:m.modelId,revision:m.revision});
+  expect(run(JSON.parse(canonicalJson(m)),study)).toEqual(result);
+});
+
+test.each(["position","direction"])("missing saved tee port %s refuses without repair", field => {
+  const m: ModelState = JSON.parse(canonicalJson(fixture(0)));
+  const tee = m.elements["tee-b-f1"];
+  if (tee?.kind !== "run_fitting") throw Error("Missing tee");
+  Reflect.deleteProperty(tee.ports[0]!,field);
+  const before = canonicalJson(m);
+  expect(run(m)).toHaveProperty("refused",expect.stringMatching(/tee port (offset|direction)/));
+  expect(canonicalJson(m)).toEqual(before);
+});
+
+test("FP-602 prints the actual connected wet read and both rated minimums", () => {
+  const empty: ModelState = {modelId:"showcase-wet",revision:asRevision(0),elements:{},connections:[],settings:DEFAULT_SETTINGS};
+  const build = (m:ModelState,c:Command) => {
+    const r = withUpgradePolicy(()=>true,()=>executeCommand(m,c));
+    if (!r.ok) throw Error(c.type+" "+r.error.message);
+    return {...r.model,revision:asRevision(m.revision+1)};
+  };
+  const level = applyCommand(empty,{type:"create_level",levelId:"L1",name:"Level 1",elevationMm:0});
+  const tree = showcaseWetNetwork().reduce(build,level);
+  const model = showcaseWetSheet(tree).reduce(build,tree);
+  const result = FP_SCHEDULE.run(model,{...pin(model),systemId:"sys-fp602"},WHOLE_MODEL_READ_SCOPE);
+  if ("refused" in result) throw Error(result.refused);
+  const note = canonicalJson(model.elements["note-fp602"]);
+  expect(note).toContain(result.totalGpm.toFixed(3)+" gpm at "+result.entryPsi.toFixed(3)+" psi");
+  expect(note).toContain("Tee losses omitted");
+  expect(result.audit.criticalPaths.map(p=>p.headId)).toEqual(["FP602-B"]);
+  expect(result.audit.junctions).toHaveLength(1);
+  const view = model.elements["list-fp602"];
+  if (view?.kind !== "view" || !view.props?.formSchedule) throw Error("Missing minimum schedule");
+  expect(evaluateFormSchedule(model,view.props.formSchedule).grid.rows.map(r=>r[0])).toEqual(["FP602-A","FP602-B"]);
+  expect(sheetProof(model,"sheet-fp602",{projectName:"Showcase"}).findings).toEqual([]);
 });

@@ -1,23 +1,38 @@
+import { z } from "zod";
 import { auditWet } from "./fp-evidence";
-import { sha256HexOf, canonicalJson, isLiveElement, elementsOfKind, pipeDesignSchema, pipeDims, segmentLength3, portInfoIn, resolveConnectors, connectorRunFit, fittingFamily, familyMismatch, paramIssue, jointIssue, branchFitMessage, systemRules, type ModelState } from "@permitzip/bim-kernel";
+import { contentDigestOfSync, parseContentDigest, utf8Bytes, copyPlainData, rederiveHosted, canonicalJson, commandSchema, isLiveElement, elementsOfKind, pipeDesignSchema, pipeDims, segmentLength3, portInfoIn, resolveConnectors, connectorRunFit, fittingFamily, familyMismatch, paramIssue, jointIssue, branchFitMessage, systemRules, type ModelState } from "@permitzip/bim-kernel";
 import type { PackReadDef } from "@permitzip/bim-kernel/packs";
 import { readFpDevices } from "./fp-devices";
 import { solveWet, type Edge, type Pipe } from "./fp-tree";
 
-interface Study { snapshotSha256: string; modelId: string; revision: number; systemId: string }
+interface Study { snapshotDigest: string; modelId: string; revision: number; systemId: string }
+const target = z.strictObject({systemId:z.string().min(1)});
+const studySchema: z.ZodType<Study> = target.extend({
+  modelId:z.string().min(1),
+  revision:z.number().int().nonnegative(),
+  snapshotDigest:z.string().refine(value => {
+    const alg = parseContentDigest(value)?.alg;
+    return alg === "sha384" || alg === "sha512";
+  }),
+});
 
-function calculate(model: ModelState, study: Study) {
-  if (!study.modelId || study.modelId !== model.modelId || !Number.isSafeInteger(study.revision) || study.revision !== model.revision)
-    throw Error("STALE_STUDY Reconfirm model ID and revision");
-  const snapshotSha256 = sha256HexOf(canonicalJson(model));
-  if (study.snapshotSha256 !== snapshotSha256) throw Error("STALE_SNAPSHOT Reconfirm the complete model");
-  const solved = readTree(model, study.systemId);
-  const studySha256 = sha256HexOf(canonicalJson(study));
-  return { modelId:model.modelId, revision:model.revision, ...solved,
-    receipt:{ snapshotSha256,studySha256,resultSha256:sha256HexOf(canonicalJson({ snapshotSha256,studySha256,solved })) } };
+function digest(value: unknown, algorithm: "sha384" | "sha512") {
+  return contentDigestOfSync(utf8Bytes(canonicalJson(value)),algorithm);
 }
 
-function readTree(model: ModelState, systemId: string) {
+function calculate(model: ModelState, study: Study) {
+  if (study.modelId !== model.modelId || study.revision !== model.revision)
+    throw Error("STALE_STUDY Reconfirm model ID and revision");
+  const algorithm = study.snapshotDigest.startsWith("sha384:") ? "sha384" : "sha512";
+  const snapshotDigest = digest(model,algorithm);
+  if (study.snapshotDigest !== snapshotDigest) throw Error("STALE_SNAPSHOT Reconfirm the complete model");
+  const solved = readTree(model,study.systemId);
+  const studyDigest = digest(study,algorithm);
+  return { modelId:model.modelId, revision:model.revision, ...solved,
+    receipt:{ snapshotDigest,studyDigest,resultDigest:digest({ snapshotDigest,studyDigest,solved },algorithm) } };
+}
+
+export function readTree(model: ModelState, systemId: string) {
   const e = model.elements;
   const sys = e[systemId];
   if (!isLiveElement(sys) || sys.kind !== "mep_system" || sys.id !== systemId ||
@@ -83,14 +98,16 @@ function readTree(model: ModelState, systemId: string) {
       if (s === last) throw Error("Ambiguous coincident fittings");
       last = s;
       if (v?.kind === "run_fitting" && v.fittingType === "tee") {
+        const ports = v.ports;
+        if (!v.position || !Array.isArray(v.ports)) throw Error("Missing hosted tee geometry " + id);
         const t = s / span;
         if (!(Math.hypot(v.position.x - r.start.x - t*(r.end.x-r.start.x),
           v.position.y - r.start.y - t*(r.end.y-r.start.y),
           v.position.z - r.start.z - t*(r.end.z-r.start.z)) <= 0.01))
           throw Error("Tee position does not match host station");
-        const port = v.ports[0];
+        const port = ports[0];
         if (v.systemId !== sys.id || v.domain !== "pipe" || v.coefficientOverride ||
-            v.ports.length !== 1 || !port || port.link?.port !== "start")
+            ports.length !== 1 || !port || port.link?.port !== "start")
           throw Error("Expected one connected hosted tee port");
         // A branch and port can move together while the host stays put.
         // Offset takeouts require their own geometry and loss accounting.
@@ -110,6 +127,10 @@ function readTree(model: ModelState, systemId: string) {
         const branchProblem = branchFitMessage(port.size,r.size,v.host?.face,
           systemRules(sys.systemKind).branchMayEqualTrunk,"its",v.host?.t);
         if (branchProblem) throw Error("Hosted tee branch does not fit trunk " + id + ": " + branchProblem);
+        // Native routing validates parameter shape before applying family defaults.
+        // Malformed saved scalars and arrays are not a missing optional record.
+        if (!commandSchema.safeParse({type:"swap_fitting", fittingId:v.id, family:v.family, params:v.params}).success)
+          throw Error("Malformed hosted tee parameter container " + id);
         const family = v.family ? fittingFamily(v.family) : null;
         const angle = v.angleDeg ?? v.host?.angleDeg ?? 90;
         if (!family || family.pipe?.doubleOf !== undefined || !Number.isFinite(angle) ||
@@ -127,6 +148,9 @@ function readTree(model: ModelState, systemId: string) {
         const hostDir = { x:(r.end.x-r.start.x)/span, y:(r.end.y-r.start.y)/span, z:(r.end.z-r.start.z)/span };
         if (!(Math.abs(hostDir.x*dir.x + hostDir.y*dir.y + hostDir.z*dir.z) <= Math.sin(0.5*Math.PI/180)))
           throw Error("Hosted tee branch must be perpendicular to host " + id);
+        // A stored port and its attached branch can agree on the wrong side.
+        // Compare to native routing without repairing the supplied snapshot.
+        if (rederiveHosted(e,v)) throw Error("Stale hosted tee geometry " + id);
         splits.set(index,id);
         const rise = (r.end.z - r.start.z) / 304.8;
         edge.lengthFt = (s - from) / 304.8;
@@ -237,19 +261,41 @@ function readTree(model: ModelState, systemId: string) {
   return { systemId:sys.id, ...solved, audit:{ ...audit,junctions,entryId:sys.entryId,systemVersion:sys.version ?? null } };
 }
 
-export const FP_SCHEDULE: PackReadDef = {
-  id: "fire_protection.hydraulic_schedule",
-  label: "Wet sprinkler tree scenario in gpm and psi. Supply modelId, revision, snapshotSha256 (SHA-256 of canonicalJson of the entire model) and systemId. Requires rated sprinklers, listed straight pipes, hosted tees only and explicit system Hazen-Williams C. Friction and elevation using stored centreline lengths, not fabricated cut lengths. Tee losses omitted. No supply or compliance assessment.",
-  run(model, input, scope) {
-    if (scope?.complete !== true || !["level","part","part_type","mep_system","run_segment","run_fitting"].every(k => scope?.holdsAll(k)))
-      return { refused: "INCOMPLETE_SCOPE Complete FP scope required" };
+function complete(scope: Parameters<PackReadDef["run"]>[2]) {
+  return scope?.complete === true && ["level","part","part_type","mep_system","run_segment","run_fitting"].every(k => scope.holdsAll(k));
+}
+
+function snapshotRequest(input: unknown) {
+  return copyPlainData(input, () => { throw Error("Expected a plain hydraulic request"); });
+}
+
+// Pin the working model inside the read boundary. Scripts only see a slice reader.
+export const FP_PIN = {
+  id:"fire_protection.hydraulic_pin",
+  label:"Pin a wet study on the complete working model. Pass systemId. Returns the request for fire_protection.hydraulic_schedule.",
+  run(model,input,scope) {
+    if (!complete(scope)) return { refused:"INCOMPLETE_SCOPE Complete FP scope required" };
     try {
-      const s = input as Study;
-      if (!s || typeof s.systemId !== "string" || !s.systemId || Array.isArray(s) ||
-          Object.keys(s).some(k => !["modelId","revision","snapshotSha256","systemId"].includes(k))) throw Error("Invalid scenario");
-      return calculate(model,s);
+      const parsed = target.safeParse(snapshotRequest(input));
+      if (!parsed.success) return { refused:"Invalid hydraulic pin request" };
+      return {modelId:model.modelId,revision:model.revision,systemId:parsed.data.systemId,snapshotDigest:digest(model,"sha512")};
+    } catch (err) {
+      return {refused:err instanceof Error ? err.message : "Invalid hydraulic pin request"};
+    }
+  }
+} satisfies PackReadDef;
+
+export const FP_SCHEDULE = {
+  id: "fire_protection.hydraulic_schedule",
+  label: "Wet sprinkler tree scenario in gpm and psi. Use fire_protection.hydraulic_pin or pass modelId, revision, snapshotDigest (sha384 or sha512 tagged digest of canonicalJson of the entire model) and systemId. Requires rated sprinklers, listed straight pipes, hosted tees only and explicit system Hazen-Williams C. Uses stored centreline lengths for friction and elevation. Tee losses omitted. No supply or compliance assessment.",
+  run(model, input, scope) {
+    if (!complete(scope)) return { refused:"INCOMPLETE_SCOPE Complete FP scope required" };
+    try {
+      const parsed = studySchema.safeParse(snapshotRequest(input));
+      if (!parsed.success) return {refused:"Invalid hydraulic study request"};
+      return calculate(model,parsed.data);
     } catch (err) {
       return { refused: err instanceof Error ? err.message : "Invalid hydraulic data" };
     }
   }
-};
+} satisfies PackReadDef;
