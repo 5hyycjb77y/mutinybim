@@ -335,3 +335,27 @@ it('refuses to write once the confirmed source disappears during asynchronous se
   expect(createUrl).not.toHaveBeenCalled()
   expect(screen.getByText(/Prepare another export preview/)).toBeVisible()
 })
+
+it('prepares native USDZ at the selected table scale, and downloads the reviewed bytes', async () => {
+  render(show(fixture(), ['wall-a']))
+  chooseOption('export-3d-format', /USDZ/)
+  chooseOption('export-3d-usdz-scale', /1:20/)
+  const review = await prepare()
+  const prepared = artifact()
+  expect(prepared.row.meshManifest).toMatchObject({ centered: true, unit: 'm', upAxis: 'y', scaleDenominator: 20 })
+  expect(review.getByText('1:20')).toBeVisible()
+  expect(review.getByText('wall-a')).toBeVisible()
+  expect(prepared.row.mediaType).toBe('model/vnd.usdz+zip')
+  const expected = new Uint8Array(prepared.bytes)
+  const download = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and download USDZ' }))
+    expect(exportTo).toHaveBeenCalledTimes(1)
+    expect(download).toHaveBeenCalledTimes(1)
+    const blob = createUrl.mock.calls[0]![0]
+    expect(blob.type).toBe('model/vnd.usdz+zip')
+    expect(await blobBytes(blob)).toEqual(expected)
+  } finally {
+    download.mockRestore()
+  }
+})
