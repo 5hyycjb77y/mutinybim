@@ -4014,6 +4014,13 @@ export default defineScript({
     topics: ["tag style", "delete tag style", "remove tag style"],
   },
   {
+    name: "documents.setPrintCapitals",
+    summary: "Chooses project-wide capital lettering for drawings in the editor, PDF, SVG and CAD. The default preserves existing lettering. Capitals retain symbols such as mA and kPa. The original text stays in the model. Check wrapping and fit before issue.",
+    signature: "setPrintCapitals(ctx: ScriptContext, capitals: boolean): void",
+    example: layout(`    documents.setPrintCapitals(ctx, true);`, "{}"),
+    topics: ["capitals", "uppercase", "lettering", "print"],
+  },
+  {
     name: "documents.textStyle",
     summary: "Creates a model-wide Text Type (font family, paper cap height, bold/italic/uppercase, opaque or transparent background mask, default drawing roles) so part marks, circuit labels, tags, dimensions, room labels and view titles on sheets stay unified and readable over crossing lines.",
     signature: "textStyle(ctx: ScriptContext, spec: { name: string; textSizeMm?: number; fontFamily?: string; bold?: boolean; italic?: boolean; uppercase?: boolean; background?: \"opaque\" | \"transparent\"; color?: string; defaultFor?: readonly TextStyleRole[]; id?: string }): string",
