@@ -886,6 +886,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["record set", "record drawings", "as built", "closeout", "issue", "signature", "ml-dsa-87", "verification"],
   },
   {
+    name: "inspection-checklist",
+    title: "Inspection checklist from the model",
+    builds: "Places two fire dampers and a volume damper on Level 1 (one outside the corridor) and a damper on Level 2, then reads an above-ceiling checklist for Level 1's dampers (one row per damper per check, with tag, room and sheet, and what the model lacks) and creates a live checklist schedule with a box per check.",
+    topics: ["checklist", "inspection", "quality", "qa/qc", "close-in", "above ceiling", "fire damper", "schedule", "site walk"],
+  },
+  {
     name: "install-progress",
     title: "Installed status and progress against the 4D plan",
     builds: "Draws four walls, puts them in two dated construction stages with a hand-entered percent, records two walls installed and one inspected with schedule.setInstallStatus, reads progress on a day with schedule.progress (plan state, % by count and by length, the recorded percent and whether they disagree, the late walls), reads one wall's status back, and places the same table on a new sheet as a live block.",

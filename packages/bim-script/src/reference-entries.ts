@@ -255,6 +255,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("asset-register"),
   },
   {
+    name: "documents.checklist",
+    summary: "Inspection or quality checklist read from the model: a template (name, filter of element classes with optional families and levels, checks in words) expands to one row per matching element per check, each with the element's tag, level, room by location and the sheet that locates it (a plan that shows it or a detail linked to it, its own discipline first). An element with no room or sheet reads null and is counted in the summary; one on no level while the filter names levels is reported in problems, never dropped; parts not placed yet are listed in notPlaced. Needs reads: { all: true }.",
+    signature: "checklist(ctx: ScriptContext, template: ChecklistTemplate): Checklist",
+    topics: ["checklist", "inspection", "quality", "qa/qc", "punch", "close-in", "above ceiling", "fire damper", "field verification", "site walk"],
+    example: kitExampleSource("inspection-checklist"),
+  },
+  {
+    name: "documents.checklistSchedule",
+    summary: "Create a live checklist schedule view from the same template: one row per element it takes, with tag, element, type, level, room and sheet, a box column per check to tick on paper or a tablet, and an initials / date column. A value the model doesn't hold prints NO TAG, NO ROOM or NO SHEET. Lists the same elements in the same order as documents.checklist and reads back with documents.scheduleRows. Returns the view id.",
+    signature: "checklistSchedule(ctx: ScriptContext, input: ChecklistScheduleInput): string",
+    topics: ["checklist", "inspection", "quality", "schedule", "close-in", "field", "tablet", "print"],
+    example: kitExampleSource("inspection-checklist"),
+  },
+  {
     name: "documents.commissioningChecklist",
     summary: "Commissioning checklist for any equipment from supplied templates (never bundled). A template names the equipment it is for (applies: part categories and family names) and its steps. Each placed part a template takes gets one row per step that applies. A step drops out by what the part has (when / unless: a connector, a section or a stated value) and every dropped step is listed with the reason. A step's target names the design value it checks against (airflow at design: param exhaust_cfm, unit cfm): read from the part, else its type, with its source; MISSING when the model holds none, no-unit when the parameter states no unit, withheld when it is another quantity. Also lists parts whose type is missing, parts not placed, named ids not in the model and named ids no template takes. Reads part and part_type in full. Read only.",
     signature: "commissioningChecklist(ctx: ScriptContext, options: CommissioningChecklistReadOptions): CommissioningChecklist",
