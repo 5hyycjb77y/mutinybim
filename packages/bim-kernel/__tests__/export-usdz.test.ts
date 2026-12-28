@@ -101,7 +101,7 @@ it("exports a native, deterministic USDZ with correct real/table size and no sur
   expect(JSON.stringify(model)).toBe(before);
 });
 
-it.each([[1, 16_384_001], [20, 16_000_002]] as const)("diagnoses a collapsed 1 mm source edge at scale 1:%i, not silent precision loss", (scaleDenominator, x) => {
+it.each([[1, 16_384_001], [1, 16_500_001], [10, 10_240_002], [20, 16_000_002]] as const)("warns of a collapsed 1 mm edge at scale 1:%i and x=%i mm", (scaleDenominator, x) => {
   let model: ModelState = { modelId: "ar-precision", revision: asRevision(0), settings: DEFAULT_SETTINGS, elements: {}, connections: [] };
   const add = (command: Command) => {
     const result = withUpgradePolicy(() => true, () => executeCommand(model, command));

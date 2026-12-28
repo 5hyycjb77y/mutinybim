@@ -89,6 +89,7 @@ import type { MergeApplyResult } from './merge/ProposeMergeDialog'
 import type { LineageRequest, MergePreview } from '@permitzip/bim-sync'
 
 const EditCatalogPart = dynamic(() => import('./parts-list/EditCatalogPart').then(m => m.EditCatalogPart), { ssr: false })
+import { assetToWear } from '../contracts/bim/library/definitions-client'
 const PartLibrary = dynamic(() => import('./parts-list/PartLibrary'), { ssr: false })
 const PartEditorWindow = dynamic(() => import('./part-editor/PartEditorWindow'), { ssr: false })
 const PaintOnPart = dynamic(() => import('./part-editor/PaintWindow').then((m) => m.PaintOnPart), { ssr: false })
@@ -210,6 +211,7 @@ import type { PublishedModelReview } from './proposals/published-comparison'
 import type { RedlineReviewRequest } from './views-sheets/redline-review'
 import { routeSlope, slopeChoiceOf } from './route-slope'
 import type { ClickHandler, InheritPick } from './model-session'
+import { readThenEdit } from './read-then-edit'
 import type { DrawingTool } from './views-sheets/DrawingCanvas'
 import type { PartPositionPreview } from './inspector/PartPositionControls'
 import { privatePartPositionPreviewFor, type PrivatePartPositionPreview } from './views-sheets/private-part-position-preview'
@@ -218,6 +220,7 @@ import { printSheetPdf } from './views-sheets/print-sheet'
 import { pruneViewBackgroundCache, sheetBackgroundNotice, sheetPrintBackgrounds, useViewBackgroundsFrom, useWarmViewBackgroundsFrom } from './views-sheets/view-backgrounds'
 import { ConnectionStatusChip } from './connection-status/ConnectionStatusChip'
 import { ViewerStatsFeed, ViewerStatsReadout } from './ViewerStatsReadout'
+import { DesignMetricsStrip } from './metrics/DesignMetricsStrip'
 import { CropBoxOverlay } from './views-sheets/CropBoxOverlay'
 import { placeStandardNoteSet } from './views-sheets/notes/place-standard-notes'
 import { useCrop3d } from './views-sheets/use-crop-3d'
@@ -233,7 +236,7 @@ import { isDetailShape, type DetailShape } from './ribbon/annotate-tab'
 import type { PrintChoice } from './views-sheets/ViewsSheetsDialogs'
 import { DrawingSetRequests } from './views-sheets/DrawingSetRequests'
 import { captureAssistantSelection, sameAssistantTarget } from './connect-agent/selection-context'
-import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, type AssistantSelectionContext } from '@permitzip/bim-kernel'
+import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, withPartVisual, type AssistantSelectionContext } from '@permitzip/bim-kernel'
 import type { PanelRequest } from './views-sheets/ViewsSheetsPanel'
 import { sheetCategoryCommandFields } from './views-sheets/sheet-category'
 import { besidePropertiesRight, propertiesSurfaceClass } from './layout/properties-cover'
@@ -406,7 +409,8 @@ function RibbonTrailing({ targetId, children }: { targetId: string; children: Re
   )
 }
 
-/** The project's black-only printing choice (Sheets › Black only), re-read only when the model changes. */
+/** The project's printing choices, re-read only when the model changes. */
+const printCapitalsSelector: ModelSelector<boolean> = (snapshot) => (snapshot.model ? organizationOf(snapshot.model).printCapitals : false)
 const printBlackOnlySelector: ModelSelector<boolean> = (snapshot) => (snapshot.model ? organizationOf(snapshot.model).printBlackOnly : false)
 
 // Resolve the model's disciplines below LayoutPrefsProviderFrom, and only for the mounted
@@ -583,6 +587,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
    */
   const [chromeSelector] = useState(createSurfaceChromeSelector)
   const model = useModelSelector(modelStore, chromeSelector)
+  const printCapitals = useModelSelector(modelStore, printCapitalsSelector)
   const printBlackOnly = useModelSelector(modelStore, printBlackOnlySelector)
   const unitSystem = useModelSelector(modelStore, selectUnitSystem)
   /** The newest model, for handlers and effects; reading it never re-renders the surface. */
@@ -3910,6 +3915,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         }
       : null,
     hasSheets: (index?.sheets.length ?? 0) > 0,
+    printCapitals,
+    setPrintCapitals: (on) => {
+      const err = submit({ type: 'set_print_capitals', capitals: on }, on ? 'Print drawings in capitals' : 'Restore drawing lettering')
+      if (err) toast.error(err)
+      else if (on) toast.info('Check wrapping and fit before issuing drawings in capitals.')
+    },
     printBlackOnly,
     setPrintBlackOnly: (on) => {
       const err = submit({ type: 'set_print_black_only', blackOnly: on }, on ? 'Print sheets black only' : 'Print sheets in colour')
@@ -4208,6 +4219,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     const next = heightAfterChoosingPart(placeHeightFt, placeHeightTyped.current, entry.definition.category)
     placeHeightTyped.current = next.typed
     setPlaceHeightFt(next.heightFt)
+  }
+  const placeFromLibrary = (entry: CatalogEntry) => {
+    if (viewerError && placementTarget?.item?.kind === 'model') {
+      toast.error('Create a floor plan or retry the 3D view before placing a part.')
+      return
+    }
+    openPlacementTarget()
+    chooseTool('place')
+    pickPart(entry)
+    setLibraryOpen(false)
   }
   const editCatalogPart = (entry: CatalogEntry) => {
     if (!entry.definition.model) setShapeEditor({ entry })
@@ -4543,16 +4564,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             onNew={() => setPartEditor({ definition: null })}
             onOpenSketch={(definition, sketchAction) => setPartEditor({ definition, freshCopy: true, sketchAction })}
             onEdit={editCatalogPart}
-            onPlace={entry => {
-              if (viewerError && placementTarget?.item?.kind === 'model') {
-                toast.error('Create a floor plan or retry the 3D view before placing a part.')
-                return
-              }
-              openPlacementTarget()
-              chooseTool('place')
-              pickPart(entry)
-              setLibraryOpen(false)
-            }}
+            onPlace={placeFromLibrary}
           >
             {librarySection !== 'parts' && model && (() => {
               const selectedSingle = selection?.kind === 'authored' ? selection.element : null
@@ -4597,27 +4609,42 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     if (err) toast.error(err)
                     else toast.success(`Applied ${layerSet.name}.`)
                   }}
-                  onAttachVisualAsset={(asset) => {
+                  onPlaceVisualAsset={(asset) => {
+                    if (!canEdit) return
+                    const entry = catalog.find((e) => e.typeId === asset.partTypeId)
+                    if (entry) placeFromLibrary(entry)
+                    else toast.error(`${asset.name} isn't in this model's parts. Turn on the add-on it comes from.`)
+                  }}
+                  onAttachVisualAsset={async (asset) => {
                     if (!canEdit || !selectedPartType) return
-                    const label = `Attach visual asset ${asset.name} to ${selectedPartType.definition.typeName}`
-                    const err = submitWithUndo(
-                      {
-                        type: 'save_part_types',
-                        label,
-                        types: [
-                          {
-                            typeId: selectedPartType.id,
-                            definition: {
-                              ...selectedPartType.definition,
-                              visualAsset: { format: asset.format ?? 'glb', uri: asset.uri },
-                            },
-                          },
-                        ],
+                    const { id: typeId, definition: { typeName } } = selectedPartType
+                    if (asset.partVisualId) {
+                      const drawn = withPartVisual(selectedPartType.definition, asset.partVisualId)
+                      if (!drawn.ok) {
+                        toast.error(drawn.problem)
+                        return
+                      }
+                      const label = `Attach visual asset ${asset.name} to ${typeName}`
+                      const err = submitWithUndo({ type: 'save_part_types', label, types: [{ typeId, definition: drawn.definition }] }, label)
+                      if (err) toast.error(err)
+                      else toast.success(`Attached ${asset.name} to ${typeName}.`)
+                      return
+                    }
+                    // The server keeps a copy of the file with the model before it answers, so this can take a while.
+                    const shown = toast.loading(`Attaching ${asset.name} to ${typeName}…`)
+                    const refused = await readThenEdit({
+                      session: () => sessionRef.current,
+                      read: () => assetToWear('/api/library', asset),
+                      edit: (visualAsset, element) => {
+                        // The type may have changed while the file was read.
+                        const type = element(typeId)
+                        if (type?.kind !== 'part_type') return `${typeName} is no longer in this model.`
+                        const label = `Attach visual asset ${asset.name} to ${type.definition.typeName}`
+                        return { label, command: { type: 'save_part_types', label, types: [{ typeId: type.id, definition: { ...type.definition, visualAsset } }] } }
                       },
-                      label,
-                    )
-                    if (err) toast.error(err)
-                    else toast.success(`Attached ${asset.name} to ${selectedPartType.definition.typeName}.`)
+                    })
+                    if (refused !== null) toast.error(`${asset.name} wasn't attached to ${typeName}.`, { id: shown, description: refused })
+                    else toast.success(`Attached ${asset.name} to ${typeName}.`, { id: shown })
                   }}
                   onScatterAsset={(asset) => {
                     if (!canEdit) return
@@ -5786,6 +5813,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             </ResizableSideRail>
           )}
           {showStats && !showDrawing && <ViewerStatsReadout feed={statsFeed} />}
+          {!showDrawing && (
+            <ModelFromStore store={modelStore}>{(shown) => <DesignMetricsStrip projectId={projectId} model={shown} />}</ModelFromStore>
+          )}
           {coordinationOpen && (
             <ModelFromStore store={modelStore}>
               {(shown) =>

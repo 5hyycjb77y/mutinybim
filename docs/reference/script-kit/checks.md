@@ -7,6 +7,8 @@ Checks a script runs on its own output before a person sees it.
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`checks.sprinklered`](#checkssprinklered): Read the model sprinklered decision and inherit its evidence state on dependent code notes.
+- [`checks.heldTrack`](#checksheldtrack): Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn.
+- [`checks.drivenMotion`](#checksdrivenmotion): Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees.
 - [`checks.move`](#checksmove): Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes.
 - [`checks.uses`](#checksuses): Whether things people use on placed parts can be opened all the way where they stand: a panel on hinges, a drawer or a rack that slides out.
 - [`checks.exitWidth`](#checksexitwidth): Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap.
@@ -98,6 +100,110 @@ export default defineScript({
       documents.sheet(ctx, { id: sheetId, number: "G-165", name: "STATION 0 CODE REVIEW", discipline: "general" });
       ctx.edit({ type: "create_text_note", itemId, ownerId: sheetId, at: { x: 41, y: 58 }, width: 650, paragraphs });
     }
+  },
+});
+```
+
+</details>
+
+## checks.heldTrack
+
+Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn. The range is tan(angle / 2) between 0 and 1. Use millimetres, newtons and newton-metres. Pass { witness } to independently replay a stored receipt against the same declaration. No model search, friction, impact or external loads.
+
+```ts
+heldTrack(input: HeldTrackInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: HeldTrackCheck }>
+```
+
+Topics: Scotch yoke, held track, crank pin, slot fit, spring torque, checks.heldTrack, G-454
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing. These are declared inputs only. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check a spring return and its crank pin." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const input = {
+      range: [0, 1] as const, radiusMm: 40, pinRadiusMm: 5, slotHalfLengthMm: 50, slotHalfWidthMm: 6,
+      strokeMm: [-1, 41] as const, preloadN: 12, rateNPerMm: 0.2, maxReturnTorqueNm: 0.7, maxDepth: 8,
+    };
+    for (const slotHalfLengthMm of [50, 42]) {
+      const slot = { ...input, slotHalfLengthMm };
+      const { witness } = await checks.heldTrack(slot);
+      const { check } = await checks.heldTrack(slot, { witness });
+      ctx.report("Slot half-length " + slotHalfLengthMm + " mm", check.ok ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
+</details>
+
+## checks.drivenMotion
+
+Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees. Each joint has a parent index (-1 for ground), local origin, axis (0 x, 1 y, 2 z) and driver terms. Tests only listed boxes against world obstacles and stated limits. No model search, self-contact or lifting capacity check. Returns a receipt and independent check. Pass { witness } to replay against the current declaration. A rejected receipt has no verdict. A valid one can still report blocked or not_proven.
+
+```ts
+drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>
+```
+
+Topics: driven motion, linked rotations, tier fixture, rigid mechanism, gear, arm, replay, G-451
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** The declared G-451 arm and peg. Only the named boxes are checked.
+ * The two rotations cancel, so the stick points east throughout the turn. */
+import { checks, defineScript, type TierFixture } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Checked the declared G-451 arm against its peg." },
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const parts = ctx.model.ofKind("part");
+    const arm = parts.find(p => p.mark === "ARM-A");
+    const peg = parts.find(p => p.mark === "PEG-A");
+    if (!arm || !peg) {
+      ctx.report("Open Showcase", "Use ARM-A and PEG-A beside the door on G-451.");
+      return;
+    }
+    const x = (peg.position.x - arm.position.x) / 1000;
+    const y = (peg.position.y - arm.position.y) / 1000;
+    // Dimensions and axes are the G-451 example's. Only the two plan positions are read from the model.
+    const fixture: TierFixture = {
+      drivers: [{ id: "boom", unit: "deg", range: [0, 90] }],
+      joints: [
+        { id: "base", parent: -1, kind: "R", axis: 2, at: [0, 0, 0], offset: 0, terms: [{ kind: "direct", driver: 0, factor: 1 }] },
+        { id: "elbow", parent: 0, kind: "R", axis: 2, at: [0.48, 0, 0], offset: 0, terms: [{ kind: "direct", driver: 0, factor: -1 }] },
+      ],
+      // The peg crosses only the end. Split the 240 mm stick so the end box's
+      // centre can witness an overlap while the two boxes still cover the link.
+      bodies: [
+        { id: "stick", frame: 1, center: [0.11, 0, 0.77], half: [0.11, 0.02, 0.05] },
+        { id: "stick-tip", frame: 1, center: [0.23, 0, 0.77], half: [0.01, 0.02, 0.05] },
+      ],
+      obstacles: [{ id: "PEG-A", min: [x - 0.02, y - 0.02, 0], max: [x + 0.02, y + 0.02, 0.96] }],
+      requirements: [], maxDepth: 8, maxLeaves: 128,
+    };
+    const { witness } = await checks.drivenMotion(fixture);
+    const { check } = await checks.drivenMotion(fixture, { witness });
+    if (check.status === "rejected") {
+      ctx.report("Receipt rejected", check.reason);
+      return;
+    }
+    const { verdict, contact } = check.summary;
+    ctx.report("Declared stick and peg", {
+      verdict, body: contact?.body ?? null, obstacle: contact?.obstacle ?? null, boomRangeDegrees: contact?.at[0] ?? null,
+    });
   },
 });
 ```
@@ -1269,13 +1375,13 @@ export default defineScript({
 
 ## checks.doorClearance
 
-Door clearance coordination for beams, pipes, ducts, fittings, accessories, parts and floor-standing components. A component counts at the height it stands: a footing, its bars or a pile under the floor doesn't, one that rises through the floor does. Checks the drawn native leaf swing up to its head and both landings up to the lower of the head or 80 in. For a hit on one landing of a native door, the finding can flag a solid wall across the landing between the door and the item. Verify clear depth to the wall. Linked IFC doors use an estimated footprint frame with no swing. The landing depth follows the model: the building code of record (Model settings > Codes, code_of_record.building) and an occupancy determination on the whole model (R-5: IRC; R-3 or U: the IBC exception). When neither settles it, the 2021 IBC's 44 in. is assumed, and each finding says so and how to set it. A project or script can name a preset instead (IRC R311.3 / VRC 36 in. or 2021 IBC 1010.1.5 / VCC 44 in.; "IBC 1010.1.5 Exception" 36 in. for Groups R-3, U and within individual R-2 units) or set landingDepth. IBC 1010.1.6 remains a legacy 44 in. preset. Check ADA maneuvering clearances separately. Default width allowance is 3 in. per jamb. A shallow projection up to 4 in. with its bottom at least 27 in. high is screened out of the landing. This heuristic cannot verify attachment, an exception or code compliance. A native door's own frame, levers or panic bar drawn as a part is not reported once its type is declared opening_accessory and it is mounted at the door (equipment.place onWall). A solid of it over 4 in. proud of the wall, or in the clear width below 34 in., still is. Native rolling doors are excluded. Confirm the edition, occupancy, exterior status, accessibility and required clear dimensions. A warning (rule architecture.door_clearance); an error under its own rule id (architecture.exterior_door_landing) when the door is exterior (architecture.is_external on the door or its wall; a linked door named exterior or with a room on one side only) and the element is in its landing, so an accepted warning never hides the error. Each finding names the door and element (a linked door by its GlobalId in linked) and cites the code basis. It runs those two rules alone: they run in checks.clashes too (types: ["door_clearance"], in the coordination rule set by default), and their parameters (code_basis, landing_depth_in, width_allowance_in, the same on both) are listed by checks.rules, stored with checks.configureRules, or set for one check with checks.clashes ruleParams by rule id.
+Door clearance coordination for beams, pipes, ducts, fittings, accessories, parts and floor-standing components. A component counts at the height it stands: a footing, its bars or a pile under the floor doesn't, one that rises through the floor does. Checks the drawn native leaf swing up to its head and both landings up to the lower of the head or 80 in. For a hit on one landing of a native door, the finding can flag a solid wall across the landing between the door and the item. Verify clear depth to the wall. Linked IFC doors use an estimated footprint frame with no swing. The landing depth follows the model: the building code of record (Model settings > Codes, code_of_record.building) and an occupancy determination on the whole model (R-5: IRC; R-3 or U: the IBC exception). When neither settles it, the 2021 IBC's 44 in. is assumed, and each finding says so and how to set it. A project or script can name a preset instead (IRC R311.3 / VRC 36 in. or 2021 IBC 1010.1.5 / VCC 44 in.; "IBC 1010.1.5 Exception" 36 in. for Groups R-3, U and within individual R-2 units) or set landingDepth. IBC 1010.1.6 remains a legacy 44 in. preset. Check ADA maneuvering clearances separately. A landing is as wide as the door and starts at the wall's real face, wherever across the wall the door is set. An item only in the strip beside it (widthAllowance, 3 in. per jamb by default, 0 for none) is a note under its own rule id (architecture.door_landing_side), never a warning or an error. A solid in a native door's doorway itself, inside the wall's thickness, is reported too, except the door's own frame at the jambs and head and a part mounted on the wall at the door. A shallow projection up to 4 in. with its bottom at least 27 in. high is screened out of the landing. This heuristic cannot verify attachment, an exception or code compliance. A native door's own frame, levers or panic bar drawn as a part is not reported once its type is declared opening_accessory and it is mounted at the door (equipment.place onWall). A solid of it over 4 in. proud of the wall, or in the clear width below 34 in., still is. Native rolling doors are excluded. Confirm the edition, occupancy, exterior status, accessibility and required clear dimensions. A warning (rule architecture.door_clearance); an error under its own rule id (architecture.exterior_door_landing) when the door is exterior (architecture.is_external on the door or its wall; a linked door named exterior or with a room on one side only) and the element is in its landing, so an accepted warning never hides the error. Each finding names the door and element (a linked door by its GlobalId in linked) and cites the code basis. It runs those three rules alone: they run in checks.clashes too (types: ["door_clearance"], in the coordination rule set by default), and their parameters (code_basis, landing_depth_in, width_allowance_in, the same on each) are listed by checks.rules, stored with checks.configureRules, or set for one check with checks.clashes ruleParams by rule id.
 
 ```ts
 doorClearance(ctx: ScriptContext, spec?: DoorClearanceSpec): readonly Finding[]
 ```
 
-Topics: door clearance, beam across door, girt blocking door, low beam, door landing beam, door, doorway, door landing, landing, clear floor, door swing, leaf swing, swing clearance, blocked door, in front of door, in front of a door, pipe in front of door, egress, exterior door, entry door, code basis, code_basis, building code, code of record, residential or commercial, IRC R311.3, IBC 1010.1.5, VRC, VCC, linked door, IFC door, linked IFC, drain stack, washer box, P-trap, standpipe, door hardware, door frame, lever, panic bar, opening_accessory, plumbing, MEP, door_clearance, ruleParams, clash check misses, coordination
+Topics: door clearance, beside a door, steel beside a door, door jamb, door width, architecture.door_landing_side, beam across door, girt blocking door, low beam, door landing beam, door, doorway, door landing, landing, clear floor, door swing, leaf swing, swing clearance, blocked door, in front of door, in front of a door, pipe in front of door, egress, exterior door, entry door, code basis, code_basis, building code, code of record, residential or commercial, IRC R311.3, IBC 1010.1.5, VRC, VCC, linked door, IFC door, linked IFC, drain stack, washer box, P-trap, standpipe, door hardware, door frame, lever, panic bar, opening_accessory, plumbing, MEP, door_clearance, ruleParams, clash check misses, coordination
 
 <details><summary>Example script</summary>
 
@@ -1285,13 +1391,14 @@ Topics: door clearance, beam across door, girt blocking door, low beam, door lan
 //
 // A hard clash check passes when a drain stack stands 12 in. in front of a door, because the pipe never
 // touches the door panel. `architecture.door_clearance` checks the door's clear floor instead: the leaf
-// swing the plan draws and a landing on each side of the doorway (the door's width plus 3 in. at each
-// jamb, 36 in. deep from the wall face for an exterior door under IRC R311.3 / VRC, 44 in. under
+// swing the plan draws and a landing on each side of the doorway (as wide as the door,
+// 36 in. deep from the wall face for an exterior door under IRC R311.3 / VRC, 44 in. under
 // IBC 1010.1.5 / VCC). The model's building code of record picks between them (Model settings > Codes). With
 // none recorded the 44 in. is assumed, and the finding says so. `codeBasis` names one for a single check. The landing screen stops at the lower of the head and 80 in.
 // Check the full native swing to the head. Confirm applicable code and exceptions separately.
 // An element in the landing of an exterior door is an error (architecture.exterior_door_landing), otherwise a
-// warning (architecture.door_clearance): two rule ids, so an accepted warning never hides the error.
+// warning (architecture.door_clearance): two rule ids, so an accepted warning never hides the error. What stands only
+// within 3 in. beside a landing, clear of the door's width, is a note (architecture.door_landing_side).
 //
 // A door's own frame, levers or panic bar drawn as a separate part is not an obstruction once the model says it is
 // the door's: declare its type an opening accessory (`opening_accessory`) and mount it on the wall at the door. A
@@ -1309,8 +1416,8 @@ import { building, checks, defineScript, equipment, parts, routes, units } from 
 
 const { ft } = units;
 const inch = units.in;
-// The warning, and the error for an element in an exterior door's landing, each under its own rule id.
-const RULES = ["architecture.door_clearance", "architecture.exterior_door_landing"];
+// The warning, the error for an element in an exterior door's landing, and the note for one beside it, each under its own rule id.
+const RULES = ["architecture.door_clearance", "architecture.exterior_door_landing", "architecture.door_landing_side"];
 
 export default defineScript({
   kind: "layout",
@@ -1341,6 +1448,10 @@ export default defineScript({
     // A low beam in the opposite landing, without any overlap with the panel or its swing.
     const girt = building.beam(ctx, { level, from: at(3, -21), to: at(9, -21), mark: "DC-B1",
       width: inch(4), depth: inch(4), baseOffset: ft(3) });
+
+    // A steel sill channel that stops 2 in. outside the door's width (7.5 ft along the wall): a note, not an obstruction.
+    const sill = building.beam(ctx, { level, from: at(7.5 + 2 / 12, -4.5), to: at(12, -4.5), mark: "DC-B2",
+      width: inch(3), depth: inch(2.5), baseOffset: inch(2.5) });
 
     // The door's own frame and levers as one part: from the wall's inside face, x along it and y into the room.
     const kit = parts.part("Door frame and levers", { type: "36 x 80 in., 6 in. wall", category: "generic", hosting: "wall_face" });
@@ -1373,6 +1484,11 @@ export default defineScript({
       throw new Error("The pipe above the head and the sink beside the door clear the doorway.");
     }
 
+    const onSill = found.filter((f) => f.elementIds.includes(sill));
+    if (onSill.length !== 1 || onSill[0]?.rule !== "architecture.door_landing_side" || onSill[0].severity !== "info") {
+      throw new Error(`Expected one note on the channel beside the door; got ${JSON.stringify(onSill.map((f) => f.message))}`);
+    }
+
     if (found.some((f) => f.elementIds.includes(hardware.id))) throw new Error("The door's own frame and levers are not an obstruction.");
     if (found.some((f) => f.elementIds.some((id) => id === footing || bars.includes(id)))) throw new Error("A footing and its bars under the floor are not an obstruction.");
 
@@ -1390,8 +1506,8 @@ export default defineScript({
       linkedDoors: linkedDoors.length,
       linkedFindings: linked.map((f) => ({ severity: f.severity, door: f.linked?.[0]?.globalId, elements: f.elementIds, message: f.message })),
     });
-    ctx.note({ publicNote: "Check a low beam, a drain stack, an overhead pipe, a sink, the door's own hardware and the footing under it against a door's swing and landing." });
-    ctx.label(`Door DC-1: ${onStack.length} clearance finding(s) on the drain stack and one on the low beam. Overhead pipe, sink, the door's own hardware and the footing clear`);
+    ctx.note({ publicNote: "Check a low beam, a channel beside the door, a drain stack, an overhead pipe, a sink, the door's own hardware and the footing under it against a door's swing and landing." });
+    ctx.label(`Door DC-1: ${onStack.length} drain stack finding(s), 1 low beam finding, 1 channel note. Overhead pipe, sink, door hardware and footing clear`);
   },
 });
 ```

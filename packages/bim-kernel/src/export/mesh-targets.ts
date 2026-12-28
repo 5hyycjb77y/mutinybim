@@ -1,4 +1,4 @@
-import { GLB_COORDINATES, OBJ_COORDINATES, STL_COORDINATES } from "./mesh-coordinates";
+import { firstCoarseFloat32Coordinate, GLB_COORDINATES, OBJ_COORDINATES, scaledMetresPerMm, STL_COORDINATES } from "./mesh-coordinates";
 import type { MeshArtifactManifest } from "./mesh-manifest";
 import { extractExportScene, type CollectedExportMeshScene, type ExportDetail, type ExportMeshOptions, type ExportMeshScene, type ExportUnit } from "./mesh-scene";
 import { writeGlb, writeObj, writeStl } from "./mesh-writers";
@@ -187,8 +187,8 @@ export const USDZ_EXPORT_TARGET: ExportTargetDef<MeshTargetOutput> = {
     const bytes = writeUsdz(scene, scale);
     // The writer casts *scaled metres*, not source millimetres, to float32.
     // A ULP greater than one source mm can collapse a real one-mm edge.
-    const metresPerSourceMm = 0.001 / scale;
-    const firstCoarseMetres = 2 ** (24 + Math.floor(Math.log2(metresPerSourceMm)));
+    const metresPerSourceMm = scaledMetresPerMm(scale);
+    const firstCoarseMetres = firstCoarseFloat32Coordinate(metresPerSourceMm);
     const coarsePoints = scene.boundsMm && [...scene.boundsMm.min, ...scene.boundsMm.max]
       .some(n => Math.abs(Math.fround(n * metresPerSourceMm)) >= firstCoarseMetres);
     const notes = [

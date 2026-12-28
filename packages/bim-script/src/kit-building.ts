@@ -1,5 +1,5 @@
 import { moistAirInputKJPerKg } from "./moist-air-input";
-import { SWEEP_WALL_BINDING_KEY, encodeSweepWallBinding, sweepWallFrame, type SweepWallBinding, sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from "@permitzip/bim-pack-architecture";
+import { SECTIONAL_TRACK, SWEEP_WALL_BINDING_KEY, encodeSweepWallBinding, sweepWallFrame, type SweepWallBinding, sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { readSprinklered } from "./sprinklered";
 /** A roof of several pitches for building.roof. Rises are per unit run (12 in 12 is 1); lengths are in plan. */
 export type RoofShapeSpec =
@@ -22,7 +22,7 @@ import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationTy
 import { placeWoodTrusses as placeWoodTrussesImpl, setWoodTrussData as setWoodTrussDataImpl, steelTruss as steelTrussImpl, type SteelTrussSpec, woodTruss as woodTrussImpl, woodTrussData as woodTrussDataImpl, type PlaceWoodTrussesSpec, type WoodTrussInfo, type WoodTrussRecord, type WoodTrussSpec } from "./kit-wood-truss";
 import type { WoodTrussData } from "@permitzip/bim-pack-structural";
 import { lookInside as lookInsideImpl, type LookInsideResult, type LookInsideSpec } from "./kit-look-inside";
-import { changeHollowMetalWall, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
+import { changeHollowMetalWall, hollowMetalFrameWalls as hollowMetalFrameWallsImpl, hollowMetalFrameInputs as hollowMetalFrameInputsImpl, hollowMetalFrame as hollowMetalFrameImpl, type HollowMetalFrameInfo, type HollowMetalFrameSpec, type HollowMetalWallFrameInfo } from "./kit-hollow-metal";
 import { alignWall as alignWallImpl, type AlignWallSpec, stemWall as stemWallImpl, stemWallRun as stemWallRunImpl, setWallSupport as setWallSupportImpl, wallSupport as wallSupportImpl, type SetWallSupportSpec, type StemWallRunSpec, type StemWallSpec } from "./kit-stem-walls";
 import { fitWalls as fitWallsImpl, scanDeviation as scanDeviationImpl, scanLinks as scanLinksImpl, scanSlice as scanSliceImpl, type FitWallsSpec, type ScanDeviationReport, type ScanDeviationSpec, type ScanLinkRead, type ScanSlice, type WallCandidate } from "./kit-scan";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
@@ -187,7 +187,7 @@ import { activePackSet } from "@permitzip/bim-kernel/packs";
 import {
   DOOR_OPERATION_KEY, DOOR_POCKET_KEY, POCKET_OPERATIONS, newCasedOpeningValues, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
   BOTTOM_RAIL_KEY, doorLeafSizeProblem, doorLeafSizes, encodeGlazingDividers, LEAF_SIZE_KEYS, leafDoorOf, leafSizeProblem, STILE_KEY,
-  hasLeafSizes, isCurtainWall, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
+  hasLeafSizes, isCurtainWall, roomFinishSchedule, type RoomFinishSchedule, mullionValues, readGlazingDividers, resolveDoorOperation, type GlazingDividers, type LeafSize, type LeafSizes, type MullionSettings,
 } from "@permitzip/bim-pack-architecture";
 import { STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_MATERIAL_ID, WALL_REINF_NOTES_KEY, type SupportStatus, N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineChords, outlineCornersText, outlineProblem, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, parseHssDesignation, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
 import { elementRatings } from "@permitzip/bim-kernel/rated-routes";
@@ -214,8 +214,9 @@ export type { CampusFootprint, CampusFootprintReview, CampusScaffold, CampusFoot
 import { existingLevel, levelOf } from "./levels";
 import { passageBottleneckEvidence } from "./passage-evidence";
 import { foundationAnchors } from "./kit-foundation-anchors";
+import { massing } from "./kit-massing";
 import { materialFlow } from "./kit-material-flow";
-import { pathOfTravel } from "./kit-path-of-travel";
+import { pathOfTravel, pathOfTravelInPhases } from "./kit-path-of-travel";
 import { daylight } from "./kit-daylight";
 import { roomConstraints } from "./kit-room-constraints";
 import { turningSpace } from "./kit-turning-space";
@@ -239,7 +240,7 @@ import { placeValueRefusal } from "./place-values";
 
 export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
 export type { NativeSubsystemRecipe, NativeSubsystemReceipt } from "@permitzip/bim-kernel";
-export type { GlazingDividers } from "@permitzip/bim-pack-architecture";
+export type { GlazingDividers, RoomFinish, RoomFinishRow, RoomFinishSchedule } from "@permitzip/bim-pack-architecture";
 
 export type { PassageBottleneckEvidence, PassageBottleneckSpec, PassageSection, PassageSectionEvidence } from "./passage-evidence";
 
@@ -2078,6 +2079,7 @@ export const building = {
   materialFlow,
   /** Routes a person can take across one level past what stands there, each checked exactly: length, narrowest width and what bounds it. Read-only. */
   pathOfTravel,
+  pathOfTravelInPhases,
   /** What a layout in one room works round: outline, doors with their swings and clear paths, windows, what stands on the floor, and keep-clear zones with what stands in each. Read-only. */
   roomConstraints,
   turningSpace,
@@ -2432,6 +2434,14 @@ export const building = {
    */
   hollowMetalFrame(ctx: ScriptContext, spec: HollowMetalFrameSpec): HollowMetalFrameInfo {
     return hollowMetalFrameImpl(ctx, spec);
+  },
+  /** Read a frame by its opening type id. Null when the saved inputs cannot be reproduced by `hollowMetalFrame`. */
+  hollowMetalFrameInputs(ctx: ScriptContext, id: string): HollowMetalFrameSpec | null {
+    return hollowMetalFrameInputsImpl(ctx, id);
+  },
+  /** Find every physical host and its same-thickness endpoint-connected walls, without edits. Requires a complete model. */
+  hollowMetalFrameWalls(ctx: ScriptContext, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] } {
+    return hollowMetalFrameWallsImpl(ctx, partId);
   },
   /** Change the wall, the hollow metal frames in it and their shop drawing. Requires a complete model. */
   hollowMetalWallChange(ctx: ScriptContext, wallId: string, thickness: Measure): readonly HollowMetalWallFrameInfo[] {
@@ -4166,6 +4176,21 @@ export const building = {
     ctx.edit({ type: "set_element_type", elementIds: ids, typeId });
   },
   /**
+   * The floor, wall and ceiling finishes of one level's rooms, read from the materials on what is drawn, with areas.
+   * A surface with no material is listed as not stated. Edits nothing. Needs the complete model.
+   */
+  roomFinishSchedule(ctx: ScriptContext, spec: RoomFinishScheduleSpec): RoomFinishSchedule {
+    const helper = "building.roomFinishSchedule";
+    assertKnownOptions(spec, ROOM_FINISH_SCHEDULE_OPTIONS, helper);
+    if (spec.numbers !== undefined && !Array.isArray(spec.numbers)) throw new ScriptRunError(`${helper}: numbers must be a list of room numbers.`);
+    return onCompleteWorking(ctx, helper, (model) => {
+      const { level, ...rest } = spec;
+      const found = roomFinishSchedule(model, { ...rest, levelId: level });
+      if ("refused" in found) throw new ScriptRunError(`${helper}: ${found.refused}`);
+      return found;
+    });
+  },
+  /**
    * Every assembly rating an element carries (fire resistance, smoke barrier,
    * sound class, and any kind an add-on registers), read from the element,
    * then its type. With `typeId` (a model type, a starter type, or null for no
@@ -4357,7 +4382,9 @@ export const building = {
     // + 18 in, or + 48 in with a trolley operator at the end of its rail; sideroom = 5 1/2 in per jamb;
     // a jackshaft operator also needs service room beside the jamb on its side, a trolley operator does not.
     const headroomMm = Math.round(highLiftMm + radiusMm + 2 * 25.4);
-    const backroomMm = Math.round(Math.max(600, heightMm - highLiftMm + (operator === "trolley" ? 48 : 18) * 25.4));
+    const operatorDepthMm = Math.round(Math.max(600, heightMm - highLiftMm + (operator === "trolley" ? 48 : 18) * 25.4));
+    // New high-lift tracks must also fit the turn and the entire open door.
+    const backroomMm = spec.liftType === "high_lift" ? Math.max(operatorDepthMm, Math.ceil(SECTIONAL_TRACK.minimumReturnMm(heightMm, radiusMm))) : operatorDepthMm;
     const sideMm = Math.round(5.5 * 25.4);
     const operatorServiceMm = operator === "jackshaft" ? 450 : null;
     const typeValues = {
@@ -4378,7 +4405,10 @@ export const building = {
         throw new Error(`${spec.typeId} must be an existing sectional overhead door type for openings.`);
       }
       const compatibleSize = existing.size?.widthMm === widthMm && existing.size?.heightMm === heightMm;
-      const compatibleValues = Object.entries(typeValues).every(([key, value]) => existing.values?.[key] === value);
+      // Earlier types used the operator allowance alone. Reuse them unchanged.
+      // The motion read separately verifies that the actual return is long enough.
+      const compatibleValues = Object.entries(typeValues).every(([key, value]) => existing.values?.[key] === value
+        || (key === "architecture.keep_out_backroom_mm" && existing.values?.[key] === operatorDepthMm));
       if (!compatibleSize || !compatibleValues) {
         throw new Error(`${spec.typeId} does not match the requested sectional door dimensions, sections, track, lift, operator, and fixed clearances; use newTypeId to create a separate type.`);
       }
@@ -5181,12 +5211,22 @@ export const building = {
   },
   /** Associative placement for footings: `anchor`, `unanchor`, `supports` and their reads (`supportedBy`, `foundationsOf`, `anchoredTo`, `anchorStatus`, `gridIntersection`). */
   ...foundationAnchors,
+  /** Massing options: `stackFloors` stacks floors from a plan outline in bands of storeys and checks them against a zoning envelope. */
+  ...massing,
 };
 
 export interface ElementRatingsOptions {
   /** Also read each rating as it would be with this type: a model type id, a starter type id, or null for no type. */
   readonly typeId?: string | null;
 }
+
+/** One level's rooms, for `building.roomFinishSchedule`. */
+export interface RoomFinishScheduleSpec {
+  readonly level: string;
+  /** Only these room numbers. Default: every room on the level. */
+  readonly numbers?: readonly string[];
+}
+const ROOM_FINISH_SCHEDULE_OPTIONS = knownOptionKeys<RoomFinishScheduleSpec>({ level: true, numbers: true });
 
 const RATINGS_OPTION_KEYS = knownOptionKeys<ElementRatingsOptions>({ typeId: true });
 

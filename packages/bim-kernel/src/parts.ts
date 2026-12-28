@@ -486,7 +486,7 @@ export const partSourceSchema = z.discriminatedUnion("kind", [
    */
   z.object({ kind: z.literal("script"), key: z.string().min(1).max(120).optional(), version: z.string().min(1).max(40).optional() }),
   /**
-   * Brought in from a linked IFC model (import/): the entity and type name it was, as a box of its extent, and its
+   * Brought in from a linked IFC model (import/): the source entity and type name, and its
    * effective predefined type when the file says one. Only a checked exact generic import opts into
    * retaining the class on export. Other imports and old files carry provenance alone.
    */
@@ -496,7 +496,8 @@ export const partSourceSchema = z.discriminatedUnion("kind", [
     predefinedType: z.string().min(1).max(80).optional(),
     exportClass: partExportClassSchema.optional(),
     typeName: z.string().min(1).max(200),
-    boundingBoxGeometry: z.literal(true),
+    /** Older IFC imports stored only true. A measured native primitive requires a compatible peer. */
+    boundingBoxGeometry: z.boolean(),
   }),
 ]);
 
@@ -582,6 +583,12 @@ export const partDatumFramesSchema = z.array(z.object({
   yawDeg: z.number().finite().min(-360).max(360),
 }).strict()).max(24).refine(frames => new Set(frames.map(f => f.name)).size === frames.length, "Frame names must be unique within a part type");
 
+/** Older editors only accept IFC types whose source describes a bounding box. */
+export const PARTS_IFC_MEASURED_GEOMETRY_FEATURE = "parts:ifc_measured_geometry_1";
+export function hasMeasuredIfcSource(def: PartTypeDefinition): boolean {
+  return def.source.kind === "ifc" && def.source.boundingBoxGeometry === false;
+}
+
 /** Maximum number of physical connectors on an authored or imported part type, regardless of load capacity. */
 export const PART_CONNECTOR_LIMIT = 96;
 export const LEGACY_PART_CONNECTOR_LIMIT = 24;
@@ -598,6 +605,12 @@ export const PARTS_SUPPORT_SOLIDS_FEATURE = "parts:support_solids_1";
 export const partTypeDefinitionSchema = z.object({
   familyName: z.string().min(1).max(200),
   typeName: z.string().min(1).max(200),
+  /** An opt-in dimension in a generated type label. A custom name always wins. */
+  dimensionLabel: z.object({
+    originalName: z.string().min(1).max(200),
+    parameter: z.string().min(1).max(100),
+    suffix: z.string().max(100),
+  }).optional(),
   /** Optional standard AEC Type Mark shared by every instance of this type (e.g. "SD-1", "RG-1", "F1", "WC-1"). */
   typeMark: z.string().trim().max(48).optional(),
   category: z.enum(PART_CATEGORIES),
@@ -2178,6 +2191,7 @@ export function storedFormulas(def: PartTypeDefinition): string[] {
  */
 export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
   const out: string[] = [];
+  if (hasMeasuredIfcSource(def)) out.push(PARTS_IFC_MEASURED_GEOMETRY_FEATURE);
   if (def.connectors.length > LEGACY_PART_CONNECTOR_LIMIT) out.push(PARTS_EXTENDED_CONNECTORS_FEATURE);
   if (def.geometry.length > LEGACY_PART_GEOMETRY_LIMIT) out.push(PARTS_EXTENDED_GEOMETRY_FEATURE);
   if (marksSupports(def)) out.push(PARTS_SUPPORT_SOLIDS_FEATURE);

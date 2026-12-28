@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { scaledMetresPerMm } from "./mesh-coordinates";
 import type { ExportMaterial, ExportMeshScene } from "./mesh-scene";
 import { storedZip } from "./stored-zip";
 
@@ -78,7 +79,7 @@ export function writeUsdz(scene: ExportMeshScene, scale: UsdzScaleDenominator = 
       Math.abs(bounds.min[1] + bounds.max[1]) > Math.max(1e-6, Math.abs(bounds.max[1]) * Number.EPSILON * 4)) {
     throw new Error("USDZ scene is not centered and grounded. Nothing was written.");
   }
-  const factor = 0.001 / denominator;
+  const factor = scaledMetresPerMm(denominator);
   const chunks: string[] = [];
   let chars = 0;
   const add = (s: string) => {
