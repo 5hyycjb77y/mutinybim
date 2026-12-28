@@ -80,6 +80,8 @@ test("same route can fail one checkpoint, then pass through an explicitly tempor
   const partType:PartTypeDefinition={familyName:"Synthetic obstruction",typeName:"Box",category:"generic",source:{kind:"builtin",libraryVersion:"qa"},
     typeParams:[],typeValues:{},instanceParams:[],connectors:[],tagFields:["mark"],
     geometry:[{kind:"cylinder",center:[0,0,500],axis:"z",radius:150,height:1000}],symbol:[{kind:"circle",center:[0,0],radius:150}]};
+  const planned = step(opened, { type: "plan_part", partId: "unplaced", typeId: "future-type", partType });
+  expect((await check(planned)).allClear).toBe(true);
   const added=step(opened,{type:"place_part",partId:"unknown-body",typeId:"unknown-body-type",levelId:ids.level,
     position:{x:900,y:700},offsetMm:0,mark:"Unknown body",partType});
   const phased=step(added,{type:"set_element_phases",ids:["unknown-body"],phaseCreated:"phase-block",phaseDemolished:"phase-block"});

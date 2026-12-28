@@ -123,7 +123,8 @@ export function planObstaclesInBand(model: ModelState, levelId: string, band: He
       openings.push({ id: el.id, mark: el.mark, center, along, widthMm: el.width, depthMm: host.thickness });
       continue;
     }
-    if (el.kind === "level") continue;
+    // A planned part has no physical body, even when it suggests a level.
+    if (el.kind === "level" || (el.kind === "part" && el.planned)) continue;
     if ("deleted" in el && el.deleted) continue;
     const ownLevel = levelOf(model.elements, el);
     if (!ownLevel && standing && expectsBody(el)) unread.push(el.id);
