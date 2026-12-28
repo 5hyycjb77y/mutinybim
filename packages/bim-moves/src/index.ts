@@ -13,3 +13,7 @@ export { slideContactInterval } from "./slide-contact";
 export { linkedMoveBounds, type MoveLink } from "./linked-bounds";
 export { checkJointPathMove, type JointPathAnswer } from "./move-joint-path";
 export type { JointPathMove, PinAllowance } from "./joint-path-model";
+export {
+  proveLoadedHandover, type LoadHandoverInput, type Holder as LoadHandoverHolder, type Status as LoadedHandoverStatus,
+} from "./geometry/loaded-handover";
+export { checkLoadedHandoverForRequest } from "./geometry/loaded-handover-witness";
