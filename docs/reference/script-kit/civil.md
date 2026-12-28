@@ -49,8 +49,15 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.setZoningRequirements`](#civilsetzoningrequirements): Configures municipal zoning controls (district, max FAR, max impervious %, min open space %, setbacks, parking ratio, ITE code) on a parcel zone.
 - [`civil.siteEvidencePins`](#civilsiteevidencepins): Capture SHA-256 pins of the precise native records in the script's model slice.
 - [`civil.siteConstraints`](#civilsiteconstraints): Compare exact site evidence to authored criteria.
+- [`civil.alignment`](#civilalignment): Draw a stationed road centreline on a level: corner points in order, a radius where a corner is rounded by a tangent curve, and heights by station.
+- [`civil.road`](#civilroad): Lay a road along a centreline from strips listed outward on each side: lane, shoulder, parking, cycle_lane, median, gutter, curb, sidewalk or verge.
+- [`civil.roadReport`](#civilroadreport): A road's strips from far left to far right, each with its length along its own middle, plan area and volume (null with no depth), and the height of every edge at the stations you ask for. problems lists strips that aren't drawn, gaps, overlaps, a profile that stops short, and materials or depths nobody gave.
 - [`civil.yieldStudy`](#civilyieldstudy): Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source.
 - [`civil.placeYieldStudy`](#civilplaceyieldstudy): Places a parcel's site yield study on a sheet as a live calculation block: the controls with their sources, every step, the binding control and the result, as civil.yieldStudy works them.
+- [`civil.massingFit`](#civilmassingfit): Checks one massing option, the slabs in a group, against a parcel's zoning envelope, the same envelope civil.yieldStudy reads: every floor inside the setback zone, the top (lowest floor to highest slab) under the height cap, the footprint under the coverage cap and the gross area under the FAR cap.
+- [`civil.placeMassingFit`](#civilplacemassingfit): Places one massing option's fit on a sheet as a live calculation block: storeys, height, footprint and gross area against the target, each envelope check with its source and every breach, as civil.massingFit works them.
+- [`civil.featureLineExchange`](#civilfeaturelineexchange): Which grading feature lines an IFC export writes as true 3D curves (an IfcPolyline in an Axis / Curve3D representation, placed in its storey), with each curve's points, low and high heights and 3D length, and why any line has none.
+- [`civil.placeFeatureLineExchange`](#civilplacefeaturelineexchange): Places a live table of feature lines as an IFC file states them on a sheet (calculation block civil.feature_line_exchange): each line written as a 3D curve with its points, low and high heights and 3D length, and each line without one with the reason, as civil.featureLineExchange reads them.
 - [`civil.setSitePlanGraphics`](#civilsetsiteplangraphics): Sets a floor plan's civil graphics (site_plan, grading, esc, landscaping, utilities, photometrics or off).
 - [`civil.clearVision`](#civilclearvision): What stands in a clear-vision (sight) triangle at a street corner or driveway, in the band of heights that must stay clear.
 - [`civil.plantSpread`](#civilplantspread): Where plants' stored mature spreads (the Mature spread (ft) value) overlap each other or cross a parcel line, in mm, with the parcel sides crossed.
@@ -1364,6 +1371,216 @@ export default defineScript({
 
 </details>
 
+## civil.alignment
+
+Draw a stationed road centreline on a level: corner points in order, a radius where a corner is rounded by a tangent curve, and heights by station. Grades are straight between profile points, so there are no vertical curves. Plans draw it dashed with a tick and station at each 100 ft (20 m in metric). A road needs a radius at any corner over 5 degrees. A LandXML import with includeAlignments makes the same kind of centreline. Returns its id.
+
+```ts
+alignment(ctx: ScriptContext, spec: AlignmentSpec): string
+```
+
+Topics: road, centreline, alignment, stationing, corridor, cross-section, lane, curb, sidewalk, cycle lane, parking lane, C-123, profile, centerline
+
+Search phrases: draw a road centerline, road alignment, vertical profile
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-corridor
+ * Draws a stationed centreline with a curve and a height profile, lays a street along it, and puts its plan, a section
+ * and live quantities on a sheet. The widths and falls are made up: use your own road standard's.
+ */
+import { civil, defineScript, documents, units, building, type RoadStripSpec } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-122", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw a centreline, lay a street along it, and list its strips and quantities on a new sheet." });
+    const level = building.level(ctx, { name: "Road study", elevation: m(140) });
+    const alignment = civil.alignment(ctx, {
+      name: "Mill Lane", level,
+      points: [{ x: m(0), y: m(0) }, { x: m(60), y: m(0), radius: m(30) }, { x: m(60), y: m(50) }],
+      profile: [{ station: m(0), elevation: m(0) }, { station: m(40), elevation: m(0.8) }, { station: m(100), elevation: m(0.2) }],
+    });
+
+    const asphalt = "civil.asphalt_paving", concrete = "civil.concrete_sidewalk";
+    const lane: RoadStripSpec = { use: "lane", width: m(3.5), fall: 2, depth: mm(200), material: asphalt };
+    const curb: RoadStripSpec = { use: "curb", width: mm(150), step: mm(125), depth: mm(400), material: concrete };
+    const walk: RoadStripSpec = { use: "sidewalk", width: m(2), fall: -2, depth: mm(100), material: concrete };
+    const road = civil.road(ctx, {
+      alignment, name: "Mill Lane",
+      left: [lane, curb, walk],
+      // The cycle lane is on one side only, and no depth has been given for it yet.
+      right: [lane, { use: "cycle_lane", width: m(1.8), fall: 2, material: asphalt }, curb, walk],
+    });
+
+    const report = civil.roadReport(ctx, { road, stations: [m(20)] });
+    ctx.report("Mill Lane", {
+      lengthM: report.lengthM?.toFixed(2),
+      strips: report.strips.map((s) => `${s.name}: ${s.lengthM?.toFixed(2)} m, ${s.areaM2?.toFixed(1)} m², ${s.volumeM3?.toFixed(1) ?? "no"} m³`),
+      levelsAt20m: report.sections[0]?.points.map((p) => `${(p.offsetMm / 1000).toFixed(2)} m: ${(p.elevationMm / 1000).toFixed(3)}`),
+      problems: report.problems.map((p) => p.message),
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Mill Lane plan", scale: 750, discipline: "civil", crop: { from: { x: m(-5), y: m(-12) }, to: { x: m(72), y: m(52) } } });
+    const section = documents.sectionView(ctx, { name: "Mill Lane section", from: { x: m(20), y: m(8) }, to: { x: m(20), y: m(-10) }, scale: 125, depth: m(1), discipline: "civil", crop: { from: { x: m(0), y: m(139.5) }, to: { x: m(18), y: m(141.5) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "MILL LANE", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(95), y: mm(70) });
+    documents.place(ctx, sheet, section, { x: mm(100), y: mm(160) });
+    // Live: moving the centreline or changing a strip redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_quantities", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "MILL LANE QUANTITIES", options: { road, station: 20_000 } });
+  },
+});
+```
+
+</details>
+
+## civil.road
+
+Lay a road along a centreline from strips listed outward on each side: lane, shoulder, parking, cycle_lane, median, gutter, curb, sidewalk or verge. The sides can differ. Each strip has a width, and optionally a fall (% down away from the centreline), a step up at its near edge, a depth and a material, and becomes its own element. Its shape is worked out from the centreline each time, so it follows a moved centreline. replace: true changes an existing road's strips and keeps their ids. Refuses a strip that would fold on a tight curve, a corner with no curve, a station past the end and a road that runs over itself. No road standard is checked, and junctions aren't made. Returns the road's id.
+
+```ts
+road(ctx: ScriptContext, spec: RoadSpec): string
+```
+
+Topics: road, centreline, alignment, stationing, corridor, cross-section, lane, curb, sidewalk, cycle lane, parking lane, C-123, road section, street, pavement
+
+Search phrases: lay out a street, road cross section, sweep a road along an alignment, lanes and curbs
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-corridor
+ * Draws a stationed centreline with a curve and a height profile, lays a street along it, and puts its plan, a section
+ * and live quantities on a sheet. The widths and falls are made up: use your own road standard's.
+ */
+import { civil, defineScript, documents, units, building, type RoadStripSpec } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-122", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw a centreline, lay a street along it, and list its strips and quantities on a new sheet." });
+    const level = building.level(ctx, { name: "Road study", elevation: m(140) });
+    const alignment = civil.alignment(ctx, {
+      name: "Mill Lane", level,
+      points: [{ x: m(0), y: m(0) }, { x: m(60), y: m(0), radius: m(30) }, { x: m(60), y: m(50) }],
+      profile: [{ station: m(0), elevation: m(0) }, { station: m(40), elevation: m(0.8) }, { station: m(100), elevation: m(0.2) }],
+    });
+
+    const asphalt = "civil.asphalt_paving", concrete = "civil.concrete_sidewalk";
+    const lane: RoadStripSpec = { use: "lane", width: m(3.5), fall: 2, depth: mm(200), material: asphalt };
+    const curb: RoadStripSpec = { use: "curb", width: mm(150), step: mm(125), depth: mm(400), material: concrete };
+    const walk: RoadStripSpec = { use: "sidewalk", width: m(2), fall: -2, depth: mm(100), material: concrete };
+    const road = civil.road(ctx, {
+      alignment, name: "Mill Lane",
+      left: [lane, curb, walk],
+      // The cycle lane is on one side only, and no depth has been given for it yet.
+      right: [lane, { use: "cycle_lane", width: m(1.8), fall: 2, material: asphalt }, curb, walk],
+    });
+
+    const report = civil.roadReport(ctx, { road, stations: [m(20)] });
+    ctx.report("Mill Lane", {
+      lengthM: report.lengthM?.toFixed(2),
+      strips: report.strips.map((s) => `${s.name}: ${s.lengthM?.toFixed(2)} m, ${s.areaM2?.toFixed(1)} m², ${s.volumeM3?.toFixed(1) ?? "no"} m³`),
+      levelsAt20m: report.sections[0]?.points.map((p) => `${(p.offsetMm / 1000).toFixed(2)} m: ${(p.elevationMm / 1000).toFixed(3)}`),
+      problems: report.problems.map((p) => p.message),
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Mill Lane plan", scale: 750, discipline: "civil", crop: { from: { x: m(-5), y: m(-12) }, to: { x: m(72), y: m(52) } } });
+    const section = documents.sectionView(ctx, { name: "Mill Lane section", from: { x: m(20), y: m(8) }, to: { x: m(20), y: m(-10) }, scale: 125, depth: m(1), discipline: "civil", crop: { from: { x: m(0), y: m(139.5) }, to: { x: m(18), y: m(141.5) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "MILL LANE", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(95), y: mm(70) });
+    documents.place(ctx, sheet, section, { x: mm(100), y: mm(160) });
+    // Live: moving the centreline or changing a strip redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_quantities", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "MILL LANE QUANTITIES", options: { road, station: 20_000 } });
+  },
+});
+```
+
+</details>
+
+## civil.roadReport
+
+A road's strips from far left to far right, each with its length along its own middle, plan area and volume (null with no depth), and the height of every edge at the stations you ask for. problems lists strips that aren't drawn, gaps, overlaps, a profile that stops short, and materials or depths nobody gave. Edits nothing. The live sheet block civil.road_quantities prints it on a centreline, with options road and station (mm).
+
+```ts
+roadReport(ctx: ScriptContext, spec: RoadReportSpec): RoadReport
+```
+
+Topics: road, centreline, alignment, stationing, corridor, cross-section, lane, curb, sidewalk, cycle lane, parking lane, C-123, road quantities, pavement area, paving takeoff
+
+Search phrases: road quantities, pavement area and volume, road levels at a station
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Run with npm run example -- road-corridor
+ * Draws a stationed centreline with a curve and a height profile, lays a street along it, and puts its plan, a section
+ * and live quantities on a sheet. The widths and falls are made up: use your own road standard's.
+ */
+import { civil, defineScript, documents, units, building, type RoadStripSpec } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", default: "C-122", label: "New sheet number" } },
+  run(ctx, params) {
+    ctx.note({ publicNote: "Draw a centreline, lay a street along it, and list its strips and quantities on a new sheet." });
+    const level = building.level(ctx, { name: "Road study", elevation: m(140) });
+    const alignment = civil.alignment(ctx, {
+      name: "Mill Lane", level,
+      points: [{ x: m(0), y: m(0) }, { x: m(60), y: m(0), radius: m(30) }, { x: m(60), y: m(50) }],
+      profile: [{ station: m(0), elevation: m(0) }, { station: m(40), elevation: m(0.8) }, { station: m(100), elevation: m(0.2) }],
+    });
+
+    const asphalt = "civil.asphalt_paving", concrete = "civil.concrete_sidewalk";
+    const lane: RoadStripSpec = { use: "lane", width: m(3.5), fall: 2, depth: mm(200), material: asphalt };
+    const curb: RoadStripSpec = { use: "curb", width: mm(150), step: mm(125), depth: mm(400), material: concrete };
+    const walk: RoadStripSpec = { use: "sidewalk", width: m(2), fall: -2, depth: mm(100), material: concrete };
+    const road = civil.road(ctx, {
+      alignment, name: "Mill Lane",
+      left: [lane, curb, walk],
+      // The cycle lane is on one side only, and no depth has been given for it yet.
+      right: [lane, { use: "cycle_lane", width: m(1.8), fall: 2, material: asphalt }, curb, walk],
+    });
+
+    const report = civil.roadReport(ctx, { road, stations: [m(20)] });
+    ctx.report("Mill Lane", {
+      lengthM: report.lengthM?.toFixed(2),
+      strips: report.strips.map((s) => `${s.name}: ${s.lengthM?.toFixed(2)} m, ${s.areaM2?.toFixed(1)} m², ${s.volumeM3?.toFixed(1) ?? "no"} m³`),
+      levelsAt20m: report.sections[0]?.points.map((p) => `${(p.offsetMm / 1000).toFixed(2)} m: ${(p.elevationMm / 1000).toFixed(3)}`),
+      problems: report.problems.map((p) => p.message),
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Mill Lane plan", scale: 750, discipline: "civil", crop: { from: { x: m(-5), y: m(-12) }, to: { x: m(72), y: m(52) } } });
+    const section = documents.sectionView(ctx, { name: "Mill Lane section", from: { x: m(20), y: m(8) }, to: { x: m(20), y: m(-10) }, scale: 125, depth: m(1), discipline: "civil", crop: { from: { x: m(0), y: m(139.5) }, to: { x: m(18), y: m(141.5) } } });
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "MILL LANE", discipline: "civil", titleBlock: "ansi_b_mutinybim" });
+    documents.place(ctx, sheet, plan, { x: mm(95), y: mm(70) });
+    documents.place(ctx, sheet, section, { x: mm(100), y: mm(160) });
+    // Live: moving the centreline or changing a strip redraws the table.
+    documents.placeCalcBlock(ctx, sheet, "civil.road_quantities", { x: mm(182), y: mm(20) }, { subjectId: alignment, title: "MILL LANE QUANTITIES", options: { road, station: 20_000 } });
+  },
+});
+```
+
+</details>
+
 ## civil.yieldStudy
 
 Site yield study: the most gross floor area, net area, units and parking stalls a parcel's zoning envelope allows, step by step with each figure's source. The buildable footprint is the setback zone drawn inside the parcel; storeys fit under the height cap, each the footprint or the coverage cap if smaller, then FAR caps the total and the binding control is named. Every control is stated with its source and nothing is assumed: a missing input gives not_checked naming it, with no figures, and a control not marked verified gives not_checked with the figures. Imperial or metric. Writes nothing.
@@ -1500,6 +1717,306 @@ export default defineScript({
       block,
       before: { units: before.units, binding: before.binding },
       after: { units: after.units, binding: after.binding, bindingMessage: after.bindingMessage },
+    });
+  },
+});
+```
+
+</details>
+
+## civil.massingFit
+
+Checks one massing option, the slabs in a group, against a parcel's zoning envelope, the same envelope civil.yieldStudy reads: every floor inside the setback zone, the top (lowest floor to highest slab) under the height cap, the footprint under the coverage cap and the gross area under the FAR cap. Each breach says by how much and where (floor outside the setbacks as plan pieces, by storey). A slab with use struct.roof* is the roof: it sets the top and is not floor area. A control not stated leaves its check open (envelope unknown, unless another check fails); a slab that can't be measured is named, not dropped. Needs every slab and zone in the script's reads. Writes nothing.
+
+```ts
+massingFit(ctx: ScriptContext, parcelId: string, spec: MassingFitSpec): MassingFit
+```
+
+Topics: civil, massing fit, massing option, zoning envelope, setbacks, height cap, lot coverage, far, breach, target area, C-121
+
+Search phrases: massing fit zoning envelope, does my massing fit the zoning, check massing against setbacks height far
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Massing L: an L-shaped option on Showcase Lot M-1, one retail storey and
+ * four residential storeys, checked against the lot's zoning envelope, then
+ * placed on a new sheet as a live massing fit block that checks the option
+ * again every time the sheet draws or prints. The zoning figures are made up.
+ *
+ * Run: npm run example -- massing-l --showcase
+ */
+import { building, civil, defineScript, documents, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack an L massing option on Lot M-1, check it against the zoning envelope and place its live fit on a sheet." },
+  run(ctx) {
+    ctx.label("Massing option: an L on Lot M-1, with its live fit on a sheet");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(15, 20), lot(175, 20), lot(175, 95), lot(115, 95), lot(115, 60), lot(15, 60)],
+      level: "Level 1",
+      group: "massing-example-l",
+      groupName: "Example: L",
+      visibility: "hide",
+      bands: [
+        { storeys: 1, use: "retail", floorToFloor: ft(15) },
+        { storeys: 4, use: "residential", floorToFloor: ft(11) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    // The same check, read on its own and placed on a sheet as a live block.
+    const fit = civil.massingFit(ctx, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") });
+    const sheet = documents.sheet(ctx, { number: "C-122", name: "MASSING OPTION B (LIVE)", discipline: "civil" });
+    civil.placeMassingFit(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") }, { title: "OPTION B: L" });
+    if (fit.envelope !== option.envelope) throw new Error("The fit read twice should agree.");
+    ctx.report("L option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
+    });
+  },
+});
+```
+
+</details>
+
+## civil.placeMassingFit
+
+Places one massing option's fit on a sheet as a live calculation block: storeys, height, footprint and gross area against the target, each envelope check with its source and every breach, as civil.massingFit works them. The block stores the group, the parcel and the stated controls, never the figures, so moving, adding or deleting a floor, editing the parcel or setback zone, or an undo, shows the next time the sheet draws or prints. Returns the block's id.
+
+```ts
+placeMassingFit(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, parcelId: string, spec: MassingFitSpec, options?: { id?: string; title?: string; textSize?: Measure }): string
+```
+
+Topics: civil, massing fit, live sheet, calculation block, massing options sheet, C-121
+
+Search phrases: put the massing fit on a sheet, live massing table
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Massing L: an L-shaped option on Showcase Lot M-1, one retail storey and
+ * four residential storeys, checked against the lot's zoning envelope, then
+ * placed on a new sheet as a live massing fit block that checks the option
+ * again every time the sheet draws or prints. The zoning figures are made up.
+ *
+ * Run: npm run example -- massing-l --showcase
+ */
+import { building, civil, defineScript, documents, units, type MassingEnvelopeSpec } from "@permitzip/bim-script";
+
+const ft = units.ft;
+/** Lot M-1 sits far from the Showcase campus: a point given in feet from the lot's south-west corner. */
+const lot = (x: number, y: number) => ({ x: units.mm(1_400_000 + x * 304.8), y: units.mm(-1_000_000 + y * 304.8) });
+const table = "Synthetic zoning table for the Showcase massing lot (made-up figures)";
+const envelope: MassingEnvelopeSpec = {
+  parcel: "massing-lot",
+  controls: {
+    maxHeight: { value: ft(75), source: table + ", maximum height", verified: true },
+    maxFar: { fromParcel: true, verified: true },
+    maxCoveragePct: { value: 60, source: table + ", maximum lot coverage", verified: true },
+  },
+};
+const sf = (m: Parameters<typeof units.in_>[0]) => Math.round(units.in_(m, "ft2"));
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "Stack an L massing option on Lot M-1, check it against the zoning envelope and place its live fit on a sheet." },
+  run(ctx) {
+    ctx.label("Massing option: an L on Lot M-1, with its live fit on a sheet");
+    const option = building.stackFloors(ctx, {
+      outline: [lot(15, 20), lot(175, 20), lot(175, 95), lot(115, 95), lot(115, 60), lot(15, 60)],
+      level: "Level 1",
+      group: "massing-example-l",
+      groupName: "Example: L",
+      visibility: "hide",
+      bands: [
+        { storeys: 1, use: "retail", floorToFloor: ft(15) },
+        { storeys: 4, use: "residential", floorToFloor: ft(11) },
+      ],
+      target: units.of("area", 40_000, "ft2"),
+      envelope,
+    });
+    // The same check, read on its own and placed on a sheet as a live block.
+    const fit = civil.massingFit(ctx, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") });
+    const sheet = documents.sheet(ctx, { number: "C-122", name: "MASSING OPTION B (LIVE)", discipline: "civil" });
+    civil.placeMassingFit(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, "massing-lot", { group: option.group, controls: envelope.controls, target: units.of("area", 40_000, "ft2") }, { title: "OPTION B: L" });
+    if (fit.envelope !== option.envelope) throw new Error("The fit read twice should agree.");
+    ctx.report("L option", {
+      storeys: option.storeys,
+      heightFt: Math.round(units.in_(option.height, "ft")),
+      grossSf: sf(option.grossArea),
+      target: option.target && { met: option.target.met, differenceSf: sf(option.target.difference) },
+      envelope: option.envelope,
+      breaches: option.breaches.map((b) => b.message),
+      checks: option.fit?.checks.map((c) => `${c.label}: ${c.value} against ${c.limit} (${c.result})`),
+    });
+  },
+});
+```
+
+</details>
+
+## civil.featureLineExchange
+
+Which grading feature lines an IFC export writes as true 3D curves (an IfcPolyline in an Axis / Curve3D representation, placed in its storey), with each curve's points, low and high heights and 3D length, and why any line has none. It reads the same face the export writes from, so the answer and the file agree point for point. A point counts only when its height is stated: an elevation, a grade from the point before, a height between two stated ones, or a surface that reaches it. A line with a point the plan only fills in to draw it, a point set on a missing surface, or fewer than two distinct points has no curve, and the reason names the point. Omit featureLineIds for every feature line (read civil.feature_line in reads.kinds, no level or zone filter), or pass [] for none; a named id not in the model comes back without a curve, saying so. Writes nothing.
+
+```ts
+featureLineExchange(ctx: ScriptContext, spec?: CivilFeatureLineExchangeSpec): CivilFeatureLineExchange
+```
+
+Topics: civil, feature line, grading, ifc, ifc export, 3d curve, polyline, IfcPolyline, Curve3D, axis representation, breakline, exchange, round trip, C-112
+
+Search phrases: export feature lines to ifc, feature line as 3d curve, why does a feature line have no curve in ifc, grading lines in ifc, check feature lines before ifc export
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Grading feature lines as IFC 3D curves: reads which Showcase feature lines
+ * an IFC file writes as true 3D curves (an IfcPolyline in an Axis / Curve3D
+ * representation, placed in its storey), with each curve's points and 3D
+ * length, the way Showcase C-112 prints them. The answer comes from the same
+ * face the export writes from, so it and the file agree point for point.
+ *
+ * It then adds a trial swale whose last point has no height. Its plan can
+ * still be drawn, but that height is not a surveyed one, so the file would
+ * keep the swale's name with no curve: the read says which point and why.
+ * Last, it places the live table on a new sheet and queues the IFC export.
+ *
+ * Run: npm run example -- feature-line-ifc-curves --showcase
+ */
+import { civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["civil.feature_line", "civil.grading_surface", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Read which grading feature lines an IFC file writes as 3D curves, show a line with an unstated height left without one, and place the live table on a sheet." },
+  run(ctx) {
+    ctx.label("Check grading feature lines as IFC 3D curves");
+    const before = civil.featureLineExchange(ctx);
+    if (before.lines.length === 0) {
+      ctx.report("Feature lines in an IFC file", "Draw a feature line with civil.featureLine to try this example.");
+      return;
+    }
+    // A trial swale: the first point has an elevation, the second a grade from it, the last nothing.
+    const swale = civil.featureLine(ctx, {
+      id: "fl-trial-swale", name: "Trial Swale", role: "swale", level: "Level 1",
+      vertices: [
+        { x: units.ft(80), y: units.ft(-20), elevation: units.ft(-0.6) },
+        { x: units.ft(60), y: units.ft(-20), gradePctFromPrev: -1.5 },
+        { x: units.ft(40), y: units.ft(-20) },
+      ],
+    });
+    const trial = civil.featureLineExchange(ctx, { featureLineIds: [swale, "fl-south-swale"] });
+    const sheet = documents.sheet(ctx, { number: "C-113", name: "FEATURE LINE CURVES (LIVE)", discipline: "civil" });
+    const block = civil.placeFeatureLineExchange(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, {
+      featureLineIds: [swale, "fl-south-swale"], title: "TRIAL SWALE BESIDE THE SOUTH SWALE",
+    });
+    documents.exportModel(ctx, { format: "ifc", fileName: "site.ifc" });
+    ctx.report("Feature lines in an IFC file", {
+      before: { curves: before.curves, withoutCurve: before.withoutCurve },
+      trial: trial.lines.map((l) => (l.curve
+        ? { id: l.id, curve: true, points: l.points.length, lengthFt: Math.round(units.in_(l.length, "ft") * 100) / 100 }
+        : { id: l.id, curve: false, reason: l.reason })),
+      block,
+    });
+  },
+});
+```
+
+</details>
+
+## civil.placeFeatureLineExchange
+
+Places a live table of feature lines as an IFC file states them on a sheet (calculation block civil.feature_line_exchange): each line written as a 3D curve with its points, low and high heights and 3D length, and each line without one with the reason, as civil.featureLineExchange reads them. The block stores only which lines to list, never the figures, so each time the sheet draws or prints it reads them again: an edit to a line or a surface it sits on, a deletion, or an undo shows on the sheet. Omit featureLineIds for every feature line, or pass [] for none. Returns the block's id.
+
+```ts
+placeFeatureLineExchange(ctx: ScriptContext, sheet: string, at: { x: Measure; y: Measure }, options?: { featureLineIds?: readonly string[]; id?: string; title?: string; textSize?: Measure }): string
+```
+
+Topics: civil, feature line, ifc, 3d curve, live sheet, calculation block, sheet table, C-112
+
+Search phrases: put feature line curves on a sheet, live feature line ifc table
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Grading feature lines as IFC 3D curves: reads which Showcase feature lines
+ * an IFC file writes as true 3D curves (an IfcPolyline in an Axis / Curve3D
+ * representation, placed in its storey), with each curve's points and 3D
+ * length, the way Showcase C-112 prints them. The answer comes from the same
+ * face the export writes from, so it and the file agree point for point.
+ *
+ * It then adds a trial swale whose last point has no height. Its plan can
+ * still be drawn, but that height is not a surveyed one, so the file would
+ * keep the swale's name with no curve: the read says which point and why.
+ * Last, it places the live table on a new sheet and queues the IFC export.
+ *
+ * Run: npm run example -- feature-line-ifc-curves --showcase
+ */
+import { civil, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["civil.feature_line", "civil.grading_surface", "sheet"] },
+  parameters: {},
+  notes: { publicNote: "Read which grading feature lines an IFC file writes as 3D curves, show a line with an unstated height left without one, and place the live table on a sheet." },
+  run(ctx) {
+    ctx.label("Check grading feature lines as IFC 3D curves");
+    const before = civil.featureLineExchange(ctx);
+    if (before.lines.length === 0) {
+      ctx.report("Feature lines in an IFC file", "Draw a feature line with civil.featureLine to try this example.");
+      return;
+    }
+    // A trial swale: the first point has an elevation, the second a grade from it, the last nothing.
+    const swale = civil.featureLine(ctx, {
+      id: "fl-trial-swale", name: "Trial Swale", role: "swale", level: "Level 1",
+      vertices: [
+        { x: units.ft(80), y: units.ft(-20), elevation: units.ft(-0.6) },
+        { x: units.ft(60), y: units.ft(-20), gradePctFromPrev: -1.5 },
+        { x: units.ft(40), y: units.ft(-20) },
+      ],
+    });
+    const trial = civil.featureLineExchange(ctx, { featureLineIds: [swale, "fl-south-swale"] });
+    const sheet = documents.sheet(ctx, { number: "C-113", name: "FEATURE LINE CURVES (LIVE)", discipline: "civil" });
+    const block = civil.placeFeatureLineExchange(ctx, sheet, { x: units.mm(45), y: units.mm(60) }, {
+      featureLineIds: [swale, "fl-south-swale"], title: "TRIAL SWALE BESIDE THE SOUTH SWALE",
+    });
+    documents.exportModel(ctx, { format: "ifc", fileName: "site.ifc" });
+    ctx.report("Feature lines in an IFC file", {
+      before: { curves: before.curves, withoutCurve: before.withoutCurve },
+      trial: trial.lines.map((l) => (l.curve
+        ? { id: l.id, curve: true, points: l.points.length, lengthFt: Math.round(units.in_(l.length, "ft") * 100) / 100 }
+        : { id: l.id, curve: false, reason: l.reason })),
+      block,
     });
   },
 });

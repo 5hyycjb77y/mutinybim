@@ -87,7 +87,7 @@ export class WalkGamepad {
 
   /** Read the controllers for this frame. Return the controller identity on a jump press. */
   sample(): symbol | undefined {
-    const jumping = this.held.jump;
+    const previousJump = this.held.jump ? this.rested[this.slot] : undefined;
     if (!this.connected || !document.hasFocus() || isTyping(document.activeElement)) {
       this.release();
       return undefined;
@@ -107,6 +107,7 @@ export class WalkGamepad {
     });
     this.held = held;
     this.slot = slot;
-    return held.jump && !jumping ? this.rested[slot] : undefined;
+    const jump = held.jump ? this.rested[slot] : undefined;
+    return jump === previousJump ? undefined : jump;
   }
 }

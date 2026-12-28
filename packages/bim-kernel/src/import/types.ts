@@ -128,6 +128,8 @@ export interface ImportGeometry {
   readonly sweptDisks?: readonly ImportSweptDisk[];
   /** Triangulated meshes read from IfcTriangulatedFaceSet / IfcTriangulatedIrregularNetwork / IfcPolygonalFaceSet / IfcFacetedBrep (world mm). */
   readonly meshes?: readonly ImportIndexedMesh[];
+  /** Explicit product Axis curve in the host frame, never inferred from tessellation. */
+  readonly axis?: readonly ImportPoint[];
   /** World box of everything it read (extrusions, swept disks, boxes, mapped shapes). Null: no shape it could read. */
   readonly bounds: { readonly min: ImportPoint; readonly max: ImportPoint } | null;
   /** Why the shape couldn't be read exactly ("a curved surface", "a boolean cut"), when it couldn't. */
@@ -253,6 +255,8 @@ export interface ImportPort {
   readonly flowIsRate?: boolean;
   /** Public connector inputs mapped by the reader, keyed exactly as in the connector schema. */
   readonly values?: Readonly<Record<string, ParamValue>>;
+  /** The connector ID and service explicitly named by a native part export, not inferred from its display name. */
+  readonly statedConnector?: { readonly id: string; readonly systemKind: string };
 }
 
 /** A port's opening: a rectangle (its width and height) or a circle (its diameter), mm. */
@@ -403,6 +407,8 @@ export interface ImportProduct {
   readonly lineFace?: VerticalJustification;
   /** Authored rotation about the line of a rectangle. Null means an invalid declaration. Verify against the body. */
   readonly lineRoll?: { readonly degrees: number; readonly lateral: LateralJustification } | null;
+  /** The depth a beam's file states as square to it, mm: its body's plumb ends are deeper on a slope. Null means an invalid declaration. Verify against the body. */
+  readonly squareDepthMm?: number | null;
   /** The file says a door's or window's own origin is its place across its wall (`opening.fill_offset_mm`), and not just the wall's middle. */
   readonly standsAcross?: boolean;
   /** The file says a door's or window's own origin is the middle of its stated width, which its body can reach unevenly past. */
@@ -418,6 +424,8 @@ export interface ImportProduct {
    * that names its class). Absent: the file doesn't say.
    */
   readonly statedClassId?: string;
+  /** Scoped native part exchange facts, separate from the IFC entity's standard name and type. */
+  readonly statedPart?: { readonly classId: string; readonly category: string; readonly connectorCount: number };
   /** Property and quantity sets, by set name then property name. */
   readonly properties: Readonly<Record<string, Readonly<Record<string, ParamValue>>>>;
   /**

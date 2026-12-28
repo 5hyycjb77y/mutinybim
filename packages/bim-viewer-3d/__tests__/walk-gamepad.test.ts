@@ -206,6 +206,29 @@ it.each(["another slot", "a replacement in the same slot"])("keeps double taps s
   expect(flight).toHaveBeenCalledWith(true);
 });
 
+it("counts a new controller's first tap when the previous one releases in the same frame", () => {
+  const clock = jest.spyOn(performance, "now").mockReturnValue(1000);
+  const other = makePad();
+  plug(1, other);
+  step();
+  button(JUMP, true);
+  step();
+
+  clock.mockReturnValue(1100);
+  button(JUMP, false);
+  button(JUMP, true, other);
+  step();
+  expect(flight).not.toHaveBeenCalled();
+
+  button(JUMP, false, other);
+  step();
+  clock.mockReturnValue(1250);
+  button(JUMP, true, other);
+  step();
+  expect(flight).toHaveBeenCalledTimes(1);
+  expect(flight).toHaveBeenCalledWith(true);
+});
+
 function tapSpace(at: number) {
   const down = new KeyboardEvent("keydown", { code: "Space" });
   Object.defineProperty(down, "timeStamp", { value: at });
@@ -398,15 +421,19 @@ it("walks by keyboard where the browser won't allow controllers", () => {
 
 describe("overlapping Walk controls", () => {
   it.each([
-    ["KeyW", "ArrowUp", 1, 0], ["ArrowDown", "KeyS", -1, 0],
-    ["KeyA", "ArrowLeft", 0, 1], ["ArrowRight", "KeyD", 0, -1],
-  ] as const)("keeps %s while releasing %s", (keep, release, throttle, steer) => {
-    key("keydown", keep);
-    key("keydown", release);
-    key("keyup", release);
-    expect(walk.steering()).toEqual({ throttle, steer, brake: false });
-    key("keyup", keep);
-    expect(walk.isSteering()).toBe(false);
+    ["KeyW", 1, 0], ["KeyS", -1, 0],
+    ["KeyA", 0, 1], ["KeyD", 0, -1],
+  ] as const)("keeps %s moving until both the touch and keyboard let go", (code, throttle, steer) => {
+    for (const first of ["touch", "keyboard"]) {
+      key("keydown", code);
+      window.dispatchEvent(walkTouchEvent("keydown", code, 7));
+      const releaseTouch = () => window.dispatchEvent(walkTouchEvent("keyup", code, 7));
+      const releaseKey = () => key("keyup", code);
+      (first === "touch" ? releaseTouch : releaseKey)();
+      expect(walk.steering()).toEqual({ throttle, steer, brake: false });
+      (first === "touch" ? releaseKey : releaseTouch)();
+      expect(walk.isSteering()).toBe(false);
+    }
   });
 
   it.each(["key", "touch"])("keeps moving after releasing the stick and then the %s", (first) => {

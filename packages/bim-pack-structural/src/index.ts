@@ -19,7 +19,7 @@ export { NAMED_SECTION_BEAM_MEASURE_RULE, PAD_FOOTING_MEASURE_RULE, SECTIONED_BE
 export { STRUCTURAL_CLASSES } from "./classes";
 export { STRUCTURAL_FIELD_PROVIDER } from "./fields";
 export * from "./slab-types";
-export { FRAMING_PART_CLASS_ID, STRUCT_CLASSES, STRUCT_PARAMETER_SET, GRAVITY_LOAD_SERVICE, GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID } from "./catalog";
+export { CAST_IN_PART_CLASS_ID, FRAMING_PART_CLASS_ID, STRUCT_CLASSES, STRUCT_PARAMETER_SET, GRAVITY_LOAD_SERVICE, GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID } from "./catalog";
 export {
   DEFAULT_STRUCTURAL_LOAD_CRITERIA,
   STRUCTURAL_LOAD_CRITERIA_NAME,
@@ -169,6 +169,7 @@ export * from "./cfs";
 export { otherHostMaterial, type HostMaterialConflict } from "./host-material";
 export * from "./masonry";
 export * from "./foundation-depth";
+export * from "./roof-uplift";
 export * from "./foundation-layout";
 export { otherWallMaterial, type WallMaterial, type WallMaterialConflict } from "./wall-material";
 export * from "./wall-bracing";
@@ -177,6 +178,7 @@ export * from "./wood-order";
 export * from "./lumber-order";
 export * from "./wood-panels";
 export * from "./wood-purchase";
+export * from "./wood-fabrication";
 export * from "./wood-engineering";
 export * from "./wood-house";
 export { ANCHOR_GEOMETRY_RULE, ANCHOR_REVIEW_RULE } from "./pack";
@@ -196,3 +198,7 @@ export { FOOTING_SURFACE_FACE_ROW, STEM_WALL_SUPPORT_RULE_ID, stemWallSupportRul
 export { FOOTING_STEP_RULE_ID, footingStepLimits, footingStepRule } from "./footing-step-rule";
 export { FOOTING_STEP_LIMITS, findFootingSteps, footingStepProblems, planFootingStep, riseOnCourse, type BottomDrop, type FootingStepFound, type FootingStepLimits, type FootingStepPlan, type FootingStepPlanResult, type FootingStepProblem, type FootingStepProfile } from "./footing-step";
 export * from "./house-framing";
+export {
+  STRUCTURAL_PART_VISUALS, STRUCTURAL_VISUAL_ASSETS, STRUCTURAL_VISUAL_PART_TYPES, STRUCTURAL_VISUAL_PIECES, structuralPartTypeId, structuralVisualId,
+} from "./visual-assets";
+export { comparedOn, type CatalogSource, type CatalogVerification } from "./catalog-source";

@@ -21,9 +21,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`rendering.realisticView`](#renderingrealisticview): Creates a saved perspective 3D view with `visualStyle: "realistic"`, exact eye/target camera coordinates, and optional persisted lighting/atmosphere (lightingPreset, localTimeHours, dayOfYear, exposureOffset, or full ViewAtmosphere).
 - [`rendering.walkthroughPreset`](#renderingwalkthroughpreset): Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk.
 - [`rendering.exportGlbSummary`](#renderingexportglbsummary): Builds a kernel glTF 2.0 binary (.glb) mesh scene for the model, level, or element subset and returns byte/node/material/triangle counts and optional capped base64.
-- [`rendering.visualAssets`](#renderingvisualassets): Lists registered cross-trade 3D visual assets (`kernel.visual_asset`, including curated electrical, mechanical, plumbing, architecture, and site assets) with compact metadata.
+- [`rendering.visualAssets`](#renderingvisualassets): Lists registered 3D visual assets from every trade with compact details.
 - [`rendering.visualAsset`](#renderingvisualasset): Resolves one registered `kernel.visual_asset` entry by id or case-insensitive name, including its full `.glb`/`.gltf` URI and dimensions.
-- [`rendering.attachLibraryAsset`](#renderingattachlibraryasset): Attaches a registered curated or add-on visual asset from `kernel.visual_asset` directly to an existing `part_type` by asset id.
+- [`rendering.attachLibraryAsset`](#renderingattachlibraryasset): Attaches a registered visual asset to an existing `part_type` by asset id.
 - [`rendering.solarPosition`](#renderingsolarposition): Computes deterministic solar altitude, azimuth, sunrise, and sunset for the model's georeferenced site location and True North.
 - [`rendering.setSiteContext`](#renderingsetsitecontext): Authors georeferenced site visual context on the model's SiteElement: terrain-draped imagery, surrounding context massing blocks, and GPU-instanced site scatter groups (trees, bollards, vegetation).
 - [`rendering.setViewAtmosphere`](#renderingsetviewatmosphere): Persists or clears saved 3D lighting, solar date/time, HDRI environment, exposure offset, emitter dimmer/CCT, and site-context visibility (`ViewAtmosphere`) on an existing saved 3D view.
@@ -597,13 +597,13 @@ export default defineScript({
 
 ## rendering.attachVisualAsset
 
-Attaches a validated glTF/GLB (including Draco/KTX2 compressed) visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact. A glTF material with `extras: { finish: "architecture.walnut_wood" }` wears that material, at its real size, in a Realistic view.
+Attaches a validated glTF/GLB (including Draco/KTX2 compressed) visualAsset mesh to an existing part_type while keeping its parametric fallback geometry, connectors, and params intact. A glTF material with `extras: { finish: "architecture.walnut_wood" }` wears that material, at its real size, in a Realistic view. The server never fetches `uri`: each signed-in person's page loads it, and a guest's page doesn't, so guests see the parametric body. To have guests and colleagues see the file, give the library address (`/api/library/blobs/...`) of a .glb you uploaded yourself as `uri`, and its `sha384:` digest as `digest`: applying the script then keeps a copy with the model, and everyone who can open the model, guests included, can get it. With any other address or digest nothing is kept, and a digest the model has no record of gets nobody a file.
 
 ```ts
 attachVisualAsset(ctx: ScriptContext, partTypeId: string, asset: RenderingVisualAssetSpec): void
 ```
 
-Topics: rendering, gltf, glb, draco, ktx2, visual asset, furniture, mesh, part_type, realistic
+Topics: rendering, gltf, glb, draco, ktx2, visual asset, furniture, mesh, part_type, realistic, digest, guest, kept with the model
 
 <details><summary>Example script</summary>
 
@@ -666,13 +666,13 @@ export default defineScript({
 
 ## rendering.walkthroughPreset
 
-Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk. Set id to "guest-start" to choose the camera for new hosted guest links. Saving the view grants no access. For Walk together, give each person a separate saved view using opposite startOffset distances [east, north]. Check for obstacles. Each person opts into live avatars in Walk on the same branch. For a checkpoint game, course takes 2 to 32 labeled offsets from the room interior point, a radius (0.2–5 m, default 0.8) and an optional NPC guide (0.1–8 m/s, default 1.4). Check that straight segments are clear. Each player starts fresh on entering Walk. guide.avatar is a part type it wears (PartBuilder.avatar, or a built-in one). Optional walkProfile is the walker's body: probe bands above the floor (samples can miss thin obstacles), maxStep, ledge, radius, walk, sprint, crouch and ladder speeds, jumpSpeed and gravity as distances per second, and abilities (fly, sprint, jump, climb, changeSpeed), each on unless set to false. What it leaves out is a standing adult's. walkProfile.startBehind: true starts the walk seen from behind the walker, false from their eyes. Left out, it starts the way that person last chose. Either way they can switch with 2. On its own it leaves eye height to what each person wears; anything else in walkProfile fixes it. A `discipline` draws the other disciplines see-through, but whoever walks sees all of them solid. To keep some see-through in the walk too, ask for it: `documents.setView(ctx, view, { categoryOverrides: { duct: { halftone: true } } })`.
+Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk. Set id to "guest-start" to choose the camera for new hosted guest links. Saving the view grants no access. For Walk together, give each person a separate saved view using opposite startOffset distances [east, north]. Check for obstacles. Each person opts into live avatars in Walk on the same branch. For a checkpoint game, course takes 2 to 32 labeled offsets from the room interior point, a radius (0.2–5 m, default 0.8) and an optional NPC guide (0.1–8 m/s, default 1.4). Check that straight segments are clear. Each player starts fresh on entering Walk. guide.avatar is a part type it wears (PartBuilder.avatar, or a built-in one). Optional walkProfile is the walker's body: probe bands above the floor (samples can miss thin obstacles), maxStep, ledge, radius, walk, sprint, crouch and ladder speeds, jumpSpeed and gravity as distances per second, and abilities (fly, sprint, jump, climb, changeSpeed), each on unless set to false. What it leaves out is a standing adult's. walkProfile.startBehind: true starts the walk seen from behind the walker, false from their eyes. Left out, it starts the way that person last chose. Either way they can switch with 2. walkProfile.wear sets the crew: who people look like when they chose no avatar, such as ["people.construction-woman", "people.construction-man", "people.vest-man"], which the host offers, or your own avatar part types. Each person keeps one of them, guests too, and a choice they made wins. Left out, it is the host's own, people in work clothes; [] is the plain person. On their own these two leave eye height to what each person wears; anything else in walkProfile fixes it. A `discipline` draws the other disciplines see-through, but whoever walks sees all of them solid. To keep some see-through in the walk too, ask for it: `documents.setView(ctx, view, { categoryOverrides: { duct: { halftone: true } } })`.
 
 ```ts
 walkthroughPreset(ctx: ScriptContext, spec: RenderingWalkthroughPresetSpec): string
 ```
 
-Topics: rendering, walkthrough, guest link, guest-start, game walk, walk together, shared walk, multiplayer, avatars, NPC, guide, checkpoint, walk course, game, startOffset, low body, walk profile, probe bands, step height, gravity, speed, sprint, jump, climb, fly, abilities, walker body, walkProfile, maxStep, see-through, halftone in a walk, first-person, third-person, see yourself, rear camera, follow camera, startBehind, behind the walker, camera, interior, realistic
+Topics: rendering, walkthrough, guest link, guest-start, game walk, walk together, shared walk, multiplayer, avatars, NPC, guide, checkpoint, walk course, game, startOffset, low body, walk profile, probe bands, step height, gravity, speed, sprint, jump, climb, fly, abilities, walker body, walkProfile, maxStep, see-through, halftone in a walk, first-person, third-person, see yourself, rear camera, follow camera, startBehind, behind the walker, wear, crew, work clothes, what people look like, default avatar, people.construction-man, camera, interior, realistic
 
 <details><summary>Example script</summary>
 
@@ -689,7 +689,7 @@ export default defineScript({
     const viewId = rendering.walkthroughPreset(ctx, {
       roomId,
       eyeHeight: units.m(1.2),
-      walkProfile: { bands: [units.mm(50), units.mm(740)], maxStep: units.mm(13), walkSpeed: units.m(1.5), abilities: { jump: false, climb: false, fly: false } },
+      walkProfile: { bands: [units.mm(50), units.mm(740)], maxStep: units.mm(13), walkSpeed: units.m(1.5), abilities: { jump: false, climb: false, fly: false }, wear: ["people.construction-man"] },
       startOffset: [units.m(-2), units.m(0)], lookDirectionDeg: 0,
       course: { guide: { name: "Host" }, checkpoints: [
         { label: "Desk", offset: [units.m(0), units.m(0)] },
@@ -735,13 +735,13 @@ export default defineScript({
 
 ## rendering.visualAssets
 
-Lists registered cross-trade 3D visual assets (`kernel.visual_asset`, including curated electrical, mechanical, plumbing, architecture, and site assets) with compact metadata.
+Lists registered 3D visual assets from every trade with compact details. Filter by `domain`, `category`, `materialId`, `componentType`, `catalogKind`, `featured` or `query`. Structural framing, trusses, connectors, steel and footings (`domain: "structural"`) each name the built-in part type to place them with (`partTypeId`), where their zero is (`origin`), and that their sizes are generic (`dimensionBasis`). Example `structural-visual-assets`.
 
 ```ts
 visualAssets(ctx: ScriptContext, filter?: VisualAssetFilter): readonly RenderingVisualAssetSummary[]
 ```
 
-Topics: rendering, visual asset, library, glb, mep, cable tray, conduit, trees, vegetation, catalog
+Topics: rendering, visual asset, library, glb, mep, cable tray, conduit, trees, vegetation, catalog, framing, joist hanger, hold-down, truss, i-joist, glulam, footing, structural
 
 <details><summary>Example script</summary>
 
@@ -789,7 +789,7 @@ export default defineScript({
 
 ## rendering.attachLibraryAsset
 
-Attaches a registered curated or add-on visual asset from `kernel.visual_asset` directly to an existing `part_type` by asset id.
+Attaches a registered visual asset to an existing `part_type` by asset id. An asset with a `partVisualId` is drawn from the part's own sizes and follows them. It goes only on a part with the same parameters and the same outline, and takes no scale or offset. The part's own geometry stays what checks, quantities and drawings read.
 
 ```ts
 attachLibraryAsset(ctx: ScriptContext, partTypeId: string, assetId: string, opts?: AttachLibraryAssetOptions): void
