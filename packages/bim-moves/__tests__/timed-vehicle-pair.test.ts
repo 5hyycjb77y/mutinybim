@@ -124,6 +124,14 @@ describe("two vehicles on one clock", () => {
     blocked(a, crossing(7999.98), 6.49998);
   });
 
+  it("preserves the first translated piece for a clear tie but still picks a closer piece", () => {
+    const upper = (id: string, ahead = 0) => ({ ...box(id), x: span(ahead, 2000 + ahead), z: span(2000, 3000) });
+    const left = (ahead: number) => ({ ...parked(drive("A", 0, 0)), pieces: [box("a0"), upper("a1", ahead)] });
+    const right = { ...parked(drive("B", 2001, 0)), pieces: [box("b0"), upper("b1")] };
+    clear(left(0), right, 1, 0, 0, "a0", "b0");
+    clear(left(0.001), right, 0.999, 0, 0, "a1", "b1");
+  });
+
   it("breaks ties by piece order when translated copies have different rounding bounds", () => {
     // Both pairs close the same 3 m gap. Moving the upper piece 0.01 mm
     // forward instead makes it arrive 10 microseconds earlier, no longer a tie.

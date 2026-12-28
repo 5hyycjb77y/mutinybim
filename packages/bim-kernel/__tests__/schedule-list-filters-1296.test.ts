@@ -45,7 +45,7 @@ describe("schedule filters with a list of values", () => {
 
   it("excludes every batch without exceeding the saved filter limit", () => {
     const filler = Array.from({ length: 99 }, (_, i) => "absent-" + i);
-    const filters = scheduleExclusions("mark", [first, ...filler, second, first]);
+    const filters = scheduleExclusions("mark", [...filler, first, second, first]);
     expect(filters.map(f => f.value.length)).toEqual([100, 1]);
     expect(marks(filters)).toEqual(marks([{ path: "mark", op: "not_in", value: [first, second] }]));
     expect(save(model, filters).ok).toBe(true);

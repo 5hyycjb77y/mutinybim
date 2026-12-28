@@ -189,7 +189,8 @@ function checkInOrder(a: TimedVehicleDeclaration, b: TimedVehicleDeclaration, x:
   let lower = Infinity, possible = Infinity, doubt = Infinity;
   let firstBy = Infinity;
   const contacts: { a: string; b: string; enter: number; by: number }[] = [];
-  let closest: { a: string; b: string; gap: number; when: number } | undefined;
+  const clearances: { a: string; b: string; gap: number; lower: number; when: number }[] = [];
+  let minimum = Infinity;
   for (const p of a.pieces) for (const q of b.pieces) {
     const body = differenceBody(p, q, forward);
     for (let i = 1; i < times.length; i++) {
@@ -209,8 +210,8 @@ function checkInOrder(a: TimedVehicleDeclaration, b: TimedVehicleDeclaration, x:
         if (!(result.lower > 0)) doubt = Math.min(doubt, before.t);
         lower = Math.min(lower, result.lower);
         const when = before.t + (after.t - before.t) * result.fraction;
-        if (!closest || result.gap < closest.gap || (result.gap === closest.gap && when < closest.when))
-          closest = { a: p.id, b: q.id, gap: result.gap, when };
+        minimum = Math.min(minimum, result.gap);
+        if (result.lower <= minimum) clearances.push({ a: p.id, b: q.id, gap: result.gap, lower: result.lower, when });
       }
     }
   }
@@ -224,7 +225,11 @@ function checkInOrder(a: TimedVehicleDeclaration, b: TimedVehicleDeclaration, x:
     if (hi - lo <= 0.001) return { state: "blocked", a: first.a, b: first.b, gapMm: 0 as Mm, bracketS: [lo as Seconds, hi as Seconds] };
     return unknown("The first contact could not be narrowed to one millisecond.");
   }
-  if (doubt === Infinity && closest && lower > 0 && closest.gap - lower <= 0.005)
+  // Outward rounding also changes nominal gaps for translated copies. Select
+  // the first candidate whose interval admits the tightest nominal gap.
+  // Compare against the global minimum so successive near ties cannot drift.
+  const closest = clearances.find(row => row.lower <= minimum && row.gap - lower <= 0.005);
+  if (doubt === Infinity && closest && lower > 0)
     return { state: "clear", a: closest.a, b: closest.b, gapMm: lower as Mm, whenS: (origin + closest.when) as Seconds };
   return unknown("Rounding prevents a reliable first contact or minimum gap.");
 }
