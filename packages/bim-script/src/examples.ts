@@ -524,6 +524,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "check-steer-slew", title: "Steer an articulated loader where it stands", builds: "Replays the four declarations drawn on G-474. An open yard and a post just past the bumper are clear. A post in the turn is hit. A block that touches the body's side is not proven. Checks declared outlines only and changes nothing.", topics: ["articulated steering", "hinge slew", "loader", "steer in place", "near miss", "checks.steerSlew", "G-474"] },
   { name: "check-held-track", title: "Check a spring return and its crank pin", fixture: "showcase", builds: "On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing.", topics: ["Scotch yoke", "held track", "crank pin", "slot fit", "spring torque", "checks.heldTrack", "G-454"] },
   { name: "check-scissor-lift", title: "Check a scissor lift through its full angle range", builds: "Replays the three declarations printed on G-446. A 200 mm minimum ram length works. A 400 mm minimum fails between the endpoints. A beam moved over the platform blocks the deck. These synthetic sections do not measure the playable lift or certify capacity.", topics: ["scissor lift", "ram limits", "checks.scissorLift", "G-446"] },
+  { name: "check-moment-balance", title: "Check a spring against a deck opening moment", builds: "Replays the synthetic G-446 spring check. At 60 degrees a 110 N.m preload and 100 N.m per radian stiffness leave enough moment for a 5 N.m margin but too little for 6 N.m. No vehicle loads or moving hardware are inferred.", topics: ["moment balance", "spring", "checks.momentBalance", "G-446"] },
   { name: "check-loaded-handover", title: "Check a crate handover between two supports", fixture: "showcase", builds: "On G-456, compare declared handover times for the 400 kg CRATE-2. Reports positive overlap and then an instant change with no overlap. Changes nothing.", topics: ["loaded handover", "support overlap", "crate", "capacity", "checks.loadedHandover", "G-456"] },
   { name: "check-driven-arm", title: "Replay a driven arm against its peg", fixture: "showcase", builds: "Reads the positions of ARM-A and PEG-A on G-451. Checks the declared stick box throughout the turn and replays the receipt against the same inputs. Changes nothing.", topics: ["driven motion", "arm", "peg", "checks.drivenMotion", "G-451"] },
   { name: "check-joint-path", title: "Move two arm joints together", fixture: "showcase", builds: "On Showcase sheet G-451, the boom and stick on ARM-A turn in opposite directions. Reports a proven collision with PEG-A and any gaps in model coverage. Changes nothing.", topics: ["joint path", "boom", "stick", "articulated arm", "self collision", "checks.move", "G-451"] },
@@ -1087,6 +1088,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Read-only comparison for a saved Showcase load. A retained grid connection reaches the selected load via a declared transfer, contrary to the island alternative. Missing source evidence stays unresolved; no operation or safety claim.",
     fixture: "showcase",
     topics: ["compare declared grid and island source paths", "power variants", "grid", "island", "source path", "pinned source"],
+  },
+  {
+    name: "fire-evidence",
+    title: "Fire evidence for a handoff",
+    builds: "Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.",
+    fixture: "showcase",
+    topics: ["fire evidence handoff for rated assemblies", "fire resistance", "assembly evidence", "missing evidence", "source pin"],
   },
   {
     name: "power-scenario",

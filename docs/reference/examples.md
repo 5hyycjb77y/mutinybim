@@ -13749,6 +13749,40 @@ export default defineScript({
 });
 ```
 
+## Check a spring against a deck opening moment
+
+Replays the synthetic G-446 spring check. At 60 degrees a 110 N.m preload and 100 N.m per radian stiffness leave enough moment for a 5 N.m margin but too little for 6 N.m. No vehicle loads or moving hardware are inferred.
+
+Run it: `npm run example -- check-moment-balance`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/check-moment-balance.ts`](../../packages/bim-script/examples/check-moment-balance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Static moment at a hinged deck. The lip is held at a declared relative angle. */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare opening moment margins for a hinged deck with a spring." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const angle = units.in_(units.of("angle", 60, "deg"), "rad");
+    for (const limitNm of [5, 6]) {
+      // Isolate the spring by declaring no external load. Its stiffness is 100 N·m per radian.
+      const input = {
+        deckAngleRad: [angle, angle], lipAngleRad: [0, 0], lipDirection: "up",
+        deckLengthM: 1, deckComM: 0.5, lipComM: 0.2, payloadOffsetM: 0.75,
+        deckWeightN: [0, 0], lipWeightN: [0, 0], payloadN: [0, 0],
+        preloadNm: [110, 110], stiffnessNmPerRad: [100, 100], resistanceNm: [0, 0], limitNm, maxDepth: 5,
+      } as const;
+      const { witness } = await checks.momentBalance(input);
+      const { check } = await checks.momentBalance(input, { witness });
+      ctx.report("Margin of " + limitNm + " N.m", check.status === "ok" ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
 ## Check a crate handover between two supports
 
 On G-456, compare declared handover times for the 400 kg CRATE-2. Reports positive overlap and then an instant change with no overlap. Changes nothing.
@@ -22802,6 +22836,48 @@ export default defineScript({
       ],
     };
     ctx.report("Declared source paths to saved load", electrical.comparePowerVariants(ctx, spec));
+  },
+});
+```
+
+## Fire evidence for a handoff
+
+Lists the Showcase east parapet wall and its roof join for a fire engineer: ratings written in the model, the stated requirement and its pin, the declared assembly and its evidence. Nothing is edited; rows with gaps stay unverified.
+
+Run it: `npm run example -- fire-evidence --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/fire-evidence.ts`](../../packages/bim-script/examples/fire-evidence.ts).
+
+```ts
+/**
+ * Fire evidence for a handoff to a fire engineer (Showcase sheet G-942). Read-only: nothing is edited, so there is
+ * nothing to approve. Each row keeps apart what the model says, what a pinned source says and what is still missing.
+ */
+import { checks, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {
+    ids: ["w-l2-para-e", "type-wall-concrete", "roof-east-flat", "type-roof-flat-concrete", "slab-l2-main", "type-slab-oak",
+      "underlay-g942-fire-basis", "underlay-g942-fire-basis-rev-b"],
+  },
+  parameters: {},
+  run(ctx) {
+    // The linked page's saved digest. A pin is checked against it; the file itself is not opened.
+    const page = "underlay-g942-fire-basis", digest = "sha256:" + "4f1c".repeat(16);
+    const hour = { kind: "resistance" as const, duration: units.of("time", 60, "min"), criteria: "Example standard fire test" };
+    const report = checks.assemblyFireEvidence(ctx, { rows: [
+      { id: "W-1", role: "wall", participants: ["w-l2-para-e"],
+        requirement: { fire: hour, basis: { underlayId: page, digest, locator: "Fire basis, row W-1" } },
+        declaration: { fire: hour, assemblyReference: "Listed design EX-W60" },
+        // This listing pin names an earlier issue of the page, so it reads as stale.
+        evidence: [{ source: { underlayId: page, digest: "sha256:" + "9b2e".repeat(16), locator: "Listing EX-W60" },
+          coverage: "assembly", assemblyReference: "Listed design EX-W60", performanceKind: "resistance" }] },
+      { id: "W-R1", role: "assembly_join", participants: ["w-l2-para-e", "roof-east-flat"],
+        requirement: { fire: hour, basis: { underlayId: page, digest, locator: "Fire basis, row W-R1" } } },
+      { id: "F-2", role: "floor", participants: ["slab-l2-main"],
+        requirement: { fire: hour, basis: { underlayId: "underlay-g942-fire-basis-rev-b", digest, locator: "Fire basis rev B, row F-2" } } },
+    ] });
+    ctx.report("Fire evidence by assembly", report.rows.map((r) => ({ id: r.id, state: r.state, missing: r.missing })));
+    ctx.report("Full fire evidence report", report);
   },
 });
 ```

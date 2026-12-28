@@ -5785,6 +5785,36 @@ export interface HandoffSnapshot { readonly modelId: string; readonly revision: 
 export interface HandoffSourcePin { readonly underlayId: string; readonly digest: string; readonly locator: string }
 export interface HandoffSourceReceipt extends HandoffSourcePin { readonly status: "pinned" | "stale" | "missing" | "unverified"; readonly page?: number }
 export interface HandoffValue<K extends string = string> { readonly kind: K; readonly value: number; readonly unit: string }
+type AssemblyRole = "wall" | "floor" | "roof" | "penetration" | "glazing" | "structural_protection" | "assembly_join";
+type FirePerformance =
+  | { readonly kind: "resistance"; readonly duration: Measure; readonly criteria: string }
+  | { readonly kind: "reaction_to_fire"; readonly classification: string; readonly system: string };
+type RecordedFirePerformance =
+  | { readonly kind: "resistance"; readonly duration: HandoffValue<"time">; readonly criteria: string }
+  | Extract<FirePerformance, { kind: "reaction_to_fire" }>;
+export interface AssemblyFireEvidenceItem {
+  readonly source: HandoffSourcePin; readonly coverage: "assembly" | "product_only";
+  readonly assemblyReference: string; readonly performanceKind: FirePerformance["kind"];
+}
+export interface AssemblyFireEvidenceInput {
+  readonly id: string; readonly role: AssemblyRole; readonly participants: readonly string[];
+  readonly requirement?: { readonly fire: FirePerformance; readonly basis: HandoffSourcePin };
+  readonly declaration?: { readonly fire: FirePerformance; readonly assemblyReference: string };
+  readonly evidence?: readonly AssemblyFireEvidenceItem[];
+}
+export interface AssemblyFireEvidenceSpec { readonly expected?: HandoffSnapshot; readonly rows: readonly AssemblyFireEvidenceInput[] }
+export interface AssemblyFireEvidenceReport {
+  readonly schema: "assembly-fire-evidence/1"; readonly purpose: "evidence_review_only"; readonly snapshot: HandoffSnapshot;
+  readonly rows: readonly {
+    readonly id: string; readonly role: AssemblyRole;
+    readonly participants: readonly { readonly id: string; readonly kind: string | null;
+      readonly modelValue: { readonly duration: HandoffValue<"time">; readonly source: "instance" | "type"; readonly typeId?: string } | null }[];
+    readonly requirement: { readonly fire: RecordedFirePerformance | null; readonly basis: HandoffSourceReceipt } | null;
+    readonly declaration: { readonly fire: RecordedFirePerformance | null; readonly assemblyReference: string } | null;
+    readonly evidence: readonly (Omit<AssemblyFireEvidenceItem, "source"> & { readonly source: HandoffSourceReceipt })[];
+    readonly state: "unverified" | "ready_for_review"; readonly missing: readonly string[];
+  }[];
+}
 type PowerScenarioRole = "pv_string" | "inverter" | "storage" | "generator" | "transfer" | "grid" | "load";
 type PowerScenarioMode = "normal" | "backup" | "island";
 interface PowerScenarioPort { readonly id: string; readonly side: "ac" | "dc"; readonly direction: "input" | "output" | "both" }
@@ -9777,6 +9807,24 @@ export interface ScissorLiftInput {
   /** Deck-local and world-ground section rectangles, respectively. Both empty asks ram-only. */
   readonly deck: readonly ScissorLiftSectionRect[];
   readonly obstacles: readonly ScissorLiftSectionRect[];
+}
+export interface MomentBalanceInput {
+  readonly deckAngleRad: readonly [number, number];
+  /** Nonnegative angle magnitude relative to the deck, with direction explicit. */
+  readonly lipAngleRad: readonly [number, number];
+  readonly lipDirection: "up" | "down";
+  readonly deckLengthM: number;
+  readonly deckComM: number;
+  readonly lipComM: number;
+  readonly payloadOffsetM: number;
+  readonly deckWeightN: readonly [number, number];
+  readonly lipWeightN: readonly [number, number];
+  readonly payloadN: readonly [number, number];
+  readonly preloadNm: readonly [number, number];
+  readonly stiffnessNmPerRad: readonly [number, number];
+  readonly resistanceNm: readonly [number, number];
+  readonly limitNm: number;
+  readonly maxDepth: number;
 }
 export type DeclaredGraphCheck =
   | { readonly status: "ok"; readonly verdict: "clear" | "blocked" | "not_proven"; readonly stop: string | null; readonly failure: string | null }

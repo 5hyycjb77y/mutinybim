@@ -4469,6 +4469,13 @@ export default defineScript({
     topics: ["saved slider", "check travel", "parked pose", "blocked stroke", "travel", "straight slide", "first contact", "moving part", "swept path", "workcell", "motion", "reopen", "rail and shoe", "part collision"],
   },
   {
+    name: "checks.assemblyFireEvidence",
+    summary: "Fire evidence for an engineering handoff, one row per assembly (wall, floor, roof, penetration, glazing, protection or join). Keeps apart the ratings written on the modeled members, the stated requirement and its source pin, the declared assembly performance and the evidence pins. Pins are checked against the digest saved on a drawing underlay (sha256, sha384 or sha512). Runs on a saved revision and edits nothing. A row with anything missing stays unverified and lists what is missing; no row ever passes. Include the members, their types and the source underlays in reads.",
+    signature: "assemblyFireEvidence(ctx: ScriptContext, spec: AssemblyFireEvidenceSpec): AssemblyFireEvidenceReport",
+    example: kitExampleSource("fire-evidence"),
+    topics: ["fire resistance", "fire rating evidence", "assembly evidence", "engineering handoff", "reaction to fire", "fire separation", "missing evidence", "source pin"],
+    },
+    {
     name: "checks.steerSlew",
     summary: "Check an articulated vehicle that steers its hinge while its front axle stays put, such as a loader folding on the spot. It starts straight and both axles are the same distance from the hinge. Bodies are [back, front, right, left] millimetres from the hinge, x forward and y left. Obstacles are [min x, max x, min y, max y] from the front axle, x along its first heading. Each leg turns the hinge to an angle in radians, at most 1.25. Clear covers every angle on the way, blocked names one contact, and anything it can't settle reads not proven. Pass { witness } to replay a receipt against the current declaration. No model search, rolling axles, tire slip, loads or contact between its own bodies.",
     signature: "steerSlew(input: SteerSlewInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: SteerSlewCheck }>",
@@ -4495,6 +4502,13 @@ export default defineScript({
     signature: "scissorLift(input: ScissorLiftInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>",
     example: kitExampleSource("check-scissor-lift"),
     topics: ["scissor lift", "ram limits", "deck clearance", "checks.scissorLift", "G-446"],
+  },
+  {
+    name: "checks.momentBalance",
+    summary: "Check the opening moment of a hinged deck with a constrained lip over the declared angle and load ranges. Use radians for nonnegative deck and relative lip angles, with their sum at most 72 degrees. Use metres, newtons, newton metres, and newton metres per radian. Pass { witness } to replay. A clear result applies only to this static margin and does not establish stability, actuator capacity or safety.",
+    signature: "momentBalance(input: MomentBalanceInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>",
+    example: kitExampleSource("check-moment-balance"),
+    topics: ["moment balance", "deck hinge", "torsion spring", "checks.momentBalance", "G-446"],
   },
   {
     name: "checks.drivenMotion",
