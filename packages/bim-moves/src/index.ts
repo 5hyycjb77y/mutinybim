@@ -31,3 +31,7 @@ export {
   proveLoadedHandover, type LoadHandoverInput, type Holder as LoadHandoverHolder, type Status as LoadedHandoverStatus,
 } from "./geometry/loaded-handover";
 export { checkLoadedHandoverForRequest } from "./geometry/loaded-handover-witness";
+
+// Equal-span stationary-front-axle hinge slew, not arbitrary steering transitions.
+export { proveSteerSlew, type SteerSlewInput, type SteerSlewWitness } from "./geometry/steering/steer-slew";
+export { checkSteerSlewWitness } from "./geometry/steering/steer-slew-witness";
