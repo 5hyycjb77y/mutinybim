@@ -685,7 +685,9 @@ electrical.deviceLoadVa :: deviceLoadVa(ctx: ScriptContext, partId: string): Mea
 electrical.enablePhotometricOverlay :: enablePhotometricOverlay(ctx: ScriptContext, viewRef: string, spec: PhotometricOverlaySpec): void
 electrical.exportRadiance :: exportRadiance<T = unknown>(ctx: ScriptContext, spec?: RadianceExportSpec): T
 electrical.insertDisconnect :: insertDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string, spec?: InsertDisconnectSpec): InsertDisconnectResult
+electrical.loadScenarios :: loadScenarios(ctx: ScriptContext, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[]): LoadScenariosResult
 electrical.luminaireSourceEvidence :: luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { refused: string }
+electrical.placeLoadScenarios :: placeLoadScenarios(ctx: ScriptContext, sheet: string, panel: string | PlacedPart, scenarios: readonly LoadScenarioSpec[], at: { x: Measure; y: Measure }, opts?: { id?: string; title?: string; textSize?: Measure }): string
 electrical.powerScenario :: powerScenario(ctx: ScriptContext, input: PowerScenarioSpec): PowerScenarioReport
 electrical.removeDisconnect :: removeDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string): { removedDisconnectId: string; restoredLinkId: string | null }
 electrical.runDaylightAnalysis :: runDaylightAnalysis<T = unknown>(ctx: ScriptContext, spec?: DaylightAnalysisSpec): T

@@ -300,6 +300,7 @@ import { HUNG_PANELS_SYSTEM, showcaseHungPanels } from "./showcase-hung-panels";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseGivenStair, showcaseGivenStairSheet } from "./showcase-stair-given-sizes";
 import { showcaseConstructabilitySheet } from "./showcase-constructability";
+import { showcaseLoadScenariosSheet } from "./showcase-load-scenarios";
 import { EXCLUDE_RATING_SWAP, showcaseRatingSwap } from "./showcase-rating-swap";
 import { showcaseLightingSheetCheck } from "./showcase-lighting-sheet-check";
 import { showcaseGroupedFindingsSheet } from "./showcase-grouped-findings";
@@ -10449,6 +10450,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseLayoutPointsSheet());
   // G-965: the campus's rooms compared with office 219A, property by property, live from the model.
   m = runCmds(m, showcaseSimilarSpacesSheet());
+  // E-170 (#2323): two declared simultaneous-load scenarios on LP-1's saved circuits, totalled live from the model.
+  m = runCmds(m, showcaseLoadScenariosSheet());
   // A-1130 (#2289): the design studio's layout constraints, live from the model, as an assistant reads them before a layout.
   m = runCmds(m, showcaseRoomConstraintsSheet(m));
   m = runCmds(m, showcaseFocusedLayout(m));
