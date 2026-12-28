@@ -2119,6 +2119,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil", "site plan", "colour", "color", "line weight", "parcel colour", "contours", "fills", "hatching", "civil graphics", "coloured lines", "drafting colour", "civilSite", "categoryOverrides", "setSitePlanGraphics"],
   },
   {
+    name: "fp-minimum-demand",
+    title: "Minimum demand at a wet sprinkler outlet",
+    builds: "Declares a synthetic sprinkler using metric K and pressure, connects it to a wet branch and places its live per-outlet schedule on FP-901. See Showcase FP-601 for unrated and suppression cases.",
+    topics: ["fp_minimum_demand", "fire protection", "sprinkler", "K factor", "minimum pressure", "FP-601"],
+  },
+  {
     name: "fuel-gas-hybrid-pressure",
     title: "Fuel gas (hybrid 2 psi / 7 in. w.c.)",
     builds: "A commercial kitchen and mechanical room supplied at 2 psi natural gas through a line pressure regulator to 7 in. w.c. appliances, with shutoff valve, drip leg, combustion exhaust/intake venting, IFGC 2021 zone-by-zone gas sizing, and a plan, live riser diagram, and gas schedules on sheet P-401.",
