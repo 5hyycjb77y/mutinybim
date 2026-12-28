@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { MAX_EDIT_BATCH_STEPS, canonicalJson, elementPlacementOf, elementsOfKind, fineLengthText, noteContentFingerprint, organizationOf, partToWorld, phasesCoexist, unitSystemOf, wallSpan, type Command, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
+import { MAX_EDIT_BATCH_STEPS, canonicalJson, elementPlacementOf, elementsOfKind, fineLengthText, joinLinesNear, noteContentFingerprint, organizationOf, partToWorld, phasesCoexist, unitSystemOf, wallSpan, type Command, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
 import { MATERIAL_LAYER_SET_KEY } from "@permitzip/bim-kernel/elements";
 
 import { hollowMetalDetail, type HollowMetalDetail } from "./hollow-metal";
@@ -293,4 +293,43 @@ export function hollowMetalWallChange(model: Pick<ModelState, "elements" | "sett
   if (steps.length > MAX_EDIT_BATCH_STEPS) return refuse(`The wall and its frames need ${steps.length} edits. The limit for one batch is ${MAX_EDIT_BATCH_STEPS}.`);
   if (steps.length === 0) return refuse(`The wall is already ${say(thickness)} thick.`);
   return { ok: true, command: { type: "batch_edits", label: `Wall to ${say(thickness)}${frames.length ? `, with ${frames.map(({ mark }) => mark).join(", ")}` : ""}`.slice(0, 160), commands: steps }, frames };
+}
+
+/** Find physical frame hosts and follow equal-width endpoint joins from a unique host. */
+export function frameWallChain(model: Pick<ModelState, "elements" | "settings">, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] } {
+  const { elements } = model, part = elements[partId];
+  const none = { hostIds: [], joinedIds: [] };
+  if (part?.kind !== "part") return none;
+  const type = elements[part.typeId];
+  if (type?.kind !== "part_type" || hollowMetalTypeIs(type.definition) !== "opening") return none;
+  const read = readHollowMetal(type.definition);
+  if (!read.ok) return none;
+  const { wallY, frameHeight } = read.detail.size;
+  const hosts = elementsOfKind(elements, "wall").filter((wall) => standsInWall(elements, wall, part, wallY, frameHeight));
+  const hostIds = hosts.map(({ id }) => id).sort(), [host] = hosts;
+  if (!host || hosts.length !== 1) return { hostIds, joinedIds: [] };
+  const joined = [host], organization = organizationOf(model);
+  const level = (wall: Wall) => {
+    const line = elementPlacementOf(elements, wall);
+    return line?.levelKnown && line.placement.kind === "line" ? line.placement.levelId : undefined;
+  };
+  const meets = (a: Wall, b: Wall, p: Vec2, q: Vec2) => {
+    if (Math.hypot(p.x - q.x, p.y - q.y) >= 1) return false;
+    const one = wallSpan(a, p), two = wallSpan(b, q);
+    return Math.max(one.base, two.base) < Math.min(one.top, two.top);
+  };
+  // Reuse the kernel join index for candidates. The fabrication rule is stricter
+  // than a drawn corner, so still check both endpoints and the vertical spans.
+  const levelId = level(host), seen = new Set<string>(hostIds);
+  if (levelId) for (const wall of joined) for (const p of [wall.start, wall.end]) {
+    for (const id of joinLinesNear(elements, levelId, p)) {
+      if (seen.has(id)) continue;
+      const other = elements[id];
+      if (other?.kind !== "wall" || other.thickness !== host.thickness || level(other) !== levelId || !phasesCoexist(organization, wall, other)) continue;
+      if (!meets(wall, other, p, other.start) && !meets(wall, other, p, other.end)) continue;
+      seen.add(id);
+      joined.push(other);
+    }
+  }
+  return { hostIds, joinedIds: [...seen].sort() };
 }

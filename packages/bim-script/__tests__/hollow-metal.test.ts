@@ -129,6 +129,8 @@ it("queries sorted, unique or ambiguous frame hosts without editing and refuses 
     const y = frame.wallCenter;
     building.wall(ctx, { id: "z-host", level, from: { x: mm(-1500), y }, to: { x: mm(1500), y }, thickness: mm(124), height: mm(2700) });
     building.wall(ctx, { id: "a-joined", level, from: { x: mm(1500), y }, to: { x: mm(3000), y }, thickness: mm(124), height: mm(2700) });
+    building.wall(ctx, { id: "b-next", level, from: { x: mm(3000.5), y }, to: { x: mm(5000), y }, thickness: mm(124), height: mm(2700) });
+    building.wall(ctx, { id: "skip-gap", level, from: { x: mm(5001), y }, to: { x: mm(6000), y }, thickness: mm(124), height: mm(2700) });
     equipment.place(ctx, { id: "door", level, type: frame.opening, mark: "HM-1", at: { x: mm(0), y: mm(0) } });
   }));
   const query = (complete: boolean, id = "door") => defineScript({
@@ -136,7 +138,7 @@ it("queries sorted, unique or ambiguous frame hosts without editing and refuses 
     run(ctx) { ctx.report("Hosts", building.hollowMetalFrameWalls(ctx, id)); },
   });
   const result = await exec(model, query(true));
-  expect(result.output.report?.[0]?.value).toEqual({ hostIds: ["z-host-1"], joinedIds: ["a-joined-1", "z-host-1"] });
+  expect(result.output.report?.[0]?.value).toEqual({ hostIds: ["z-host-1"], joinedIds: ["a-joined-1", "b-next-1", "z-host-1"] });
   expect(result.model).toEqual(model);
   await expect(exec(model, query(false))).rejects.toThrow(/complete working model/);
   expect((await exec(model, query(true, "unknown"))).output.report?.[0]?.value).toEqual({ hostIds: [], joinedIds: [] });

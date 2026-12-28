@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  HOLLOW_METAL_DEFAULT, HOLLOW_METAL_OPTIONAL_PIECES, hollowMetalApartType, hollowMetalDetail, hollowMetalForLeaf, hollowMetalOpeningType, hollowMetalPieceTypes, hollowMetalTypeIs, hollowMetalWallChange, readHollowMetal, standsInWall,
+  HOLLOW_METAL_DEFAULT, HOLLOW_METAL_OPTIONAL_PIECES, hollowMetalApartType, hollowMetalDetail, hollowMetalForLeaf, hollowMetalOpeningType, hollowMetalPieceTypes, hollowMetalTypeIs, hollowMetalWallChange, readHollowMetal, frameWallChain,
   type FaceId, type HollowMetalDetail, type HollowMetalHand, type HollowMetalOpening, type HollowMetalPrep,
 } from "@permitzip/bim-pack-architecture";
-import { canonicalJson, elementPlacementOf, elementsOfKind, organizationOf, phasesCoexist, unitSystemOf, wallSpan, type PartTypeDefinition, type Vec2, type Wall } from "@permitzip/bim-kernel";
+import { canonicalJson, unitSystemOf, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -50,34 +50,7 @@ export function changeHollowMetalWall(ctx: ScriptContext, wallId: string, thickn
  * Only endpoint-connected equal-width walls with overlapping vertical extents
  * are joined to a unique host. No edits; ambiguous host lists stay ambiguous. */
 export function hollowMetalFrameWalls(ctx: ScriptContext, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] } {
-  return onCompleteWorking(ctx, "building.hollowMetalFrameWalls", (model) => {
-    const { elements } = model, part = elements[partId];
-    const none = { hostIds: [], joinedIds: [] };
-    if (part?.kind !== "part") return none;
-    const type = elements[part.typeId];
-    if (type?.kind !== "part_type" || hollowMetalTypeIs(type.definition) !== "opening") return none;
-    const read = readHollowMetal(type.definition);
-    if (!read.ok) return none;
-    const { wallY, frameHeight } = read.detail.size;
-    const walls = elementsOfKind(elements, "wall").sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0), hosts = walls.filter((wall) => standsInWall(elements, wall, part, wallY, frameHeight));
-    const hostIds = hosts.map(({ id }) => id), [host] = hosts;
-    if (!host || hosts.length !== 1) return { hostIds, joinedIds: [] };
-    const joined = [host], organization = organizationOf(model);
-    const level = (wall: Wall) => {
-      const line = elementPlacementOf(elements, wall);
-      return line?.levelKnown && line.placement.kind === "line" ? line.placement.levelId : undefined;
-    };
-    const meets = (a: Wall, b: Wall, p: Vec2, q: Vec2) => {
-      if (Math.hypot(p.x - q.x, p.y - q.y) >= 1) return false;
-      const one = wallSpan(a, p), two = wallSpan(b, q);
-      return Math.max(one.base, two.base) < Math.min(one.top, two.top);
-    };
-    for (const wall of joined) for (const other of walls) {
-      if (joined.includes(other) || !level(other) || level(other) !== level(host) || other.thickness !== host.thickness || !phasesCoexist(organization, wall, other)) continue;
-      if ([wall.start, wall.end].some((p) => [other.start, other.end].some((q) => meets(wall, other, p, q)))) joined.push(other);
-    }
-    return { hostIds, joinedIds: joined.map(({ id }) => id).sort() };
-  });
+  return onCompleteWorking(ctx, "building.hollowMetalFrameWalls", (model) => frameWallChain(model, partId));
 }
 
 export interface HollowMetalFrameSpec {
