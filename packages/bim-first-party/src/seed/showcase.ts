@@ -242,6 +242,7 @@ import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
 import { showcasePlugCheckParts, showcasePlugCheckSheet } from "./showcase-plug-check";
 import { showcaseWinterSheet, showcaseWinterViews } from "./showcase-winter-site";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
+import { showcaseArticulatedYardSheet } from "./showcase-articulated-yard";
 import { showcaseSkinsSheet, withSkinFiles } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseDoorHardwareSheet } from "./showcase-door-hardware";
@@ -517,6 +518,7 @@ import { ROOF_OPENINGS_SYSTEMS, showcaseRoofEdgesNote, showcaseRoofOpenings, sho
 import { RISK_REPORT_SYSTEMS, showcaseRiskReport, showcaseRiskReportSheet } from "./showcase-risk-report";
 import { FEEDBACK_LOG_SYSTEM, showcaseFindingTrace, showcaseFindingTraceSheet } from "./showcase-finding-trace";
 import { ROUND_CLEARANCE_SYSTEMS, showcaseRoundClearance, showcaseRoundClearanceSheet } from "./showcase-round-clearance";
+import { showcaseFloorCoverageSheet } from "./showcase-floor-coverage";
 import { showcaseBuildingStarter, showcaseBuildingStarterSheet } from "./showcase-building-starter";
 import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseDesignValueSheet } from "./showcase-design-value";
@@ -9167,6 +9169,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcasePaintedPartsSheet());
   // G-446: a scissor lift to drive or call, the mezzanine it reaches and a dock leveler.
   m = runCmds(m, showcaseSiteVehiclesSheet());
+  // G-473: actual recorded declared changing-articulation checks, exposed by the script kit.
+  m = runCmds(m, showcaseArticulatedYardSheet());
   // G-447: a room whose switch, breakers, power door and fan work the way its circuits and control link say.
   m = runCmds(m, showcasePoweredRoomSheet());
   // G-449: hoses that bend with an arm, and a fox to wear, each one surface that follows several bodies.
@@ -9791,6 +9795,8 @@ function buildShowcase(modelId: string): ModelState {
     m = runCmds(m, showcaseRoundClearance());
     m = runCmds(m, showcaseRoundClearanceSheet(Object.values(m.elements).filter((el) => !before[el.id] && ["beam", "run_segment", "run_fitting"].includes(String(el.kind))).map((el) => el.id)));
   }
+  // G-468 (#2322): room coverage on the Level 2 slab with its stair opening, pipe bores and RTU openings, read by building.floorRoomCoverage.
+  m = runCmds(m, showcaseFloorCoverageSheet(m));
   // A-1120: a four-bay warehouse from the warehouse starter, and the live trace of which rule or given value set each value.
   {
     const before = m.elements;

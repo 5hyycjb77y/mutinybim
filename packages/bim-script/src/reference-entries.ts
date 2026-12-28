@@ -2387,10 +2387,10 @@ export default defineScript({
   },
   {
     name: "building.floorRoomCoverage",
-    summary: "Read-only plan evidence for one flat, axis-aligned rectangular slab without holes and 1 to 64 explicitly named rooms or spaces. Set reads.levels to true and add the slab and room IDs to reads.ids, or create the slab and rooms in the script. Only the supplied rooms count. Reports unclaimed and overlapping area inside the slab and up to 64 rectangles per result, without judging whether overlaps are intentional. Any unread, unsupported or open room leaves coverage not checked. For large reads, report the area totals separately from the sample rectangles.",
+    summary: "Read-only plan evidence for one straight-edged slab and 1 to 64 explicitly named rooms or spaces. The slab can be notched or L-shaped, have openings (taken out of its area), have diagonal edges, or slope in one plane. Rooms are read from their own outlines, less their own holes. Set reads.levels to true and add the slab and room IDs to reads.ids, or create the slab and rooms in the script; if a pack registers cuts hosted on slabs, read those kinds too. Only the supplied rooms count. Reports unclaimed and overlapping area inside the slab, without judging whether overlaps are intentional. Each result samples up to 64 regions (24 with diagonal edges); a region with diagonal edges also gives its outline. On a sloped slab, areas stay horizontal and slabSurface and each region's surfaceArea give the same areas on the slab face. Any unread, unsupported or open room leaves coverage not checked. Curved or multi-plane faces, more than 512 corners and very many diagonal crossings are refused. For large reads, report the area totals separately from the sample regions.",
     signature: "floorRoomCoverage(ctx: ScriptContext, slabId: string, roomIds: readonly string[]): FloorRoomCoverage",
-    example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });\n    const rect = (x0: number, x1: number) => [{ x: units.mm(x0), y: units.mm(0) }, { x: units.mm(x1), y: units.mm(0) }, { x: units.mm(x1), y: units.mm(2000) }, { x: units.mm(x0), y: units.mm(2000) }];\n    const floor = building.floor(ctx, { level, points: rect(0, 10000), thickness: units.mm(200) });\n    const a = building.room(ctx, { level, name: "Office", number: "101", outline: rect(0, 6000) });\n    const b = building.room(ctx, { level, name: "Library", number: "102", outline: rect(4000, 8000) });\n    const coverage = building.floorRoomCoverage(ctx, floor, [a, b]);\n    // The sample has 4 m² unclaimed and 4 m² claimed by both rooms.\n    ctx.report("Floor coverage for the supplied rooms", coverage);`),
-    topics: ["room coverage", "unclaimed slab area", "room overlap", "plan check", "space coverage"],
+    example: kitExampleSource("floor-room-coverage"),
+    topics: ["room coverage", "unclaimed slab area", "room overlap", "plan check", "space coverage", "slab openings", "L-shaped slab", "diagonal edge", "sloped slab", "surface area"],
   },
   {
     name: "building.roofType",
@@ -4467,6 +4467,13 @@ export default defineScript({
       travel: a && { state: a.state, firstContactMm: a.firstContactMm, contacts: a.contacts.slice(0, 8),
         contactCount: a.contacts.length, unresolvedCount: a.unresolved.length, unresolved: a.unresolvedEvidence.slice(0, 3) } });`),
     topics: ["saved slider", "check travel", "parked pose", "blocked stroke", "travel", "straight slide", "first contact", "moving part", "swept path", "workcell", "motion", "reopen", "rail and shoe", "part collision"],
+  },
+  {
+    name: "checks.articulatedYard",
+    summary: "Check a caller-declared articulated chassis with changing hinge and signed front-axle speed. Coordinates and axle spans in mm, hinge controls in milliradians, leg duration in ms, speed controls in mm/s. Quadratic Bernstein controls are not interpolated samples. Front axle starts at (0,0), +X; rectangles are relative to the hinge, each in its own frame. Both lateral midpoint guards constrain the independent steady turning-circle proof. Pass { witness } to replay the stored SHA-384 receipt against the same declaration; an invalid/stale receipt is rejected and never freshly solved. Reports the checked prefix and witnessed contact, not first contact or actual site clearance, load, traction, equipment safety or steering actuator limits. No model/terrain/link read.",
+    signature: "articulatedYard(input: ArticulatedYardInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: ArticulatedYardCheck }>",
+    example: kitExampleSource("check-articulated-yard"),
+    topics: ["articulated loader", "unequal axle spans", "changing hinge", "yard vehicle", "swept clearance", "turning circle", "checks.articulatedYard", "G-473", "replay"],
   },
   {
     name: "checks.assemblyFireEvidence",
@@ -8067,7 +8074,7 @@ export default defineScript({
   },
   {
     name: "ifc.keptSets",
-    summary: "Every property set and quantity set an element kept from the IFC file it was imported from, as the file wrote them: single values, lists, ranges (bounded values), choices with their enumeration, tables, groups of properties (complex properties) and quantities with the unit the file settles, its type's sets merged under its own. An element drawn in this model has none. `quantitiesCurrent` is false once the element was edited after import, or had a door or window added to it or taken out: an IFC export then leaves out its kept quantity sets and the lengths, areas and volumes in its kept property sets (they described the shape it had), and keeps writing the rest. The model's own fields still win in an export. Read-only.",
+    summary: "Every property set and quantity set an element kept from the IFC file it was imported from, as the file wrote them: single values, lists, ranges (bounded values), choices with their enumeration, tables, groups of properties (complex properties) and quantities with the unit the file settles, its type's sets merged under its own. An element drawn in this model has none. `quantitiesCurrent` is false once the element was edited after import, or had a door or window added to it or taken out: an IFC export then leaves out its kept quantity sets and the lengths, areas and volumes in its kept property sets (they described the shape it had), and keeps writing the rest. Renaming its level (`update_level`, `sync_levels`), or changing its group, its construction stage or the phases it is created and demolished in, is no edit of it; moving it to another level is. The model's own fields still win in an export. Read-only.",
     signature: "keptSets(ctx: ScriptContext, elementId: string): IfcKeptSetsRead",
     example: kitExampleSource("ifc-kept"),
     searchPhrases: ["what did the IFC file say about this wall", "read the imported property sets", "read IFC quantities of an imported element", "Pset values from the IFC file", "Qto quantities from the IFC file", "IfcElementQuantity of an imported object", "property list value from IFC", "type property sets from the imported file", "does an imported element keep its IFC data"],

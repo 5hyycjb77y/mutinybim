@@ -85,9 +85,9 @@ export type { AssemblyFireEvidenceInput, AssemblyFireEvidenceReport, AssemblyFir
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { routedTension } from "./kit-routed-tension";
 export type { RoutedTensionFixture } from "@permitzip/bim-moves";
-import { heldTrack, loadedHandover, scissorLift, momentBalance, drivenMotion, move, uses } from "./kit-move";
-export type { DeclaredGraphCheck, HeldTrackCheck, LoadedHandoverCheck } from "./kit-move";
-export type { MomentBalanceInput, ScissorLiftInput, ScissorLiftSectionRect, LoadHandoverInput, HeldTrackInput, TierCheck, TierFixture } from "@permitzip/bim-moves";
+import { articulatedYard, heldTrack, loadedHandover, drivenMotion, move, uses, scissorLift, momentBalance } from "./kit-move";
+export type { ArticulatedYardCheck, HeldTrackCheck, LoadedHandoverCheck, DeclaredGraphCheck } from "./kit-move";
+export type { ArticulatedYardInput, LoadHandoverInput, HeldTrackInput, TierCheck, TierFixture, ScissorLiftInput, ScissorLiftSectionRect, MomentBalanceInput } from "@permitzip/bim-moves";
 import { trailerHitch, type TrailerHitchCheck } from "./kit-trailer-hitch";
 export type { TrailerHitchCheck };
 export type { TrailerHitchInput } from "@permitzip/bim-moves";
@@ -1638,6 +1638,7 @@ export const checks = {
   /** Fire evidence for a handoff, one row per assembly. Read-only; never a pass. */
   assemblyFireEvidence,
   heldTrack,
+  articulatedYard,
   loadedHandover,
   scissorLift,
   momentBalance,
