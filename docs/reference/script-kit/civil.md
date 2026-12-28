@@ -1322,7 +1322,7 @@ export default defineScript({
 
 ## civil.sweptPath
 
-Check a preset or custom vehicle swept path in plan or on terrain. Use a preset id or supply geometry in feet and degrees (3–80° steering lock) for this read. trackWidthFt sets the wheel spacing. terrain.surfaceId selects the only ground checked against supplied limits; missing ground cannot pass. In plan the vehicle body is compared with curb_top lines, planting beds, parking bays, building footprints and any solid more than 2 in above the pavement (a curb drawn with building.sweep, a site wall, a walk's edge). The values and issues count what was compared: read them with a PASS. Put civil.swept_path in reads.calc so the whole model is read (example civil-swept-solids).
+Check a preset or custom vehicle swept path in plan or on terrain. Use a preset id or supply geometry in feet and degrees (3–80° steering lock) for this read. vehicle.trackWidthFt and vehicle.trailer.trackWidthFt set each wheel spacing independently. Omit either to assume 0.88 of that body width. terrain.surfaceId selects the only ground checked against supplied limits; missing ground cannot pass. In plan the vehicle body is compared with curb_top lines, planting beds, parking bays, building footprints and any solid more than 2 in above the pavement (a curb drawn with building.sweep, a site wall, a walk's edge). The values and issues count what was compared: read them with a PASS. Put civil.swept_path in reads.calc so the whole model is read (example civil-swept-solids).
 
 ```ts
 sweptPath(ctx: ScriptContext, spec?: CivilSweptPathSpec): RunResult

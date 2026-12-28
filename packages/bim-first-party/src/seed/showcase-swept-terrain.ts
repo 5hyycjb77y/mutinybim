@@ -131,7 +131,7 @@ function clearanceCases(): readonly Command[] {
     { type: "create_sheet", sheetId, number: "C-108", name: "TRUCK CLEARANCE STUDIES", discipline: "civil", group: "Civil", sortOrder: 58 },
     { type: "place_viewport", viewportId: "vp-c108", sheetId, viewId, center: { x: 385, y: 300 }, scale: 65, title: "none" },
     note("title", 42, "SU-30   /   Measured conflicts and missing ground", true),
-    note("top", 65, "Top row   /   The 5% shoulder cross slope exceeds the 3% input with assumed wheels; measured 1800 mm wheels stay flat. The crest rises 304.8 mm against 250 mm clearance."),
+    note("top", 65, "Top row   /   The 5% slope between assumed wheel centers exceeds the 3% limit. At 1800 mm measured spacing both wheels stay level. The crest rises 304.8 mm against 250 mm clearance."),
     note("middle", 84, "Second row   /   The 10% grade exceeds the 5% limit. The 2% grade does not. Both have a 100 mm gap with unknown ground."),
     note("trench", 103, "Third row   /   The 880 mm trench falls between 5 ft stations. A 5 ft request and the default 300 mm check flag the 6% grade limit at 3.6 m."),
     note("bottom", 510, "Bottom row   /   A 20% slope beyond each end of the vehicle tests the front and rear overhangs independently."),
