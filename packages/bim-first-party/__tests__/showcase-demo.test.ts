@@ -1737,6 +1737,7 @@ describe("createShowcaseDemoModel", () => {
       "G-464",
       "G-465",
       "G-466",
+      "G-467",
       "G-700",
       "G-704",
       "G-705",
@@ -2252,6 +2253,10 @@ describe("createShowcaseDemoModel", () => {
         // A grouped schedule row with one locked marker. showcase-grouped-row-locks.test.ts edits the row and undoes it.
         const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["GROUPED ROW EDIT WITH A LOCKED ITEM", "ZONE MARKERS (ONE ROW)", "ZONE MARKERS (EACH ITEM)", "ZM-2"]) expect(svg).toContain(text);
+      } else if (sh.number === "G-467") {
+        // A supplier's CSV pasted into a schedule. showcase-csv-fill.test.ts checks what each line wrote.
+        const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["CSV SCHEDULE EDITS", "SCHEDULE CELLS FROM A PASTED CSV", "CSV-1", "NO ROW WITH THIS MARK"]) expect(svg).toContain(text);
       } else if (sh.number === "G-461") {
         // What each wall gives whoever looks into it. bim-script's look-inside test asks the same walls.
         const svg = sceneToSvg(scene);
