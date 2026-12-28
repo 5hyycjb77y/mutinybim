@@ -261,3 +261,12 @@ test("new yard receipts use SHA-384; a legacy SHA-256 seal is not accepted",()=>
     obstacleDigest:old({...ob,hit:hit?[hit.body,hit.post]:null})};
   expect(read({...head,travel,obstacles,digest:old(head),storedDigest:old({...head,travel,obstacles})},f)).toBe(false);
 });
+
+test("wide yaw cells replay the complete trigonometric range used by steering", () => {
+  const receipt = trial({
+    ...f, frontMm: 100, rearMm: 200, front: [0, 200, -50, 50],
+    rear: [-300, 0, -50, 50], limitMrad: 1200, posts: [],
+    legs: [{ ms: 10000, mrad: [0, 1200, 1200], mmPerSec: [5000, 5000, 5000] }],
+  });
+  expect(receipt.obstacles.verdict).toBe("Clear");
+});
