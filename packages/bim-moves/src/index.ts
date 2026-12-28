@@ -32,5 +32,8 @@ export {
 } from "./geometry/loaded-handover";
 export { checkLoadedHandoverForRequest } from "./geometry/loaded-handover-witness";
 
+// Declared symmetric scissor section, interpreted by the existing joint graph.
+export { proveScissorLift, readScissorLiftWitness, type ScissorLiftInput, type ScissorLiftSectionRect, type ScissorLiftAnswer } from "./geometry/scissor-lift";
+
 // Declared static deck-hinge moment margin, interpreted by the existing joint graph.
 export { proveMomentBalance, readMomentBalanceWitness, type MomentBalanceInput, type MomentBalanceAnswer } from "./geometry/moment-balance";
