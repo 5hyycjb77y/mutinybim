@@ -35,6 +35,7 @@ export {
   type SliceModelOptions,
   type SliceReader,
   type ScriptUndoHistory,
+  type IssuedAgainRow,
   type ScriptVersionDelta,
   type ScriptStageAt,
   type ScriptStageAtRow,
