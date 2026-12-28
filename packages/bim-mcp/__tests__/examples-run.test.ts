@@ -308,6 +308,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(String(report.Note)).toMatch(/Confirm on site/);
   }, 120_000);
 
+  // #2303: the coverage read finds the type with no submittal, the resent item pending again and the dropped one.
+  it("submittal-coverage reads what has a submittal, what doesn't and what a resubmittal dropped", async () => {
+    const result = await run("submittal-coverage");
+    expect(ofKind(result.model, "submittal")).toHaveLength(2);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["Submittal coverage"]).toMatchObject({
+      totals: { inScope: 4, submitted: 3, approved: 1, open: 2, notSubmitted: 1 },
+      notSubmitted: ["Exhaust fan"],
+      notReviewed: ["Fan coil FCU-1, new coil (revision 2)", "Duct heater DH-1 (revision 2)"],
+      droppedOnResubmittal: ["Fan coil FCU-2: revise_and_resubmit on revision 1, missing from revision 2"],
+    });
+    expect((report["Submittal coverage"] as { notInDesign: string[] }).notInDesign).toEqual([expect.stringMatching(/^Duct heater DH-1 names .*, which the model doesn't have$/)]);
+  }, 120_000);
+
   // #2326: the preview's after is what routes.slope with the same options writes; the drainage end holds.
   it("pipe-grade-chain previews the inverts, then the grade it applies matches the preview", async () => {
     const result = await run("pipe-grade-chain");
@@ -1024,6 +1038,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
   }, 120_000);
 
+  it("utility-ground-profile reads ground at 1 m stations, two in the terrain gap, and draws the ground line in two pieces", async () => {
+    const result = await run("utility-ground-profile");
+    const view = ofKind(result.model, "view").find((v) => v.kind === "view" && v.viewType === "profile");
+    if (view?.kind !== "view" || !view.props?.profile) throw new Error("Expected a profile view");
+    expect(view.props.profile.series?.map((s) => s.points.length)).toEqual([4, 4]);
+    expect(view.props.profile.bands?.[0]?.values.filter((v) => v.text === "NO GROUND").map((v) => v.stationMm)).toEqual([4000, 5000]);
+    // The terrain rises 100 mm per metre, starting at 5 m. The first station is 0.5 m from its edge.
+    expect(view.props.profile.bands?.[0]?.values.map((v) => v.elevationMm ?? null)).toEqual([
+      5050, 5150, 5250, 5350, null, null, 5650, 5750, 5850, 5950,
+    ]);
+    expect(result.report).toContainEqual({
+      label: "Ground along the pipe",
+      value: expect.objectContaining({ invertBasis: "pipe_geometry", groundPieces: 2, coverage: { requested: 10, known: 8, missingStationsMm: [4000, 5000] } }),
+    });
+  }, 120_000);
+
   it("plan-picks creates its own crossing without replacing the Showcase review plan", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["plan-picks"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -1657,6 +1687,12 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
     expect(result.steps).toBe(0);
     expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
+  }, 120_000);
+
+  it("check-trailer-hitch tells the three declared paths apart without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-trailer-hitch"] ?? "", { repoRoot: REPO_ROOT });
+    expect(result.steps).toBe(0);
+    expect(result.report?.map((row) => row.value)).toEqual(["within_declared_limit", "outside_declared_limit", "not_proven"]);
   }, 120_000);
 
   it("check-driven-arm independently replays the G-451 stick at the peg without saving", async () => {
@@ -3225,6 +3261,23 @@ describe("examples: every showcase script runs through the core tools", () => {
     const regions = ofKind(model, "drawing_item").filter((d) => field<string>(d, "shape") === "region");
     expect(regions.map((d) => field<{ pattern?: string }>(d, "fill")?.pattern).sort()).toEqual(["crosshatch", "dots"]);
     expect(ofKind(model, "sheet").map((s) => field<string>(s, "number"))).toEqual(["G-994"]);
+  }, 120_000);
+
+  it("design-risk-changes says it read no saved versions, then counts the sample's revision once in its room, else its level, beside the findings (#2282)", async () => {
+    const { report, model } = await run("design-risk-changes");
+    expect(report?.find((r) => r.label === "Saved versions")?.value).toEqual({ read: false, reason: expect.stringContaining("cost.versionDelta") });
+    const read = report?.find((r) => r.label === "Findings and changes by room")?.value as { changes: Record<string, unknown>; buckets: { where: string; findings: number; changed: number }[] };
+    expect(read.changes).toMatchObject({ label: "This sample's revision", given: 5, located: 5, unlocated: 0, removed: 0, notRead: 0, outside: 0 });
+    expect(read.buckets.map((b) => [b.where, b.findings, b.changed])).toEqual([
+      ["C-1 Plant", 3, 2],
+      ["Risk changes level (no room)", 1, 2],
+      ["C-2 Store", 1, 0],
+      ["C-3 Office", 0, 1],
+    ]);
+    expect(report?.find((r) => r.label === "Rooms boxed as changed")?.value).toEqual(["C-1", "C-3"]);
+    const dashed = ofKind(model, "drawing_item").filter((d) => field<{ pattern?: string; weight?: string }>(d, "lineStyle")?.pattern === "dashed");
+    expect(dashed).toHaveLength(8);
+    expect(ofKind(model, "sheet").map((s) => field<string>(s, "number"))).toEqual(["G-998"]);
   }, 120_000);
 
   it("finding-trace reads the duct-through-beam clash open, linked to its RFI and the determination answering it, and the RFI reaches the clash (#2261)", async () => {

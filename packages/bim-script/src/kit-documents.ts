@@ -6,6 +6,7 @@ import { runClashCheck } from "./kit-checks";
 import { readDecisionReach, traceFindings, type CoordinationTraceOptions, type DecisionReachSpec } from "./finding-trace";
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
+import { submittalCoverage, type SubmittalCoverage, type SubmittalCoverageScope } from "@permitzip/bim-kernel";
 import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
@@ -2408,6 +2409,22 @@ interface TemplateScheduleSpec {
   readonly filters?: readonly ScheduleFilter[];
   readonly id?: string;
 }
+
+/** What a submittal or one of its items is offered for (`documents.addSubmittal`). */
+export interface SubmittalBasisSpec {
+  readonly elementIds?: readonly string[];
+  readonly typeIds?: readonly string[];
+  readonly requirementRefs?: readonly string[];
+}
+function basisCommand(b: SubmittalBasisSpec): Record<string, string[]> {
+  return {
+    ...(b.elementIds?.length ? { elementIds: [...b.elementIds] } : {}),
+    ...(b.typeIds?.length ? { typeIds: [...b.typeIds] } : {}),
+    ...(b.requirementRefs?.length ? { requirementRefs: [...b.requirementRefs] } : {}),
+  };
+}
+const COVERAGE_OPTIONS = knownOptionKeys<{ readonly scope: SubmittalCoverageScope }>({ scope: true });
+const COVERAGE_SCOPE_OPTIONS = knownOptionKeys<SubmittalCoverageScope>({ typeIds: true, elementIds: true, categories: true, classes: true, requirementRefs: true });
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
@@ -4817,8 +4834,11 @@ export const documents = {
       readonly title: string;
       readonly revision?: string;
       readonly elementIds?: readonly string[];
+      /** Element or part type ids the submittal is offered for. */
+      readonly typeIds?: readonly string[];
       readonly requirementRefs?: readonly string[];
-      readonly items: readonly { readonly id: string; readonly label: string; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[];
+      /** Each item may say what it is offered for; absent, the submittal's own elements, types and requirements. */
+      readonly items: readonly { readonly id: string; readonly label: string; readonly offeredFor?: SubmittalBasisSpec; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[];
     },
   ): string {
     const submittalId = spec.id ?? ctx.id("sub");
@@ -4829,15 +4849,39 @@ export const documents = {
       ...(spec.revision ? { revision: spec.revision } : {}),
       offeredFor: {
         ...(spec.elementIds?.length ? { elementIds: [...spec.elementIds] } : {}),
+        ...(spec.typeIds?.length ? { typeIds: [...spec.typeIds] } : {}),
         ...(spec.requirementRefs?.length ? { requirementRefs: [...spec.requirementRefs] } : {}),
       },
       items: spec.items.map((item) => ({
         id: item.id,
         label: item.label,
+        ...(item.offeredFor ? { offeredFor: basisCommand(item.offeredFor) } : {}),
         ...(item.externalRefs?.length ? { externalRefs: item.externalRefs.map((r) => ({ provider: r.provider, ref: r.ref })) } : {}),
       })),
     });
     return submittalId;
+  },
+  /**
+   * Which products and requirements have a submittal (#2303). `scope` says what should be submitted: type ids, single
+   * elements, part categories, classes, requirement keys, or any mix. Covered means named by a current submittal or
+   * item, whatever its review says; the states are listed beside it, and an approved substitution reads
+   * `covered: "divergence"`. Also lists items naming nothing in the model or nothing in scope, items still pending,
+   * and items sent back on one revision that no later revision has (a revision supersedes the earlier record through
+   * a `supersedes` link). Reads only; it never sets a review state. Needs `reads: { all: true }`.
+   */
+  submittalCoverage(ctx: ScriptContext, spec: { readonly scope: SubmittalCoverageScope }): SubmittalCoverage {
+    const helper = "documents.submittalCoverage";
+    if (typeof spec !== "object" || spec === null || Array.isArray(spec)) throw new ScriptRunError(`${helper} takes an options object.`);
+    assertKnownOptions(spec, COVERAGE_OPTIONS, helper);
+    if (typeof spec.scope !== "object" || spec.scope === null || Array.isArray(spec.scope)) throw new ScriptRunError(`${helper} takes { scope: { typeIds, elementIds, categories, classes, requirementRefs } }.`);
+    assertKnownOptions(spec.scope, COVERAGE_SCOPE_OPTIONS, `${helper} scope`);
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return submittalCoverage(model.elements, spec.scope);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
   },
   /** Record an approved product / cut-sheet divergence from the contract design basis (never infers responsibility). */
   recordDivergence(

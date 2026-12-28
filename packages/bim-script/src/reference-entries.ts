@@ -3015,7 +3015,7 @@ export default defineScript({
   },
   {
     name: "building.moveWall",
-    summary: "Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`.",
+    summary: "Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`. Doors and windows in the moved wall keep their distance from its start. Those in a joined wall that gets longer or shorter along its own line keep their place in plan, and the move is refused if one would no longer fit; in a joined wall that turns they keep their distance from its start. See move-wall-beside-door.",
     signature: "moveWall(ctx: ScriptContext, wallId: string, delta: PlanPoint, opts?: { readonly disjoin?: boolean }): void",
     example: layout(`${WALLS}\n    building.moveWall(ctx, walls.element(1), { x: units.ft(0), y: units.ft(-2) });`),
     topics: ["wall", "move", "join", "disjoin", "architecture"],
@@ -3059,7 +3059,7 @@ export default defineScript({
   },
   {
     name: "building.moveWallEnd",
-    summary: "Stretch or move one end of a wall (`\"start\" | \"end\"`) to a plan point, carrying joined corners unless `disjoin: true`. A straight trim or extension keeps wall-face parts in place and refuses a cut through a mount or its recess. See trim-wall-at-device.",
+    summary: "Stretch or move one end of a wall (`\"start\" | \"end\"`) to a plan point, carrying joined corners unless `disjoin: true`. In a wall that gets longer or shorter along its own line, this one or a joined one, doors and windows keep their place in plan; if this wall turns, they can shift. A straight trim or extension keeps wall-face parts in place and refuses a cut through a mount or its recess. See trim-wall-at-device.",
     signature: "moveWallEnd(ctx: ScriptContext, wallId: string, end: \"start\" | \"end\", to: PlanPoint, opts?: { readonly disjoin?: boolean }): void",
     example: layout(`${WALLS}\n    building.moveWallEnd(ctx, walls.element(1), "end", { x: units.ft(32), y: units.ft(0) });`),
     topics: ["wall", "stretch", "endpoint", "corner", "join", "architecture", "trim wall", "extend wall", "wall start", "hosted device", "receptacle"],
@@ -4530,6 +4530,13 @@ export default defineScript({
     signature: "momentBalance(input: MomentBalanceInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: DeclaredGraphCheck }>",
     example: kitExampleSource("check-moment-balance"),
     topics: ["moment balance", "deck hinge", "torsion spring", "checks.momentBalance", "G-446"],
+    },
+    {
+    name: "checks.trailerHitch",
+    summary: "Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle and its hitch is over the middle of the towing vehicle's rear axle. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven. Pass { witness } to replay a receipt against the current declaration. This is the angle only: no swept path, clearance, tire slip, offset hitch or equipment rating.",
+    signature: "trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>",
+    example: kitExampleSource("check-trailer-hitch"),
+    topics: ["trailer", "hitch angle", "jackknife", "reversing", "back up a trailer", "checks.trailerHitch", "G-477"],
   },
   {
     name: "checks.drivenMotion",
@@ -5906,10 +5913,10 @@ export default defineScript({
   },
   {
     name: "checks.riskReport",
-    summary: "Where the design is weakest, read-only: every finding from the chosen sources (`\"clashes\"`, `\"ruleset:documents\"` or another lint rule set, `\"questions:open\"`) put once in the room or space it is in, else its level (`bucket: \"level\"` for levels only), with counts by source and by category (rule id or question type), floor area, density per 1,000 sf (or per 100 m² in metric) and the elements named. No score: buckets come most findings first and ranking is the reader's call. A finding is placed by its own point (a clash's location, a question's pin), else the first element it names that is in a room or on a level, else the level it names; one with none of these is `unlocated`. On a level but in no room has no area, so no density. `levels` and `rooms` keep only those (the rest is counted in `outside`); `clashes` passes options to each lint source (`level`, `ids`, `types`, `onlyRules`). Draw the result on a plan with `drafting.region` (see the design-risk-report example). Read levels, rooms or spaces, questions and what the clash check reads.",
+    summary: "Where the design is weakest, read-only: every finding from the chosen sources (`\"clashes\"`, `\"ruleset:documents\"` or another lint rule set, `\"questions:open\"`) put once in the room or space it is in, else its level (`bucket: \"level\"` for levels only), with counts by source and by category (rule id or question type), floor area, density per 1,000 sf (or per 100 m² in metric) and the elements named. No score: buckets come most findings first and ranking is the reader's call. A finding is placed by its own point (a clash's location, a question's pin), else the first element it names that is in a room or on a level, else the level it names; one with none of these is `unlocated`. On a level but in no room has no area, so no density. `levels` and `rooms` keep only those (the rest is counted in `outside`); `clashes` passes options to each lint source (`level`, `ids`, `types`, `onlyRules`). Draw the result on a plan with `drafting.region` (see the design-risk-report example). Pass `changes` to see where recent changes landed beside the findings: what `cost.versionDelta` returns (the measured elements that changed between two saved versions), or `{ label, elementIds }`. Each bucket then has `changed` and `changedIds`, a bucket may hold changes and no findings, and `changes` counts the elements located, unlocated and removed since (`notRead` instead of removed on a partial read: use `reads.all` to tell a removed element from one the script didn't read; see the design-risk-changes example). Read levels, rooms or spaces, questions and what the clash check reads.",
     signature: "riskReport(ctx: ScriptContext, spec?: RiskReportSpec): RiskReport",
     example: route(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });\n    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });\n    building.room(ctx, { level, number: "101", name: "Mech", outline: [at(0, 0), at(20, 0), at(20, 20), at(0, 20)] });\n    const size = routes.rect(units.in(20), units.in(12));\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "supply", kind: "supply_air" }, height: units.ft(9), points: [at(2, 10), at(18, 10)] });\n    routes.along(ctx, { level, domain: "duct", size, system: { id: "return", kind: "return_air" }, height: units.ft(9), points: [at(10, 2), at(10, 18)] });\n    ctx.report("Where findings cluster", checks.riskReport(ctx, { clashes: { types: ["hard"] } }));`, '{ levels: true, kinds: ["room", "space", "question", "run_segment", "run_fitting", "mep_system"] }'),
-    topics: ["risk report", "design risk", "where clashes cluster", "finding density", "heat map", "findings by room", "findings by level", "open questions by room", "weakest area", "hot spots", "coordination", "go no-go"],
+    topics: ["risk report", "design risk", "where clashes cluster", "finding density", "heat map", "findings by room", "findings by level", "open questions by room", "weakest area", "hot spots", "coordination", "go no-go", "where changes landed", "changes since last issue", "recent changes by room", "version delta by room"],
   },
   {
     name: "checks.compareOptions",
@@ -6062,10 +6069,18 @@ export default defineScript({
   },
   {
     name: "documents.addSubmittal",
-    summary: "Record a vendor submittal package offered for model elements and requirement references.",
-    signature: "addSubmittal(ctx: ScriptContext, spec: { readonly id?: string; readonly title: string; readonly revision?: string; readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly items: readonly { readonly id: string; readonly label: string; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[] }): string",
+    summary: "Record a vendor submittal package offered for model elements, types and requirement references. Each item may name its own elements, types or requirements (offeredFor); otherwise it is offered for the submittal's. A resubmittal is a new submittal with a later revision that supersedes the earlier one: documents.linkRecords(ctx, newId, { target: { kind: \"submittal\", id: oldId }, relation: \"supersedes\" }).",
+    signature: "addSubmittal(ctx: ScriptContext, spec: { readonly id?: string; readonly title: string; readonly revision?: string; readonly elementIds?: readonly string[]; readonly typeIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly items: readonly { readonly id: string; readonly label: string; readonly offeredFor?: SubmittalBasisSpec; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[] }): string",
     example: layout(`    ctx.note({ publicNote: "Log equipment submittal" });\n    const subId = documents.addSubmittal(ctx, { title: "SUB-01 CRAH Cut Sheet", requirementRefs: ["CSI 23 64 26"], items: [{ id: "crah-1", label: "300 kW Downflow CRAH" }] });\n    ctx.report("Submittal", subId);`, "{}"),
     topics: ["submittal", "cut sheet", "vendor", "construction admin", "shop drawing"],
+  },
+  {
+    name: "documents.submittalCoverage",
+    summary: "Which products and requirements have a submittal (#2303). scope says what should be submitted: typeIds, elementIds, categories (part categories such as mechanical_equipment), classes, requirementRefs, or any mix; nothing is inferred from a specification. Each entry is covered when a current submittal or item names it (the type, one of its elements, or the requirement key), whatever its review says: the review states are listed beside it, and approved is a separate flag. An approved substitution alone reads covered: \"divergence\". A requirement is met only by a submittal naming the key itself. Also lists notInDesign (items naming ids the model doesn't have, or nothing in scope), notReviewed (pending items with their submittal and revision; records carry no dates, so no age), and droppedOnResubmittal: items sent back (revise_and_resubmit, rejected) on a revision that no later revision has. Revisions are separate records: the newer one supersedes the older through documents.linkRecords with relation \"supersedes\". Items match across revisions by the earlier item's most specific reference (elements, then types, then requirements); a match on a shared type or requirement alone lands in resubmittalsToCheck. Totals: inScope, submitted, approved, open, notSubmitted. Reads only; it never sets a review state. Set reads: { all: true }.",
+    signature: "submittalCoverage(ctx: ScriptContext, spec: { readonly scope: SubmittalCoverageScope }): SubmittalCoverage",
+    example: layout(`    const coverage = documents.submittalCoverage(ctx, { scope: { categories: ["mechanical_equipment"] } });\n    ctx.report("Mechanical submittals", coverage.totals);`, "{ all: true }"),
+    searchPhrases: ["which products have no submittal", "check the submittal log against the design", "submittal coverage", "which submittal items are still pending", "what did the resubmittal leave out"],
+    topics: ["submittal", "submittal log", "submittal register", "coverage", "not submitted", "pending review", "resubmittal", "revise and resubmit", "construction admin", "M-154"],
   },
   {
     name: "documents.recordDivergence",
@@ -7438,6 +7453,13 @@ export default defineScript({
     signature: "siteDiagnostics(ctx: ScriptContext, options?: CivilSiteDiagnosticsSpec): unknown",
     example: layout(`    const diag = civil.siteDiagnostics(ctx, { minCoverFt: 3 });\n    ctx.report("Site diagnostics", diag);`, '{ levels: true, kinds: ["part", "run_segment", "civil.grading_surface"] }'),
     topics: ["civil", "cover depth", "utility crossing", "clearance", "storm", "diagnostics"],
+  },
+  {
+    name: "civil.utilityGroundProfile",
+    summary: "Samples one grading surface above 1 to 16 straight pipes (`civil.utility_ground_profile`): at even stations, at most `spacing` apart with both ends included, it gives ground (null where the surface has no face), crown, invert and cover, plus how many stations had ground. Recorded inverts at both ends win over the pipe's geometry. A pipe with one recorded invert, an unknown outside diameter, no level or a flex path is listed as not read, with the reason; it never guesses. At most 512 stations a call. Samples are not continuous ground and not a minimum-cover decision. Feed the stations to `documents.profileView`, starting a new ground series on `breakBefore` or after a missing station. A terrain gap can lie between two known stations. See the utility-ground-profile example.",
+    signature: "utilityGroundProfile(ctx: ScriptContext, spec: CivilUtilityGroundProfileSpec): CivilUtilityGroundProfile",
+    example: layout(`    const level = building.level(ctx, { name: "Profile datum", elevation: units.m(0) });\n    civil.importLandXml(ctx, { level, landXml: '<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces><Surface name="Existing Grade"><Definition surfType="TIN"><Pnts><P id="1">0 0 5</P><P id="2">2 0 5</P><P id="3">2 12 5.5</P><P id="4">0 12 5.5</P></Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface></Surfaces></LandXML>' });\n    const run = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(units.in(8), "pvc"), system: { id: "san-1", kind: "sanitary", name: "Sanitary" }, height: units.m(3.5), slope: { rise: units.m(0.02), per: units.m(1) }, flow: "with_points", points: [{ x: units.m(1), y: units.m(1) }, { x: units.m(11), y: units.m(1) }] });\n    const p = civil.utilityGroundProfile(ctx, { surface: "gs-existing-grade", segments: [run.segment(1)], spacing: units.m(2) });\n    const pipe = p.segments[0];\n    if (pipe?.state === "read") ctx.report("Ground over SAN-1", { stations: pipe.samples.length, withGround: pipe.coverage.known, first: pipe.samples[0] });`, '{ levels: true, kinds: ["run_segment", "civil.grading_surface"] }'),
+    topics: ["civil", "utility", "pipe", "ground", "terrain", "profile", "station", "invert", "crown", "cover"],
   },
   {
     name: "civil.placeInletChart",
