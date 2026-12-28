@@ -11,9 +11,10 @@
  * This is a form-closed path, not a force-closed camHoldAt branch. The same interval
  * algebra underlies both, but no positive spring reaction is used to establish slot retention.
  */
-import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
+import { canonicalJson } from "@permitzip/bim-kernel";
+import { z } from "zod";
 import { add, mul, exactly as pt, reciprocal as recip, square as sqr, sub, type Interval as I } from "../interval";
-import { checkHeldTrackWitness, type HeldTrackReader } from "./held-track-witness";
+import { checkHeldTrackWitness, heldTrackDigest, type HeldTrackReader } from "./held-track-witness";
 
 function isArray(value: unknown): value is readonly unknown[] { return Array.isArray(value); }
 
@@ -77,8 +78,31 @@ export interface HeldTrackWitness {
   readonly storedDigest: string;
 }
 
+const intervalSchema = z.tuple([z.number(), z.number()]);
+const inputSchema: z.ZodType<HeldTrackInput> = z.looseObject({
+  range: intervalSchema, radiusMm: z.number(), pinRadiusMm: z.number(),
+  slotHalfLengthMm: z.number(), slotHalfWidthMm: z.number(), strokeMm: intervalSchema,
+  preloadN: z.number(), rateNPerMm: z.number(), maxReturnTorqueNm: z.number(), maxDepth: z.number(),
+});
+const rowKey = z.enum(KINDS);
+const verdictSchema = z.enum(["met", "short", "not proven"]);
+const heldTrackWitnessSchema: z.ZodType<HeldTrackWitness> = z.looseObject({
+  schema: z.literal(SPATIAL_SCHEMA), kind: z.literal("held-track"),
+  travel: z.looseObject({
+    input: inputSchema, verifiedRange: intervalSchema.nullable(),
+    stored: z.array(z.looseObject({ range: intervalSchema, stored: z.record(rowKey, intervalSchema) })).max(2 ** 12),
+  }),
+  obstacles: z.looseObject({
+    verdict: verdictSchema, stop: z.enum(["unsupported-range", "unsupported-input", "subdivision-limit", "witnessed-limit"]).nullable(),
+    rows: z.array(z.looseObject({
+      key: rowKey, relation: z.enum(["≥", "≤"]), limit: z.number(), units: z.enum(["mm", "N", "N·m"]), status: verdictSchema,
+    })).length(KINDS.length),
+    failure: z.looseObject({ t: z.number(), row: rowKey, stored: intervalSchema }).nullable(),
+  }),
+  travelDigest: z.string(), obstacleDigest: z.string(), digest: z.string(), storedDigest: z.string(),
+});
+
 const KEYS = ["range", "radiusMm", "pinRadiusMm", "slotHalfLengthMm", "slotHalfWidthMm", "strokeMm", "preloadN", "rateNPerMm", "maxReturnTorqueNm", "maxDepth"] as const;
-const sha = (v: unknown) => `sha256:${sha256HexOf(canonicalJson(v))}`;
 function interval(v: unknown): v is I {
   return isArray(v) && v.length === 2 && Array.from(v).every(Number.isFinite);
 }
@@ -167,17 +191,19 @@ export function proveHeldTrack(input: HeldTrackInput): HeldTrackWitness {
   const travel = { input: v, verifiedRange, stored: cells };
   const obstacles = { verdict, stop, rows, failure: point } as const;
   const schema = SPATIAL_SCHEMA, kind = "held-track" as const;
-  const travelDigest = sha({ input: v, verifiedRange });
-  const obstacleDigest = sha({ verdict, stop, rows, failure: point ? { t: point.t, row: point.row } : null });
+  const travelDigest = heldTrackDigest({ input: v, verifiedRange });
+  const obstacleDigest = heldTrackDigest({ verdict, stop, rows, failure: point ? { t: point.t, row: point.row } : null });
   const head = { schema, kind, travelDigest, obstacleDigest };
-  return { ...head, travel, obstacles, digest: sha(head), storedDigest: sha({ ...head, travel, obstacles }) };
+  return { ...head, travel, obstacles, digest: heldTrackDigest(head), storedDigest: heldTrackDigest({ ...head, travel, obstacles }) };
 }
 
 /** Verify the independent receipt against the declared receiving question. */
 export function checkDeclaredHeldTrackWitness(input: unknown, receiving: HeldTrackInput): HeldTrackReader | { readonly ok: false; readonly reason: "receiving fixture required" | "stale" } {
   if (!receiving || !shape(receiving)) return { ok: false, reason: "receiving fixture required" };
-  const checked = checkHeldTrackWitness(input);
+  const parsed = heldTrackWitnessSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, reason: "shape" };
+  const witness = parsed.data;
+  const checked = checkHeldTrackWitness(witness);
   if (!checked.ok) return checked;
-  const witness = input as HeldTrackWitness;
   return canonicalJson(witness.travel.input) === canonicalJson(receiving) ? checked : { ok: false, reason: "stale" };
 }

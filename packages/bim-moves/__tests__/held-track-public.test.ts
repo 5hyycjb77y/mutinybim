@@ -12,3 +12,10 @@ it("exports a bound declared Scotch-yoke proof from the optional Moves package",
   expect(checkDeclaredHeldTrackWitness(receipt, { ...fixture, slotHalfLengthMm: 40 })).toEqual({ ok: false, reason: "stale" });
   expect(checkDeclaredHeldTrackWitness(receipt, undefined as never)).toEqual({ ok: false, reason: "receiving fixture required" });
 });
+
+it("rejects malformed stored intervals at the public reader", () => {
+  const witness = proveHeldTrack(fixture);
+  expect(witness.storedDigest).toMatch(/^sha384:[0-9a-f]{96}$/);
+  const malformed = { ...witness, travel: { ...witness.travel, verifiedRange: ["0", 1] } };
+  expect(checkDeclaredHeldTrackWitness(malformed, fixture)).toEqual({ ok: false, reason: "shape" });
+});

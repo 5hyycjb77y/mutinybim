@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { canonicalJson, sha256HexOf } from "@permitzip/bim-kernel";
+import { createHash } from "node:crypto";
+import { canonicalJson } from "@permitzip/bim-kernel";
 import { proveHeldTrack, type HeldTrackInput, type HeldTrackWitness } from "../src/geometry/held-track";
 import { checkHeldTrackWitness } from "../src/geometry/held-track-witness";
 
@@ -11,7 +12,7 @@ const fixture: HeldTrackInput = {
 const snap = proveHeldTrack(fixture);
 const partial = proveHeldTrack({ ...fixture, maxReturnTorqueNm: 0.65, maxDepth: 1 });
 const short = proveHeldTrack({ ...fixture, slotHalfLengthMm: 40 });
-const sha = (value: unknown) => `sha256:${sha256HexOf(canonicalJson(value))}`;
+const sha = (value: unknown) => "sha384:" + createHash("sha384").update(canonicalJson(value)).digest("hex");
 type Mutable<W> = { -readonly [K in keyof W]: Mutable<W[K]> };
 const copy = (w: HeldTrackWitness): Mutable<HeldTrackWitness> => JSON.parse(JSON.stringify(w)) as Mutable<HeldTrackWitness>;
 
