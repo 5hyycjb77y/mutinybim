@@ -2009,6 +2009,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "wood", "lateral", "shear wall", "braced wall line", "diaphragm", "torsion", "collector", "chord", "overturning", "hold-down", "wind", "seismic", "discontinuity", "multi-story", "residential"],
   },
   {
+    name: "connector-catalog",
+    title: "Wood connectors from a maker's document: read, compare, choose, revise",
+    builds: "Reads a made-up maker's hanger table (CSV) into a catalog with its document, revision and terms of use, leaving out one bad record with its row and reason. Compares every hanger on a framed floor's hung headers and tail joists, copies the picks into the connector set and chooses them, then previews a revision that lowers a capacity, writes it and shows that nothing is swapped. SAMPLE values throughout.",
+    topics: ["structural", "wood", "connector", "catalog", "manufacturer", "evaluation report", "import", "CSV", "joist hanger", "compare products", "revision", "stale", "species", "specific gravity", "hardware", "residential"],
+  },
+  {
     name: "steel-stud-framing",
     title: "Cold-formed steel walls and joists",
     builds: "A small room framed in cold-formed steel, with one wall in wood: studs, track, headers, jacks, kings, cripples and channel bridging worked out from each wall and its door and window, steel floor joists and their gravity path, member checks to AISI S100-16 from stated SAMPLE loads, sections compared, and an acceptance recorded for those loads.",
