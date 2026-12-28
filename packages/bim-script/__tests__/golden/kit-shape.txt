@@ -410,6 +410,7 @@ cost.roomTrim :: roomTrim(ctx: ScriptContext, spec: RoomTrimSpec): RoomTrimTakeo
 cost.roomWallFinishes :: roomWallFinishes(ctx: ScriptContext, spec?: RoomWallFinishesSpec): RoomWallFinishTakeoff
 cost.takeoff :: takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]
 cost.versionDelta :: versionDelta(ctx: ScriptContext, spec?: VersionDeltaSpec): VersionDelta
+cost.wallFinishBands :: wallFinishBands(ctx: ScriptContext, spec: WallFinishBandOptions): WallFinishBandTakeoff
 cost.wallPaint :: wallPaint(ctx: ScriptContext, spec: WallPaintOptions): WallPaintTakeoff
 cost.wallPaintReview :: wallPaintReview(saved: WallPaintTakeoff, now: WallPaintTakeoff): WallPaintReview
 ctx.acceptGhosts :: acceptGhosts(ghosts: readonly GhostPlacement[], label: string): void

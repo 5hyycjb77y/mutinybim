@@ -2798,6 +2798,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "export", "insulation", "duct wrap", "fitting insulation", "conical tap", "tap", "takeoff", "IfcCovering", "covering", "insulation shell", "G-939", "round trip"],
   },
   {
+    name: "wall-finish-bands",
+    title: "Tile a wall part way up and check the height",
+    builds: "Draws a painted washroom with a door and a window, measures a tile wainscot round it and a taller splashback behind the basin, and the paint left above. Checks both against heights the script states, finds the wall whose tile stops short, and passes once that band is raised. With showcase set to true, measures the break room side of office 219 on Showcase A-1131 instead and draws nothing.",
+    topics: ["wainscot", "splashback", "tile", "partial height", "wall finish", "finish height", "quantity takeoff", "washroom", "A-1131"],
+  },
+  {
     name: "ifc-flex",
     title: "Read the flex duct an imported duct came back with on sheet M-720",
     builds: "Reads the imported 8\" flex on Showcase M-720, which an IFC file wrote as a tube with its centreline as an Axis beside it: the file's GlobalId, its size, its length along the curve, every point of its centreline and the rigid duct its start joins. Makes no edits.",
