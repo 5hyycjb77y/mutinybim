@@ -396,8 +396,11 @@ export function buildStageStorageTable(
     throw new RangeError(`[civil/detention] stoneVoidRatio must be in [0, 1], not ${voidRatio}`);
   }
 
-  const bottomFt = basin.invertFt - belowFt;
-  const topFt = basin.invertFt + basin.diameterFt + aboveFt;
+  // With no connected stone voids, only the barrel can store water. Use
+  // its exact invert and crown even when the bedding is off the stage grid.
+  // This avoids repeated dry states without relaxing the inversion checks.
+  const bottomFt = basin.invertFt - (voidRatio === 0 ? 0 : belowFt);
+  const topFt = basin.invertFt + basin.diameterFt + (voidRatio === 0 ? 0 : aboveFt);
   const totalHeight = topFt - bottomFt;
   const steps = Math.max(4, Math.ceil(totalHeight / stepFt));
   const bedAreaFt2 = bedWidthFt * bedLengthFt;

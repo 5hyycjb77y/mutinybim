@@ -148,6 +148,7 @@ import {
   computeUtilityDemand,
   cutFillBetween,
   readGradingSurfaces,
+  DetentionRoutingUnsupportedError,
   runDesignStorm,
   runDetentionRouting,
   sizeRiprapApron,
@@ -286,6 +287,7 @@ import { showcasePlanReadSetup, showcasePlanReadSheet } from "./showcase-plan-re
 import { EXCLUDE_STOREFRONT, showcaseMullionSettings, showcaseStorefront, showcaseWindowGlass } from "./showcase-storefront";
 import { showcaseCurtainWallPanels } from "./showcase-curtain-wall-panels";
 import { showcaseStorefrontInWall } from "./showcase-storefront-in-wall";
+import { EXCLUDE_TAG_AUDIT, showcaseTagAudit } from "./showcase-tag-audit";
 import { showcaseWallTypeThickness, showcaseWallTypeThicknessSheet } from "./showcase-wall-type-thickness";
 import { EXCLUDE_RENOVATION_PHASES, showcaseRenovationPhases, showcaseRenovationPrice } from "./showcase-renovation-phases";
 import { showcaseWallTops } from "./showcase-wall-tops";
@@ -364,6 +366,7 @@ import { showcaseIfcHoles, showcaseIfcHolesSheet } from "./showcase-ifc-holes";
 import { showcaseIfcRecordEvidenceSheet } from "./showcase-ifc-record-evidence";
 import { showcaseIfcWorkScheduleSheet } from "./showcase-ifc-work-schedule";
 import { showcaseRecordEvidenceDecision, showcaseRecordEvidenceSheet } from "./showcase-record-evidence";
+import { showcaseIfcExportCoverageSheet } from "./showcase-ifc-export-coverage";
 import { showcaseQuantityAllowanceSheet } from "./showcase-quantity-allowance";
 import { showcaseLinkedRoomDataSheet } from "./showcase-linked-rooms";
 import { showcaseScanToWallsSheet } from "./showcase-scan";
@@ -4357,7 +4360,7 @@ function buildShowcase(modelId: string): ModelState {
         { id: "trim", kind: "formula", heading: "EST. TRIM", expression: "round(2 * round({height}, 1 in) + round({width}, 1 in), 1 ft)", precision: { kind: "decimals", digits: 2 } },
       ],
       // The isolated framing studies' doors and windows (S-607) aren't the building's.
-      filters: [...DOOR_SCHEDULE.filters, EXCLUDE_RATING_SWAP, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES],
+      filters: [...DOOR_SCHEDULE.filters, EXCLUDE_RATING_SWAP, EXCLUDE_RENOVATION_PHASES, EXCLUDE_STOREFRONT, EXCLUDE_PLAYABLE_PARTS, EXCLUDE_WALK_GAME, EXCLUDE_TAG_AUDIT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES],
     } } },
     { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: { ...WINDOW_SCHEDULE, filters: [...WINDOW_SCHEDULE.filters, EXCLUDE_STOREFRONT, EXCLUDE_INDOOR_DECKS, EXCLUDE_FRAMING_STUDIES] } } },
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
@@ -6355,6 +6358,8 @@ function buildShowcase(modelId: string): ModelState {
   m = appendShowcaseDetails(m);
   m = runCmds(m, showcaseGenericImportCategoryCommands());
   m = runCmds(m, showcaseIssuedAgainCommands());
+  // G-035: the tag audit across the set (#2149), read over its own sheet.
+  m = runCmds(m, showcaseTagAudit(m, runCmds));
 
   // Structural S-504: precast connection details drawn with the Structural add-on's parametric detail components
   m = appendShowcasePrecastDetails(m);
@@ -6627,11 +6632,14 @@ function buildShowcase(modelId: string): ModelState {
   const showcaseStorm = runDesignStorm({ duration_min: 1440, return_period_yr: 10 }).detail;
   const showcaseStormDepths = (key: "stormIn" | "publishedIn") =>
     [5, 60, 120, 1440].map((min) => showcaseStorm.nested.find((n) => n.durationMin === min)?.[key].toFixed(2)).join(" / ");
-  const showcaseDetention = runDetentionRouting({
+  const detentionStorm = {
     area_acres: 1.8,
     rainfall_in: showcaseStorm.totalDepthIn,
     curve_number: 84,
     tc_min: 12,
+  };
+  const showcaseDetention = runDetentionRouting({
+    ...detentionStorm,
     basin: {
       kind: "pond",
       stages: [
@@ -6645,6 +6653,21 @@ function buildShowcase(modelId: string): ModelState {
       { kind: "weir_rectangular", crest_ft: 93.5, length_ft: 5.0 },
     ],
   });
+  // Route the same storm through a deliberately undersized comparison basin.
+  // Only the storage-range refusal is expected. Other errors must reach the caller.
+  const storageTrial = (() => {
+    try {
+      runDetentionRouting({
+        ...detentionStorm,
+        basin: { kind: "pond", stages: [{ stage_ft: 90, area_ft2: 20 }, { stage_ft: 91, area_ft2: 20 }] },
+        outlets: [{ kind: "weir_rectangular", crest_ft: 91, length_ft: 1 }],
+      });
+      return "ROUTED";
+    } catch (error) {
+      if (!(error instanceof DetentionRoutingUnsupportedError) || error.code !== "above-storage-table") throw error;
+      return "REFUSED AT " + error.timeMin.toFixed(1) + " min (CAPACITY EXCEEDED)";
+    }
+  })();
   const showcaseApron = sizeRiprapApron({
     pipeDiameterFt: 1.5,
     dischargeCfs: Math.max(2.0, showcaseHydraulics.structures.find((s) => s.id === "of-1")?.accumQ ?? 4.0),
@@ -7447,6 +7470,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: `BASIN: 1.80 ac, CN = 84, 24-hr P = ${showcaseStorm.totalDepthIn.toFixed(2)} in, Tc = 12.0 min -> TR-55 Runoff Q = ${showcaseDetention.detail.runoff.runoffDepthIn.toFixed(2)} in` }] },
         { runs: [{ text: `INFLOW PEAK: ${showcaseDetention.detail.routing.peakInflowCfs.toFixed(2)} cfs   |   ROUTED OUTFLOW PEAK: ${showcaseDetention.detail.routing.peakOutflowCfs.toFixed(2)} cfs (${showcaseDetention.detail.routing.attenuationPct.toFixed(1)}% ATTENUATION)` }] },
         { runs: [{ text: `PEAK WSEL: ${showcaseDetention.detail.routing.peakStageFt.toFixed(2)} ft   |   MAX STORAGE: ${showcaseDetention.detail.routing.maxStorageFt3.toFixed(0)} ft³ (${showcaseDetention.detail.routing.maxStorageAcFt.toFixed(3)} ac-ft)` }] },
+        { runs: [{ text: `VOLUME RESIDUAL: ${showcaseDetention.detail.routing.volumeBalanceResidualFt3.toExponential(2)} ft³   |   20 ft³ TEST BASIN: ${storageTrial}` }] },
         { runs: [{ text: `OUTFALL RIPRAP APRON (FHWA HEC-14, 18" RCP): L = ${showcaseApron.apronLengthFt.toFixed(1)} ft, W = ${showcaseApron.upstreamWidthFt.toFixed(1)}' to ${showcaseApron.downstreamWidthFt.toFixed(1)}', D50 = ${showcaseApron.d50In.toFixed(1)}" (${showcaseApron.riprapClass})` }] },
         { runs: [{ text: "NOTE: Preliminary hydraulic & detention calculations. Not for permit." }] },
       ],
@@ -10587,6 +10611,9 @@ function buildShowcase(modelId: string): ModelState {
   // documents.recordEvidence(ctx, recordId) lists them. Two schedule cells disagree and stay on separate rows.
   m = runCmds(m, [showcaseRecordEvidenceDecision()]);
   m = runCmds(m, showcaseRecordEvidenceSheet(m));
+  // Sheet G-932 (#2155): which IFC classes an export gives their own property and quantity sets, as a read-only script
+  // reads it with ifc.exportReport(ctx) before any file is written.
+  m = runCmds(m, showcaseIfcExportCoverageSheet());
   // Sheet A-1099: path of travel from each Level 1 room to its exterior doors, past every wall, desk and table placed above.
   m = runCmds(m, showcaseStudioBase(m));
   m = runCmds(m, showcasePathOfTravel(m));

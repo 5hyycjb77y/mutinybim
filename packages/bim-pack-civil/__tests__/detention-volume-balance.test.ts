@@ -110,3 +110,20 @@ test("registered detention calc refuses an above-table route and retains in-doma
   expect(invalid.ok).toBe(false);
   if (!invalid.ok) expect(invalid.reason).toMatch(/above.*storage.indication|storage capacity/i);
 });
+
+test.each([0.5, 0.37])("a chamber with impermeable bedding (%s ft) routes only inside the barrels", stoneDepthBelowFt => {
+  const input = {
+    basin: { kind: "underground_chambers", count: 8, diameterFt: 4, lengthFt: 200, invertFt: 90,
+      stoneVoidRatio: 0, stoneDepthBelowFt },
+    outlets: [{ kind: "orifice_circular", diameterFt: 0.25, invertFt: 90 }],
+    inflow: [{ timeMin: 0, flowCfs: 0 }, { timeMin: 1, flowCfs: 2 }, { timeMin: 2, flowCfs: 0 }],
+    draindownSteps: 0,
+  } as const;
+  const result = routeDetentionBasin(input);
+  expect(result.stageTable[0]).toMatchObject({ stageFt: 90, storageFt3: 0, outflowCfs: 0 });
+  expect(result.stageTable.at(-1)?.storageFt3).toBeCloseTo(8 * Math.PI * 4 * 200, 6);
+  expect(result.endingStorageFt3 + result.outflowVolumeFt3).toBeCloseTo(120, 8);
+  expect(result.peakStageFt).toBeGreaterThan(90);
+  expect(result.peakStageFt).toBeLessThan(94);
+  expect(() => routeDetentionBasin({ ...input, outlets: [{ ...input.outlets[0], invertFt: 89 }] })).toThrow(/zero modeled storage/);
+});

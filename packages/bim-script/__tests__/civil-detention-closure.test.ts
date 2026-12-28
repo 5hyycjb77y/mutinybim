@@ -15,7 +15,7 @@ test("detention example runs the actual script kit: valid signed residual and ex
   if (result.kind !== "edits") throw new Error("Expected read-only detention report");
   expect(result.steps).toBe(0);
   expect(result.report).toMatchObject([
-    { label: "Modeled storage range", value: { ok: true, values: expect.arrayContaining([expect.objectContaining({ key: "volume_balance_residual_ft3", value: expect.closeTo(0, 8) })]) } },
+    { label: "Modeled storage range", value: { ok: true, steps: expect.arrayContaining([expect.objectContaining({ label: "TR-55 runoff depth", detail: expect.any(String), cite: expect.any(Array) })]), values: expect.arrayContaining([expect.objectContaining({ key: "volume_balance_residual_ft3", value: expect.closeTo(0, 8) })]) } },
     { label: "Insufficient modeled storage", value: { ok: false, reason: expect.stringContaining("exceeds the modeled storage capacity") } },
   ]);
 });
