@@ -1799,6 +1799,7 @@ describe("createShowcaseDemoModel", () => {
       "G-955",
       "G-957",
       "G-962",
+      "G-963",
       "G-965",
       "G-970",
       "G-975",
@@ -2872,6 +2873,10 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-962") {
         // A small plan of one duct and beam and three live log blocks (showcase-finding-trace.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-963") {
+        // A small site office plan and the live gate comparison block (showcase-gate-compare.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(40);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "C-112") {
         const svg = sceneToSvg(scene);
