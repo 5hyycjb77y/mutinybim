@@ -13,3 +13,9 @@ export { slideContactInterval } from "./slide-contact";
 export { linkedMoveBounds, type MoveLink } from "./linked-bounds";
 export { checkJointPathMove, type JointPathAnswer } from "./move-joint-path";
 export type { JointPathMove, PinAllowance } from "./joint-path-model";
+export { checkDeclaredTierWitness, paveTier, tierPoseAt, type TierAnswer } from "./geometry/tier-pave";
+export {
+  tierProblem, type TierBody, type TierCheck, type TierDrive, type TierDriver,
+  type TierFixture, type TierJoint, type TierMeasure, type TierObstacle, type TierProof, type TierRequirement,
+  type TierResult, type TierRow, type TierStop, type TierSummary, type TierTravel, type TierVerdict, type TierWitness,
+} from "./geometry/tier-pave-witness";
