@@ -296,7 +296,7 @@ export function hollowMetalWallChange(model: Pick<ModelState, "elements" | "sett
 }
 
 /** Find physical frame hosts and follow equal-width endpoint joins from a unique host. */
-export function frameWallChain(model: Pick<ModelState, "elements" | "settings">, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] } {
+export function frameWallChain(model: Pick<ModelState, "elements" | "connections">, partId: string): { readonly hostIds: readonly string[]; readonly joinedIds: readonly string[] } {
   const { elements } = model, part = elements[partId];
   const none = { hostIds: [], joinedIds: [] };
   if (part?.kind !== "part") return none;
