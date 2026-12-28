@@ -1,8 +1,7 @@
 import { canonicalJson, mountPoint, partBaseMm, partToWorld, sha256HexOf, type ModelState, type Vec3 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, p3, type Convex, type P3 } from "@permitzip/bim-lint";
 import type { MoveLink } from "./linked-bounds";
-import { axisOf, byCodePoint, finite, moveScene, startsAway, WAY_NOT_CLEAR, type MoveAnswer, type MovePrefix } from "./moves";
-import { supportIds, underfoot } from "./moves";
+import { axisOf, byCodePoint, finite, moveScene, startsAway, underfoot, UNRESOLVED_SUPPORT, WAY_NOT_CLEAR, type MoveAnswer, type MovePrefix } from "./moves";
 import { slideRoundoff } from "./slide-contact";
 import { sweepTurn, turnsAway } from "./turn-contact";
 
@@ -43,7 +42,7 @@ const pointOf = (point: unknown): Vec3 | null => {
 export function checkTurnMove(model: ModelState, spec: TurnMove, links: readonly MoveLink[]): TurnMoveAnswer {
   const element = model.elements[spec.partId];
   const part = element?.kind === "part" ? element : undefined;
-  const { moving, obstacleBodies, basis, coverage, note, context } = moveScene(model, spec, links, part);
+  const { moving, obstacleBodies, basis, coverage, note, context, standsOn, unresolvedSupports } = moveScene(model, spec, links, part);
 
   const pivotAt = "localPivotMm" in spec ? pointOf(spec.localPivotMm) : [0, 0, 0] as const;
   let axis: P3 | null = null, pivot: P3 | null = null;
@@ -56,13 +55,13 @@ export function checkTurnMove(model: ModelState, spec: TurnMove, links: readonly
   }
   // The same solid can be placed from different insertion points, which gives a different path.
   basis.geometryKey = sha256HexOf(canonicalJson([basis.geometryKey, pivot, axis]));
-  const standsOn = supportIds(spec.restsOn);
   const path = standsOn && spec.kind === "turn" && axis && finite(axis) && pivot && finite(pivot) &&
     Number.isFinite(spec.fromDeg) && Number.isFinite(spec.toDeg) && Math.max(Math.abs(spec.fromDeg), Math.abs(spec.toDeg)) <= 360_000 ? { axis, pivot } : null;
 
   const contacts: TurnMoveAnswer["contacts"] = [];
   const unresolvedEvidence: TurnMoveAnswer["unresolvedEvidence"] = [];
   const doubt = (obstacleId: string, reason: string, travelDeg = 0) => { unresolvedEvidence.push({ obstacleId, reason, travelDeg }); };
+  for (const id of unresolvedSupports) doubt(id, UNRESOLVED_SUPPORT);
   const progress = (deg: number) => Math.abs(deg - spec.fromDeg);
   const startOf = (b: Pick<TurnBracket, "loDeg" | "hiDeg">) => Math.min(progress(b.loDeg), progress(b.hiDeg));
   if (moving.grade === "unknown" || !path) doubt(spec.partId, !standsOn ? "invalid-rests-on" : moving.grade === "unknown" ? moving.reason : pivotAt ? "invalid-turn-axis-or-angle" : "invalid-turn-pivot");

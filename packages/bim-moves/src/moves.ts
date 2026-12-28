@@ -393,20 +393,21 @@ export function openScene(model: ModelState, links: readonly MoveLink[]): readon
 
 /** Only whole supports below the moving body can be excused. Both paths
  * use the same bottom (including rollers) and coordinate rounding. */
-export function supportIds(ids: readonly string[] | undefined): Set<string> | null {
+function supportIds(ids: readonly string[] | undefined): Set<string> | null {
   if (ids !== undefined && (!Array.isArray(ids) || Array.from(ids).some(id => typeof id !== "string" || !id.trim()))) return null;
   return new Set(ids);
 }
 
 export function underfoot(moving: Body, offsetZ: number, slack: number, reachMm: number) {
   const lowestMm = (moving.lowestMm ?? Math.min(...moving.pieces.map(bottomOf))) + offsetZ;
-  return (o: Body) => moving.pieces.length > 0 && o.pieces.length > 0 &&
+  const bounded = (b: Body) => (b.grade === "exact" || b.grade === "outer") && b.pieces.length > 0;
+  return (o: Body) => bounded(moving) && bounded(o) &&
     o.pieces.every(b => aabbOfPoints(b.points).max.z <= lowestMm + Math.max(slack, slideRoundoff([b], reachMm)));
 }
 
 /** Only the moving instance is projected. All stationary copies and indexes
  * continue to use the saved model, including when parked at the other end. */
-export function moveScene(model: ModelState, spec: { readonly partId: string }, links: readonly MoveLink[], movers: BimElement | undefined) {
+export function moveScene(model: ModelState, spec: { readonly partId: string; readonly restsOn?: readonly string[] }, links: readonly MoveLink[], movers: BimElement | undefined) {
   const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
   // Check the same snapshot as the geometry, including changes made since the host read its registry.
   if (!links.length && modelNamesLink(model, native)) links = linkedMoveBounds([]);
@@ -427,11 +428,20 @@ export function moveScene(model: ModelState, spec: { readonly partId: string }, 
     ...(e.visualContext?.scatterGroups?.some(g=>g.instances.length) ? [{id:e.id+"/context-scatter",grade:"reference" as const,reason:"site-context-scatter-not-swept"}] : []),
   ]);
   const coverage:MoveAnswer["coverage"]=[{id:spec.partId,grade:moving.grade,reason:note(spec.partId,moving.reason)}];
-  return { moving, obstacleBodies, basis, note, context, coverage };
+  // A level, the mover itself and a reference record have no stationary body to stand on.
+  // Unknown obstacles already supply their own uncertainty. Keep testing all other bodies.
+  const standsOn = supportIds(spec.restsOn);
+  const unresolvedSupports = new Set(standsOn);
+  if (unresolvedSupports.size > 0) for (const [id, body] of obstacleBodies) {
+    if (body.grade !== "reference") unresolvedSupports.delete(id);
+  }
+  return { moving, obstacleBodies, basis, note, context, coverage, standsOn, unresolvedSupports };
 }
 
+export const UNRESOLVED_SUPPORT = "unresolved-resting-support";
+
 function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
-  const { moving, obstacleBodies, basis, note, context, coverage } = moveScene(model, spec, links, movers);
+  const { moving, obstacleBodies, basis, note, context, coverage, standsOn, unresolvedSupports } = moveScene(model, spec, links, movers);
   const fail=(reason:string):MoveAnswer=>({state:"not-proven",contacts:[],unresolved:[spec.partId],
     unresolvedEvidence:[{obstacleId:spec.partId,reason,earliestPossibleMm:0,possibleSpanMm:null}],
     prefix:{distanceMm:0,includesLimit:false,limits:[{kind:"uncertainty",obstacleId:spec.partId}]},firstContactMm:null,clearBeforeMm:0,
@@ -456,12 +466,15 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   const slack = slideRoundoff(start.map(({solid}) => solid), reachMm);
   // Two pieces with faces in one plane can reach an obstacle this far apart, by rounding alone.
   let rounding = slack;
-  const standsOn = supportIds(spec.restsOn);
   if (!standsOn) return fail("invalid-rests-on");
   const isLevel = Math.abs(delta.z)*reachMm <= slack;
   const isUnderfoot = underfoot(moving, spec.fromMm*dir.z, slack, reachMm);
   const contacts:MoveAnswer["contacts"]=[], unresolved:string[]=[];
   const unresolvedEvidence:MoveUncertainty[]=[];
+  for (const id of unresolvedSupports) {
+    unresolved.push(id);
+    unresolvedEvidence.push({ obstacleId: id, reason: UNRESOLVED_SUPPORT, earliestPossibleMm: 0, possibleSpanMm: null });
+  }
   for(const [id,o] of obstacleBodies) {
     const named = standsOn.has(id), excused = named && isLevel && isUnderfoot(o);
     coverage.push({id,grade:o.grade,reason:note(id,o.reason)+(excused ? "; stood-on-and-excused" : named ? "; named-as-stood-on-but-not-excused" : "")});

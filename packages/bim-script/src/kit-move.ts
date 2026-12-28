@@ -135,7 +135,7 @@ export async function move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<Mov
     const { partId, localAxis } = spec;
     if (spec.kind !== "turn") return checkStraightMove(model, { partId, kind: spec.kind, localAxis,
       fromMm: mm(spec.from), toMm: mm(spec.to),
-      ...(spec.restsOn ? { restsOn: spec.restsOn } : {}) }, links);
+      ...(spec.restsOn !== undefined ? { restsOn: spec.restsOn } : {}) }, links);
     assertKnownOptions(spec, TURN_OPTIONS, "checks.move turn");
     if (![spec.from, spec.to].every(v => v?.kind === "angle" && Number.isFinite(v.value))) throw new ScriptBuildError("Give finite from and to angles in checks.move turn.");
     return checkTurnMove(model, { partId, kind: "turn", localAxis, localPivotMm: pivotMm(spec),

@@ -288,12 +288,47 @@ describe("a turn on a named floor", () => {
     expect(checkTurnMove(scene({ deck: [floor, rail(720)] }), onFloor, []).state).toBe("blocked");
   });
 
+  const slide = { partId: "leaf", kind: "slide", localAxis: [1, 0, 0], fromMm: 0, toMm: 100 } as const;
+  it.each(["missing", "floor", "leaf", "deck-type", "record"])("withholds both clear answers when %s is not an obstacle", id => {
+    const restsOn = ["deck", id];
+    const model = { ...room, elements: { ...room.elements, record: row("record", "mechanical.control_point", {}) } };
+    const spun = checkTurnMove(model, { ...turn, restsOn }, []);
+    const slid = checkStraightMove(model, { ...slide, restsOn }, []);
+    for (const answer of [spun, slid]) {
+      expect(answer.state).toBe("not-proven");
+      expect(answer.unresolved).toEqual([id]);
+      expect(answer.unresolvedEvidence).toMatchObject([{ obstacleId: id, reason: "unresolved-resting-support" }]);
+    }
+    expect(spun.prefix.travelDeg).toBe(0);
+    expect(slid.prefix.distanceMm).toBe(0);
+  });
+
+  it("keeps real contacts even with a missing support beside the valid one", () => {
+    const restsOn = ["deck", "absent"];
+    const hit = scene({ deck: [floor], stop: [leaf] });
+    for (const a of [checkTurnMove(hit, { ...turn, restsOn }, []), checkStraightMove(hit, { ...slide, restsOn }, [])]) {
+      expect(a.state).toBe("blocked");
+      expect(a.contacts[0]?.obstacleId).toBe("stop");
+      expect(a.unresolved).toEqual(["absent"]);
+    }
+  });
+
   it("refuses malformed support lists instead of interpreting a string as individual ids", () => {
     for (const restsOn of ["deck", ["deck", " "], ["deck", 1], null]) {
       expect(checkTurnMove(room, { ...turn, restsOn: restsOn as string[] }, [])).toMatchObject({
         state: "not-proven", prefix: { travelDeg: 0 }, unresolvedEvidence: [{ reason: "invalid-rests-on" }],
       });
     }
+  });
+
+  it("does not drop a malformed support list on a scripted slide", async () => {
+    const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx) {
+      ctx.report("slide", await checks.move(ctx, { kind: "slide", partId: "leaf", localAxis: [1, 0, 0],
+        from: units.mm(0), to: units.mm(100), restsOn: null as unknown as string[] }));
+    } });
+    const out = await runScript(script, { slice: sliceModel(scene({}), { all: true }, [], [], {}, { moveLinkInventoryComplete: true }),
+      values: {}, scriptHash: "sha256:slide-invalid-supports" });
+    expect(out.report?.[0]?.value).toMatchObject({ state: "not-proven", unresolvedEvidence: [{ reason: "invalid-rests-on" }] });
   });
 
   it("keeps an obstacle in the swing through checks.move", async () => {
