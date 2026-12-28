@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { canonicalJson, fineLengthText, type Revision } from '@permitzip/bim-kernel'
-import { PROTOCOL_FEATURES } from '@permitzip/bim-sync'
+import { canonicalJson, fineLengthText } from '@permitzip/bim-kernel'
 import type { HollowMetalWallChange } from '@permitzip/bim-pack-architecture'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
 import type { SubmitCommand } from '../views-sheets/types'
@@ -16,15 +15,6 @@ export interface WalkEdit {
   onChange(listener: () => void): () => void
   /** The editor's own way to send an edit. Returns why it wasn't sent. `settled` hears null once the server has it, or why it doesn't. */
   submit(command: Parameters<SubmitCommand>[0], label: string, settled: (refused: string | null) => void): string | null
-}
-
-/** The authority must promise to reject a stale plan, including one that arrived after another session's edit. */
-export const WALL_PULL_NEEDS_REVISION = 'This model server cannot check a wall edit against its saved revision. Update or reconnect before changing it here.'
-export const wallPullChecksRevision = (features: readonly string[] | undefined): boolean => features?.includes(PROTOCOL_FEATURES.exactBatchRevision) === true
-
-export function pinWalkWallPull(change: HollowMetalWallChange, revision: Revision, features: readonly string[] | undefined): HollowMetalWallChange {
-  if (!wallPullChecksRevision(features)) return { ok: false, problems: [WALL_PULL_NEEDS_REVISION] }
-  return change.ok ? { ...change, command: { ...change.command, expectedRevision: revision } } : change
 }
 
 const READY = 'Hold and pull toward you, or press + and −, to change this wall'

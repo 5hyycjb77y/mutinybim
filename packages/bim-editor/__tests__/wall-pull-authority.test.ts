@@ -3,7 +3,7 @@ import { asRevision, DEFAULT_SETTINGS, planCommit, withUpgradePolicy, canonicalJ
 import { installFirstPartyAddOns } from '../../bim-first-party/src/index'
 import { SHOWCASE_HOLLOW_METAL, showcaseHollowMetalSheet } from '../../bim-first-party/src/seed/showcase-hollow-metal'
 import { HOLLOW_METAL_DEFAULT, HOLLOW_METAL_WALL_RULE, hollowMetalDetail, hollowMetalOpeningType, hollowMetalWallChange, readHollowMetal } from '@permitzip/bim-pack-architecture'
-import { pinWalkWallPull } from '../src/editor/walk/use-wall-pull'
+import { pinWalkWallPull } from '../src/editor/wall-change-revision'
 import { PROTOCOL_FEATURES } from '@permitzip/bim-sync'
 import { DEFAULT_LINT_CONFIG, LintEngine } from '@permitzip/bim-lint'
 
