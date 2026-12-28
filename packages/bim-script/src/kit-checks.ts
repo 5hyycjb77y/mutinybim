@@ -88,9 +88,9 @@ export type { SteerSlewCheck };
 export type { SteerSlewInput } from "@permitzip/bim-moves";
 import { routedTension } from "./kit-routed-tension";
 export type { RoutedTensionFixture } from "@permitzip/bim-moves";
-import { heldTrack, loadedHandover, scissorLift, momentBalance, drivenMotion, move, uses } from "./kit-move";
-export type { DeclaredGraphCheck, HeldTrackCheck, LoadedHandoverCheck } from "./kit-move";
-export type { MomentBalanceInput, ScissorLiftInput, ScissorLiftSectionRect, LoadHandoverInput, HeldTrackInput, TierCheck, TierFixture } from "@permitzip/bim-moves";
+import { articulatedYard, heldTrack, loadedHandover, drivenMotion, move, uses, scissorLift, momentBalance } from "./kit-move";
+export type { ArticulatedYardCheck, HeldTrackCheck, LoadedHandoverCheck, DeclaredGraphCheck } from "./kit-move";
+export type { ArticulatedYardInput, LoadHandoverInput, HeldTrackInput, TierCheck, TierFixture, ScissorLiftInput, ScissorLiftSectionRect, MomentBalanceInput } from "@permitzip/bim-moves";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, unreadLinksWords, type ModelSlice } from "./slice";
 import { ScriptBuildError, comparingResults, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
@@ -1639,6 +1639,7 @@ export const checks = {
   assemblyFireEvidence,
   steerSlew,
   heldTrack,
+  articulatedYard,
   loadedHandover,
   scissorLift,
   momentBalance,
