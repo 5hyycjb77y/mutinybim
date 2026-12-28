@@ -11,6 +11,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.assemblyFireEvidence`](#checksassemblyfireevidence): Fire evidence for an engineering handoff, one row per assembly (wall, floor, roof, penetration, glazing, protection or join).
 - [`checks.steerSlew`](#checkssteerslew): Check an articulated vehicle that steers its hinge while its front axle stays put, such as a loader folding on the spot.
 - [`checks.heldTrack`](#checksheldtrack): Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn.
+- [`checks.timedVehiclePair`](#checkstimedvehiclepair): Compare two declared upright rectangular vehicles simultaneously on one clock.
 - [`checks.loadedHandover`](#checksloadedhandover): Check declared holder intervals and capacities in newtons.
 - [`checks.scissorLift`](#checksscissorlift): Check a declared symmetric scissor lift over the entire angle interval.
 - [`checks.momentBalance`](#checksmomentbalance): Check the opening moment of a hinged deck with a constrained lip over the declared angle and load ranges.
@@ -294,6 +295,64 @@ export default defineScript({
       const { witness } = await checks.heldTrack(slot);
       const { check } = await checks.heldTrack(slot, { witness });
       ctx.report("Slot half-length " + slotHalfLengthMm + " mm", check.ok ? check.verdict : check.reason);
+    }
+  },
+});
+```
+
+</details>
+
+## checks.timedVehiclePair
+
+Compare two declared upright rectangular vehicles simultaneously on one clock. Each has its own axle pose, start time (seconds, defaults to zero), signed straight lengths in mm, positive speeds in m/s, and waits in seconds. Parked before its start and after its finish. Unlike checks.move's model-drive pair, this is a simultaneous clock and does not read model or link inventory. Clear gives a proven lower gap in mm and a closest-approach time; blocked gives the first-contact bracket (at most 1 ms), conservatively including rounding-level grazing; unresolved reads not-proven. Arcs and any start range are unsupported. Pass { witness } to replay the same declared question; stale or malformed receipts are refused without solving. Not an operational or safety clearance approval.
+
+```ts
+timedVehiclePair(input: TimedVehiclePairSpec, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TimedVehiclePairCheck }>
+```
+
+Topics: two machines, vehicle pair, shared clock, time window, wait, speed, crossing, checks.timedVehiclePair, G-471
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Delayed and simultaneous straight crossings of two declared vehicles.
+ * Reads only the two saved starts; changes nothing. The shapes and clock are declared. */
+import { checks, defineScript, type TimedVehicleSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Two machines crossing on a shared clock." },
+  reads: { kinds: ["part"] },
+  parameters: {},
+  async run(ctx) {
+    const saved = ctx.model.ofKind("part");
+    const find = (mark: string, typeId: string) => {
+      const matches = saved.filter(p => p.mark === mark && p.typeId === typeId);
+      return matches.length === 1 ? matches[0] : undefined;
+    };
+    const left = find("CLOCK-A", "showcase-clock-a-type"), right = find("CLOCK-B", "showcase-clock-b-type");
+    if (!left || !right || left.levelId !== right.levelId) {
+      ctx.report("Open G-471", "Use the two named start boxes on Showcase sheet G-471, on one level.");
+      return;
+    }
+    // The boxes and schedules are declared (not a complete model-body read).
+    const spec = (p: NonNullable<typeof left>, startS = 0): TimedVehicleSpec | null => {
+      const pos = p.position, heading = p.rotationDeg, offset = p.offsetMm, id = p.mark;
+      if (typeof id !== "string" || !pos || typeof pos !== "object" || !("x" in pos && "y" in pos) ||
+          typeof pos.x !== "number" || typeof pos.y !== "number" || typeof heading !== "number" || typeof offset !== "number") return null;
+      return { id, pieces: [{ id, x: [-1000, 1000], y: [-500, 500], z: [offset, offset + 1000] }],
+        start: { x: pos.x, y: pos.y, headingDeg: heading }, startS,
+        legs: [{ kind: "straight", lengthMm: 10000, speed: 1 }] };
+    };
+    const a = spec(left);
+    for (const startS of [5, 0]) {
+      const b = spec(right, startS);
+      if (!a || !b) { ctx.report("Check saved starts", "The declared axle poses are unavailable."); return; }
+      const input = [a, b] as const;
+      const { witness } = await checks.timedVehiclePair(input);
+      const { check } = await checks.timedVehiclePair(input, { witness });
+      ctx.report("B starts at " + startS + " s", check.ok ? check.answer : check.reason);
     }
   },
 });

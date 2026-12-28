@@ -249,6 +249,7 @@ import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
 import { showcaseDoorHardwareSheet } from "./showcase-door-hardware";
 import { showcaseMovesSheet } from "./showcase-moves";
 import { showcaseCarrySheet } from "./showcase-carry";
+import { showcaseTimedVehiclePairSheet } from "./showcase-timed-vehicle-pair";
 import { showcaseServiceSheet } from "./showcase-service";
 import { showcaseLadderSheet } from "./showcase-ladder";
 import { showcaseServiceCallSheet } from "./showcase-service-call";
@@ -9206,6 +9207,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDoorHardwareSheet());
   // G-456: crates to lift with a forklift, and a gate it passes empty and not with the long one on.
   m = runCmds(m, showcaseCarrySheet());
+  // G-471: actual saved starts for two simultaneous declared drives.
+  m = runCmds(m, showcaseTimedVehiclePairSheet());
   // G-457: two circuit boards in their boxes, one turned around, and how far each plug lands from its opening.
   m = runCmds(m, showcasePlugCheckParts());
   m = runCmds(m, showcasePlugCheckSheet());

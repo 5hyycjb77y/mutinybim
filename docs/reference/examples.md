@@ -13819,6 +13819,56 @@ export default defineScript({
 });
 ```
 
+## Two machines share one clock
+
+Reads the two saved starts on G-471. Two declared vehicles cross on straight drives. A delayed crossing keeps a gap; simultaneous motion reaches contact. Replays both receipts; no model-obstacle search.
+
+Run it: `npm run example -- check-timed-vehicle-pair --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-timed-vehicle-pair.ts`](../../packages/bim-script/examples/check-timed-vehicle-pair.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Delayed and simultaneous straight crossings of two declared vehicles.
+ * Reads only the two saved starts; changes nothing. The shapes and clock are declared. */
+import { checks, defineScript, type TimedVehicleSpec } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Two machines crossing on a shared clock." },
+  reads: { kinds: ["part"] },
+  parameters: {},
+  async run(ctx) {
+    const saved = ctx.model.ofKind("part");
+    const find = (mark: string, typeId: string) => {
+      const matches = saved.filter(p => p.mark === mark && p.typeId === typeId);
+      return matches.length === 1 ? matches[0] : undefined;
+    };
+    const left = find("CLOCK-A", "showcase-clock-a-type"), right = find("CLOCK-B", "showcase-clock-b-type");
+    if (!left || !right || left.levelId !== right.levelId) {
+      ctx.report("Open G-471", "Use the two named start boxes on Showcase sheet G-471, on one level.");
+      return;
+    }
+    // The boxes and schedules are declared (not a complete model-body read).
+    const spec = (p: NonNullable<typeof left>, startS = 0): TimedVehicleSpec | null => {
+      const pos = p.position, heading = p.rotationDeg, offset = p.offsetMm, id = p.mark;
+      if (typeof id !== "string" || !pos || typeof pos !== "object" || !("x" in pos && "y" in pos) ||
+          typeof pos.x !== "number" || typeof pos.y !== "number" || typeof heading !== "number" || typeof offset !== "number") return null;
+      return { id, pieces: [{ id, x: [-1000, 1000], y: [-500, 500], z: [offset, offset + 1000] }],
+        start: { x: pos.x, y: pos.y, headingDeg: heading }, startS,
+        legs: [{ kind: "straight", lengthMm: 10000, speed: 1 }] };
+    };
+    const a = spec(left);
+    for (const startS of [5, 0]) {
+      const b = spec(right, startS);
+      if (!a || !b) { ctx.report("Check saved starts", "The declared axle poses are unavailable."); return; }
+      const input = [a, b] as const;
+      const { witness } = await checks.timedVehiclePair(input);
+      const { check } = await checks.timedVehiclePair(input, { witness });
+      ctx.report("B starts at " + startS + " s", check.ok ? check.answer : check.reason);
+    }
+  },
+});
+```
+
 ## Check a spring return and its crank pin
 
 On G-454, compare two proposed spring-return mechanisms for a lever. Reports the difference between a closed slot and one too short to hold its pin. Changes nothing.

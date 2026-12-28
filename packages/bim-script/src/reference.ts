@@ -9788,6 +9788,24 @@ export interface SteerSlewInput {
 export type SteerSlewCheck =
   | { readonly ok: true; readonly verdict: "clear" | "blocked" | "not proven"; readonly checkedRange: { readonly leg: number; readonly toRad: number } | null }
   | { readonly ok: false; readonly reason: "shape" | "seal" | "physics" | "receiving" };
+export interface TimedVehicleSpec {
+  readonly id: string;
+  readonly pieces: readonly { readonly id: string; readonly x: readonly [number, number]; readonly y: readonly [number, number]; readonly z: readonly [number, number] }[];
+  readonly start: { readonly x: number; readonly y: number; readonly headingDeg: number };
+  readonly startS?: number | readonly [number, number];
+  readonly legs: readonly (
+    | { readonly kind: "straight"; readonly lengthMm: number; readonly speed: number }
+    | { readonly kind: "wait"; readonly durationS: number }
+    | { readonly kind: "arc"; readonly side: "left" | "right"; readonly radiusMm: number; readonly deg: number; readonly speed: number }
+  )[];
+}
+export type TimedVehiclePairSpec = readonly [TimedVehicleSpec, TimedVehicleSpec];
+export type TimedVehiclePairCheck =
+  | { readonly ok: false; readonly reason: string }
+  | { readonly ok: true; readonly answer:
+      | { readonly state: "clear"; readonly a: string; readonly b: string; readonly gapMm: number; readonly whenS: number }
+      | { readonly state: "blocked"; readonly a: string; readonly b: string; readonly gapMm: number; readonly bracketS: readonly [number, number] }
+      | { readonly state: "not-proven"; readonly reason: string } };
 export interface HeldTrackInput {
   /** Dimensionless tangent-half-angle, not degrees. Supported quarter-turn from 0 to 1. */
   readonly range: readonly [number, number];
