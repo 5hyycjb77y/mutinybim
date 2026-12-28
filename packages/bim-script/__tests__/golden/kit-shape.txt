@@ -286,6 +286,7 @@ checks.configureRules :: configureRules(ctx: ScriptContext, spec: ConfigureRules
 checks.constructability :: constructability(ctx: ScriptContext, spec?: ConstructabilitySpec): ConstructabilityReview
 checks.disciplinesInUse :: disciplinesInUse(ctx: ScriptContext): DisciplinesInUseReport
 checks.doorClearance :: doorClearance(ctx: ScriptContext, spec?: DoorClearanceSpec): readonly Finding[]
+checks.drivenMotion :: drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>
 checks.exitWidth :: exitWidth(ctx: ScriptContext, spec: ExitWidthSpec): ExitWidthReport
 checks.fallHazards :: fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport
 checks.findingLedger :: findingLedger(ctx: ScriptContext, spec?: FindingLedgerSpec): FindingTrace
