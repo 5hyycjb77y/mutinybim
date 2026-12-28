@@ -31959,7 +31959,7 @@ export default defineScript({
 
 ## Truck terrain on C-107 and C-108
 
-Reads nine SU-30 paths, compares default and requested 5 ft sampling over a trench, and checks a custom yard truck on ramp B. Reports grade and clearance conflicts alongside missing ground.
+Reads nine SU-30 paths, compares default and requested 5 ft sampling over a trench, and checks a custom yard truck on ramp B. Reports grade and clearance conflicts, missing ground, and a separate four-face seam study with reversed face orders, exact step and equal-height controls.
 
 Run it: `npm run example -- civil-swept-terrain --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-swept-terrain.ts`](../../packages/bim-script/examples/civil-swept-terrain.ts).
 
@@ -32039,6 +32039,24 @@ export default defineScript({
       ctx.report("C-108 shoulder · measured wheel spacing", {
         assumed: compare(vehicle),
         measured: compare({ ...vehicle, trackWidthFt: 1800 / 304.8 }),
+      });
+    }
+
+    // Identical path, measured wheel centres and four-face decoded geometry.
+    // Alternate stored surfaces differ only in face order or the seam control.
+    if (ctx.model.find("fl-c108-seam")) {
+      const vehicle = { id:"seam-carrier",name:"Synthetic seam carrier",widthFt:2500/304.8,trackWidthFt:2200/304.8,
+        wheelbaseFt:4000/304.8,frontOverhangFt:800/304.8,rearOverhangFt:900/304.8,maxSteerAngleDeg:32 };
+      const compare = (suffix: string) => {
+        const surfaceId = "gs-c108-seam-" + suffix;
+        const result = civil.sweptPath(ctx,{vehicle,featureLineId:"fl-c108-seam",terrain:{surfaceId,maxCrossSlopePct:2}});
+        if (!result.ok) throw new Error(result.reason);
+        const value = (key: string) => result.run.values.find(row=>row.key===key)?.value??null;
+        return {surfaceId,status:value("status"),firstConflictMm:value("terrain_first_conflict_mm"),
+          findings:result.run.issues.filter(issue=>issue.severity==="error").map(issue=>issue.message)};
+      };
+      ctx.report("C-108 sampled seam · same face geometry in reversed order",{
+        lowFirst:compare("low"),highFirst:compare("high"),exactStep:compare("exact"),equalHeight:compare("flat"),
       });
     }
 

@@ -5,6 +5,7 @@ import { CIVIL_CLASS } from "./ids";
 import { CIVIL_MATERIAL } from "./materials";
 import { extractGradingContours } from "./contours";
 import { degenerateFace, makePlanTri } from "./tin-clip";
+import { sampleTinSupport, type SampleTinFace, type SampleTinSupport } from "./sampled-tin-support";
 import { duplicateTinFootprint, overlappingTinFaces } from "./tin-face-footprints";
 import { civilViewElevationFrame } from "./vertical-datum";
 
@@ -448,18 +449,9 @@ function coveringFaces(a: Vec2, b: Vec2, c: Vec2, proposals: readonly GradingEva
   return masks;
 }
 
-interface IndexedTinTri {
+interface IndexedTinTri extends SampleTinFace {
   /** Place in the file: the first triangle wins where two overlap. */
   readonly order: number;
-  readonly ax: number;
-  readonly ay: number;
-  readonly az: number;
-  readonly bx: number;
-  readonly by: number;
-  readonly bz: number;
-  readonly cx: number;
-  readonly cy: number;
-  readonly cz: number;
   readonly det: number;
   readonly riseX: number;
   readonly riseY: number;
@@ -505,6 +497,8 @@ function edgeStretches(wide: SurfaceProfilePiece, pieces: readonly SurfaceProfil
 }
 
 interface GradingEvaluator extends SurfaceEvaluator {
+  /** Strict, sampled-only support. Legacy elevation/slope/profile readers keep their semantics. */
+  sampledSupportAt(xMm: number, yMm: number): SampleTinSupport;
   facesIn(box: SurfaceBoundsMm): readonly IndexedTinTri[];
 }
 
@@ -538,11 +532,12 @@ function buildGradingIndex(el: BimElement): GradingEvaluator | null {
   let maxX = -Infinity;
   let maxY = -Infinity;
   const tris: IndexedTinTri[] = [];
-  for (const f of decoded.surface.faces) {
+  for (const [sourceFaceIndex, f] of decoded.surface.faces.entries()) {
     const a = pts[f.a];
     const b = pts[f.b];
     const c = pts[f.c];
-    if (!a || !b || !c) continue;
+    const va = decoded.surface.points[f.a], vb = decoded.surface.points[f.b], vc = decoded.surface.points[f.c];
+    if (!a || !b || !c || !va || !vb || !vc) continue;
     const ux = b.x - a.x;
     const uy = b.y - a.y;
     const vx = c.x - a.x;
@@ -561,7 +556,7 @@ function buildGradingIndex(el: BimElement): GradingEvaluator | null {
     if (tMinY < minY) minY = tMinY;
     if (tMaxX > maxX) maxX = tMaxX;
     if (tMaxY > maxY) maxY = tMaxY;
-    tris.push({ order: tris.length, ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, cx: c.x, cy: c.y, cz: c.z, det, riseX, riseY, minX: tMinX, minY: tMinY, maxX: tMaxX, maxY: tMaxY });
+    tris.push({ order: tris.length, sourceFaceIndex, vertexIds: [va.id, vb.id, vc.id], ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, cx: c.x, cy: c.y, cz: c.z, det, riseX, riseY, minX: tMinX, minY: tMinY, maxX: tMaxX, maxY: tMaxY });
   }
   if (tris.length === 0 || !Number.isFinite(minX)) return null;
 
@@ -690,6 +685,16 @@ function buildGradingIndex(el: BimElement): GradingEvaluator | null {
       }
       for (const wide of alongEdge) pieces.push(...edgeStretches(wide, pieces));
       return pieces;
+    },
+    sampledSupportAt: (xMm, yMm) => {
+      // The indexed candidate bucket includes any face whose exact bounding
+      // box contains the point. Membership and height agreement are exact
+      // on the decoded doubles; no widened barycentric tolerance is used.
+      if (!Number.isFinite(xMm) || !Number.isFinite(yMm) || xMm < minX || xMm > maxX || yMm < minY || yMm > maxY)
+        return { status: "off_surface", faces: [] };
+      const ix = clampCell(Math.floor((xMm - minX) / cellW));
+      const iy = clampCell(Math.floor((yMm - minY) / cellH));
+      return sampleTinSupport(cells.get(iy * gridN + ix) ?? [], xMm, yMm);
     },
     elevationAt: (xMm, yMm) => hitTriangle(xMm, yMm)?.zMm ?? null,
     slopeAt: (xMm, yMm): SurfaceSlope | null => {

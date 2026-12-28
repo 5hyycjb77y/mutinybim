@@ -66,6 +66,7 @@ export function showcaseSweptTerrain(): readonly Command[] {
     note("replay", 527, 3.5, "Grade only   /   Run civil-swept-terrain on Showcase to compare both SU-30 routes and a read-time custom truck on route B. Saved lines are unchanged."),
     note("pads", 94, 3.5, "Pads   /   The west pad's top is flush with the ground. The east pad rises 152 mm above it. Both show over the ground in 3D views and stills."),
     ...clearanceCases(),
+    ...seamStudy(),
   ];
 }
 
@@ -135,6 +136,36 @@ function clearanceCases(): readonly Command[] {
     note("middle", 84, "Second row   /   The 10% grade exceeds the 5% limit. The 2% grade does not. Both have a 100 mm gap with unknown ground."),
     note("trench", 103, "Third row   /   The 880 mm trench falls between stations 1524 mm apart. Both that request and the default 300 mm check flag the 6% grade limit at 3.6 m."),
     note("bottom", 510, "Bottom row   /   A 20% slope beyond each end of the vehicle tests the front and rear overhangs independently."),
-    note("replay", 528, "Synthetic limits. Heavy outlines show the first conflict from the front axle start. Run civil-swept-terrain and verify ground between samples."),
+    note("replay", 528, "Synthetic limits; first conflict from front-axle start. Run civil-swept-terrain for the separate face-order seam study too. Verify ground between samples."),
+  ];
+}
+
+// C-108's script also reads four explicitly synthetic, overlapping alternate
+// records outside the plan crop. Only the named record is queried. This group
+// stays hidden so it cannot change the existing printed clearance study.
+function seamStudy(): readonly Command[] {
+  const groupId = "group-c108-seam", ox = 675000, oy = 420000;
+  const cases = [
+    { id: "low", seam: 1099.9995, upper: 100, reverse: false },
+    { id: "high", seam: 1099.9995, upper: 100, reverse: true },
+    { id: "exact", seam: 1100, upper: 100, reverse: false },
+    { id: "flat", seam: 1100, upper: 0, reverse: false },
+  ] as const;
+  const surfaces = cases.map(({ id, seam, upper, reverse }) => {
+    const strips = [[-4000,seam,0],[seam,4000,upper]] as const;
+    const points = strips.flatMap(([lo,hi,z],i) =>
+      [[-6500,lo],[6500,lo],[6500,hi],[-6500,hi]].map(([x=0,y=0],j) =>
+        `<P id="${i*4+j+1}">${oy+y} ${ox+x} ${z}</P>`));
+    const faces = ["1 2 3","1 3 4","5 6 7","5 7 8"];
+    if (reverse) faces.reverse();
+    return `<Surface name="C108 seam ${id}"><Definition surfType="TIN"><Pnts>${points.join("")}</Pnts><Faces>${faces.map(f=>`<F>${f}</F>`).join("")}</Faces></Definition></Surface>`;
+  });
+  const landXml = `<LandXML version="1.2"><Units><Metric linearUnit="millimeter"/></Units><Surfaces>${surfaces.join("")}</Surfaces></LandXML>`;
+  return [
+    { type: "create_group", groupId, name: "C-108 sampled seam script study", defaultVisibility: "hide" },
+    { type: IMPORT_LANDXML_SURFACES, landXml, levelId: "L1" },
+    { type: CREATE_FEATURE_LINE, id: "fl-c108-seam", name: "Sampled seam carrier (script)", levelId: "L1", role: "swept_path",
+      vertices: [0,1200].map(x=>({xMm:ox+x,yMm:oy,relativeToSurfaceId:"gs-c108-seam-low"})) },
+    { type: "assign_elements_to_group", groupId, ids: [...cases.map(c=>"gs-c108-seam-"+c.id),"fl-c108-seam"] },
   ];
 }
