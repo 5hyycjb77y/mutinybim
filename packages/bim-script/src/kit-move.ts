@@ -108,7 +108,7 @@ function vehicleMove(spec: VehicleCheckSpec): VehicleMove {
   };
 }
 
-const TURN_OPTIONS = knownOptionKeys<TurnCheckSpec>({ partId: true, kind: true, localAxis: true, localPivot: true, from: true, to: true });
+const TURN_OPTIONS = knownOptionKeys<TurnCheckSpec>({ partId: true, kind: true, localAxis: true, localPivot: true, from: true, to: true, restsOn: true });
 
 /** Left out, the pivot is the insertion point. One given but unreadable, even undefined, must stop the check: the wrong pivot could read clear. */
 function pivotMm(spec: TurnCheckSpec): TurnMove["localPivotMm"] {
@@ -139,6 +139,7 @@ export async function move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<Mov
     assertKnownOptions(spec, TURN_OPTIONS, "checks.move turn");
     if (![spec.from, spec.to].every(v => v?.kind === "angle" && Number.isFinite(v.value))) throw new ScriptBuildError("Give finite from and to angles in checks.move turn.");
     return checkTurnMove(model, { partId, kind: "turn", localAxis, localPivotMm: pivotMm(spec),
+      ...(spec.restsOn !== undefined ? { restsOn: spec.restsOn } : {}),
       fromDeg: measureIn(spec.from, "deg"), toDeg: measureIn(spec.to, "deg") }, links);
   });
 }

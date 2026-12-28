@@ -266,3 +266,45 @@ it("distinguishes lengths from angles at the kit boundary", async () => {
   const result = await runScript(script, { slice: sliceModel(scene({}), { all: true }), values: {}, scriptHash: "sha256:turn-units" });
   expect(result.report?.[0]?.value).toBe(true);
 });
+
+describe("a turn on a named floor", () => {
+  const floor = box([0, 0, -1100], [6000, 6000, 100]);
+  const onFloor = { ...turn, restsOn: ["deck"] };
+  const room = scene({ deck: [floor] });
+  it("excuses only named supports for an upright turn, including its approach", () => {
+    const plain = checkTurnMove(room, turn, []);
+    expect(plain.state).toBe("blocked");
+    for (const z of [1, -2]) {
+      const answer = checkTurnMove(room, { ...onFloor, fromDeg: 10, localAxis: [0, 0, z] }, []);
+      expect(answer.state).toBe("clear");
+      expect(answer.coverage.find(c => c.id === "deck")?.reason).toMatch(/; stood-on-and-excused$/);
+      expect(answer.basis.moveKey).not.toBe(plain.basis.moveKey);
+    }
+    const sunk = scene({ deck: [box([0, 0, -1099], floor.size)] });
+    expect(checkTurnMove(sunk, onFloor, []).state).toBe("blocked");
+    for (const localAxis of [[1, 0, 0], [0, 0.0001, 1]] as const) {
+      expect(checkTurnMove(room, { ...onFloor, localAxis }, []).state).toBe("blocked");
+    }
+    expect(checkTurnMove(scene({ deck: [floor, rail(720)] }), onFloor, []).state).toBe("blocked");
+  });
+
+  it("refuses malformed support lists instead of interpreting a string as individual ids", () => {
+    for (const restsOn of ["deck", ["deck", " "], ["deck", 1], null]) {
+      expect(checkTurnMove(room, { ...turn, restsOn: restsOn as string[] }, [])).toMatchObject({
+        state: "not-proven", prefix: { travelDeg: 0 }, unresolvedEvidence: [{ reason: "invalid-rests-on" }],
+      });
+    }
+  });
+
+  it("keeps an obstacle in the swing through checks.move", async () => {
+    const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx) {
+      ctx.report("turn", await checks.move(ctx, { kind: "turn", partId: "leaf", localAxis: [0, 0, 1],
+        from: deg(0), to: deg(90), restsOn: ["deck"] }));
+    } });
+    const out = await runScript(script, { slice: sliceModel(scene({ deck: [floor], bed: [bed] }), { all: true }, [], [], {}, { moveLinkInventoryComplete: true }),
+      values: {}, scriptHash: "sha256:turn-floor" });
+    const answer = out.report?.[0]?.value as unknown as TurnMoveAnswer;
+    brackets(answer, bedAngle);
+    expect(answer.contacts[0]?.obstacleId).toBe("bed");
+  });
+});

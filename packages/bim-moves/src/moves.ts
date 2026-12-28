@@ -391,6 +391,19 @@ export function openScene(model: ModelState, links: readonly MoveLink[]): readon
   return bodiesOf(model, native, !links.length && modelNamesLink(model, native) ? linkedMoveBounds([]) : links, held);
 }
 
+/** Only whole supports below the moving body can be excused. Both paths
+ * use the same bottom (including rollers) and coordinate rounding. */
+export function supportIds(ids: readonly string[] | undefined): Set<string> | null {
+  if (ids !== undefined && (!Array.isArray(ids) || Array.from(ids).some(id => typeof id !== "string" || !id.trim()))) return null;
+  return new Set(ids);
+}
+
+export function underfoot(moving: Body, offsetZ: number, slack: number, reachMm: number) {
+  const lowestMm = (moving.lowestMm ?? Math.min(...moving.pieces.map(bottomOf))) + offsetZ;
+  return (o: Body) => moving.pieces.length > 0 && o.pieces.length > 0 &&
+    o.pieces.every(b => aabbOfPoints(b.points).max.z <= lowestMm + Math.max(slack, slideRoundoff([b], reachMm)));
+}
+
 /** Only the moving instance is projected. All stationary copies and indexes
  * continue to use the saved model, including when parked at the other end. */
 export function moveScene(model: ModelState, spec: { readonly partId: string }, links: readonly MoveLink[], movers: BimElement | undefined) {
@@ -443,18 +456,14 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   const slack = slideRoundoff(start.map(({solid}) => solid), reachMm);
   // Two pieces with faces in one plane can reach an obstacle this far apart, by rounding alone.
   let rounding = slack;
-  // A script can pass a single id. Treating it as an iterable would excuse each character as a floor.
-  if (spec.restsOn !== undefined && (!Array.isArray(spec.restsOn) ||
-    Array.from(spec.restsOn).some(id => typeof id !== "string" || !id.trim()))) return fail("invalid-rests-on");
-  const standsOn = new Set(spec.restsOn);
+  const standsOn = supportIds(spec.restsOn);
+  if (!standsOn) return fail("invalid-rests-on");
   const isLevel = Math.abs(delta.z)*reachMm <= slack;
-  const lowestMm = (moving.lowestMm ?? Math.min(...moving.pieces.map(bottomOf))) + spec.fromMm*dir.z;
-  const isUnderfoot = (o: Body) => isLevel && o.pieces.length>0 &&
-    o.pieces.every(b => aabbOfPoints(b.points).max.z <= lowestMm + Math.max(slack, slideRoundoff([b], reachMm)));
+  const isUnderfoot = underfoot(moving, spec.fromMm*dir.z, slack, reachMm);
   const contacts:MoveAnswer["contacts"]=[], unresolved:string[]=[];
   const unresolvedEvidence:MoveUncertainty[]=[];
   for(const [id,o] of obstacleBodies) {
-    const named = standsOn.has(id), excused = named && isUnderfoot(o);
+    const named = standsOn.has(id), excused = named && isLevel && isUnderfoot(o);
     coverage.push({id,grade:o.grade,reason:note(id,o.reason)+(excused ? "; stood-on-and-excused" : named ? "; named-as-stood-on-but-not-excused" : "")});
     if (o.grade === "reference" || excused) continue;
     if (o.grade === "unknown") {
