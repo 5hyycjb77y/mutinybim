@@ -1257,6 +1257,15 @@ describe("createShowcaseDemoModel", () => {
       envelope: { verticalGapLowerBoundMm: -214 }, contact: null, phasesChecked: 14, phasesTotal: 14, unresolvedPhases: [],
       reason: expect.stringContaining("Fitting bodies are not checked"),
     });
+    // The segment spans both phases, but the elbow was removed before the door was built.
+    const demolished = {
+      ...routed.model.elements,
+      [selected.id]: { ...selected, phaseCreated: "phase-existing" },
+      [elbow.id]: { ...elbow, phaseCreated: "phase-existing", phaseDemolished: "phase-new" },
+    };
+    expect(await report({ ...routed.model, elements: demolished })).toMatchObject({
+      state: "not_proven", evidence: "none", phasesChecked: 0, reason: expect.stringContaining("construction phase"),
+    });
     // An actual untrimmed route at the same authored endpoints still witnesses contact.
     const bare = withUpgradePolicy(() => true, () => executeCommand(model, {
       type: "route_run", idPrefix: "garage-bare", levelId: "L1", domain: "duct",

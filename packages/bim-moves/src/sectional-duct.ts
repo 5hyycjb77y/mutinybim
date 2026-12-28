@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { cutsStraightEnd, fittingBody, straightPiece, elementLevel, elementTypeValue, fineLengthText, hostLineOf, isLiveElement, openingFillOffsetMm, openingSillMm, organizationOf, phasesCoexist, unitSystemOf, wallBaseAtMm, type ModelState, type RunPoint } from "@permitzip/bim-kernel";
+import { cutsStraightEnd, fittingBody, straightPiece, elementLevel, elementTypeValue, fineLengthText, hostLineOf, isLiveElement, openingFillOffsetMm, openingSillMm, organizationOf, phasesCoexist, unitSystemOf, wallBaseAtMm, type BimElement, type ModelState, type RunPoint } from "@permitzip/bim-kernel";
 import { solveGraph } from "./geometry/joint-graph";
 import { sectionalEnvelope } from "./geometry/sectional-envelope";
 import { auditGraph, type Body3 } from "./geometry/joint-graph-witness";
@@ -98,6 +98,7 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   // not the selected straight piece. The kernel uses the same straightPiece in
   // drawing solids and clash checks. Its zero default is not proof of a missing
   // or unresolved fitting, so validate fitted ends before accepting cutbacks.
+  const participants: BimElement[] = [door, wall, duct];
   const faces: Partial<Record<"start" | "end", RunPoint>> = {};
   let piece: ReturnType<typeof straightPiece>;
   try {
@@ -107,8 +108,12 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
       const other = e[link.elementId];
       if (!isLiveElement(other)) return unknown("A connected duct end is missing or unsupported.");
       if (other.kind !== "run_fitting") continue;
+      // Both cutbacks must be available in the same phase as the door and its wall.
+      if (participants.some((element) => !phasesCoexist(org, element, other)))
+        return unknown("The duct fittings, segment, door and wall must exist in the same construction phase.");
+      participants.push(other);
       const port = other.ports.find(p => p.id === link.port);
-      if (other.domain !== "duct" || other.levelId !== duct.levelId || !phasesCoexist(org, duct, other)
+      if (other.domain !== "duct" || other.levelId !== duct.levelId
         || !cutsStraightEnd(other) || port?.link?.elementId !== duct.id || port.link.port !== end)
         return unknown("The fitted duct end has no supported straight-piece geometry.");
       const body = fittingBody(e, other), takeoff = body.takeoffs[link.port], face = body.faces[link.port];
