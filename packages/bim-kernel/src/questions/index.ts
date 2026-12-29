@@ -14,3 +14,4 @@ export * from "./bcf-topics";
 export * from "./bcf-import";
 export { parseXml, XML_LIMITS, type XmlElement, type XmlLimits } from "./bcf-xml";
 export { BCF_ARCHIVE_LIMITS, bcfEntryNameProblem, readBcfArchive, type BcfArchiveRead } from "./bcf-archive";
+export * from "./pdf-markup";
