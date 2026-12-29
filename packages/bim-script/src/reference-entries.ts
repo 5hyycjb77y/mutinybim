@@ -9097,7 +9097,7 @@ export default defineScript({
     signature: "renderStill(ctx: ScriptContext, spec?: RenderStillSpec): RenderJobInfo",
     example: layout(`    const entry = rendering.realisticView(ctx, { name: "Entry at dusk", eye: [units.ft(-30), units.ft(-40), units.ft(6)], target: [units.ft(20), units.ft(10), units.ft(8)] });\n    const still = rendering.renderStill(ctx, { view: entry, width: 1280, height: 720, samples: 32, timeOfDay: 16.5, dayOfYear: 355, exposure: 0.3, fileName: "entry-dusk.png" });\n    ctx.report("Still", still);`, "{ kinds: [\"view\"] }"),
     topics: ["rendering", "render", "still", "final render", "presentation render", "path tracing", "pathtracer", "path traced", "photorealistic", "image", "png", "picture", "hero shot", "time of day", "sun", "exposure", "download", "export image", "dusk", "night", "emissive", "glow", "lights", "pending"],
-    searchPhrases: ["render a still", "final quality render", "path traced still", "presentation render", "dusk render with lights", "long render pending"],
+    searchPhrases: ["render a still", "final quality render", "path traced still", "presentation render", "dusk render with lights", "long render pending", "glass refraction", "sun through windows"],
   },
   {
     name: "rendering.renderFlythrough",
