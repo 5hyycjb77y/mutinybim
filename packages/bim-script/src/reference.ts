@@ -8135,6 +8135,8 @@ export interface PlanViewSpec {
   showClearanceOutlines?: boolean;
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
+  /** Plans: print automatic marks only on these parts, by discipline, category or both (both must match). The other parts still draw, and placed tags stay. Default: every part. */
+  partMarkFilter?: { disciplines?: readonly string[]; categories?: readonly string[] };
   /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
   typeMarkFallback?: boolean;
   /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
@@ -8188,6 +8190,8 @@ export interface ViewChanges {
   showClearanceOutlines?: boolean;
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
+  /** Plans: print automatic marks only on these parts, by discipline, category or both (both must match). The other parts still draw, and placed tags stay. Default: every part. null marks every part again. */
+  partMarkFilter?: { disciplines?: readonly string[]; categories?: readonly string[] } | null;
   /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
   typeMarkFallback?: boolean;
   /** Drafting categories hidden on this view. tags hides every tag, placed ones included (explicit_tags hides only the placed ones); enlarged-plan callouts stay until callouts is listed. */
@@ -8253,6 +8257,8 @@ export interface ViewTemplateSpec {
   showLineCodes?: boolean; offsetStackedRuns?: boolean; stackedRunSpacingMm?: number; stackedRunCallout?: boolean;
   showReferenceDisciplines?: readonly string[]; symbolScale?: number;
   hide?: string[]; showClearanceOutlines?: boolean; showClearanceLabels?: boolean; hideDeviceMarks?: boolean;
+  /** Plans: print automatic marks only on these parts, by discipline, category or both (both must match). The other parts still draw, and placed tags stay. Default: every part. null marks every part again. */
+  partMarkFilter?: { disciplines?: readonly string[]; categories?: readonly string[] } | null;
   /** Plans: false leaves a part with a blank mark unmarked, instead of printing its type mark. Marks of its own and placed tags still print. Default true. */
   typeMarkFallback?: boolean;
   /** Drafting categories this template hides. Applied when category_overrides is locked. */
