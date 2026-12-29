@@ -15,6 +15,8 @@ export interface RigidMove {
   readonly heightOffMm: (p: P3) => number;
   /** How far rounding can have tilted the part, in radians. Zero until it first turns about an axis that isn't upright. */
   readonly tiltOff: number;
+  /** A turn other than an axis-aligned quarter turn can leave drift even after its inverse. */
+  readonly inexactTurn: boolean;
   readonly slid: (along: P3, mm: number) => RigidMove;
   /** Counterclockwise when the axis, one unit long, points at the viewer. Like `along`, the pivot and the axis are where
    * the model has them, not where the part was left. */
@@ -46,7 +48,7 @@ function turnRows({ x, y, z }: P3, deg: number): Rows {
 /** `about` is any point near the part. Everything is kept relative to it, so a part far from the origin loses no more than a near one.
  * A point p goes to p + shift + (rows − 1)(p − about). `skew` bounds the error in `rows`, `strayMm` the error in `shift` and, until the part
  * tilts, `strayUpMm` the error in its height. */
-function pose(about: P3, rows: Rows, shift: P3, skew: number, strayMm: number, strayUpMm: number, tiltOff: number): RigidMove {
+function pose(about: P3, rows: Rows, shift: P3, skew: number, strayMm: number, strayUpMm: number, tiltOff: number, inexactTurn = false): RigidMove {
   const [rx, ry, rz] = rows, change: Rows = [p3(rx.x - 1, rx.y, rx.z), p3(ry.x, ry.y - 1, ry.z), p3(rz.x, rz.y, rz.z - 1)];
   const upright = rz.x === 0 && rz.y === 0 && rz.z === 1;
   const vector = (v: P3) => times(rows, v);
@@ -54,21 +56,22 @@ function pose(about: P3, rows: Rows, shift: P3, skew: number, strayMm: number, s
   const loses = (mm: number, extraMm: number) => strayMm + skew*mm + 16*EPSILON*(size(about) + size(shift) + mm + extraMm);
   const offMm = (p: P3) => strayMm + skew*size(minus(p, about)) + 16*EPSILON*(size(p) + size(about) + size(shift));
   return {
-    vector, riseMm: upright ? shift.z : null, offMm, tiltOff,
+    vector, riseMm: upright ? shift.z : null, offMm, tiltOff, inexactTurn,
     heightOffMm: p => tiltOff ? offMm(p) : shift.z === 0 ? strayUpMm : strayUpMm + 2*EPSILON*(Math.abs(p.z) + Math.abs(shift.z)),
     point: p => { const by = times(change, minus(p, about)); return p3(p.x + (shift.x + by.x), p.y + (shift.y + by.y), p.z + (shift.z + by.z)); },
     slid: (along, mm) => {
       const way = vector(along), up = way.z*mm, z = shift.z + up;
       return pose(about, rows, p3(shift.x + way.x*mm, shift.y + way.y*mm, z), skew, loses(Math.abs(mm), 0),
-        up === 0 ? strayUpMm : strayUpMm + EPSILON*(Math.abs(up) + Math.abs(z)), tiltOff);
+        up === 0 ? strayUpMm : strayUpMm + EPSILON*(Math.abs(up) + Math.abs(z)), tiltOff, inexactTurn);
     },
     turned: (pivot, axis, deg) => {
+      const quarter = deg % 90 === 0 && [axis.x, axis.y, axis.z].filter(v => v !== 0).length === 1;
       const by = turnRows(axis, deg), arm = minus(pivot, about), moved = vector(minus(arm, times(by, arm)));
       const [a, b, c] = by, columns: Rows = [p3(a.x, b.x, c.x), p3(a.y, b.y, c.y), p3(a.z, b.z, c.z)];
       return pose(about, [times(columns, rx), times(columns, ry), times(columns, rz)],
         p3(shift.x + moved.x, shift.y + moved.y, shift.z + moved.z),
         skew + TURN_ROUNDING, loses(2*size(arm), size(pivot)) + TURN_ROUNDING*size(arm),
-        strayUpMm, tiltOff || axis.x !== 0 || axis.y !== 0 ? skew + TURN_ROUNDING : 0);
+        strayUpMm, tiltOff || axis.x !== 0 || axis.y !== 0 ? skew + TURN_ROUNDING : 0, inexactTurn || !quarter);
     },
   };
 }

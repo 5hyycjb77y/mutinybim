@@ -1,4 +1,4 @@
-import { slideContactInterval, slideRoundoff } from "./slide-contact";
+import { slideContactBounds, slideContactInterval, slideRoundoff } from "./slide-contact";
 import { linkedMoveBounds, type MoveLink } from "./linked-bounds";
 import { modelNamesLink } from "./model-names-link";
 import {
@@ -70,6 +70,7 @@ export type Body = { pieces: readonly Convex[]; grade: "exact" | "outer" | "unkn
   lowestMm?: number;
   /** How far rounding in earlier moves can have put it from its true place. */
   offMm?: number;
+  inexactTurn?: boolean;
   /** The same for heights alone, and for the angle it may have tilted, in radians. */
   heightOffMm?: number; tiltOff?: number };
 const unknown = (reason: string, residency?: unknown): Body => ({pieces: [], grade: "unknown", reason, residency});
@@ -329,7 +330,7 @@ function movedBody(source: Body, at: RigidMove | undefined, next?: RigidMove | n
   if (!pieces.every(valid)) return unknown("invalid-earlier-move");
   const { lowestMm, ...rest } = source;
   const most = (of: "offMm" | "heightOffMm") => Math.max(...source.pieces.flatMap(c => c.points.map(p => Math.max(at[of](p), next?.[of](p) ?? 0))));
-  return { ...rest, pieces, offMm: most("offMm"), heightOffMm: most("heightOffMm"), tiltOff: at.tiltOff, ...(lowestMm !== undefined && at.riseMm !== null ? { lowestMm: lowestMm + at.riseMm } : {}) };
+  return { ...rest, pieces, inexactTurn: at.inexactTurn, offMm: most("offMm"), heightOffMm: most("heightOffMm"), tiltOff: at.tiltOff, ...(lowestMm !== undefined && at.riseMm !== null ? { lowestMm: lowestMm + at.riseMm } : {}) };
 }
 
 /** Sorted, with spans that meet joined. */
@@ -577,15 +578,29 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     let onTheWay=false, justOff=false;
     // Earlier moves can have left either body this far from its true place. A gap that small isn't one, and isn't a contact.
     const offMm=(moving.offMm ?? 0)+(o.offMm ?? 0);
+    const needsWitness = moving.inexactTurn || o.inexactTurn;
+    const heightOffMm = (moving.heightOffMm ?? 0) + (o.heightOffMm ?? 0);
     for (const b of o.pieces) {
       const box = aabbOfPoints(b.points);
       const near = Math.max(slack, slideRoundoff([b], reachMm)) + offMm;
       if (!aabbOverlap(growAabb(box, near), swept)) continue;
       rounding = Math.max(rounding, near);
       for (const a of start) {
+        const exact = o.grade==="exact" && a.exact;
+        if (needsWitness) {
+          const bounds = slideContactBounds(a.solid, b, delta, length, offMm, heightOffMm);
+          if (!bounds) continue;
+          const { span, possible } = bounds;
+          if (span && exact && !maybeUnder) spans.push(span);
+          // A confirmed collision can begin later than the first possible contact.
+          if (!span || !exact || maybeUnder || possible[0] < span[0] || possible[1] > span[1]) {
+            doubts.push(possible);
+            justOff ||= exact;
+          }
+          continue; // Steps in an order always start at the current pose.
+        }
         const span = slideContactInterval(a.solid, b, delta, length);
         if (span) {
-          const exact = o.grade==="exact" && a.exact;
           (exact && !maybeUnder ? spans : doubts).push(span);
           justOff = justOff || exact && maybeUnder;
         }

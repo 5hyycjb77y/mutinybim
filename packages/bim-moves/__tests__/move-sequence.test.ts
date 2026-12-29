@@ -282,6 +282,30 @@ const swungBack = (at: number, gap: number, more: readonly object[], pivot: Thre
   const swing = (deg: number) => turn("a", deg, { localPivotMm: pivot });
   return run(m, swing(byDeg), swing(-byDeg), slide("a", [way, 0, 0], 600));
 };
+it("does not promote drift from distant turns to a proved slide contact", () => {
+  const atGap = (gap: number) => swungBack(0, gap, [], [0, 1e7, 0], 30, -1);
+  expect(atGap(1e-9).steps[2]).toMatchObject({ state: "not-proven", contacts: [] });
+  expect(atGap(-1e-9).steps[2]).toMatchObject({ state: "not-proven", contacts: [] });
+  const collision = atGap(-0.01).steps[2];
+  expect(collision).toMatchObject({ state: "blocked", contacts: [{ obstacleId: "b" }], firstContactMm: null });
+  if (!collision || !("clearBeforeMm" in collision)) throw new Error("the last step is a slide");
+  expect(collision.clearBeforeMm).toBeLessThanOrEqual(599.99);
+  expect(collision.contacts[0]?.enterMm).toBeGreaterThanOrEqual(599.99);
+  expect(atGap(0.01).state).toBe("clear");
+});
+
+it("keeps a moved obstacle's drift even after a slide, including on an axis parallel to the faces", () => {
+  const pass = (overlap: number) => {
+    const a = part("a", [box([0, 0, 200], [400, 400, 400])], { x: -1000, y: 250 - overlap });
+    const b = part("b", [box([0, 0, 200], [400, 100, 400])]);
+    const swing = (deg: number) => turn("b", deg, { localPivotMm: [0, 1e7, 0] });
+    return run(model(a, b), swing(30), swing(-30), slide("b", [1, 0, 0], 10), slide("a", [1, 0, 0], 700));
+  };
+  expect(pass(1e-9).steps[3]).toMatchObject({ state: "not-proven", contacts: [], unresolvedEvidence: [{ obstacleId: "b", reason: "closer-than-rounding-in-earlier-moves" }] });
+  expect(pass(0.01).steps[3]).toMatchObject({ state: "blocked", contacts: [{ obstacleId: "b" }] });
+  expect(pass(-0.01).state).toBe("clear");
+});
+
 it("a touch isn't lost to rounding in the moves before it", () => {
   for (const way of [1, -1] as const) for (const more of [[], [box([-400 * way, 0, 200], [150, 150, 150])]]) {
     // A quarter turn undone leaves nothing behind, so the touch is still a touch.
