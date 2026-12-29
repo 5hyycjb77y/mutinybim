@@ -11,6 +11,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.assemblyFireEvidence`](#checksassemblyfireevidence): Fire evidence for an engineering handoff, one row per assembly (wall, floor, roof, penetration, glazing, protection or join).
 - [`checks.steerSlew`](#checkssteerslew): Check an articulated vehicle that steers its hinge while its front axle stays put, such as a loader folding on the spot.
 - [`checks.vehicleSteer`](#checksvehiclesteer): Check a caller-declared planar vehicle program: all-wheel crab/steering, constant-articulation, differential drive or X-layout Mecanum.
+- [`checks.blindShade`](#checksblindshade): Check a declared guided blind or pleated shade over two driver ranges in a 2D section.
 - [`checks.heldTrack`](#checksheldtrack): Check the pin, slot, stroke and spring torque of a declared centred Scotch yoke over a quarter turn.
 - [`checks.timedVehiclePair`](#checkstimedvehiclepair): Compare two declared upright rectangular vehicles simultaneously on one clock.
 - [`checks.loadedHandover`](#checksloadedhandover): Check declared holder intervals and capacities in newtons.
@@ -301,6 +302,51 @@ export default defineScript({
       const { witness } = await checks.vehicleSteer(input);
       const { check } = await checks.vehicleSteer(input, { witness });
       ctx.report(obstacle.id, check.ok ? { verdict: check.verdict, turning: check.turning, clearRange: check.clearRange } : { rejected: check.reason });
+    }
+  },
+});
+```
+
+</details>
+
+## checks.blindShade
+
+Check a declared guided blind or pleated shade over two driver ranges in a 2D section. Use typed length measures for dimensions, projected obstacles and shade rail heights; normalized to millimetres (for example units.mm(52)). Blind drivers are fold count and tan(tilt/2) between 0 and 1; shade drivers are the top and bottom rail heights, down positive. met checks the full declared box; short witnesses a height or rail-order limit. Outer-envelope overlap is not proof of material contact and can only remain not_proven. No model read, forces, skew, fabric stretch or actual contact claim. Pass { witness } to replay the strict SHA384-bound flex receipt against the current declaration without a new solve.
+
+```ts
+blindShade(input: FlexPaveInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: FlexPaveCheck }>
+```
+
+Topics: blind, pleated shade, fold, height limit, outer envelope, checks.blindShade
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Declared blind section: fit, height shortfall and outer-envelope overlap. No model edits. */
+import { checks, defineScript, units, type FlexPaveInput } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Compare a proposed blind with a lower height limit and a projected obstacle." },
+  reads: {},
+  parameters: {},
+  async run(ctx) {
+    const mm = units.mm;
+    const blind: FlexPaveInput = { kind: "blind", driver: [[0, 8], [0, 1]], obstacles: [[[mm(100), mm(120)], [mm(0), mm(200)]]],
+      folds: 8, layer: mm(4), foldReach: mm(22), deployed: mm(200), halfDepth: mm(16), allowance: mm(1), heightLimit: mm(52), maxDepth: 4 };
+    const shade: FlexPaveInput = { kind: "shade", driver: [[mm(15), mm(22)], [mm(120), mm(130)]], obstacles: [[[mm(50), mm(70)], [mm(0), mm(200)]]],
+      folds: 1, layer: mm(0), foldReach: mm(0), deployed: mm(0), halfDepth: mm(12), allowance: mm(2), heightLimit: mm(130), maxDepth: 4 };
+    const cases: readonly [string, FlexPaveInput][] = [
+      ["Space meets", blind], ["40 mm interior", { ...blind, heightLimit: mm(40) }],
+      ["40 mm end only", { ...blind, driver: [[8,8],[0,1]], heightLimit: mm(40) }],
+      ["Outer envelope only", { ...blind, obstacles: [[[mm(0), mm(3)], [mm(0), mm(3)]]] }], ["Pleated shade meets", shade],
+      ["Crossed rails", { ...shade, driver: [[mm(15),mm(22)],[mm(5),mm(10)]] }],
+    ];
+    for (const [label, input] of cases) {
+      const { witness } = await checks.blindShade(input);
+      const { check } = await checks.blindShade(input, { witness });
+      ctx.report(label, check.ok ? { verdict: check.verdict, stop: check.stop } : { rejected: check.reason });
     }
   },
 });
