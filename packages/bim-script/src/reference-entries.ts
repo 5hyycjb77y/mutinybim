@@ -7254,11 +7254,11 @@ export default defineScript({
   },
   {
     name: "plumbing.wetTree",
-    summary: "Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Unmarked tee losses are omitted. For marked tees, audit.teeLosses identifies each outgoing path, bore, flow, K, source, marker and loss in psi. Explicit zero is included. No supply or compliance assessment. Rerun after edits or saving.",
+    summary: "Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Unmarked tee losses are omitted. For marked tees, audit.teeLosses identifies each outgoing path, bore, flow, K, source, marker and loss in psi. Explicit zero is included. For open study valves and same-material reducers, each body needs an authored K and explicit pipe spec. audit.fittings reports incoming bore, flow, source and loss in psi. See fp-fitting-loss. No supply or compliance assessment. Rerun after edits or saving.",
     signature: "wetTree(ctx: ScriptContext, systemId: string): WetTreeReport",
     // Exact read IDs stay in the summary for search. As topic aliases they
     // would shadow the native reads on models with the fire protection add-on.
-    topics: ["fire protection", "sprinkler", "wet tree", "hydraulic schedule", "hydraulic pin", "FP-602"],
+    topics: ["fire protection", "sprinkler", "wet tree", "hydraulic schedule", "hydraulic pin", "FP-602", "FP-604", "fitting loss", "FP-607", "FP-608"],
     example: kitExampleSource("fp-wet-tree"),
   },
   {

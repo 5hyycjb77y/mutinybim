@@ -2477,6 +2477,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing.markWetTee", "tee loss", "FP-603", "wet sprinkler"],
   },
   {
+    name: "fp-fitting-loss",
+    title: "Valve and reducer losses on a wet sprinkler branch",
+    builds: "Places an open study valve and two opposite transitions, sets explicit body coefficients and prints a static FP-608 study. Tee loss omitted.",
+    topics: ["plumbing.wetTree", "fitting loss", "valve", "reducer", "FP-608"],
+  },
+  {
     name: "fp-wet-tree",
     title: "Connected wet sprinkler tree",
     builds: "Connects two rated sprinklers through a hosted tee and reports synthetic flow, entry pressure and the governing outlet with plumbing.wetTree. See Showcase FP-602. Tee losses omitted.",
