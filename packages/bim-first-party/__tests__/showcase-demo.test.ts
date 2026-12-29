@@ -238,7 +238,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("puts G-926 in the sheet list once, with the two IFC samples' table on it", () => {
+  it("puts G-926 in the sheet list once, with the three IFC samples' table on it", () => {
     expect(model.elements[IFC_CHOSEN_SHOWCASE_SHEET]).toMatchObject({ kind: "sheet", number: "G-926", title: "IFC OF CHOSEN PIECES" });
     expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && Reflect.get(e, "number") === "G-926")).toHaveLength(1);
     const placed = Object.values(model.elements).filter((e) => e.kind === "viewport" && Reflect.get(e, "sheetId") === IFC_CHOSEN_SHOWCASE_SHEET).map((e) => Reflect.get(e, "viewId"));
@@ -248,9 +248,10 @@ describe("createShowcaseDemoModel", () => {
     const { findings } = sheetProof(model, IFC_CHOSEN_SHOWCASE_SHEET, { projectName: "Showcase" });
     expect(findings.filter((f) => f.kind === "collision" || f.kind === "tight")).toEqual([]);
     expect(svg).toContain("campus-ifc");
-    // Every id the table names is a slab or run segment of this Showcase.
+    expect(svg).toContain("studio-fit-out");
+    // Every id the table names is a piece of this Showcase that an IFC selection takes.
     for (const row of showcaseIfcChosenRows()) {
-      for (const id of (row.chosen ?? "").split(", ")) expect(["slab", "run_segment"]).toContain(model.elements[id]?.kind);
+      for (const id of (row.chosen ?? "").split(", ")) expect(["slab", "run_segment", "wall", "opening", "part", "run_fitting"]).toContain(model.elements[id]?.kind);
     }
   });
 
@@ -1670,11 +1671,13 @@ describe("createShowcaseDemoModel", () => {
       "A-1109",
       "A-1110",
       "A-1115",
+      "A-1154",
       "A-1116",
       "A-1131",
       "A-1132",
       "A-1134",
       "A-1156",
+      "A-1147",
       "A-1135",
       "A-1136",
       "A-1137",
@@ -1740,6 +1743,7 @@ describe("createShowcaseDemoModel", () => {
       "C-133",
       "C-134",
       "C-135",
+      "C-136",
       "C-301",
       "C-302",
       "C-303",
@@ -1867,6 +1871,7 @@ describe("createShowcaseDemoModel", () => {
       "G-926",
       "G-927",
       "G-928",
+      "G-929",
       "G-930",
       "G-931",
       "G-932",
@@ -1887,6 +1892,7 @@ describe("createShowcaseDemoModel", () => {
       "G-951",
       "G-955",
       "G-957",
+      "G-958",
       "G-962",
       "G-963",
       "G-965",
@@ -1960,6 +1966,7 @@ describe("createShowcaseDemoModel", () => {
       "M-405",
       "M-406",
       "M-407",
+      "M-407R",
       "M-408",
       "M-409",
       "M-501",
@@ -2044,6 +2051,7 @@ describe("createShowcaseDemoModel", () => {
       "S-540",
       "S-541",
       "S-542",
+      "S-543",
       "S-601",
       "S-602",
       "S-603",
@@ -2100,7 +2108,9 @@ describe("createShowcaseDemoModel", () => {
       "S-655",
       "S-656",
       "S-657",
+      "S-658",
       "S-660",
+      "S-701",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -2244,6 +2254,22 @@ describe("createShowcaseDemoModel", () => {
         // One part down and raised: its hoses follow both of its bodies.
         const svg = sceneToSvg(scene);
         for (const mark of ["ARM-1", "ARM-2", "FOX-1"]) expect(svg).toContain(mark);
+        // The print renderer deliberately substitutes NBSP for note spaces.
+        // Match text within this exact note, not unrelated SVG attributes or geometry.
+        const note = svg.match(/<g\s[^>]*data-note-id="note-g449-blind-shade"[^>]*>([\s\S]*?)<\/g>/)?.[1] ?? "";
+        const printed = Array.from(note.matchAll(/<text\s[^>]*>([\s\S]*?)<\/text>/g), m => (m[1] ?? "").replace(/\u00a0/g, " ")).join("\n");
+        for (const text of [
+          "RECORDED 2D BLIND AND SHADE CHECKS", "Space meets: met (certified).",
+          "40 mm interior: short (height-violation).", "40 mm end only: met (certified).",
+          "Outer envelope only: not proven (outer-overlap).", "Pleated shade meets: met (certified).",
+          "Crossed rails: short (rail-order).",
+        ]) expect(printed).toContain(text);
+        const proof = sheetProof(model, sh.id, { projectName: "MutinyBIM Showcase" });
+        expect(proof.findings).toEqual([]);
+        expect(proof.counts).toEqual({
+          collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, part_mark_omitted: 0, unit_leak: 0,
+          title_block_overflow: 0, viewport_overhang: 0, viewport_overlap: 0, note_overhang: 0, faces_unordered: 0,
+        });
         const arm = model.elements["showcase-skins-arm-up"];
         const type = arm?.kind === "part" ? model.elements[arm.typeId] : undefined;
         const [hoses] = type?.kind === "part_type" ? partDrawnSkins(type.definition) : [];
@@ -2748,6 +2774,14 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("IFC GLOBALID");
         expect(text).toContain("Hidden by GlobalId");
+      } else if (sh.number === "G-958") {
+        expect(sh.title).toBe("PDF SYMBOL MATCHES");
+        expect(scene.titleBlockFits?.some((fit) => fit.field === "sheet_title")).toBeFalsy();
+        // One small plan of the linked marks page beside the table of what the read says about each mark, and the note.
+        expect(scene.primitives.length).toBeGreaterThan(40);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("IS EACH MARK A COPY OF MARK A?");
+        expect(text).toContain("needs opt in");
       } else if (sh.number === "P-115") {
         // One small plan of the linked staff-room sheet beside the table of what the read returns, and the note.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -2880,6 +2914,9 @@ describe("createShowcaseDemoModel", () => {
         // One live drawing: each blank with its cut and bend lines, and the list.
         expect(scene.primitives.length).toBeGreaterThan(100);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("SA7-T1-A");
+      } else if (sh.number === "M-407R") {
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const words of ["RS-R1", "RS-R2", "Neutral diameter", "Separate sleeve"]) expect(printed).toContain(words);
       } else if (sh.number === "M-318") {
         // Two panels in a section and a plan, and what the check says.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -3151,6 +3188,13 @@ describe("createShowcaseDemoModel", () => {
         for (const text of ["Preserved", "Changed", "Unread", "Not carried"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g934-ifc-import-checks")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-929") {
+        // The linked floor plate page and the handoff row of its area less the shaft (showcase-reference-area.test.ts).
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(scene.primitives.length).toBeGreaterThan(60);
+        for (const text of ["REFERENCE AREA FROM THE PAGE", "200.00 m²", "6.00 m²", "194.00 m²", "SHAFT"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-g929-reference-area")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-942") {
         // The linked fire basis page and the fire evidence table, read on the saved model (showcase-fire-evidence.test.ts).
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -3167,6 +3211,12 @@ describe("createShowcaseDemoModel", () => {
         for (const text of ["3 FINDINGS", "2 CHANGED", "NO FINDINGS", "1 CHANGED"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g947-risk-changes")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "S-701") {
+        // One live calculation block and its note, no views: the seismic base shear table (showcase-seismic-base-shear.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["SEISMIC BASE SHEAR (SYNTHETIC CASE)", "SETS Cs", "403.696"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-s701-seismic-base-shear")).toBe(true);
       } else if (sh.number === "C-134") {
         // A received control list against the saved benchmarks, worked by reviewSurveyControlList (survey-control-list.test.ts).
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -3928,8 +3978,9 @@ describe("createShowcaseDemoModel", () => {
     const bay = new Set<string>([...movedBays.flatMap(ids => Object.values(ids)), ...studySupports, ...FOUNDATION_LAYOUT_IDS.posts, ...FOUNDATION_LAYOUT_IDS.pedestals, ...Object.values(SHOWCASE_STEEL_BAY_IDS).flat(), ...Object.values(SHOWCASE_PRECAST_BAY_IDS).flat(), ...FOOTING_BODY_IDS, ...PEDESTAL_IDS, ...PEDESTAL_PAD_IDS, ...Object.values(SECTION_OUTLINE_IDS), ...Object.values(HSS_TUBE_IDS), ...Object.values(POST_ON_BEAM_IDS).flat(), ...Object.values(RAFTER_PLATES_IDS).flat(), ...STRUCTURAL_ANNOTATION_COLUMNS, ...STRUCTURAL_ANNOTATION_FOOTINGS, ...Object.values(FOUNDATION_ANCHORS_IDS).flat(), DOOR_CLEARANCE_IDS.footing, ...RING_GRID_IDS.footings, ...Object.values(FOOTING_STEP_IDS), ...ANCHORAGE_SUPPORT_IDS, ...ANCHORAGE_PLATE_IDS, PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING, PAD_HSS_COLUMN, PAD_HSS_FOOTING]);
     // Isolated S-605 checks bearing separately. Preserve the campus count below.
     const study = Object.values(model.elements).filter((el) => el.groupId === "group-s605-secondary-girder");
-    // S-625's, S-645's and S-648's footings carry wood walls, which their own gravity path loads.
-    for (const el of Object.values(model.elements)) if (["group-s625-loads", "group-s643-wood-engineering", "group-s648-raked-wall"].includes(el.groupId ?? "")) bay.add(el.id);
+    // S-625's, S-645's and S-648's footings carry wood walls, which their own gravity path loads. S-658's bay and canopy
+    // carry their own steel deck; showcase-metal-deck.test.ts checks those loads.
+    for (const el of Object.values(model.elements)) if (["group-s625-loads", "group-s643-wood-engineering", "group-s648-raked-wall", "group-s658-metal-deck"].includes(el.groupId ?? "")) bay.add(el.id);
     const studyIds = new Set<string>(study.map(el => el.id));
     expect(lp.columns.filter(c => studyIds.has(c.id))).toHaveLength(6);
     const studyPads = lp.footings.filter(f => studyIds.has(f.id));
