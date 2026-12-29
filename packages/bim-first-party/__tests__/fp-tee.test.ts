@@ -1,7 +1,8 @@
 /** @jest-environment node */
-import { commandSchema, executeCommand, withUpgradePolicy, canonicalJson, partTypeDefinitionSchema, readModelSnapshot, segmentLength3, validateModel, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, collectBranchElements, commandSchema, executeCommand, withUpgradePolicy, canonicalJson, partTypeDefinitionSchema, readModelSnapshot, segmentLength3, validateModel, type ModelState } from "@permitzip/bim-kernel";
 import { fpTeeCommand, readTee } from "../src/fp-tee";
 import { readTree } from "../src/fp-schedule";
+import { showcaseWetMarker, showcaseWetNetwork } from "../src/seed/showcase-fp-wet";
 import { applyCommand as apply, fixture, pin, read, run } from "./fp-fixture";
 
 const id = "tee-b-f1";
@@ -284,4 +285,39 @@ test("checks incoming relationships once for two marked tees in one hydraulic re
   const result = readTree(counted, "s");
   expect(result.audit.teeLosses?.map(l => l.k).sort()).toEqual([0.3, 0.35, 0.85, 1.25]);
   expect(reads).toBe(1);
+});
+
+test("removing a marked branch invalidates its own tree but leaves another wet tree readable after reopen", () => {
+  let m = apply(mark(fixture(0)), { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 3600 });
+  for (const command of showcaseWetNetwork("fp604")) m = apply(m, command);
+  m = apply(m, showcaseWetMarker(m));
+  const before = readTree(m, "s");
+  expect(before.audit.teeLosses).toHaveLength(2);
+  const branch = collectBranchElements(m.elements, asElementId("fp604-arm-f1"));
+  const edited = apply(m, { type: "delete_elements", ids: branch.elementIds, policy: "disconnect" });
+  const reopened = readModelSnapshot(canonicalJson(edited), "removed wet branch");
+  const orphan = reopened.elements["fp-tee-study-fp604-arm-f1"];
+  if (orphan?.kind !== "part") throw Error("Expected the disconnected study to remain");
+  expect(reopened.elements["fp604-arm-f1"]).toBeUndefined();
+  expect(() => readTree(reopened, "sys-fp604")).toThrow(/Invalid tee loss target/);
+  expect(readTree(reopened, "s")).toEqual(before);
+  expect(run(reopened)).toHaveProperty("receipt");
+  const unowned = { ...orphan, values: { ...orphan.values, fp_tee_system: "missing-system" } };
+  expect(run({ ...reopened, elements: { ...reopened.elements, [orphan.id]: unowned } })).toHaveProperty("refused");
+  const type = reopened.elements[orphan.typeId];
+  if (type?.kind !== "part_type") throw Error("Missing marker type");
+  for (const invalid of [
+    { ...orphan, values: { ...orphan.values, fp_tee_geometry: "stale" } },
+    { ...orphan, values: { ...orphan.values, fp_tee_source: "" } },
+    { ...orphan, values: { ...orphan.values, fp_tee_main: -1 } },
+    { ...orphan, supportedRunId: asElementId("fp-s1") },
+    { ...type, definition: { ...type.definition, familyName: "Not a study" } },
+  ]) {
+    expect(run({ ...reopened, elements: { ...reopened.elements, [invalid.id]: invalid } })).toHaveProperty("refused");
+  }
+  const loaded = withUpgradePolicy(() => true, () => executeCommand(reopened, commandSchema.parse({
+    type: "create_load", loads: [{ id: "tee-load", anchor: { kind: "part", partId: orphan.id }, values: { gpm_fixed: 12 } }],
+  })));
+  if (!loaded.ok) throw Error(loaded.error.message);
+  expect(run(loaded.model)).toHaveProperty("refused", expect.stringMatching(/^TEE_BINDING/));
 });

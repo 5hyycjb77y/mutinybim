@@ -1,4 +1,4 @@
-import { anchorTargetOf, isReadonlyArray, loadAnchorOf, canonicalJson, commandSchema, elementsOfKind, isLiveElement, partTypeDefinitionSchema, contentDigestOfSync, utf8Bytes, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { anchorTargetOf, isReadonlyArray, loadAnchorOf, canonicalJson, commandSchema, elementsOfKind, isLiveElement, partTypeDefinitionSchema, contentDigestOfSync, parseContentDigest, utf8Bytes, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
 type Model = Pick<ModelState,"elements">;
 type Connected = Pick<ModelState,"elements" | "connections">;
@@ -121,7 +121,8 @@ export function readTee(model: Connected, teeId: string) {
   return marker;
 }
 
-function markerOf(model: Connected, teeId: string) {
+/** Validate the stored study independently of whether its branch still exists. */
+function storedStudy(model: Connected, teeId: string) {
   const id=markerId(teeId);
   const p=model.elements[id];
   if (!p) {
@@ -136,7 +137,6 @@ function markerOf(model: Connected, teeId: string) {
       !commandSchema.safeParse({type:"place_part",partId:p.id,typeId:p.typeId,levelId:p.levelId,
         position:p.position,offsetMm:p.offsetMm,rotationDeg:p.rotationDeg,mark:p.mark,values:p.values}).success)
     throw Error("TEE_BINDING Inactive or connected tee study");
-  const {tee,geometry,offsetMm}=target(model,teeId);
   const t=model.elements[p.typeId];
   const v=p.values;
   if (!isLiveElement(t) || t.kind!=="part_type" || t.id!==p.typeId ||
@@ -147,14 +147,25 @@ function markerOf(model: Connected, teeId: string) {
       t.definition.connectors.length || canonicalJson(t.definition.instanceParams)!==canonicalJson(params) ||
       t.definition.typeParams.length || Object.keys(t.definition.typeValues).length ||
       Object.keys(v).length!==params.length || params.some(f=>!Object.hasOwn(v,f.name)) ||
-      tee.levelId!==p.levelId || p.position.x!==tee.position.x || p.position.y!==tee.position.y ||
-      p.offsetMm!==offsetMm || v.fp_tee_geometry!==geometry || v.fp_tee_system!==tee.systemId || v.fp_tee_id!==teeId)
+      v.fp_tee_id!==teeId || typeof v.fp_tee_geometry!=="string" || parseContentDigest(v.fp_tee_geometry)?.alg!=="sha512")
     throw Error("Stale or mismatched tee study " + teeId);
-  return {id:p.id,mainK:coefficient(v.fp_tee_main),branchK:coefficient(v.fp_tee_branch),source:citation(v.fp_tee_source)};
+  return { part: p, study: {id:p.id,mainK:coefficient(v.fp_tee_main),branchK:coefficient(v.fp_tee_branch),source:citation(v.fp_tee_source)} };
+}
+
+function markerOf(model: Connected, teeId: string) {
+  const stored = storedStudy(model, teeId);
+  if (!stored) return null;
+  const { part, study } = stored;
+  const { tee, geometry, offsetMm } = target(model, teeId);
+  if (tee.levelId !== part.levelId || part.position.x !== tee.position.x || part.position.y !== tee.position.y ||
+      part.offsetMm !== offsetMm || part.values.fp_tee_geometry !== geometry || part.values.fp_tee_system !== tee.systemId)
+    throw Error("Stale or mismatched tee study " + teeId);
+  return study;
 }
 
 export function validateTeeMarkers(model:Connected,systemId:string) {
   const markers = new Map<string, NonNullable<ReturnType<typeof markerOf>>>();
+  const unwired: string[] = [];
   // A type left behind without a live marker is not equivalent to deliberate omission.
   for (const t of elementsOfKind(model.elements,"part_type")) {
     if (!isLiveElement(t)) continue;
@@ -175,10 +186,25 @@ export function validateTeeMarkers(model:Connected,systemId:string) {
     if (typeof id!=="string" || !id || p.id!==markerId(id) || model.elements[p.id]!==p) throw Error("Ambiguous tee study");
     const tee=model.elements[id];
     if (tee?.kind==="run_fitting" && tee.systemId!==systemId && p.values.fp_tee_system===tee.systemId) continue;
+    // Branch removal leaves its unconnected study behind. Only a valid marker
+    // owned by another live wet system can be set aside. A live fitting still
+    // controls its own identity, and orphan markers must remain unconnected.
+    if (!tee && p.values.fp_tee_system !== systemId) {
+      const owner = p.values.fp_tee_system;
+      const sys = typeof owner === "string" ? model.elements[owner] : undefined;
+      const level = model.elements[p.levelId];
+      if (isLiveElement(sys) && sys.kind === "mep_system" && sys.id === owner &&
+          sys.domain === "pipe" && sys.systemKind === "fire_protection_wet" &&
+          isLiveElement(level) && level.kind === "level" && level.id === p.levelId && storedStudy(model, id)) {
+        unwired.push(p.id);
+        continue;
+      }
+    }
     const marker = markerOf(model, id);
     if (!marker) throw Error("Missing tee study " + id);
     markers.set(id, marker);
+    unwired.push(marker.id);
   }
-  requireUnwired(model, [...markers.values()].map(m => m.id));
+  requireUnwired(model, unwired);
   return markers;
 }
