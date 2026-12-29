@@ -230,6 +230,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("install-progress"),
   },
   {
+    name: "schedule.installStatusFilter",
+    summary: "The installed-status view filter on a day (on, YYYY-MM-DD; never the clock): the classes the editor colours the live model by, in legend order (inspected, installed, late, not_started, unreadable), each with its element ids. Only elements in a construction stage or with an installed record are classed; the rest keep their own look. late: the stage's planned finish has passed by the day (finish day included) with no install counted. A step recorded after the day doesn't count yet. A record it can't read is its own class, named in problems. Needs reads: { all: true }.",
+    signature: "installStatusFilter(ctx: ScriptContext, options: { on: string }): InstallStatusFilter",
+    topics: ["installed", "install status", "view filter", "colour by status", "color by status", "4d", "late", "site", "progress", "legend"],
+    example: kitExampleSource("install-status-filter"),
+  },
+  {
+    name: "schedule.installStatusKeyBlock",
+    summary: "A live key for the installed-status filter on a sheet: pass template and options to documents.placeCalcBlock. It prints each class (inspected, installed, late, not installed yet, record can't be read) with its element count on the day, and the late and unreadable ones by id. Paper stays black on white: classes are named, never coloured. It stores only the day and reads the model on every draw, so a status edit or its undo reprints it.",
+    signature: "installStatusKeyBlock(options: { on: string }): ProgressBlock",
+    topics: ["installed", "install status", "key", "legend", "live block", "calc block", "sheet", "colour by status"],
+    example: kitExampleSource("install-status-filter"),
+  },
+  {
     name: "schedule.progressBlock",
     summary: "A live installed-progress block for a sheet: pass template and options to documents.placeCalcBlock. It stores only the day (and stages, disagreeOver when given) and reads the stages and records again on every draw, so a status edit or its undo reprints it. Same table as schedule.progress.",
     signature: "progressBlock(options: ScheduleProgressOptions): ProgressBlock",
@@ -2986,6 +3000,14 @@ export default defineScript({
     topics: ["daylight", "daylight factor", "daylighting", "daylight study", "overcast sky", "CIE sky", "sun position", "solar", "illuminance", "lux", "footcandles", "workplane", "glazing", "window", "skylight", "roof light", "architecture"],
   },
   {
+    name: "building.checkLayout",
+    summary: "Checks whether furniture and casework fit in a room, before or after you place them. Give `pieces` to try boxes that aren't in the model yet, or leave it out to check what stands in the room. Placed library parts such as a sofa count only when you name them in `also`. Each piece is `clear`, `clash` or `unknown`. A clash says what the piece runs into and the floor they share: outside the room, a body such as a wall or column at the same height, another piece, a door's swing, a door's clear path (`approach` deep, 48 in. unless you say) or a placed part's clearance. The touch allowance decides whether to report a clash. Reported overlaps give the full shared area. A wall cabinet above a counter doesn't clash with it. A piece is unknown when it hits nothing found but something on the level, listed in `unread`, couldn't be read. Look at each and list it in `setAside`, which also takes a piece you are about to move. Each piece is read as a box, or as the outline round a part. It applies no code, and doesn't check walking routes: use building.pathOfTravel. For a live sheet: documents.placeCalcBlock(ctx, sheet, \"architecture.room_layout\", at, { options: { spaceId } }). Set reads: { all: true }. Edits nothing.",
+    signature: "checkLayout(ctx: ScriptContext, spec: RoomLayoutSpec): RoomLayoutResult",
+    example: kitExampleSource("room-layout"),
+    searchPhrases: ["does this furniture fit in the room", "check a furniture layout", "will the desk block the door", "furniture collisions"],
+    topics: ["furniture layout", "furniture preview", "furnishing", "room layout", "collision", "door swing", "clear path", "casework", "footprint", "A-1154"],
+  },
+  {
     name: "building.countertop",
     summary: "Draws a countertop or vanity top with its cutouts and returns its id. Give casework (cabinet ids in one straight run) and it takes their line, depth and height, with an overhang past the start, end, left or right as seen looking along the run. Or give level, points and underside for any shape, such as one that turns a corner. Each cutout is a box (at, width, depth, rotationDeg) or its own points, inside the outline. Thickness is yours to give. It is an element of its own, not a slab, so no floor area, load or enclosure counts it. It doesn't follow its cabinets: building.countertopReport says when they part. To move or reshape it, give set_element_placement its new outline and holes; move_elements refuses it. Exports to IFC as IfcFurniture. Seams, edge profile, backsplash and strength aren't modeled.",
     signature: "countertop(ctx: ScriptContext, spec: CountertopSpec): string",
@@ -5236,6 +5258,13 @@ export default defineScript({
     signature: "reviewUnderlayOpeningImpacts(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly openingIds: readonly string[]; readonly grid: Measure }): UnderlayOpeningImpactReport",
     example: layout(`    const before = ctx.model.ofKind("drawing_underlay").find((el) => el.id === "plan-r1");\n    const after = ctx.model.ofKind("drawing_underlay").find((el) => el.id === "plan-r2");\n    const opening = ctx.model.ofKind("opening").find((el) => el.id === "door-entry");\n    if (before && after && opening) {\n      ctx.report("Opening revision contacts", documents.reviewUnderlayOpeningImpacts(ctx, before.id, after.id, { openingIds: [opening.id], grid: units.mm(1) }));\n    } else {\n      ctx.report("Opening revision contacts", "Choose two saved underlays and a saved opening on their level.");\n    }`, '{ levels: true, kinds: ["drawing_underlay", "opening", "wall"] }'),
     topics: ["underlay", "revision compare", "opening", "drawing changes"],
+  },
+  {
+    name: "documents.reviewUnderlayVectorMarks",
+    summary: "Tell whether a mark on a linked vector PDF page is a copy of a chosen exemplar: exact, quarter-turned, uniformly scaled (0.5x to 2x) or mirrored. Exact integer comparison of the stored segments. A transformed copy counts only when allow names it. Raster or no vectors is unavailable, never no match. Counts and places nothing. Example review-vector-mark-transforms.",
+    signature: "reviewUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkReviewSpec): VectorMarkReview",
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });\n    const mark = (x: number, flip: number) => [[x, 0, x + 20 * flip, 0], [x + 20 * flip, 0, x + 20 * flip, 12], [x + 20 * flip, 12, x + 30 * flip, 21]].map(([x1, y1, x2, y2]) => ({ x1, y1, x2, y2, layer: "SYMBOL" }));\n    const pdf = documents.linkCad(ctx, { name: "E-101.pdf", format: "pdf", paperScale: "1:50", host: { kind: "level", level }, vectors: { layers: [{ name: "SYMBOL" }], segments: [...mark(0, 1), ...mark(100, -1)] } });\n    // Segments 0-2 are the exemplar; 3-5 are the same mark drawn mirrored.\n    ctx.report("Mirrored, not allowed", documents.reviewUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2], candidate: [3, 4, 5] }));\n    ctx.report("Mirrored, allowed", documents.reviewUnderlayVectorMarks(ctx, { underlayId: pdf, exemplar: [0, 1, 2], candidate: [3, 4, 5], allow: ["mirror"] }));`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["pdf", "vector", "symbol", "mark", "copy", "match", "rotate", "mirror", "scale", "underlay", "count symbols"],
   },
   {
     name: "documents.reviewUnderlayControls",

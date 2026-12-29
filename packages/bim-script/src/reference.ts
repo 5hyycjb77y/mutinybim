@@ -11297,6 +11297,31 @@ export interface UnderlayControlReview {
     readonly residualMm?: number;
   }[];
 }
+/** A change from the exemplar that a script must allow before a copy counts. Moving a mark always counts. */
+export type VectorMarkTransform = "quarter_turn" | "uniform_scale" | "mirror";
+export interface VectorMarkReviewSpec {
+  readonly underlayId: string;
+  /** Indexes into the PDF underlay's vectors.segments, 2 to 16, joined end to end on one layer, in any order. */
+  readonly exemplar: readonly number[];
+  readonly candidate: readonly number[];
+  /** Transforms that still count as a match. Default none. */
+  readonly allow?: readonly VectorMarkTransform[];
+}
+export interface VectorMarkFit {
+  readonly transform: "exact" | VectorMarkTransform | "combined";
+  readonly transforms: readonly VectorMarkTransform[];
+  /** Counterclockwise on the page (PDF y is up); 0 when mirrored. */
+  readonly turnDeg: 0 | 90 | 180 | 270;
+  readonly mirrorAxisDeg?: 0 | 45 | 90 | 135;
+  /** Candidate size over exemplar size, 0.5 to 2. */
+  readonly scale: number;
+  readonly corners: number;
+  readonly closed: boolean;
+}
+/** unavailable (raster, no stored vectors, a bad pick) never means "no match". */
+export type VectorMarkReview =
+  | ({ readonly status: "match" | "needs_opt_in"; readonly reason: string } & VectorMarkFit)
+  | { readonly status: "no_match" | "unavailable"; readonly reason: string };
 export interface ReadDrawingScheduleSpec {
   /** Source units, as linked. Give strictly increasing x boundaries and exclude the header. */
   readonly edges: readonly number[];
@@ -15721,6 +15746,12 @@ export interface InstallProgress {
 }
 /** Pass template and options to documents.placeCalcBlock. */
 export interface ProgressBlock { readonly template: string; readonly options: Readonly<Record<string, string | number>> }
+/** A class of the installed-status view filter, in legend order. late: its stage's planned finish has passed by the day with no install counted. unreadable: its stored record can't be read. */
+export type InstallFilterClass = "inspected" | "installed" | "late" | "not_started" | "unreadable";
+/** One class with its element ids (sorted). Empty classes are kept so a legend keeps its order. */
+export interface InstallFilterGroup { readonly status: InstallFilterClass; readonly label: string; readonly elementIds: readonly string[] }
+/** schedule.installStatusFilter: the classes the editor colours the live model by on a day. Only staged or recorded elements are classed. problems: why each unreadable record can't be read. */
+export interface InstallStatusFilter { readonly on: string; readonly groups: readonly InstallFilterGroup[]; readonly classed: number; readonly problems: readonly { readonly elementId: string; readonly message: string }[] }
 export interface CascadeShiftItem {
   readonly stageId: string; readonly name: string; readonly beforeStart: string; readonly beforeFinish: string;
   readonly afterStart: string; readonly afterFinish: string; readonly deltaDays: number; readonly reason: string;
@@ -15863,6 +15894,68 @@ export interface AssemblyPattern {
   readonly stockLength: Measure;
   /** Non-negative percent of installed length. Use 10 for 10%, or 0 for no waste. */
   readonly allowancePct: number;
+}
+
+/** A piece to try in a room before you place it: a box turned about its middle. */
+export interface RoomLayoutPieceSpec {
+  /** What you call it. Two pieces can't share a label. */
+  readonly label: string;
+  readonly at: PlanPoint;
+  readonly width: Measure;
+  readonly depth: Measure;
+  readonly height: Measure;
+  /** Its bottom above the floor, for a wall cabinet. Default 0. */
+  readonly baseOffset?: Measure;
+  readonly rotationDeg?: number;
+}
+
+export interface RoomLayoutSpec {
+  /** The room, by id or number. */
+  readonly space: string;
+  /** Pieces to try. Leave out to check the furniture and casework standing in the room, and what also names. */
+  readonly pieces?: readonly RoomLayoutPieceSpec[];
+  /** Placed parts to treat as pieces too, by id, such as a sofa placed from the part library. */
+  readonly also?: readonly string[];
+  /** Ids to read as not there: a piece you are about to move, or something a person looked at and says isn't in the way. */
+  readonly setAside?: readonly string[];
+  /** How deep a door's clear path reaches into the room. Default 48 in., a layout default and not a code value. */
+  readonly approach?: Measure;
+  /** How far a piece may overlap something and still only touch it. Default 1 mm, at most 50 mm. */
+  readonly touch?: Measure;
+}
+
+/** Something a piece runs into. */
+export interface RoomLayoutClash {
+  readonly kind: "outside_room" | "body" | "piece" | "door_swing" | "door_path" | "part_clearance";
+  /** The element, the other piece, or the door or part whose clear zone it stands in. Null outside the room. */
+  readonly with: string | null;
+  readonly label: string;
+  /** Floor the two share, or floor outside the room. */
+  readonly overlap: Measure;
+}
+
+export interface RoomLayoutPieceResult {
+  /** The element's id. A piece being tried has its label here. */
+  readonly id: string;
+  readonly label: string;
+  /** False for a piece being tried. */
+  readonly placed: boolean;
+  /** clear: nothing found. clash: see clashes. unknown: nothing found, but something couldn't be read exactly. */
+  readonly status: "clear" | "clash" | "unknown";
+  readonly footprint: readonly PlanPoint[];
+  readonly clashes: readonly RoomLayoutClash[];
+  /** Bodies read only as a hull larger than they are, which this piece may or may not touch. */
+  readonly unsure: readonly string[];
+}
+
+export interface RoomLayoutResult {
+  readonly space: string;
+  readonly number: string;
+  readonly name: string;
+  readonly approach: Measure;
+  readonly pieces: readonly RoomLayoutPieceResult[];
+  /** Elements on the level whose body couldn't be read. While any is listed, no piece is called clear. */
+  readonly unread: readonly string[];
 }
 
 /** A hole through the top: a box centred at at, or its own corners. */

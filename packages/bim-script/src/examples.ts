@@ -994,6 +994,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["installed", "install status", "progress", "4d", "construction stage", "late", "percent complete", "inspected", "site", "live block"],
   },
   {
+    name: "install-status-filter",
+    title: "Installed-status view filter: the classes the editor colours by",
+    builds: "Draws four walls, puts three in a construction stage due done by 2027-01-29, records one installed and inspected and the fourth (in no stage) installed, then reads schedule.installStatusFilter on 2027-01-31: one inspected, one installed, two late. The editor's Colour by installed status colours the same classes. Places the key on a new sheet as a live block.",
+    topics: ["installed", "install status", "view filter", "colour by status", "color by status", "late", "4d", "site", "legend"],
+  },
+  {
     name: "install-sheet",
     title: "Install sheet for one assembly",
     builds: "Places a rooftop unit on its curb with a supply duct, a disconnect and a condensate trap, writes three install steps (each naming its elements and an instruction), reads them with documents.installSequence (each step's parts list; the trap is reported as in no step) and puts them on a new sheet M-731 with documents.installSheet: a live block and one isometric per step.",
@@ -1129,6 +1135,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   { name: "catalog-match", title: "Match wall materials to a product catalog", builds: "A sample wall of board and insulation, matched to a small made-up product list before and after a person picks, then against a newer revision of that list, and a live block of the result on a new sheet.", topics: ["product catalog", "map materials to products", "product number", "catalog revision", "missing product", "live block", "A-1152"] },
   { name: "layer-packages", title: "Count boards for a room's walls", builds: "A small room of framed walls with gypsum board on both faces and a door, the boards and insulation it takes, and the same count as a live block on a new sheet. It then widens the door and counts again.", topics: ["drywall", "gypsum board", "sheet count", "insulation", "tile boxes", "waste", "layers", "board order", "live block", "A-1135"] },
+  { name: "room-layout", title: "Try furniture in a room before placing it", builds: "A 5 m by 4 m office with a door and a column. Three pieces that don't fit are tried, moved and placed, and a live block on a new sheet lists them.", topics: ["furniture layout", "furniture preview", "furnishing", "collision", "door swing", "live block", "A-1154"] },
   { name: "tile-layout", title: "Lay out floor tile", builds: "A small floor with a shaft and 600 x 300 mm tile laid on it from two starting points, with the whole and cut tiles, thin cuts, tiles and boxes for each, and the better one as a live block on a new sheet.", topics: ["tile layout", "cut tiles", "floor tile", "tile boxes", "waste", "setting out", "live block", "A-1141"] },
   { name: "countertop", title: "Draw a countertop with a sink cutout", builds: "Three base cabinets, a quartz top over them with a sink cutout, a report of the top before and after the sink goes in, and a live block that lists it on a new sheet.", topics: ["countertop", "sink cutout", "casework", "kitchen", "vanity top", "overhang", "live block", "A-1143"] },
   { name: "space-adjacency", title: "Check which rooms connect against a brief", builds: "Three sample rooms in a row with a door in one shared wall and only a window in the other, checked for two required links and one prohibited link. With showcase on, it checks the Level 1 rooms on A-1165 and edits nothing.", topics: ["adjacency", "room relationships", "required adjacency", "prohibited adjacency", "shared wall", "door between rooms", "brief", "A-1165"] },
@@ -2730,6 +2737,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Read what an IFC export would write",
     builds: "Runs the IFC writer without writing a file and reports its schema, counts, what it leaves out, and coverage by IFC class: which classes carry property and quantity sets of their own. Showcase G-932 shows it. Makes no edits.",
     topics: ["ifc", "export ifc", "export report", "ifc coverage", "quantity set", "property set", "base quantities", "before exporting", "G-932"],
+  },
+  {
+    name: "review-vector-mark-transforms",
+    title: "Is this PDF mark a copy of the one I picked?",
+    fixture: "showcase",
+    builds: "Compares five marks on Showcase G-958's linked E-601 PDF page with exemplar mark A: moved, turned, scaled, mirrored and one with its outline changed. Reports match, needs opt in or no match with the reason; tick a box to count that transform. Counts and places nothing.",
+    topics: ["pdf", "vector", "symbol", "mark", "copy", "match", "rotate", "turn", "mirror", "scale", "underlay", "count symbols", "G-958"],
   },
   {
     name: "fixture-symbols",

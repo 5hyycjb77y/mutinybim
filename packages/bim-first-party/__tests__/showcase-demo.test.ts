@@ -1670,6 +1670,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1109",
       "A-1110",
       "A-1115",
+      "A-1154",
       "A-1116",
       "A-1131",
       "A-1132",
@@ -1886,6 +1887,7 @@ describe("createShowcaseDemoModel", () => {
       "G-951",
       "G-955",
       "G-957",
+      "G-958",
       "G-962",
       "G-963",
       "G-965",
@@ -1898,6 +1900,7 @@ describe("createShowcaseDemoModel", () => {
       "G-982",
       "G-985",
       "G-986",
+      "G-987",
       "G-988",
       "G-990",
       "G-995",
@@ -2741,6 +2744,14 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("IFC GLOBALID");
         expect(text).toContain("Hidden by GlobalId");
+      } else if (sh.number === "G-958") {
+        expect(sh.title).toBe("PDF SYMBOL MATCHES");
+        expect(scene.titleBlockFits?.some((fit) => fit.field === "sheet_title")).toBeFalsy();
+        // One small plan of the linked marks page beside the table of what the read says about each mark, and the note.
+        expect(scene.primitives.length).toBeGreaterThan(40);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("IS EACH MARK A COPY OF MARK A?");
+        expect(text).toContain("needs opt in");
       } else if (sh.number === "P-115") {
         // One small plan of the linked staff-room sheet beside the table of what the read returns, and the note.
         expect(scene.primitives.length).toBeGreaterThan(100);
@@ -2985,6 +2996,10 @@ describe("createShowcaseDemoModel", () => {
         for (const text of ["Starter metrics, 4 of 5 computed", "Slab plan area", "Open questions", "NOT AVAILABLE", "Values digest sha512:"]) {
           expect(printed).toContain(text);
         }
+      } else if (sh.number === "G-987") {
+        // One live block: the installed-status filter's key (showcase-install-progress.test.ts).
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("KEY");
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-988") {
         // One live block: installed progress against the 4D plan (showcase-install-progress.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(60);
