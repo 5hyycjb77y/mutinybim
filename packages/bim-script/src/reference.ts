@@ -12863,6 +12863,30 @@ export interface HotWaterLoopReview {
   readonly notChecked: readonly string[];
 }
 
+export interface TrapArmSpec {
+  /** Placed fixtures' ids. Leave out to read every plumbing fixture. */
+  readonly fixtures?: readonly string[];
+}
+export interface TrapArmReview {
+  /** The code basis and table the limits come from. */
+  readonly limitSource: string;
+  /** Length, fall and vertical drop problems come first, followed by unknown results. */
+  readonly fixtures: readonly {
+    readonly id: string; readonly mark: string; readonly trapSize: Measure | null;
+    readonly ventedBy: "own" | "dry" | "wet" | "stack" | null;
+    /** Trap to vent, along the pipe drawn. Null when it can't be measured, and why says so. */
+    readonly length: Measure | null;
+    /** vent_pipe: only the level vent pipe after the fixture's own vent connector, so the status is never within. */
+    readonly measuredFrom: "drain_pipe" | "vent_pipe" | null;
+    readonly fall: Measure | null; readonly limit: Measure | null;
+    readonly status: "within" | "too_long" | "excessive_fall" | "drops_before_vent" | "no_limit" | "not_known";
+    readonly why: string | null;
+    readonly pipeIds: readonly string[];
+    readonly problems: readonly { readonly rule: string; readonly severity: "error" | "warning"; readonly message: string; readonly fix: string }[];
+  }[];
+  readonly notChecked: readonly string[];
+}
+
 export interface RoofDrainageSpec {
   readonly roof: string;
   /** Leave out to take every roof drain that sits on this roof. */

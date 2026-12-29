@@ -7356,6 +7356,13 @@ export default defineScript({
     example: kitExampleSource("hot-water-loop-review"),
   },
   {
+    name: "plumbing.reviewTrapArms",
+    summary: "Read each plumbing fixture's trap arm length and fall along the drawn drain, from trap to vent. The project sets the length limit by trap size and the fall limit in trap diameters (IPC Table 909.1 and IPC 909.2 by default). Status is within when both checks pass, too_long for excess length, excessive_fall for excess fall alone, or drops_before_vent for a vertical drop before venting. If both limits fail, too_long takes priority and problems lists both findings. pipeIds names the measured pipes. Without a drain, vent or table row, or with only a vent connector on the fixture, expect not_known unless a check finds a problem. A self-siphoning trap has no_limit. Name fixtures, or leave it out for all of them. Read level, part, part_type, run_segment, run_fitting, mep_system, load_point and service_catalog.",
+    signature: "reviewTrapArms(ctx: ScriptContext, spec?: TrapArmSpec): TrapArmReview",
+    topics: ["trap arm", "trap arm length", "trap to vent", "trap to vent distance", "fixture drain length", "developed length", "ipc 909.1", "table 909.1", "ipc 909.2", "trap siphon", "vent distance"],
+    example: kitExampleSource("trap-arm-review"),
+  },
+  {
     name: "plumbing.reviewRoofDrainage",
     summary: "Compare one roof's drains with the roof itself. Storm sizing trusts the roof area typed on each drain; this adds those up and compares them with the area the roof is drawn at, to within 1%. It also looks for an overflow drain or a scupper you name, an overflow piped to the same system as the primary (which storm sizing would count twice), an overflow that would run before the primary, and a drain above the low point of its roof plane. Each drain gets its flow at the design rainfall, to compare with the maker's rating. standsAtDrain and deepest say how deep water stands, at the drain and at the roof's lowest point, when an overflow starts to run. problems lists what doesn't add up. notChecked lists what it never looks at, such as drain and scupper capacity and the roof structure. Read part, part_type, load_point, run_segment, run_fitting and mep_system. The live sheet block plumbing.roof_drainage prints it.",
     signature: "reviewRoofDrainage(ctx: ScriptContext, spec: RoofDrainageSpec): RoofDrainageReview",
