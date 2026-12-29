@@ -2377,6 +2377,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["fp_minimum_demand", "fire protection", "sprinkler", "K factor", "minimum pressure", "FP-601"],
   },
   {
+    name: "fp-tee-study",
+    title: "Outgoing wet tee losses",
+    builds: "Authors a synthetic wet tee and prints both outgoing losses on FP-603. Compare with the unmarked FP-602 in Showcase.",
+    topics: ["plumbing.markWetTee", "tee loss", "FP-603", "wet sprinkler"],
+  },
+  {
     name: "fp-wet-tree",
     title: "Connected wet sprinkler tree",
     builds: "Connects two rated sprinklers through a hosted tee and reports synthetic flow, entry pressure and the governing outlet with plumbing.wetTree. See Showcase FP-602. Tee losses omitted.",

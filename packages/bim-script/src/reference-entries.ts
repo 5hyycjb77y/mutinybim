@@ -7013,8 +7013,15 @@ export default defineScript({
     example: kitExampleSource("indirect-waste-open-end"),
   },
   {
+    name: "plumbing.markWetTee",
+    summary: "With complete reads, use fire_protection.prepare_tee to place one native disconnected study marker on a connected wet tee. Pass systemId, teeId, mainK and branchK from 0 to 100 and a source. Returns the geometry digest. Each K uses the outgoing bore and velocity. Re-run plumbing.wetTree after editing.",
+    signature: "markWetTee(ctx: ScriptContext, spec: WetTeeStudy): string",
+    topics: ["tee loss", "wet tee", "sprinkler", "FP-603"],
+    example: kitExampleSource("fp-tee-study"),
+  },
+  {
     name: "plumbing.wetTree",
-    summary: "Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Tee losses omitted. No supply or compliance assessment. Rerun after edits or saving.",
+    summary: "Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Unmarked tee losses are omitted. For marked tees, audit.teeLosses identifies each outgoing path, bore, flow, K, source, marker and loss in psi. Explicit zero is included. No supply or compliance assessment. Rerun after edits or saving.",
     signature: "wetTree(ctx: ScriptContext, systemId: string): WetTreeReport",
     // Exact read IDs stay in the summary for search. As topic aliases they
     // would shadow the native reads on models with the fire protection add-on.
