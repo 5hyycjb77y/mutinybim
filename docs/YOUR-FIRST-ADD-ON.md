@@ -154,6 +154,20 @@ import { addOnPack } from "@permitzip/bim-pack-tutorial";
 const model = createShowcaseDemoModel("showcase-demo", { optIn: [addOnPack] });
 ```
 
+While you work on the sheet, build a preview instead. It runs the same
+commands on a model with one level, `L1`, and skips the rest of the
+Showcase, so it starts much sooner:
+
+```ts
+import { createAddOnPreviewModel } from "@permitzip/bim-first-party/add-on-preview";
+import { addOnPack } from "@your-scope/your-add-on"; // must offer <packId>.showcase_commands
+
+const model = createAddOnPreviewModel("add-on-preview", { optIn: [addOnPack] });
+```
+
+Use the full Showcase when your commands place things beside its elements,
+and once before you open a pull request.
+
 The seed pins each selected version, then applies each pack's own Showcase
 commands if it offers them. Calling the seed with just the model id builds
 the standard Showcase. To inspect the edits proposed for a pinned model,
