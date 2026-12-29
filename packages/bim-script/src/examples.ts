@@ -978,8 +978,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "track-supply",
     title: "Supply two track heads through their rail",
-    builds: "Circuit one powered rail and report the 100 VA contributed by two mounted heads.",
-    topics: ["supply from host", "powered rail", "track lighting", "track head", "inherited circuit", "host supply", "supplyFromHost", "uncircuited"],
+    builds: "Circuit one powered rail, check the two heads still contribute 100 VA, and optionally render their glowing lenses at dusk.",
+    topics: ["supply from host", "powered rail", "track lighting", "track head", "glowing lens", "emissive material", "rendering.defineMaterial", "inherited circuit", "host supply", "supplyFromHost", "uncircuited"],
   },
   {
     name: "bollard-reader",

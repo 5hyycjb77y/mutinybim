@@ -2164,7 +2164,11 @@ function buildShowcase(modelId: string): ModelState {
   }
   const trackType = (rail: boolean): PartTypeDefinition => ({
     familyName: "Gallery track", typeName: rail ? "Powered rail" : "Spot head", category: rail ? "electrical_device" : "lighting_fixture",
-    geometry: [{ kind: "box", center: [0, 0, rail ? 20 : 60], size: rail ? [1800, 40, 40] : [100, 100, 120] }],
+    geometry: rail ? [{ kind: "box", center: [0, 0, 20], size: [1800, 40, 40] }] : [
+      { kind: "box", center: [0, 0, 61], size: [100, 100, 118] },
+      { kind: "box", center: [0, 0, 1], size: [88, 88, 2], material: "part.lens" },
+    ],
+    ...(!rail ? { materials: [{ id: "part.lens", name: "Warm opal lens", color: "#fff4e6", roughness: 0.2, emissive: "#ffb46b", emissiveIntensity: 2.4 }] } : {}),
     symbol: [{ kind: "rect", center: [0, 0], size: rail ? [1800, 40] : [100, 100] }],
     connectors: [{ id: "power", label: "Power", domain: "electrical", systemKind: "power", position: [0, 0, rail ? 40 : 120],
       direction: [0, 0, 1], shape: "none", voltage: 120, poles: 1, flow: rail ? 0 : 50 }],
