@@ -142,7 +142,7 @@ function once<T>(ask: (share: number) => T): (share: number) => T {
 }
 
 /** How far along a move the first of `moving` goes into something near, and what. `carries` takes them from where they are now. */
-function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, readonly Solid[]]>, carries: (share: number) => Mat4Tuple | null): { readonly share: number; readonly id: string } | null {
+export function firstInto(moving: readonly Solid[], near: Iterable<readonly [string, readonly Solid[]]>, carries: (share: number) => Mat4Tuple | null): { readonly share: number; readonly id: string } | null {
   const at = once(carries), end = at(1);
   if (!end) return { share: 0, id: "" };
   const all = moving.map(({ solid, box }) => {

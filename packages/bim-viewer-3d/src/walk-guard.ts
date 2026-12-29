@@ -54,3 +54,13 @@ export function metName(element: BimElement | undefined): string {
  * can only stop a part sooner.
  */
 export type DriveGuard = (model: ModelState, partId: string) => DriveCheck | null;
+
+/** An optional walk-only query. All transforms are in model millimetres. */
+export interface JointStep {
+  readonly others?: readonly Omit<JointStep, "others" | "near">[];
+  readonly id: string;
+  valuesAt(share: number): PartInstance["values"];
+  readonly carry?: LoadPlace["at"];
+  near(x: number, y: number, radiusMm: number): Iterable<string>;
+}
+export type JointCheck = (step: JointStep) => DriveStop | null;
