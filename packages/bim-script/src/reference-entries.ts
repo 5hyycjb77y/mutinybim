@@ -7341,8 +7341,15 @@ export default defineScript({
     example: kitExampleSource("fp-tee-study"),
   },
   {
+    name: "plumbing.markWetSupply",
+    summary: "With complete reads, use fire_protection.prepare_supply to place a disconnected study marker at the free entry of a wet tree. Provide systemId, staticPsi at zero flow, residualPsi at residualGpm and source. Require staticPsi > residualPsi >= 0 and residualGpm > 0. Returns the marker ID. Read plumbing.wetTree again to compare modeled demand with the supplied points.",
+    signature: "markWetSupply(ctx: ScriptContext, spec: WetSupplyStudy): string",
+    topics: ["supply curve", "entry pressure", "wet sprinkler", "FP-605"],
+    example: kitExampleSource("fp-supply-study"),
+  },
+  {
     name: "plumbing.wetTree",
-    summary: "Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Unmarked tee losses are omitted. For marked tees, audit.teeLosses identifies each outgoing path, bore, flow, K, source, marker and loss in psi. Explicit zero is included. For open study valves and same-material reducers, each body needs an authored K and explicit pipe spec. audit.fittings reports incoming bore, flow, source and loss in psi. See fp-fitting-loss. No supply or compliance assessment. Rerun after edits or saving.",
+    summary: "Use reads: { all: true } on a complete model. Pins the working snapshot with fire_protection.hydraulic_pin and runs fire_protection.hydraulic_schedule on the same system. Returns entry psi, total gpm, governing sprinkler paths and tagged receipt digests. Requires rated wet sprinklers, listed straight pipe and authored Hazen-Williams C. Unmarked tee losses are omitted. For marked tees, audit.teeLosses identifies each outgoing path, bore, flow, K, source, marker and loss in psi. Explicit zero is included. For open study valves and same-material reducers, each body needs an authored K and explicit pipe spec. audit.fittings reports incoming bore, flow, source and loss in psi. See fp-fitting-loss. If marked, audit.supplyCurve compares availablePsi with required entryPsi at totalGpm. Interpolate with exponent 1.852 from zero to residualGpm only. Above that range, pressure available and margins are null. With omitted tees only modeledMarginPsi is shown in range. No compliance assessment. Rerun after edits or saving.",
     signature: "wetTree(ctx: ScriptContext, systemId: string): WetTreeReport",
     // Exact read IDs stay in the summary for search. As topic aliases they
     // would shadow the native reads on models with the fire protection add-on.
