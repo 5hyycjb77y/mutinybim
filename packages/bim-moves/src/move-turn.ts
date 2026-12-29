@@ -82,7 +82,7 @@ export function checkTurnMove(model: ModelState, request: TurnMove, links: reado
   const reach = (p: P3) => path ? Math.hypot(p.x - path.pivot.x, p.y - path.pivot.y, p.z - path.pivot.z) : Infinity;
   const reaches = moving.pieces.map(a => Math.max(...a.points.map(reach)));
   const radius = Math.max(0, ...reaches);
-  const nearby: { id: string; exact: boolean; reason: string; piece: Convex; awayMm: number }[] = [];
+  const nearby: { id: string; exact: boolean; reason: string; piece: Convex; awayMm: number; offMm: number }[] = [];
   // Use the mounted world axis. Even a slight tilt can lower a corner.
   const upright = path && path.axis.x === 0 && path.axis.y === 0;
   const isUnderfoot = underfoot(moving, 0, slideRoundoff(moving.pieces, 0), 0);
@@ -93,12 +93,12 @@ export function checkTurnMove(model: ModelState, request: TurnMove, links: reado
     if (excused) continue;
     if (obstacle.grade === "unknown") doubt(id, obstacle.reason);
     if (!path) continue;
-    const { x, y, z } = path.pivot;
+    const { x, y, z } = path.pivot, offMm = (moving.offMm ?? 0) + (obstacle.offMm ?? 0);
     for (const piece of obstacle.pieces) {
       const { min, max } = aabbOfPoints(piece.points);
       const gap = Math.max(min.x - x, x - max.x, min.y - y, y - max.y, min.z - z, z - max.z);
       const rounding = 1024 * Number.EPSILON * Math.max(1, radius, reach(min), reach(max));
-      nearby.push({ id, exact: moving.grade === "exact" && obstacle.grade === "exact", piece, awayMm: gap - radius - rounding,
+      nearby.push({ id, exact: moving.grade === "exact" && obstacle.grade === "exact", piece, offMm, awayMm: gap - radius - rounding - offMm,
         reason: obstacle.grade === "exact" ? "moving-body-is-outer" : obstacle.reason });
     }
   }
@@ -119,13 +119,13 @@ export function checkTurnMove(model: ModelState, request: TurnMove, links: reado
   // `nearestMm` is the smallest gap found to any shape. One to an enclosing shape can end a search but is never reported as measured.
   let lowerMm = Infinity, nearestMm = Infinity;
   let best: { upperMm: number; atDeg: number; obstacleId: string } | undefined;
-  for (const { id, exact, reason, piece, awayMm } of nearby) {
+  for (const { id, exact, reason, piece, awayMm, offMm } of nearby) {
     if (!path) break;
     for (const [i, a] of moving.pieces.entries()) {
       // Once the turn can't read clear, only obstacles it can reach matter.
       const withinMm = contacts.length || unresolvedEvidence.length ? 0 : exact ? best?.upperMm ?? Infinity : nearestMm;
       if (awayMm + radius - (reaches[i] ?? radius) > withinMm) continue;
-      const result = sweepTurn(a, piece, path.pivot, path.axis, spec.fromDeg, spec.toDeg, withinMm);
+      const result = sweepTurn(a, piece, path.pivot, path.axis, spec.fromDeg, spec.toDeg, withinMm, offMm);
       if (result.state === "clear") {
         lowerMm = Math.min(lowerMm, result.lowerMm);
         nearestMm = Math.min(nearestMm, result.upperMm);

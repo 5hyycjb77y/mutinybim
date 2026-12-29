@@ -67,7 +67,9 @@ type Body = { pieces: readonly Convex[]; grade: "exact" | "outer" | "unknown" | 
   /** Which pieces of an "outer" body are the solid itself, in the order of `pieces`. The others only rule contact out. */
   exactPieces?: readonly boolean[];
   /** The lowest point of the solid itself, when an outer bound of a round piece may dip below it. */
-  lowestMm?: number };
+  lowestMm?: number;
+  /** How far rounding in earlier moves can have put it from its true place. */
+  offMm?: number };
 const unknown = (reason: string, residency?: unknown): Body => ({pieces: [], grade: "unknown", reason, residency});
 export const finite = (v: P3) => [v.x,v.y,v.z].every(Number.isFinite);
 const valid = (c: Convex) => c.points.length >= 4 && c.normals.length >= 3 && c.edges.length >= 3 && [...c.points,...c.normals,...c.edges].every(finite);
@@ -319,12 +321,13 @@ function copiedBody(source: Body, spec: TypicalSpec, copy: TypicalCopy): Body {
 }
 
 /** The same solid where earlier moves left it. A tilted one has its lowest point read from its pieces again. */
-function movedBody(source: Body, at: RigidMove | undefined): Body {
+function movedBody(source: Body, at: RigidMove | undefined, next?: RigidMove | null): Body {
   if (!at || !source.pieces.length) return source;
   const pieces = source.pieces.map(c => mapped(c, at.point, at.vector));
   if (!pieces.every(valid)) return unknown("invalid-earlier-move");
   const { lowestMm, ...rest } = source;
-  return { ...rest, pieces, ...(lowestMm !== undefined && at.riseMm !== null ? { lowestMm: lowestMm + at.riseMm } : {}) };
+  const offMm = Math.max(...source.pieces.flatMap(c => c.points.map(p => Math.max(at.offMm(p), next?.offMm(p) ?? 0))));
+  return { ...rest, pieces, offMm, ...(lowestMm !== undefined && at.riseMm !== null ? { lowestMm: lowestMm + at.riseMm } : {}) };
 }
 
 /** Sorted, with spans that meet joined. */
@@ -425,12 +428,14 @@ export interface OrderScene {
   readonly bodies: readonly [string, Body][];
   readonly savedKey: string;
   readonly moved: Map<string, RigidMove>;
+  /** Where the step being asked about leaves its part. */
+  next: RigidMove | null;
 }
 export function openOrder(model: ModelState, links: readonly MoveLink[]): OrderScene {
   const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
   const all = !links.length && modelNamesLink(model, native) ? linkedMoveBounds([]) : links;
   const read = bodyReader(model, native), bodies = bodiesOf(model, native, all, read);
-  return { native, read, bodies, savedKey: moveKey([bodies, all]), moved: new Map() };
+  return { native, read, bodies, savedKey: moveKey([bodies, all]), moved: new Map(), next: null };
 }
 
 /** Read the whole request before looking up the mover. A changing axis or
@@ -473,7 +478,7 @@ export function underfoot(moving: Body, offsetZ: number, slack: number, reachMm:
   const lowestMm = (moving.lowestMm ?? Math.min(...moving.pieces.map(bottomOf))) + offsetZ;
   const bounded = (b: Body) => (b.grade === "exact" || b.grade === "outer") && b.pieces.length > 0;
   return (o: Body) => bounded(moving) && bounded(o) &&
-    o.pieces.every(b => aabbOfPoints(b.points).max.z <= lowestMm + Math.max(slack, slideRoundoff([b], reachMm)));
+    o.pieces.every(b => aabbOfPoints(b.points).max.z <= lowestMm + Math.max(slack, slideRoundoff([b], reachMm)) + (moving.offMm ?? 0) + (o.offMm ?? 0));
 }
 
 /** Only the moving instance is projected. All stationary copies and indexes
@@ -483,7 +488,7 @@ export function moveScene(model: ModelState, spec: { readonly partId: string }, 
   // Check the same snapshot as the geometry, including changes made since the host read its registry.
   if (!order && !links.length && modelNamesLink(model, native)) links = linkedMoveBounds([]);
   const read = order?.read ?? bodyReader(model, native);
-  const moving = movedBody(movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part"), order?.moved.get(spec.partId));
+  const moving = movedBody(movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part"), order?.moved.get(spec.partId), order?.next);
   const obstacleBodies = order ? order.bodies.filter(([id]) => id !== spec.partId).map(([id, b]): [string, Body] => [id, movedBody(b, order.moved.get(id))])
     : bodiesOf(model, native, links, read, spec.partId);
   const standsOn = Array.isArray(restsOn) && restsOn.every(id => typeof id === "string" && id.trim()) ? new Set<string>(restsOn) : null;
@@ -510,6 +515,7 @@ export function moveScene(model: ModelState, spec: { readonly partId: string }, 
 }
 
 export const UNRESOLVED_SUPPORT = "unresolved-resting-support";
+const ROUNDING_OF_MOVES = "closer-than-rounding-in-earlier-moves";
 
 function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined, order?: OrderScene): MoveAnswer {
   const { moving, obstacleBodies, basis, note, context, coverage, standsOn, unresolvedSupports } = moveScene(model, spec, links, movers, spec.restsOn, order);
@@ -538,7 +544,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   // Two pieces with faces in one plane can reach an obstacle this far apart, by rounding alone.
   let rounding = slack;
   if (!standsOn) return fail("invalid-rests-on");
-  const isLevel = Math.abs(delta.z)*reachMm <= slack;
+  const isLevel = Math.abs(delta.z)*reachMm <= slack + (moving.offMm ?? 0);
   const isUnderfoot = underfoot(moving, spec.fromMm*dir.z, slack, reachMm);
   const contacts:MoveAnswer["contacts"]=[], unresolved:string[]=[];
   const unresolvedEvidence:MoveUncertainty[]=[];
@@ -557,15 +563,21 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     }
     // Only an exact piece meeting an exact obstacle is a contact. Any other meeting is a doubt.
     const spans:[number,number][]=[], doubts:[number,number][]=[];
-    let onTheWay=false;
+    let onTheWay=false, justOff=false;
+    // Earlier moves can have left either body this far from its true place. A gap that small isn't one, and isn't a contact.
+    const offMm=(moving.offMm ?? 0)+(o.offMm ?? 0);
     for (const b of o.pieces) {
       const box = aabbOfPoints(b.points);
-      const near = Math.max(slack, slideRoundoff([b], reachMm));
+      const near = Math.max(slack, slideRoundoff([b], reachMm)) + offMm;
       if (!aabbOverlap(growAabb(box, near), swept)) continue;
       rounding = Math.max(rounding, near);
       for (const a of start) {
         const span = slideContactInterval(a.solid, b, delta, length);
         if (span) (o.grade==="exact" && a.exact ? spans : doubts).push(span);
+        else if (offMm) {
+          const maybe = slideContactInterval(a.solid, b, delta, length, offMm);
+          if (maybe) { doubts.push(maybe); justOff = justOff || o.grade==="exact" && a.exact; }
+        }
         // What the part only touches where it's parked comes at the very end of the way back. It isn't in the way of leaving.
         const met = wayMm && !onTheWay ? slideContactInterval(a.solid, b, back, wayMm) : null;
         // The requested stroke's broadphase rounding is not proof that a
@@ -580,7 +592,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     const open=unbroken(doubts.filter(([lo,hi])=>!touching.some(([enter,exit])=>enter-rounding<=lo && hi<=exit+rounding)));
     if(open.length || onTheWay) unresolved.push(id);
     if(onTheWay) unresolvedEvidence.push({obstacleId:id,reason:WAY_NOT_CLEAR,earliestPossibleMm:0,possibleSpanMm:null});
-    for(const span of open) unresolvedEvidence.push({obstacleId:id,reason:o.grade!=="exact"?o.reason:"moving-body-is-outer",
+    for(const span of open) unresolvedEvidence.push({obstacleId:id,reason:o.grade!=="exact"?o.reason:justOff?ROUNDING_OF_MOVES:"moving-body-is-outer",
       earliestPossibleMm:span[0],possibleSpanMm:span});
   }
   contacts.sort((a,b)=>a.enterMm-b.enterMm || byCodePoint(a.obstacleId,b.obstacleId));

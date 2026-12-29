@@ -1,8 +1,9 @@
-import { copyPlainData, isReadonlyArray, type ModelState } from "@permitzip/bim-kernel";
+import { copyPlainData, isReadonlyArray, partBaseMm, type ModelState } from "@permitzip/bim-kernel";
+import { p3 } from "@permitzip/bim-lint";
 import type { MoveLink } from "./linked-bounds";
 import { checkTurnMove, turnLine, type TurnMove, type TurnMoveAnswer } from "./move-turn";
 import { checkStraightMove, moveKey, openOrder, slideLine, type MoveAnswer, type StraightMove } from "./moves";
-import { slid, then, turned, type RigidMove } from "./rigid-move";
+import { unmoved, type RigidMove } from "./rigid-move";
 
 /** One move of one placed part, counted from where the steps before it left that part. Its axis and pivot are in the
  * part's own frame, which goes with it: after a quarter turn, its own x points somewhere else. */
@@ -26,7 +27,7 @@ export interface MoveSequenceAnswer {
   basis: MoveAnswer["basis"];
 }
 
-/** Every move adds a few units in the last place to where a part stands, so the count is bounded. */
+/** Every move adds a little rounding to where a part stands, so the count is bounded. */
 export const MAX_SEQUENCE_STEPS = 32;
 
 function readSteps(request: MoveSequence): readonly MoveStep[] | null {
@@ -37,16 +38,17 @@ function readSteps(request: MoveSequence): readonly MoveStep[] | null {
   } catch { return null; }
 }
 
-/** Where this step takes its part from where it was left. Null if its line or its distance can't be read. */
+/** Where its part stands after this step. Null if its line or its distance can't be read. */
 function moveOf(model: ModelState, step: MoveStep, at: RigidMove | undefined): RigidMove | null {
   const element = model.elements[step.partId];
   if (element?.kind !== "part") return null;
+  const from = at ?? unmoved(p3(element.position.x, element.position.y, partBaseMm(model, element)));
   if (step.kind === "slide") {
-    const along = slideLine(element, step.localAxis, at);
-    return along && Number.isFinite(step.byMm) ? slid(along, step.byMm) : null;
+    const along = slideLine(element, step.localAxis, undefined);
+    return along && Number.isFinite(step.byMm) ? from.slid(along, step.byMm) : null;
   }
-  const line = turnLine(model, element, step, at);
-  return line && Number.isFinite(step.byDeg) ? turned(line.pivot, line.axis, step.byDeg) : null;
+  const line = turnLine(model, element, step, undefined);
+  return line && Number.isFinite(step.byDeg) ? from.turned(line.pivot, line.axis, step.byDeg) : null;
 }
 
 /** Asks the slide and turn checks about each step with the parts moved so far standing where they were left. A moved part's
@@ -58,6 +60,7 @@ export function checkMoveSequence(model: ModelState, request: MoveSequence, link
   let blockedAt: number | null = null, firstNotClear: number | null = steps ? null : 0;
   if (order) for (const [i, step] of steps.entries()) {
     const { partId, localAxis, restsOn } = step, supports = restsOn === undefined ? {} : { restsOn };
+    order.next = moveOf(model, step, order.moved.get(partId));
     const answer = step.kind === "slide"
       ? checkStraightMove(model, { partId, kind: "slide", localAxis, fromMm: 0, toMm: step.byMm, ...supports }, links, order)
       : checkTurnMove(model, { partId, kind: "turn", localAxis, fromDeg: 0, toDeg: step.byDeg, ...supports,
@@ -66,9 +69,8 @@ export function checkMoveSequence(model: ModelState, request: MoveSequence, link
     if (answer.state !== "clear") firstNotClear ??= i;
     if (answer.state === "blocked") { blockedAt = i; break; }
     // A step nobody proved may still show that a later one is blocked, so go on unless it has no end to go on from.
-    const by = moveOf(model, step, order.moved.get(partId));
-    if (!by) break;
-    order.moved.set(partId, then(order.moved.get(partId), by));
+    if (!order.next) break;
+    order.moved.set(partId, order.next);
   }
   const state = blockedAt !== null ? "blocked" : firstNotClear !== null ? "not-proven" : "clear";
   return { kind: "sequence", state, blockedAt, firstNotClear, steps: answers, basis: {

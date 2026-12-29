@@ -3,6 +3,7 @@
 import { DEFAULT_SETTINGS, mountPoint, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { checkMoveSequence, checkStraightMove, checkTurnMove, linkedMoveBounds, type MoveSequenceAnswer, type MoveStep } from "../src";
 import { MAX_SEQUENCE_STEPS } from "../src/move-sequence";
+import { unmoved, type RigidMove } from "../src/rigid-move";
 
 type Three = readonly [number, number, number];
 type Place = { x?: number; y?: number; offsetMm?: number; rotationDeg?: number; mount?: string };
@@ -273,4 +274,73 @@ it("never reads a tilted or mounted part clear when its corners say it cuts in",
     });
   }
   expect(Math.min(seen.clear, seen.blocked, seen.tilted)).toBeGreaterThan(50);
+});
+
+/** Two blocks 600 apart, one swung about a point 100 m off and back before it slides those 600. */
+const swungBack = (at: number, gap: number, more: readonly object[], pivot: Three, byDeg: number, way: 1 | -1) => {
+  const m = model(part("a", [box([0, 0, 200], [400, 400, 400]), ...more], { x: at }), part("b", [box([0, 0, 200], [400, 100, 400])], { x: at + way * (1000 + gap) }));
+  const swing = (deg: number) => turn("a", deg, { localPivotMm: pivot });
+  return run(m, swing(byDeg), swing(-byDeg), slide("a", [way, 0, 0], 600));
+};
+it("a touch isn't lost to rounding in the moves before it", () => {
+  for (const way of [1, -1] as const) for (const more of [[], [box([-400 * way, 0, 200], [150, 150, 150])]]) {
+    // A quarter turn undone leaves nothing behind, so the touch is still a touch.
+    expect(swungBack(1e-6, 0, more, [1e5, 0, 0], 90, way)).toMatchObject({ state: "blocked", blockedAt: 2, steps: [{ state: "clear" }, { state: "clear" }, { contacts: [{ obstacleId: "b" }] }] });
+    expect(swungBack(1e-6, -1e-6, more, [1e5, 0, 0], 90, way).state).toBe("blocked");
+    expect(swungBack(1e-6, 1e-6, more, [1e5, 0, 0], 90, way).state).toBe("clear");
+  }
+  const seen = { blocked: 0, "not-proven": 0, clear: 0, unasked: 0 };
+  for (let seed = 1; seed <= 200; seed++) {
+    const roll = dice(seed * 9973), between = (lo: number, hi: number) => lo + (hi - lo) * roll();
+    const a = swungBack(between(-1e5, 1e5), 0, [], [between(-1e5, 1e5), between(-1e5, 1e5), 0], between(-170, 170), roll() < 0.5 ? 1 : -1);
+    seen[a.steps[2]?.state ?? "unasked"] += 1;
+  }
+  // Where rounding hides the touch it says so. In the rest, the swing itself hits.
+  expect(seen.clear).toBe(0);
+  expect(seen["not-proven"]).toBeGreaterThan(0);
+});
+
+it("knows how far rounding can have moved a part", () => {
+  let worst = 0;
+  for (let seed = 1; seed <= 1500; seed++) {
+    const roll = dice(seed * 7331), between = (lo: number, hi: number) => lo + (hi - lo) * roll();
+    const near = 10 ** between(0, 6), far = 10 ** between(0, 7);
+    const spot = (r: number) => ({ x: between(-r, r), y: between(-r, r), z: between(-r, r) });
+    const about = spot(far), line = () => { const v = spot(1), l = Math.hypot(v.x, v.y, v.z); return roll() < 0.3 ? { x: 0, y: 0, z: 1 } : { x: v.x / l, y: v.y / l, z: v.z / l }; };
+    const off = spot(near), p = { x: about.x + off.x, y: about.y + off.y, z: about.z + off.z };
+    const back: ((at: RigidMove) => RigidMove)[] = [];
+    let at = unmoved(about);
+    // Sixteen moves, then the same sixteen undone: the true place is where it began.
+    for (let i = 0; i < 16; i++) {
+      const way = line();
+      if (roll() < 0.4) { const mm = between(-near, near); at = at.slid(way, mm); back.unshift(m => m.slid(way, -mm)); }
+      else { const arm = spot(near), pivot = { x: about.x + arm.x, y: about.y + arm.y, z: about.z + arm.z }, deg = roll() < 0.3 ? 90 : between(-180, 180);
+        at = at.turned(pivot, way, deg); back.unshift(m => m.turned(pivot, way, -deg)); }
+    }
+    for (const undo of back) at = undo(at);
+    const q = at.point(p);
+    worst = Math.max(worst, Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) / at.offMm(p));
+  }
+  expect(worst).toBeGreaterThan(1e-4);
+  expect(worst).toBeLessThan(0.5);
+});
+
+it("a turn after a far swing isn't clear by less than the swing's rounding", () => {
+  // Its corners swing at 500 from its middle, past a face that much farther off.
+  const past = (gap: number) => model(part("a", [box([0, 0, 250], [600, 800, 500])]), part("b", [box([250, 0, 250], [500, 100, 500])], { x: 500 + gap }));
+  const swing = (deg: number) => turn("a", deg, { localPivotMm: [0, 1e7, 0] });
+  expect(run(past(1e-7), turn("a", 90)).state).toBe("clear");
+  expect(run(past(1e-7), swing(-30), swing(30), turn("a", 90))).toMatchObject({ state: "not-proven", firstNotClear: 2 });
+  expect(run(past(0.1), swing(-30), swing(30), turn("a", 90)).state).toBe("clear");
+});
+
+it("adds up the rounding of many small turns", () => {
+  const here = { x: 0, y: 0, z: 0 }, up = { x: 0, y: 0, z: 1 }, p = { x: 1e6, y: 0, z: 0 };
+  let at = unmoved(here);
+  for (let i = 0; i < 2880; i++) at = at.turned(here, up, 0.125);
+  const q = at.point(p), off = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
+  expect(off).toBeGreaterThan(0);
+  expect(off).toBeLessThan(at.offMm(p) / 2);
+  // One turn's rounding wouldn't have covered it.
+  expect(off).toBeGreaterThan(unmoved(here).offMm(p));
 });

@@ -17,8 +17,9 @@ export function slideRoundoff(solids: Iterable<Convex>, stroke: number): number 
  * axis moves linearly. Intersect those intervals, including contact at either end.
  * A gap no wider than `slideRoundoff` counts as touching. All projections must touch
  * at the same travel distance, even when one drifts by less than that allowance.
+ * `offMm` widens that allowance: then only a null answer proves anything.
  * The caller supplies valid convex solids and a unit translation direction. */
-export function slideContactInterval(a: Convex, b: Convex, d: P3, stroke: number): [number, number] | null {
+export function slideContactInterval(a: Convex, b: Convex, d: P3, stroke: number, offMm = 0): [number, number] | null {
   let lo = 0, hi = stroke;
   // The same interval with the rounding allowance. Only its absence proves the solids stay apart.
   let from = 0, to = stroke;
@@ -27,7 +28,7 @@ export function slideContactInterval(a: Convex, b: Convex, d: P3, stroke: number
   const origin = ap[0];
   if (!origin || !bp[0]) throw new RangeError("Slide contact requires two nonempty convex solids");
   const ox = origin.x, oy = origin.y, oz = origin.z;
-  const slack = slideRoundoff([a, b], stroke);
+  const slack = slideRoundoff([a, b], stroke) + offMm;
   const dx = d.x, dy = d.y, dz = d.z;
   const on = (nx: number, ny: number, nz: number): boolean => {
     const l = hypot(nx, ny, nz);

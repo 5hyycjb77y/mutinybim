@@ -1,16 +1,29 @@
 import { p3, type P3 } from "@permitzip/bim-lint";
 
-/** Where a part has got to, as a rigid move from where the model has it. */
+type Rows = readonly [P3, P3, P3];
+/** Where a part has got to, as a rigid move from where the model has it. Each move is added in the part's own frame, so
+ * one that is undone cancels out, and rounding adds up from move to move but is never multiplied by the next. */
 export interface RigidMove {
   readonly point: (p: P3) => P3;
   /** Directions turn and don't shift. */
   readonly vector: (v: P3) => P3;
   /** How far every point rose. Null once the part has tilted, when no one height describes it. */
   readonly riseMm: number | null;
+  /** How far rounding alone can have put this point from its true place, during the last move and after it. */
+  readonly offMm: (p: P3) => number;
+  readonly slid: (along: P3, mm: number) => RigidMove;
+  /** Counterclockwise when the axis, one unit long, points at the viewer. Like `along`, the pivot and the axis are where
+   * the model has them, not where the part was left. */
+  readonly turned: (pivot: P3, axis: P3, deg: number) => RigidMove;
 }
-export function slid(along: P3, mm: number): RigidMove {
-  return { point: p => p3(p.x + along.x*mm, p.y + along.y*mm, p.z + along.z*mm), vector: v => v, riseMm: along.z*mm };
-}
+
+const { EPSILON } = Number;
+/** Rounding in one turn, in radians: the angle, its sine and cosine, the axis, and one matrix product. Added up by hand it is under half this. */
+const TURN_ROUNDING = 256 * EPSILON;
+const size = (v: P3) => Math.hypot(v.x, v.y, v.z);
+const minus = (a: P3, b: P3) => p3(a.x - b.x, a.y - b.y, a.z - b.z);
+const dot = (a: P3, b: P3) => a.x*b.x + a.y*b.y + a.z*b.z;
+const times = (m: Rows, v: P3) => p3(dot(m[0], v), dot(m[1], v), dot(m[2], v));
 
 /** Quarter turns are exact, so squarely placed parts stay square. */
 const QUARTERS = new Map([[0, [1, 0]], [90, [0, 1]], [180, [-1, 0]], [270, [0, -1]]] as const);
@@ -19,26 +32,36 @@ function cosSin(deg: number): readonly [cos: number, sin: number] {
   const angle = within * Math.PI / 180;
   return (QUARTERS as ReadonlyMap<number, readonly [number, number]>).get(within) ?? [Math.cos(angle), Math.sin(angle)];
 }
+function turnRows({ x, y, z }: P3, deg: number): Rows {
+  const [c, s] = cosSin(deg), k = 1 - c;
+  // An upright turn changes no height, not even by rounding.
+  if (x === 0 && y === 0) return [p3(c, -z*s, 0), p3(z*s, c, 0), p3(0, 0, 1)];
+  return [p3(c + x*x*k, x*y*k - z*s, x*z*k + y*s), p3(y*x*k + z*s, c + y*y*k, y*z*k - x*s), p3(z*x*k - y*s, z*y*k + x*s, c + z*z*k)];
+}
 
-/** Counterclockwise when the axis, one unit long, points at the viewer. */
-export function turned(pivot: P3, axis: P3, deg: number): RigidMove {
-  const [c, s] = cosSin(deg), { x: ax, y: ay, z: az } = axis;
-  const upright = ax === 0 && ay === 0;
-  const vector = (v: P3): P3 => {
-    // An upright turn changes no height, not even by rounding.
-    if (upright) return p3(v.x*c - az*v.y*s, v.y*c + az*v.x*s, v.z);
-    const along = (ax*v.x + ay*v.y + az*v.z) * (1 - c);
-    return p3(v.x*c + (ay*v.z - az*v.y)*s + ax*along, v.y*c + (az*v.x - ax*v.z)*s + ay*along, v.z*c + (ax*v.y - ay*v.x)*s + az*along);
+/** `about` is any point near the part. Everything is kept relative to it, so a part far from the origin loses no more than a near one.
+ * A point p goes to p + shift + (rows − 1)(p − about). `skew` bounds the error in `rows`, `strayMm` the error in `shift`. */
+function pose(about: P3, rows: Rows, shift: P3, skew: number, strayMm: number): RigidMove {
+  const [rx, ry, rz] = rows, change: Rows = [p3(rx.x - 1, rx.y, rx.z), p3(ry.x, ry.y - 1, ry.z), p3(rz.x, rz.y, rz.z - 1)];
+  const upright = rz.x === 0 && rz.y === 0 && rz.z === 1;
+  const vector = (v: P3) => times(rows, v);
+  // What one more move of this size can lose to rounding, wherever in it the part is.
+  const loses = (mm: number, extraMm: number) => strayMm + skew*mm + 16*EPSILON*(size(about) + size(shift) + mm + extraMm);
+  return {
+    vector, riseMm: upright ? shift.z : null,
+    point: p => { const by = times(change, minus(p, about)); return p3(p.x + (shift.x + by.x), p.y + (shift.y + by.y), p.z + (shift.z + by.z)); },
+    offMm: p => strayMm + skew*size(minus(p, about)) + 16*EPSILON*(size(p) + size(about) + size(shift)),
+    slid: (along, mm) => {
+      const way = vector(along);
+      return pose(about, rows, p3(shift.x + way.x*mm, shift.y + way.y*mm, shift.z + way.z*mm), skew, loses(Math.abs(mm), 0));
+    },
+    turned: (pivot, axis, deg) => {
+      const by = turnRows(axis, deg), arm = minus(pivot, about), moved = vector(minus(arm, times(by, arm)));
+      const [a, b, c] = by, columns: Rows = [p3(a.x, b.x, c.x), p3(a.y, b.y, c.y), p3(a.z, b.z, c.z)];
+      return pose(about, [times(columns, rx), times(columns, ry), times(columns, rz)],
+        p3(shift.x + moved.x, shift.y + moved.y, shift.z + moved.z),
+        skew + TURN_ROUNDING, loses(2*size(arm), size(pivot)) + TURN_ROUNDING*size(arm));
+    },
   };
-  return { vector, riseMm: upright ? 0 : null, point: p => {
-    const r = vector(p3(p.x - pivot.x, p.y - pivot.y, p.z - pivot.z));
-    return p3(pivot.x + r.x, pivot.y + r.y, upright ? p.z : pivot.z + r.z);
-  } };
 }
-
-/** `next` after `before`. */
-export function then(before: RigidMove | undefined, next: RigidMove): RigidMove {
-  if (!before) return next;
-  return { point: p => next.point(before.point(p)), vector: v => next.vector(before.vector(v)),
-    riseMm: before.riseMm === null || next.riseMm === null ? null : before.riseMm + next.riseMm };
-}
+export const unmoved = (about: P3): RigidMove => pose(about, [p3(1, 0, 0), p3(0, 1, 0), p3(0, 0, 1)], p3(0, 0, 0), 0, 0);
