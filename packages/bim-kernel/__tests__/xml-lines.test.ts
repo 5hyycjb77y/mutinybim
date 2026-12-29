@@ -13,6 +13,14 @@ describe("parseXml", () => {
     expect(() => parseXml('<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><a>&x;</a>')).toThrow(/document type declaration/);
   });
 
+  it("tracks a long minified row through a newline and a multi-line attribute error", () => {
+    const row = "<p/>".repeat(10_000);
+    const root = parseXml(`<r>${row}\n<p/></r>`);
+    expect(root.children[9_999]?.line).toBe(1);
+    expect(root.children[10_000]?.line).toBe(2);
+    expect(() => parseXml(`<r>${row}\n<p x="one\n&unknown;"/></r>`)).toThrow(/line 3/);
+  });
+
   it("takes a caller's own limits", () => {
     expect(() => parseXml("<a><b/><b/></a>", { ...XML_LIMITS, maxElements: 2 })).toThrow(/more than 2 elements/);
   });

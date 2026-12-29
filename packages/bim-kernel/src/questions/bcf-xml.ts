@@ -74,13 +74,15 @@ export function parseXml(source: string, limits: XmlLimits = XML_LIMITS): XmlEle
   let counted = 0;
   let line = 1;
   const lineHere = (): number => {
-    for (let i = s.indexOf("\n", counted); i >= 0 && i < at; i = s.indexOf("\n", i + 1)) line += 1;
-    counted = at;
+    // A search for the next newline would rescan the entire tail of minified files.
+    while (counted < at) {
+      if (s.charCodeAt(counted) === 10) line += 1;
+      counted += 1;
+    }
     return line;
   };
   function fail(why: string): never {
-    const line = s.slice(0, at).split("\n").length;
-    throw new Error(`${why} (line ${line})`);
+    throw new Error(`${why} (line ${lineHere()})`);
   }
   /** `from`: where `raw` begins, so a failure gives its own line. */
   const decode = (raw: string, from: number): string =>
