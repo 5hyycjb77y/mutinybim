@@ -69,7 +69,9 @@ type Body = { pieces: readonly Convex[]; grade: "exact" | "outer" | "unknown" | 
   /** The lowest point of the solid itself, when an outer bound of a round piece may dip below it. */
   lowestMm?: number;
   /** How far rounding in earlier moves can have put it from its true place. */
-  offMm?: number };
+  offMm?: number;
+  /** The same for heights alone, and for the angle it may have tilted, in radians. */
+  heightOffMm?: number; tiltOff?: number };
 const unknown = (reason: string, residency?: unknown): Body => ({pieces: [], grade: "unknown", reason, residency});
 export const finite = (v: P3) => [v.x,v.y,v.z].every(Number.isFinite);
 const valid = (c: Convex) => c.points.length >= 4 && c.normals.length >= 3 && c.edges.length >= 3 && [...c.points,...c.normals,...c.edges].every(finite);
@@ -326,8 +328,8 @@ function movedBody(source: Body, at: RigidMove | undefined, next?: RigidMove | n
   const pieces = source.pieces.map(c => mapped(c, at.point, at.vector));
   if (!pieces.every(valid)) return unknown("invalid-earlier-move");
   const { lowestMm, ...rest } = source;
-  const offMm = Math.max(...source.pieces.flatMap(c => c.points.map(p => Math.max(at.offMm(p), next?.offMm(p) ?? 0))));
-  return { ...rest, pieces, offMm, ...(lowestMm !== undefined && at.riseMm !== null ? { lowestMm: lowestMm + at.riseMm } : {}) };
+  const most = (of: "offMm" | "heightOffMm") => Math.max(...source.pieces.flatMap(c => c.points.map(p => Math.max(at[of](p), next?.[of](p) ?? 0))));
+  return { ...rest, pieces, offMm: most("offMm"), heightOffMm: most("heightOffMm"), tiltOff: at.tiltOff, ...(lowestMm !== undefined && at.riseMm !== null ? { lowestMm: lowestMm + at.riseMm } : {}) };
 }
 
 /** Sorted, with spans that meet joined. */
@@ -472,13 +474,20 @@ export function motionSnapshot<T extends { partId: string; restsOn?: readonly st
   };
 }
 
+/** Whether `mm` is within `allowedMm` when it may be `offMm` wrong: null when that is too close to say. Doubt never excuses anything. */
+export const within = (mm: number, allowedMm: number, offMm: number) => mm <= allowedMm - offMm ? true : mm <= allowedMm + offMm ? null : false;
+
 /** Only whole supports below the moving body can be excused. Both paths
- * use the same bottom (including rollers) and coordinate rounding. */
+ * use the same bottom (including rollers) and coordinate rounding. Null when earlier moves leave it too close to say. */
 export function underfoot(moving: Body, offsetZ: number, slack: number, reachMm: number) {
   const lowestMm = (moving.lowestMm ?? Math.min(...moving.pieces.map(bottomOf))) + offsetZ;
   const bounded = (b: Body) => (b.grade === "exact" || b.grade === "outer") && b.pieces.length > 0;
-  return (o: Body) => bounded(moving) && bounded(o) &&
-    o.pieces.every(b => aabbOfPoints(b.points).max.z <= lowestMm + Math.max(slack, slideRoundoff([b], reachMm)) + (moving.offMm ?? 0) + (o.offMm ?? 0));
+  return (o: Body): boolean | null => {
+    if (!bounded(moving) || !bounded(o)) return false;
+    const offMm = (moving.heightOffMm ?? 0) + (o.heightOffMm ?? 0);
+    const below = o.pieces.map(b => within(aabbOfPoints(b.points).max.z - lowestMm, Math.max(slack, slideRoundoff([b], reachMm)), offMm));
+    return below.includes(false) ? false : below.includes(null) ? null : true;
+  };
 }
 
 /** Only the moving instance is projected. All stationary copies and indexes
@@ -515,7 +524,7 @@ export function moveScene(model: ModelState, spec: { readonly partId: string }, 
 }
 
 export const UNRESOLVED_SUPPORT = "unresolved-resting-support";
-const ROUNDING_OF_MOVES = "closer-than-rounding-in-earlier-moves";
+export const ROUNDING_OF_MOVES = "closer-than-rounding-in-earlier-moves";
 
 function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined, order?: OrderScene): MoveAnswer {
   const { moving, obstacleBodies, basis, note, context, coverage, standsOn, unresolvedSupports } = moveScene(model, spec, links, movers, spec.restsOn, order);
@@ -544,7 +553,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   // Two pieces with faces in one plane can reach an obstacle this far apart, by rounding alone.
   let rounding = slack;
   if (!standsOn) return fail("invalid-rests-on");
-  const isLevel = Math.abs(delta.z)*reachMm <= slack + (moving.offMm ?? 0);
+  const isLevel = within(Math.abs(delta.z)*reachMm, slack, (moving.tiltOff ?? 0)*reachMm);
   const isUnderfoot = underfoot(moving, spec.fromMm*dir.z, slack, reachMm);
   const contacts:MoveAnswer["contacts"]=[], unresolved:string[]=[];
   const unresolvedEvidence:MoveUncertainty[]=[];
@@ -553,7 +562,9 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     unresolvedEvidence.push({ obstacleId: id, reason: UNRESOLVED_SUPPORT, earliestPossibleMm: 0, possibleSpanMm: null });
   }
   for(const [id,o] of obstacleBodies) {
-    const named = standsOn.has(id), excused = named && isLevel && isUnderfoot(o);
+    const named = standsOn.has(id), under = named && isLevel !== false && isUnderfoot(o), excused = isLevel === true && under === true;
+    // Named, and only rounding in earlier moves keeps it from being excused. Touching it is a doubt, not a contact.
+    const maybeUnder = under !== false && !excused;
     coverage.push({id,grade:o.grade,reason:note(id,o.reason)+(excused ? "; stood-on-and-excused" : named ? "; named-as-stood-on-but-not-excused" : "")});
     if (o.grade === "reference" || excused) continue;
     if (o.grade === "unknown") {
@@ -573,7 +584,11 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
       rounding = Math.max(rounding, near);
       for (const a of start) {
         const span = slideContactInterval(a.solid, b, delta, length);
-        if (span) (o.grade==="exact" && a.exact ? spans : doubts).push(span);
+        if (span) {
+          const exact = o.grade==="exact" && a.exact;
+          (exact && !maybeUnder ? spans : doubts).push(span);
+          justOff = justOff || exact && maybeUnder;
+        }
         else if (offMm) {
           const maybe = slideContactInterval(a.solid, b, delta, length, offMm);
           if (maybe) { doubts.push(maybe); justOff = justOff || o.grade==="exact" && a.exact; }

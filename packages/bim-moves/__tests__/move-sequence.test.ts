@@ -344,3 +344,55 @@ it("adds up the rounding of many small turns", () => {
   // One turn's rounding wouldn't have covered it.
   expect(off).toBeGreaterThan(unmoved(here).offMm(p));
 });
+
+/** `a` stands on `b`, whose top is `top` above a's bottom. */
+const stands = (top: number) => model(part("a", [box([0, 0, 200], [400, 400, 400])]), part("b", [box([0, 0, top - 50], [400, 400, 100])], { x: 1000 }));
+const onB = slide("a", [1, 0, 0], 1000, { restsOn: ["b"] });
+const far = (id: string, deg: number, axis: Three = [0, 0, 1], more: object = {}): MoveStep => ({ kind: "turn", partId: id, localAxis: axis, localPivotMm: [100_000, 0, 0], byDeg: deg, ...more });
+const fromStart = (m: ModelState) => checkStraightMove(m, { kind: "slide", partId: "a", localAxis: [1, 0, 0], fromMm: 0, toMm: 1000, restsOn: ["b"] }, []);
+
+it("rounding in earlier moves never excuses a support that stands too high", () => {
+  // Neither upright turns nor level slides change a height, so the answer is the one with no moves before it.
+  const before: Record<string, readonly MoveStep[]> = {
+    "the mover turned": [far("a", 90), far("a", -90)],
+    "the support turned": [far("b", 90), far("b", -90)],
+    "the mover turned the other way": [far("a", -90), far("a", 90)],
+    "both turned": [far("a", 90), far("a", -90), far("b", 90), far("b", -90)],
+    "turned by odd angles": Array.from({ length: 12 }, () => far("a", 30)),
+    "slid away and back": [slide("a", [0, 1, 0], 1e6), slide("a", [0, 1, 0], -1e6)],
+  };
+  for (const top of [-1e-6, 0, 1e-10, 1e-9, 1e-8, 1e-7, 1e-6]) for (const [how, steps] of Object.entries(before)) {
+    const m = stands(top), last = run(m, ...steps, onB).steps.at(-1);
+    expect([how, top, last?.state]).toEqual([how, top, top > 0 ? "blocked" : "clear"]);
+    expect(last?.state).toBe(fromStart(m).state);
+  }
+});
+
+it("a slide that dips toward its support isn't level because of rounding before it", () => {
+  const dip = (z: number) => slide("a", [1, 0, z], 1000, { restsOn: ["b"] }), turned = [far("a", 90), far("a", -90)];
+  for (const z of [-1e-13, -1e-12, -1e-11]) expect([z, run(stands(0), dip(z)).state, run(stands(0), ...turned, dip(z)).state]).toEqual([z, "blocked", "blocked"]);
+  expect(run(stands(0), ...turned, dip(0)).state).toBe("clear");
+});
+
+it("a support is excused after a lift, and after a tilt only when it is clearly lower", () => {
+  const lift = (mm: number) => slide("a", [0, 0, 1], mm);
+  const lifted = (top: number) => run(stands(top), lift(top), onB).steps.at(-1)?.state;
+  expect([750, 812.8, 1000.1].map(lifted)).toEqual(["clear", "clear", "clear"]);
+  expect(run(stands(750 + 1e-8), lift(750), onB)).toMatchObject({ state: "blocked", blockedAt: 1 });
+
+  // Tipped over about a far pivot and back again: exact on paper, but the height went through that rounding.
+  const tipped = (top: number) => run(stands(top), far("a", 90, [0, 1, 0]), far("a", -90, [0, 1, 0]), onB).steps.at(-1);
+  expect(tipped(0)).toMatchObject({ state: "not-proven", contacts: [], unresolved: ["b"], unresolvedEvidence: [{ obstacleId: "b", reason: "closer-than-rounding-in-earlier-moves" }] });
+  expect([tipped(-0.001)?.state, tipped(1e-9)?.state, tipped(0.001)?.state]).toEqual(["clear", "not-proven", "blocked"]);
+});
+
+it("a turn on a support takes no excuse from rounding either", () => {
+  const under = { restsOn: ["b"] }, spin = turn("a", 45, under);
+  const on = (top: number) => model(part("a", [box([0, 0, 200], [400, 400, 400])]), part("b", [box([0, 0, top - 50], [900, 900, 100])]));
+  const after = (top: number) => run(on(top), far("a", 90, [0, 0, 1], under), far("a", -90, [0, 0, 1], under), spin).state;
+  for (const top of [-1e-6, 0]) expect(after(top)).toBe("clear");
+  for (const top of [1e-9, 1e-8, 1e-6, 0.001]) expect([top, after(top)]).not.toEqual([top, "clear"]);
+  // Tipped and set back beside it, then slid on to it and turned there.
+  const tipped = (top: number) => states(run(stands(top), far("a", 90, [0, 1, 0]), far("a", -90, [0, 1, 0]), onB, spin)).slice(2);
+  expect([tipped(-0.001), tipped(0)]).toEqual([["clear", "clear"], ["not-proven", "not-proven"]]);
+});

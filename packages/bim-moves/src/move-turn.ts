@@ -1,7 +1,7 @@
 import { canonicalJson, mountPoint, partBaseMm, partToWorld, sha256HexOf, type ModelState, type PartInstance, type Vec3 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, p3, type Convex, type P3 } from "@permitzip/bim-lint";
 import type { MoveLink } from "./linked-bounds";
-import { axisOf, byCodePoint, finite, motionSnapshot, moveScene, startsAway, underfoot, UNRESOLVED_SUPPORT, WAY_NOT_CLEAR, type MoveAnswer, type MovePrefix, type OrderScene } from "./moves";
+import { axisOf, byCodePoint, finite, motionSnapshot, moveScene, ROUNDING_OF_MOVES, startsAway, underfoot, UNRESOLVED_SUPPORT, WAY_NOT_CLEAR, type MoveAnswer, type MovePrefix, type OrderScene } from "./moves";
 import type { RigidMove } from "./rigid-move";
 import { slideRoundoff } from "./slide-contact";
 import { sweepTurn, turnsAway } from "./turn-contact";
@@ -82,12 +82,14 @@ export function checkTurnMove(model: ModelState, request: TurnMove, links: reado
   const reach = (p: P3) => path ? Math.hypot(p.x - path.pivot.x, p.y - path.pivot.y, p.z - path.pivot.z) : Infinity;
   const reaches = moving.pieces.map(a => Math.max(...a.points.map(reach)));
   const radius = Math.max(0, ...reaches);
-  const nearby: { id: string; exact: boolean; reason: string; piece: Convex; awayMm: number; offMm: number }[] = [];
+  const nearby: { id: string; exact: boolean; reason: string; piece: Convex; awayMm: number; offMm: number; maybeUnder: boolean }[] = [];
   // Use the mounted world axis. Even a slight tilt can lower a corner.
-  const upright = path && path.axis.x === 0 && path.axis.y === 0;
+  // Null when only rounding in earlier moves tilts it. The height bound already counts what that can lower a corner by.
+  const tilt = path ? Math.hypot(path.axis.x, path.axis.y) : Infinity;
+  const upright = tilt === 0 ? true : tilt <= 2*(moving.tiltOff ?? 0) ? null : false;
   const isUnderfoot = underfoot(moving, 0, slideRoundoff(moving.pieces, 0), 0);
   for (const [id, obstacle] of obstacleBodies) {
-    const named = standsOn?.has(id), excused = named && upright && isUnderfoot(obstacle);
+    const named = standsOn?.has(id), under = named && upright !== false && isUnderfoot(obstacle), excused = upright === true && under === true;
     coverage.push({ id, grade: obstacle.grade, reason: note(id, obstacle.reason) +
       (excused ? "; stood-on-and-excused" : named ? "; named-as-stood-on-but-not-excused" : "") });
     if (excused) continue;
@@ -98,7 +100,7 @@ export function checkTurnMove(model: ModelState, request: TurnMove, links: reado
       const { min, max } = aabbOfPoints(piece.points);
       const gap = Math.max(min.x - x, x - max.x, min.y - y, y - max.y, min.z - z, z - max.z);
       const rounding = 1024 * Number.EPSILON * Math.max(1, radius, reach(min), reach(max));
-      nearby.push({ id, exact: moving.grade === "exact" && obstacle.grade === "exact", piece, offMm, awayMm: gap - radius - rounding - offMm,
+      nearby.push({ id, exact: moving.grade === "exact" && obstacle.grade === "exact", piece, offMm, maybeUnder: under !== false, awayMm: gap - radius - rounding - offMm,
         reason: obstacle.grade === "exact" ? "moving-body-is-outer" : obstacle.reason });
     }
   }
@@ -119,7 +121,7 @@ export function checkTurnMove(model: ModelState, request: TurnMove, links: reado
   // `nearestMm` is the smallest gap found to any shape. One to an enclosing shape can end a search but is never reported as measured.
   let lowerMm = Infinity, nearestMm = Infinity;
   let best: { upperMm: number; atDeg: number; obstacleId: string } | undefined;
-  for (const { id, exact, reason, piece, awayMm, offMm } of nearby) {
+  for (const { id, exact, reason, piece, awayMm, offMm, maybeUnder } of nearby) {
     if (!path) break;
     for (const [i, a] of moving.pieces.entries()) {
       // Once the turn can't read clear, only obstacles it can reach matter.
@@ -134,6 +136,9 @@ export function checkTurnMove(model: ModelState, request: TurnMove, links: reado
         doubt(id, result.reason, result.travelDeg);
       } else if (!exact) {
         doubt(id, reason, startOf(result));
+      } else if (maybeUnder) {
+        // Named, and only rounding in earlier moves keeps it from being excused.
+        doubt(id, ROUNDING_OF_MOVES, startOf(result));
       } else {
         const { loDeg, hiDeg, atDeg, overlapMm } = result;
         contacts.push({ partId: spec.partId, obstacleId: id, atDeg, overlapMm, loDeg, hiDeg, widthDeg: hiDeg - loDeg });
