@@ -31,14 +31,14 @@ function markerType(): PartTypeDefinition {
   };
 }
 
-function entryOf({ elements }: Model, systemId: string) {
+function entryOf({ elements }: Model, systemId: string, open = true) {
   const sys = elements[systemId];
   if (!isLiveElement(sys) || sys.id !== systemId || sys.kind !== "mep_system" ||
       sys.systemKind !== "fire_protection_wet" || sys.domain !== "pipe" || !sys.entryId)
     throw Error("SUPPLY_SYSTEM Expected a wet system with a recorded entry");
   const entry = elements[sys.entryId];
   if (!isLiveElement(entry) || entry.id !== sys.entryId || entry.kind !== "run_segment" ||
-      entry.systemId !== sys.id || entry.domain !== "pipe" || entry.links.start !== undefined || loadPointAt(elements,entry.id,"start") !== null ||
+      entry.systemId !== sys.id || entry.domain !== "pipe" || (open && (entry.links.start !== undefined || loadPointAt(elements,entry.id,"start") !== null)) ||
       ![entry.start.x, entry.start.y, entry.start.z].every(Number.isFinite))
     throw Error("SUPPLY_ENTRY Expected a live open upstream pipe");
   const level = elements[entry.levelId];
@@ -173,7 +173,8 @@ function supplyOf(model: Model, systemId: string) {
       checked(v.fp_static_psi, v.fp_residual_psi, v.fp_residual_gpm, v.fp_supply_source);
       throw Error("SUPPLY_BINDING Expected a disconnected native supply marker");
     }
-    const { entry } = entryOf(model, target);
+    // Keep foreign marker identity checks, but entry occupancy belongs to its own wet system.
+    const { entry } = entryOf(model, target, target === systemId);
     if (part.values.fp_supply_entry !== entry.id)
       throw Error("SUPPLY_BINDING Supply entry does not match its system");
     markers.add(target);
