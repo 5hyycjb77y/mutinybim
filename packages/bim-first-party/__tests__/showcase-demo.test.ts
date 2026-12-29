@@ -1677,6 +1677,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1132",
       "A-1134",
       "A-1156",
+      "A-1147",
       "A-1135",
       "A-1136",
       "A-1137",

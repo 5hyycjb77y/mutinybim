@@ -370,6 +370,7 @@ import { showcaseRoomLayout } from "./showcase-room-layout";
 import { showcaseTileLayout } from "./showcase-tile-layout";
 import { showcaseCountertops } from "./showcase-countertop";
 import { showcaseCompartments } from "./showcase-compartments";
+import { showcaseRatedCrossings } from "./showcase-rated-crossings";
 import { showcaseFurnitureList } from "./showcase-furniture-list";
 import { showcaseSunHours } from "./showcase-sun-hours";
 import { showcaseFfeNote, showcaseFfeSchedule } from "./showcase-ffe-schedule";
@@ -9584,6 +9585,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseCountertops());
   // A-1156: named fire compartments, and what is modeled round them.
   m = runCmds(m, showcaseCompartments());
+  // A-1147: what goes through the rated walls and floors.
+  m = runCmds(m, showcaseRatedCrossings());
   // G-908: a schematic development pro forma worked from a two-building massing (cost.proForma).
   m = runCmds(m, showcaseProFormaMassing());
   m = runCmds(m, showcaseProFormaSheet(m));
