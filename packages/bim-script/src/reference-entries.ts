@@ -7936,6 +7936,22 @@ export default defineScript({
     example: kitExampleSource("road-corridor"),
   },
   {
+    name: "civil.pool",
+    summary: "Lay out a pool: a rectangle or a freeform outline with rounded corners, water depths along a line (level, sloped and deep stretches), steps, benches and ledges standing off its straight sides, an interior finish, a coping and a deck. The pool element is the water; every other part is its own element with a material and quantity, worked out from the pool each time. Plans print the depths and where the floor changes slope. replace: true changes an existing pool and keeps its parts' ids. Refuses an outline that crosses itself, depths that don't reach both ends, a floor that drops straight down, steps that leave the pool, overlap or go under its floor, and a coping or deck that doesn't fit. Architectural layout only: no shell, reinforcement, ground, water systems or pool code. Returns the pool's id.",
+    signature: "pool(ctx: ScriptContext, spec: PoolSpec): string",
+    topics: ["pool", "swimming pool", "water", "coping", "deck", "steps", "bench", "ledge", "freeform", "depth", "C-136", "shallow end", "deep end", "waterline"],
+    searchPhrases: ["lay out a swimming pool", "freeform pool", "pool steps and bench", "pool coping and deck"],
+    example: kitExampleSource("pool"),
+  },
+  {
+    name: "civil.poolReport",
+    summary: "A pool's water area and volume, perimeter, least and greatest depth, elevations, floor slopes, inside faces (floor on the slope, walls to the underside of the coping, tops and faces of steps, each once), each part's area, volume and material, and the height of every step down. problems lists parts someone deleted and materials nobody gave. Edits nothing. The live sheet block civil.pool_quantities prints it on a pool.",
+    signature: "poolReport(ctx: ScriptContext, spec: PoolReportSpec): PoolReport",
+    topics: ["pool", "swimming pool", "water", "coping", "deck", "steps", "bench", "ledge", "freeform", "depth", "C-136", "pool volume", "pool finish area", "gallons"],
+    searchPhrases: ["pool volume in gallons", "pool finish takeoff", "pool quantities"],
+    example: kitExampleSource("pool"),
+  },
+  {
     name: "civil.roadGround",
     summary: "A road against a grading surface: at each station the road's finished height, the ground, the cut and fill areas and how far each side slope runs, and the cut and fill volumes in all. It measures to the underside of the road's layers, or at: \"finish\" to the top. slopes gives the run for a rise of 1 in cut and in fill and the furthest to look; without them only the ground under the road counts. No total is given when some of the road has no ground under it or a slope doesn't land, and notCompared says where. surfaces lists what civil.gradeRoad made from this road and whether each still fits. Edits nothing. The live sheet block civil.road_ground prints it on a centreline, with options ground, road, at, every, cutRun, fillRun and maxDistance (mm).",
     signature: "roadGround(ctx: ScriptContext, spec: RoadGroundSpec): RoadGroundReport",
