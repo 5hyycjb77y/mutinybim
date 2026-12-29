@@ -9514,6 +9514,11 @@ export type GameWhen =
   /** A counter came into the range. \`score\` is one. */
   | { readonly kind: "counter"; readonly counter: string; readonly atLeast?: number; readonly atMost?: number }
   | { readonly kind: "pick"; readonly part: GamePart; readonly role?: string }
+  | { readonly kind: "dribble"; readonly part: GamePart; readonly role?: string }
+  | { readonly kind: "catch"; readonly part: GamePart; readonly role?: string }
+  | { readonly kind: "turnover"; readonly part: GamePart; readonly role?: string }
+  | { readonly kind: "through"; readonly part: GamePart; readonly role?: string }
+  | { readonly kind: "miss"; readonly part: GamePart; readonly role?: string }
   | { readonly kind: "drop"; readonly part: GamePart; readonly role?: string; readonly place?: GameAt }
   | { readonly kind: "done"; readonly objective: string }
   /** \`role\` (left out: anyone playing) came \`within\` this of the role \`other\`. Default 1.2 m. \`sees\`: and \`other\` can see them. Again only once they have parted. */
@@ -9607,6 +9612,30 @@ export interface GameRoleSpec {
   readonly away?: boolean;
 }
 export interface GameItemSpec {
+  /** Aim with the camera and use the carried item to throw. All distances are lengths. */
+  readonly toss?: {
+    readonly target: GameAt;
+    readonly radius: Measure;
+    readonly release: Measure;
+    /** Additional launch angle above the line of sight, allowing a player to see the target. */
+    readonly loftDeg?: number;
+    readonly speedPerSecond: Measure;
+    readonly height: Measure;
+    /** Clear radius of the horizontal opening. */
+    readonly opening: Measure;
+    readonly edge?: Measure;
+    readonly bounce?: number;
+    readonly returnSeconds?: number;
+    /** Optional ball handling. Look down 18–55 degrees to bounce, level to pass, up to shoot.
+     * NPC receivers can pass back after replySeconds. Follow is a right palm path relative to the eyes on a shot. */
+    readonly handling?: {
+      readonly passSpeedPerSecond: Measure; readonly reach: Measure; readonly pushPerSecond: Measure;
+      readonly replySeconds?: number;
+      readonly follow?: readonly { readonly seconds: number; readonly ahead: Measure; readonly below: Measure; readonly side: Measure }[];
+    };
+    /** Vertical rebound surface behind the opening. Direction from target, east = 0, north = 90. */
+    readonly board?: { readonly directionDeg: number; readonly distance: Measure; readonly width: Measure; readonly bottom: Measure; readonly top: Measure };
+  };
   readonly part: GamePart;
   /** What people read. Default: the part's mark. */
   readonly name?: string;
