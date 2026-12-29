@@ -682,6 +682,7 @@ documents.reviewStyledGantt :: reviewStyledGantt(cells: unknown, layout: unknown
 documents.reviewTitleBlock :: reviewTitleBlock(profile: ReviewedTitleProfile, discipline: string, observations: readonly TitleFieldObservation[]): TitleBlockReview
 documents.reviewUnderlayControls :: reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview
 documents.reviewUnderlayOpeningImpacts :: reviewUnderlayOpeningImpacts(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly openingIds: readonly string[]; readonly grid: Measure }): UnderlayOpeningImpactReport
+documents.reviewUnderlayVectorMarks :: reviewUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkReviewSpec): VectorMarkReview
 documents.reviewedLayout :: reviewedLayout(input: { spaceId: string; decidedBy: string; source: string; label: string; typeIds: readonly string[]; count: number; targets?: readonly { use: string; x: number; y: number; toleranceMm: number; wallId?: string; heightMm?: number }[] }): RecordDecisionInput
 documents.reviewedOpenings :: reviewedOpenings(ctx: ScriptContext, activeDrawingIds?: readonly string[]): OpeningReviewSchedule
 documents.runBillOfMaterialsSchedule :: runBillOfMaterialsSchedule(ctx: ScriptContext, input?: RunBillOfMaterialsScheduleOptions): string
