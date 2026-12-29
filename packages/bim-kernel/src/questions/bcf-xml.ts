@@ -60,11 +60,12 @@ interface Building {
 
 /** Parses one XML document to its root element. */
 export function parseXml(source: string, limits: XmlLimits = XML_LIMITS): XmlElement {
-  if (!limits || ![limits.maxDepth, limits.maxElements, limits.maxTextChars].every(value => Number.isSafeInteger(value) && value > 0)) {
+  if (!limits) throw new Error("XML limits must be positive safe integers");
+  const { maxDepth, maxElements, maxTextChars } = limits;
+  if (![maxDepth, maxElements, maxTextChars].every(value => Number.isSafeInteger(value) && value > 0)) {
     throw new Error("XML limits must be positive safe integers");
   }
   let s = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
-  if (/<!DOCTYPE/i.test(s) || /<!ENTITY/i.test(s)) throw new Error("it has a document type declaration, which isn't read (no DTDs or entity declarations)");
   s = s.replace(/\r\n?/g, "\n");
   let at = 0;
   const stack: Building[] = [];
@@ -84,6 +85,11 @@ export function parseXml(source: string, limits: XmlLimits = XML_LIMITS): XmlEle
   function fail(why: string): never {
     throw new Error(`${why} (line ${lineHere()})`);
   }
+  const declaration = s.search(/<!(?:DOCTYPE|ENTITY)/i);
+  if (declaration >= 0) {
+    at = declaration;
+    fail("it has a document type declaration, which isn't read (no DTDs or entity declarations)");
+  }
   /** `from`: where `raw` begins, so a failure gives its own line. */
   const decode = (raw: string, from: number): string =>
     decodeText(raw, (offset, why) => {
@@ -96,7 +102,7 @@ export function parseXml(source: string, limits: XmlLimits = XML_LIMITS): XmlEle
       if (text.trim() !== "") fail("it has text outside its root element");
       return;
     }
-    if (top.text.length + text.length > limits.maxTextChars) fail(`an element holds more than ${limits.maxTextChars} characters of text`);
+    if (top.text.length + text.length > maxTextChars) fail(`an element holds more than ${maxTextChars} characters of text`);
     top.text += text;
   };
   while (at < s.length) {
@@ -186,8 +192,8 @@ export function parseXml(source: string, limits: XmlLimits = XML_LIMITS): XmlEle
       p = close + 1;
     }
     elements += 1;
-    if (elements > limits.maxElements) fail(`it has more than ${limits.maxElements} elements`);
-    if (stack.length >= limits.maxDepth) fail(`its elements nest more than ${limits.maxDepth} deep`);
+    if (elements > maxElements) fail(`it has more than ${maxElements} elements`);
+    if (stack.length >= maxDepth) fail(`its elements nest more than ${maxDepth} deep`);
     const building: Building = { name: localName(qname), qname, attributes, children: [], text: "", line: lineHere() };
     if (selfClosing) {
       const done: XmlElement = { name: building.name, attributes, children: [], text: "", line: building.line };
