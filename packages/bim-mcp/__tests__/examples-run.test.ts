@@ -1708,6 +1708,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "drawing_item")).toHaveLength(3);
   });
 
+  it("clearance-evidence says why each soft clash was reported: the round pair's least gap, the rectangular pair's exact gap", async () => {
+    const result = await run("clearance-evidence");
+    const byLabel = new Map((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(byLabel.get("Soft clash check")).toHaveLength(2);
+    type Body = { read: string; facet?: { value: number } };
+    type Evidence = { status: string; first: Body; second: Body; clearance: { value: number }; gap: { value: number }; least: { value: number } };
+    const round = byLabel.get("Why: round return and supply") as Evidence;
+    const rect = byLabel.get("Why: rectangular return and supply") as Evidence;
+    expect(round).toMatchObject({ status: "measured", first: { read: "sampled" }, second: { read: "exact" } });
+    expect(round.gap.value).toBeGreaterThan(round.clearance.value);
+    expect(round.least.value).toBeLessThan(round.clearance.value);
+    expect(rect).toMatchObject({ status: "measured", first: { read: "exact" }, second: { read: "exact" } });
+    expect(rect.least.value).toBe(rect.gap.value);
+    expect(rect.gap.value).toBeCloseTo(0.022, 4);
+  });
+
   it("set-proof reports the callouts that print an unresolved head and reads the issued index against the sheets", async () => {
     const result = await run("set-proof");
     const { proof, index } = result.report?.[0]?.value as { proof: { counts: Record<string, number>; sheets: { sheetNumber: string }[]; findings: { kind: string; message: string }[] }; index: { counts: Record<string, number> } };
