@@ -68,6 +68,21 @@ describe("rational method Q = C·i·A", () => {
     expect(() => compositeCoefficient([{ c: 1, area: large }, { c: 1, area: large }])).toThrow(/composite area totals.*finite/);
   });
 
+  it("weights the same component area it checked even when the source changes", () => {
+    let reads = 0;
+    const component = { c: 0.25, get area() { return qty("area", ++reads <= 2 ? 1 : -1, "m2"); } };
+    // (0.5 × 3 + 0.25 × 1) / 4. Using −1 after validation would give 0.625.
+    expect(compositeCoefficient([{ c: 0.5, area: qty("area", 3, "m2") }, component])).toBe(0.4375);
+    expect(reads).toBe(1);
+  });
+
+  it("uses the checked runoff coefficient without reading it again", () => {
+    let reads = 0;
+    const component = { area: qty("area", 1, "m2"), get c() { return ++reads === 1 ? 0.25 : 2; } };
+    expect(compositeCoefficient([component])).toBe(0.25);
+    expect(reads).toBe(1);
+  });
+
   it("retains zero areas, null empty totals and positive weighted runoff", () => {
     const area = (n: number) => qty("area", n, "m2");
     expect(compositeCoefficient([])).toBeNull();
