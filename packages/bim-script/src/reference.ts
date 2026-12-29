@@ -9819,7 +9819,7 @@ export interface ServiceStop {
 export interface ServiceCall {
   /** The 3D view with the game. */
   readonly view: string;
-  /** What will stop them, measured. Empty: nothing that was measured does. The way there isn't measured: they walk it. */
+  /** What will stop them, measured on the complete current model before this game's edits. Empty: nothing measured does. The way there isn't measured. */
   readonly stops: readonly ServiceStop[];
   /** What nobody could measure, and why. It is neither passed nor failed. */
   readonly notChecked: readonly ServiceStop[];
