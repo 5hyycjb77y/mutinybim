@@ -41,6 +41,7 @@ import {
   BOUNDING_ELEMENT_POINT,
   quantityValues,
   ELEMENT_BOUNDARY_CONDITION_KEY,
+  unpairedFloorCategory,
   ELEMENT_TYPES_FEATURE,
   ELEMENTS_CREATE_LONG_VALUES_FEATURE,
   ELEMENTS_CREATE_POLYLINE_FEATURE,
@@ -4426,8 +4427,12 @@ export const building = {
       const matDef = materialId ? (materialIn(model.elements, materialId) ?? undefined) : undefined;
       const layerSetPick = pickVal(MATERIAL_LAYER_SET_KEY);
       const materialLayerSetId = typeof layerSetPick.value === "string" ? layerSetPick.value : undefined;
-      const boundaryPick = pickVal(ELEMENT_BOUNDARY_CONDITION_KEY);
-      const boundaryCondition = typeof boundaryPick.value === "string" ? boundaryPick.value : undefined;
+      // Use the same slab value as space boundaries. An empty string is
+      // stored on the instance. Only removing it restores the type value.
+      const condition = el.kind === "slab"
+        ? elementTypeValue(model.elements, el, ELEMENT_BOUNDARY_CONDITION_KEY)
+        : pickVal(ELEMENT_BOUNDARY_CONDITION_KEY).value;
+      const boundaryCondition = typeof condition === "string" ? condition : undefined;
 
       const thicknessCandidate =
         ("thickness" in el && typeof el.thickness === "number" ? el.thickness : undefined) ??
@@ -4478,7 +4483,7 @@ export const building = {
         const forKind = el.kind === "element_type" ? (el.forKinds?.[0] ?? "wall") : el.kind;
         const classId = "classId" in el && typeof el.classId === "string" ? el.classId : "";
         const category: AnalyticalSurface["category"] =
-          forKind === "wall" ? "exterior_wall" : forKind === "ceiling" ? "ceiling" : forKind === "slab" && !classId.includes("roof") ? "floor_ground" : "roof";
+          forKind === "wall" ? "exterior_wall" : forKind === "ceiling" ? "ceiling" : forKind === "slab" && !classId.includes("roof") ? unpairedFloorCategory(true, boundaryCondition) : "roof";
         const probe: AssemblySurface = {
           id: `inspect:${el.id}`,
           category,
