@@ -56,7 +56,7 @@ interface BodyReport {
   readonly gradePct: number;
   readonly crossSlopePct: number;
   /** Vertical margins at the solved pose. Civil overhangs use a conservative full-width bound for clear results,
-   * or a real strike witness; non-Civil surfaces remain sampled. Null when the limit or end does not apply. */
+   * or a real strike witness; non-Civil surfaces remain sampled. Null when the limit or end does not apply, or clearance is unproven. */
   readonly breakOverMarginMm: number | null;
   readonly approachMarginMm: number | null;
   readonly departureMarginMm: number | null;
@@ -106,8 +106,8 @@ function checkBody(
   dims: Dimensions, rear: Vec2, heading: number, hitch: Support | undefined, last: boolean,
   limits: SweptPathLimits, sample: (path: Vec2[]) => GroundSample[],
   terrain: ReturnType<typeof gradingSurfaceQuery>,
-  flag: (kind: ConflictKind, marginMm: number, witnessAt?: Vec2) => void,
-): { report: BodyReport; support: Support; wheelGapMm: number } | "off_surface" | "ambiguous_surface" | "sampled_support_budget" | "overhang_clearance_unproven" {
+  flag: (kind: ConflictKind, marginMm: number | null, witnessAt?: Vec2) => void,
+): { report: BodyReport; support: Support; wheelGapMm: number } | "off_surface" | "ambiguous_surface" | "sampled_support_budget" {
   const length = dims.wheelbaseFt * FT;
   const track = trackWidthMmOf(dims);
   const frontEnd = dims.frontOverhangFt * FT;
@@ -209,8 +209,11 @@ function checkBody(
   departure = Math.min(departure, peak.rear.actual);
   flag("front_overhang_strike", approach, frontAt ?? undefined);
   flag("rear_overhang_strike", departure, rearAt ?? undefined);
-  if ((approach >= -1e-6 && peak.front.lower < -1e-6) ||
-      (departure >= -1e-6 && peak.rear.lower < -1e-6)) return "overhang_clearance_unproven";
+  // An inconclusive angle does not invalidate the measured wheel supports.
+  // Keep them available to the trailer and suppress only the unproven margin.
+  const frontUnproven = approach >= -1e-6 && peak.front.lower < -1e-6;
+  const rearUnproven = departure >= -1e-6 && peak.rear.lower < -1e-6;
+  if (frontUnproven || rearUnproven) flag("overhang_clearance_unproven", null);
   if (approach >= -1e-6) approach = Math.min(approach, peak.front.lower);
   if (departure >= -1e-6) departure = Math.min(departure, peak.rear.lower);
   return {
@@ -220,8 +223,8 @@ function checkBody(
     wheelGapMm: hitch ? 0 : Math.abs((f.slope - r.slope) * track),
     report: {
       gradePct: grade * 100, crossSlopePct: cross * 100, breakOverMarginMm: clearance,
-      approachMarginMm: Number.isFinite(approach) ? approach : null,
-      departureMarginMm: Number.isFinite(departure) ? departure : null,
+      approachMarginMm: !frontUnproven && Number.isFinite(approach) ? approach : null,
+      departureMarginMm: !rearUnproven && Number.isFinite(departure) ? departure : null,
     },
   };
 }
@@ -263,8 +266,10 @@ export function evaluateSweptPathTerrain(
   let peakWheelMismatch: SweptPathTerrainResult["peakWheelMismatch"] = null;
   const stations = result.poses.map((pose): Station => {
     const { stationMm, trailerCorners } = pose;
-    const flag = (body: SweptPathTerrainConflict["body"]) => (kind: ConflictKind, marginMm: number, witnessAt?: Vec2) => {
-      if (marginMm < -1e-6) conflicts.push({ stationMm, body, surfaceId, kind, marginMm, ...(witnessAt ? { witnessAt } : {}) });
+    let unproven = false;
+    const flag = (body: SweptPathTerrainConflict["body"]) => (kind: ConflictKind, marginMm: number | null, witnessAt?: Vec2) => {
+      if (marginMm === null) unproven = true;
+      if (marginMm === null || marginMm < -1e-6) conflicts.push({ stationMm, body, surfaceId, kind, marginMm, ...(witnessAt ? { witnessAt } : {}) });
     };
     const tractorCheck = ambiguous ? "ambiguous_surface" : checkBody(vehicle, pose.rearAxle, pose.headingRad, undefined, !vehicle.trailer, limits, sample, terrain, flag("tractor"));
     const tractor = typeof tractorCheck === "string" ? null : tractorCheck;
@@ -290,7 +295,7 @@ export function evaluateSweptPathTerrain(
     if (!covered) conflicts.push({
       stationMm, body: tractor ? "trailer" : "tractor", surfaceId, kind: unavailable, marginMm: null,
     });
-    return { stationMm, evaluated: covered && configured, tractor: tractor?.report ?? null, ...(vehicle.trailer ? { trailer } : {}) };
+    return { stationMm, evaluated: covered && configured && !unproven, tractor: tractor?.report ?? null, ...(vehicle.trailer ? { trailer } : {}) };
   });
   const incomplete = !stations.length || stations.some(p => !p.evaluated);
   const status = conflicts.some(c => c.marginMm !== null) ? "CONFLICT" : incomplete ? "NOT_EVALUATED" : "PASS";

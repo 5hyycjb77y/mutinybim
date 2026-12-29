@@ -944,7 +944,7 @@ export const sweptPathInput = z
 
 export const SWEPT_PATH_CALC = defineCalc({
   id: "civil.swept_path",
-  version: "1.5.1",
+  version: "1.6.0",
   domain: "civil",
   title: "Vehicle swept-path turning envelope & obstacle clearance (AASHTO / NFPA 1901)",
   summary:
@@ -1205,7 +1205,7 @@ export const SWEPT_PATH_LINT_RULES: readonly RuleDef[] = [
   },
   {
     id: "civil.swept_path_terrain",
-    version: 3,
+    version: 4,
     pack: CIVIL_PACK_ID,
     severity: "error",
     title: "Vehicle exceeds a terrain limit or lacks ground coverage",

@@ -63,7 +63,6 @@ test.each([300,150])("full-width overhang detects an off-axis peak at %i mm pose
   rearCentre:rearCentre.conflicts[0]?.kind,rearSide:rearSide.status,
   sideReportedAtStartMm:side.stations[0]?.tractor?.approachMarginMm,
   rearSideReportedAtStartMm:rearSide.stations[0]?.tractor?.departureMarginMm,sideWitnessAtStartMm:marginMm}));
- // Characterize the present gap. Once fixed, replace this with a front_overhang_strike assertion.
  assert.equal(side.status,"CONFLICT");
  const fc=side.conflicts.find(c=>c.kind==="front_overhang_strike")!;
  assert(Math.abs(fc.marginMm!-marginMm)<1e-6);
@@ -79,17 +78,21 @@ test.each([300,150])("full-width overhang detects an off-axis peak at %i mm pose
  assert.deepEqual(reflectedStrike.witnessAt,{x:600,y:-500});
 });
 
-test("different axle cross slopes cannot turn a negative conservative bound into a strike or a clear", () => {
+function twistedPad(crestMm = 0) {
   const wheelbase=vehicle.wheelbaseFt*304.8;
-  const xs=[-12000,-wheelbase,0,1200,4000], ys=[-3000,-1219.2,-1000,0,1000,1219.2,3000];
-  const z=(x:number,y:number)=>x<=0 ? (Math.max(0,1+x/wheelbase))*y/10 : y/10+Math.min(0,y/10)*x/wheelbase;
+  const xs=[-12000,-wheelbase-4000,-wheelbase-2000,-wheelbase,0,1200,4000], ys=[-3000,-1219.2,-1000,0,1000,1219.2,3000];
+  const z=(x:number,y:number)=>x===-wheelbase-2000 ? crestMm : x<=0 ? (Math.max(0,1+x/wheelbase))*y/10 : y/10+Math.min(0,y/10)*x/wheelbase;
   const points=xs.flatMap((x,i)=>ys.map((y,j)=>({id:i+"-"+j,easting:mm(x),northing:mm(y),elevation:mm(z(x,y))})));
   const faces:TinFace[]=[];
   for(let i=0;i<xs.length-1;i++)for(let j=0;j<ys.length-1;j++){
     const a=ys.length*i+j;
     faces.push({a,b:a+ys.length,c:a+ys.length+1},{a,b:a+ys.length+1,c:a+1});
   }
-  const ground=gradingSurfaceRecord(asElementId("pad"),{id:"pad",name:"pad",role:"proposed",linearUnit:"mm",sourceLinearUnit:"mm",points,faces});
+  return gradingSurfaceRecord(asElementId("pad"),{id:"pad",name:"pad",role:"proposed",linearUnit:"mm",sourceLinearUnit:"mm",points,faces});
+}
+
+test("different axle cross slopes cannot turn a negative conservative bound into a strike or a clear", () => {
+  const ground = twistedPad();
   const plan=solveVehicleSweptPath(route,vehicle,{stepMm:300});
   const pose=plan.poses[0]!;
   const single={...plan,poses:[pose]};
@@ -98,6 +101,26 @@ test("different axle cross slopes cannot turn a negative conservative bound into
   expect(read.conflicts).toMatchObject([{kind:"overhang_clearance_unproven",stationMm:0,marginMm:null}]);
 });
 
+
+test.each([0, 500])("an unproven tractor approach preserves hitch support above a %i mm trailer crest", crestMm => {
+  // The kingpin sits over the flat rear axle. Its 4 m span has a crest exactly halfway to the trailer axle.
+  const trailer = { widthFt: 8, wheelbaseFt: 4000 / 304.8, frontOverhangFt: 0, rearOverhangFt: 1, kingpinOffsetFt: 0 };
+  const plan = solveVehicleSweptPath(route, { ...vehicle, trailer });
+  const read = withPackSet(set, () => evaluateSweptPathTerrain(
+    { ...plan, poses: [plan.poses[0]!] }, { pad: twistedPad(crestMm) },
+    { surfaceId: "pad", approachAngleDeg: 0, groundClearanceMm: 300 },
+  ));
+  expect(read.status).toBe(crestMm ? "CONFLICT" : "NOT_EVALUATED");
+  expect(read.stations[0]).toMatchObject({ evaluated: false, tractor: { approachMarginMm: null } });
+  expect(read.stations[0]?.trailer?.breakOverMarginMm).toBeCloseTo(300 - crestMm);
+  expect(read.peakWheelMismatch?.gapMm).toBeCloseTo(200);
+  expect(read.conflicts).toContainEqual(expect.objectContaining({
+    body: "tractor", kind: "overhang_clearance_unproven", stationMm: 0, marginMm: null,
+  }));
+  if (crestMm) expect(read.conflicts).toContainEqual(expect.objectContaining({
+    body: "trailer", kind: "high_centred", stationMm: 0, marginMm: expect.closeTo(-200, 5),
+  }));
+});
 
 test("rotated and translated grading TIN retains the actual off-axis witness", () => {
  const theta=.73, c=Math.cos(theta), s=Math.sin(theta);
