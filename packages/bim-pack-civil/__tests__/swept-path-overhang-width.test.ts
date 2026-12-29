@@ -5,7 +5,7 @@ import {asElementId,DEFAULT_SETTINGS,type ModelState} from "@permitzip/bim-kerne
 import {PackSet,runPackCalc,withPackSet} from "@permitzip/bim-pack";
 import {qty} from "@permitzip/bim-units";
 import {CIVIL_PACK,DESIGN_VEHICLES,solveVehicleSweptPath,evaluateSweptPathTerrain,
-        gradingSurfaceRecord,gradingSurfaceQuery,type TinFace} from "@permitzip/bim-pack-civil";
+        gradingSurfaceRecord,gradingSurfaceQuery,type TinFace} from "../src";
 
 const set=PackSet.create([CIVIL_PACK]),mm=(n:number)=>qty("length",n,"mm");
 const vehicle={...DESIGN_VEHICLES.su_30,frontOverhangFt:1200/304.8,rearOverhangFt:1200/304.8,
