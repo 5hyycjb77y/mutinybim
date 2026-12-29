@@ -131,7 +131,7 @@ function yard(things: Record<string, { readonly at: readonly [number, number]; r
   tick(0.6);
   const pose = () => play.said()?.drive?.pose ?? { xMm: NaN, yMm: NaN, headingDeg: NaN };
   return {
-    play, people, frame: (dt: number) => play.step(dt, walk, camera),
+    model: () => model, play, people, frame: (dt: number) => play.step(dt, walk, camera),
     tick, pose, /** The back of what is driven as it is drawn, millimetres ahead of where it was placed. */ tail: () => -play.root.children.reduce((box, mesh) => box.expandByObject(mesh, true), new THREE.Box3()).max.z * 1000, says: () => play.current()?.text ?? null, off: () => play.use(walk, camera) !== null && play.driving() === null,
     move: (id: string, x: number, y: number) => {
       const part = model.elements[asElementId(id)];
@@ -195,6 +195,50 @@ describe("button travel", () => {
     frame(1);
     expect(play.play.valuesOf("truck").turn).toBeGreaterThan(42);
     expect(play.play.valuesOf("truck").turn).toBeLessThan(45);
+  });
+  it("queries the whole search envelope of a one-frame full turn", () => {
+    const gate = playable("Full turn arm", [{ name: "turn", label: "Turn", kind: "angle", min: 0, max: 360, default: 0 }],
+      [{ id: "bar", plan: [0, -10, 1000, 10], z: [800, 900] }],
+      [{ id: "arm", name: "Arm", piece: "bar", joint: { kind: "revolute", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { formula: "turn" } } }],
+      [{ id: "open", name: "Swing", trigger: "use", states: [{ name: "Closed", values: { turn: 0 } }, { name: "Open", values: { turn: 360 } }], seconds: 1 }]);
+    const { model } = yard(boxed("POST", [-950, 0, 0, 20, 20, 1000]), true, { mark: "TEST-LIFT", type: gate });
+    const check = openJoints(model()), valuesAt = (share: number) => ({ turn: 360 * share });
+    const witness = check({ id: "truck", valuesAt, near: () => ["post"] });
+    expect(witness?.obstacleId).toBe("post");
+    const spatial = check({ id: "truck", valuesAt, near: (x,y,r) => Math.hypot(x+950,y) <= r+15 ? ["post"] : [] });
+    expect(spatial).toEqual(witness);
+  });
+  it("indexes a thousand played stationary mechanisms at their live positions and preserves the stop", () => {
+    const slider = playable("Slider", lift.type.instanceParams,
+      [{ id: "deck", plan: [-100, -100, 100, 100], z: [500, 600] }],
+      [{ id: "platform", name: "Slide", piece: "deck", joint: { kind: "prismatic", axis: { at: { x: 0, y: 0, z: 0 }, along: "x" }, value: { formula: "raise" } } }],
+      [...lift.type.interactions ?? []]);
+    const { model } = yard({}, true, { ...lift, type: slider });
+    const base = model(), source = base.elements[asElementId("truck")];
+    if (source?.kind !== "part") throw new Error("missing slider");
+    const elements = { ...base.elements };
+    const copies = Array.from({ length: 1001 }, (_, index) => {
+      const id = asElementId("other-"+index);
+      elements[id] = { ...source, id, position: { x: 10000 + 2000 * index, y: 0 } };
+      return id;
+    });
+    const check = openJoints({ ...base, elements });
+    let calls = 0;
+    const parked = copies.map((id, i) => ({ id, stationary: true as const,
+      valuesAt: () => { calls++; return { raise: 0 }; },
+      ...(i === 0 ? { carry: [1,0,0,0,0,1,0,0,0,0,1,0,-9500,0,0,1] as const } : {}) }));
+    const valuesAt = (share: number) => ({ raise: 1000 * share });
+    const expected = check({ id: "truck", valuesAt, near: () => [], others: [{ ...parked[0]!, stationary: false }] });
+    expect(expected?.obstacleId).toBe("other-0");
+    expect((expected?.share ?? 0)*1000).toBeCloseTo(300,2);
+    calls = 0;
+    const result = check({ id: "truck", valuesAt, near: () => [], others: parked });
+    expect(result).toEqual(expected);
+    const cold = calls;
+    for(let i=0;i<4;i++) expect(check({ id: "truck", valuesAt, near: () => [], others: parked })).toEqual(expected);
+    console.info("played track controls", { coldValuesAtCalls: cold, afterFourMoreQueries: calls, stopMm: (result?.share ?? 0) * 1000 });
+    expect(calls).toBe(cold);
+    expect(cold).toBeLessThanOrEqual(2*parked.length);
   });
   it("checks the service bay rack and the two walkers' opposite press orders", () => {
     const sheet = serviceBaySheet();

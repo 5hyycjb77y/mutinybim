@@ -688,11 +688,11 @@ export class WalkPlay implements SharedDriving {
     return `${what} against ${this.host.nameOf?.(hit.obstacleId) ?? "something"}`;
   }
 
-  private jointHit(id: string, valuesAt: (share: number) => PartInstance["values"]): DriveStop | null {
+  private jointHit(id: string, valuesAt: (share: number) => PartInstance["values"], forkContact?: JointStep["forkContact"]): DriveStop | null {
     const check = this.host.jointCheck?.();
     if (!check) return null;
     return check({
-      id, valuesAt, ...this.carriage(id), others: this.paths,
+      id, valuesAt, ...this.carriage(id), others: this.paths, ...(forkContact ? { forkContact } : {}),
       near: (x, y, r) => [...this.host.drawnNear?.(x * MM, -y * MM, r * MM) ?? []].filter(other => !this.driven.has(other) && !this.loads.places.has(other) && this.play.atHome(other)),
     });
   }
@@ -1213,16 +1213,21 @@ export class WalkPlay implements SharedDriving {
       }
       const valuesAt = (part: number) => ({ ...values, ...straight, [control.param]: value + (whole - value) * part });
       const people = rig.clearOf(driven.people, valuesAt);
-      const hit = this.jointHit(id, valuesAt);
-      const share = Math.min(people, hit?.share ?? 1);
-      if (hit && hit.share <= people) ride.contactStop = this.describeHit(hit);
-      const free = share === 1 ? whole : value + (whole - value) * share;
-      if (forks && share < 1) this.loads.someone();
-      const met = forks && free !== value ? this.loads.work({
+      const free = people === 1 ? whole : value + (whole - value) * people;
+      if (forks && people < 1) this.loads.someone();
+      // The exact fork/load reader needs the person-limited request, not
+      // a stroke ending a hair before contact. Its result is still deferred.
+      const planned = forks && free !== value ? this.loads.work({
         driven, rig, forks, near: near(driven.reach()), people: driven.people, nearIds: this.nearIds(driven),
         valuesAt: (part) => ({ ...rig.part.values, ...values, [control.param]: value + (free - value) * part }),
       }) : null;
-      const next = met ? value + (free - value) * met.share : free;
+      const plannedShare = people * (planned?.share ?? 1);
+      const hit = this.jointHit(id, (share) => valuesAt(share * plannedShare), planned?.forkContact);
+      const stopped = hit !== null && hit.share < 1;
+      if (stopped) ride.contactStop = this.describeHit(hit);
+      // If any other solid wins, the deferred load acquisition must not commit.
+      const met = stopped ? null : planned;
+      const next = value + (whole - value) * plannedShare * (hit?.share ?? 1);
       // Something is in its way, or its joints won't go there: it stays.
       const stationary = driven.drive.topSpeedMmPerSec === 0;
       const before = stationary ? rig.meshes.map((mesh) => mesh.matrixWorld.clone()) : [];
@@ -1381,14 +1386,15 @@ export class WalkPlay implements SharedDriving {
     const eyes = () => [camera.position, ...(this.host.people?.() ?? []).map(({ feet }) => feet.clone().setY(feet.y + EYE_M))];
     const near = (id: string, mm: number) => this.host.near?.(id, mm, eyes()) ?? this.near(id, eyes(), mm * MM);
     if (this.play.inMotion() && this.host.jointCheck?.()) {
-      const { paths, immediate } = this.play.preview(seconds, near);
+      const { paths, immediate, stationary } = this.play.preview(seconds, near);
       for (const id of this.driven.keys()) if (!paths.has(id)) {
         const values = this.play.valuesOf(id);
         paths.set(id, () => values);
+        stationary.add(id);
       }
       const updatePaths = () => {
         this.paths = [...paths].map(([id, valuesAt]) => ({ id,
-          valuesAt: share => valuesAt(Math.min(share, this.jointLimits.get(id) ?? 1)), ...this.carriage(id) }));
+          valuesAt: share => valuesAt(Math.min(share, this.jointLimits.get(id) ?? 1)), ...(stationary.has(id) ? { stationary: true } : {}), ...this.carriage(id) }));
       };
       // Resolve reductions together, not in insertion order. A leader
       // stopped by a beam (or by a person) must not be predicted to move

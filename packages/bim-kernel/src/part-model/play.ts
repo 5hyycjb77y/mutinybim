@@ -625,6 +625,7 @@ export class PartPlay {
   preview(seconds: number, near: (id: string, mm: number) => boolean) {
     const paths = new Map<string, (share: number) => Readonly<Record<string, ParamValue>>>();
     const immediate = new Map<string, Usable>();
+    const stationary = new Set<string>();
     for (const [id, played] of this.played) {
       if (this.atHome(id) || usesOf(played.part).some(use => use.mover !== undefined)) continue;
       const start = this.valuesOf(id);
@@ -638,6 +639,7 @@ export class PartPlay {
       const first = steps[0]?.tween.use;
       if (first && steps.length === played.tweens.size && played.running.size === 0 &&
           steps.every(({ tween }) => tween.use === first && tween.wait <= 0)) immediate.set(id, first);
+      if (played.tweens.size === 0 && played.running.size === 0 && played.returning.size === 0) stationary.add(id);
       paths.set(id, share => {
         const values = { ...start };
         for (const move of steps) {
@@ -647,7 +649,7 @@ export class PartPlay {
         return values;
       });
     }
-    return { paths, immediate };
+    return { paths, immediate, stationary };
   }
 
   /** Parts that no longer stand as the model has them. */

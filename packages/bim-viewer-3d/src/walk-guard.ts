@@ -61,6 +61,10 @@ export interface JointStep {
   readonly id: string;
   valuesAt(share: number): PartInstance["values"];
   readonly carry?: LoadPlace["at"];
+  /** No motion in this frame; the actual played placement, not its authored pose. */
+  readonly stationary?: boolean;
+  /** A contact already answered by the exact fork-load reader for this stroke. */
+  readonly forkContact?: { readonly bodyId: string; readonly loadId: string };
   near(x: number, y: number, radiusMm: number): Iterable<string>;
 }
 export type JointCheck = (step: JointStep) => DriveStop | null;

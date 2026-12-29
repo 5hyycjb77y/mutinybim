@@ -1,5 +1,5 @@
 import { applyMat4, elementsOfKind, IDENTITY_MAT4, inFrame, mulMat4, partPoser, rideOn, rideSettings, type LoadPlace, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
-import { aabbOfPoints, loftConvex, p3 } from "@permitzip/bim-lint";
+import { aabbOfPoints, loftConvex, p3, UniformGrid, type Aabb } from "@permitzip/bim-lint";
 import { isConvexQuad, savedMechanism } from "./move-parked-part";
 import type { DriveStop } from "./move-drive";
 import { moveHeldPieces } from "./move-held-part";
@@ -12,6 +12,10 @@ export interface JointStep {
   readonly id: string;
   valuesAt(share: number): PartInstance["values"];
   readonly carry?: LoadPlace["at"];
+  /** No motion in this frame; the actual played placement, not its authored pose. */
+  readonly stationary?: boolean;
+  /** A contact already answered by the exact fork-load reader for this stroke. */
+  readonly forkContact?: { readonly bodyId: string; readonly loadId: string };
   near(x: number, y: number, radiusMm: number): Iterable<string>;
 }
 export type JointCheck = (step: JointStep) => DriveStop | null;
@@ -103,7 +107,7 @@ export function openJoints(model: ModelState): JointCheck {
     }
     return own;
   }
-  function tracks({ id, valuesAt, carry = IDENTITY_MAT4 }: Omit<JointStep, "others" | "near">) {
+  function tracks({ id, valuesAt, carry = IDENTITY_MAT4, stationary }: Omit<JointStep, "others" | "near">) {
     const riding = riders.get(id) ?? [];
     if (!machines.has(id)) machines.set(id, mechanism(model, id, riding, standing));
     const machine = machines.get(id);
@@ -119,29 +123,55 @@ export function openJoints(model: ModelState): JointCheck {
       return known;
     };
     return machine.bodies.flatMap(body => {
-      const start = at(0).get(body.id), end = at(1).get(body.id);
+      const start = at(0).get(body.id), end = stationary ? start : at(1).get(body.id);
       if (!start || !end) return [];
       const back = unmove(start);
       const own = body.own.map(s => boxed(moved(s, start)));
       const box = aabbOfPoints(own.flatMap(({ solid }) => solid.points).concat(body.own.flatMap(s => moved(s, end).points)));
       const by = (t: number) => {
-        const there = at(t).get(body.id);
+        const there = stationary ? start : at(t).get(body.id);
         return there ? mulMat4(there, back) : null;
       };
       return [{ id, body, own, box, by }];
     });
   }
+  type Track = ReturnType<typeof tracks>[number];
+  const parked = new Map<string, { key: string; tracks: Track[] }>();
+  const frames = new WeakMap<NonNullable<JointStep["others"]>, { live: Track[]; fixed: Track[]; grid: UniformGrid }>();
+  const empty: NonNullable<JointStep["others"]> = [];
+  const frameOf = (others: NonNullable<JointStep["others"]>) => {
+    const known = frames.get(others);
+    if (known) return known;
+    const live: Track[] = [], fixed: Track[] = [];
+    const grid = new UniformGrid();
+    grid.beginBulk();
+    for (const step of others) {
+      if (!step.stationary) { live.push(...tracks(step)); continue; }
+      const key = JSON.stringify([step.valuesAt(0), step.carry]);
+      let cached = parked.get(step.id);
+      if (cached?.key !== key) {
+        cached = { key, tracks: tracks(step) };
+        parked.set(step.id, cached);
+      }
+      for (const track of cached.tracks) {
+        grid.insert(fixed.length, track.box);
+        fixed.push(track);
+      }
+    }
+    grid.endBulk();
+    const frame = { live, fixed, grid };
+    frames.set(others, frame);
+    return frame;
+  };
   return step => {
-    const { id, near, others = [] } = step;
-    const live = others.filter(p => p.id !== id).flatMap(tracks);
+    const { id, near, others = empty, forkContact } = step;
+    const { live, fixed: parkedTracks, grid } = frameOf(others);
     const away = new Set([id, ...others.map(p => p.id)]);
     for (const key of [...away]) for (const load of riders.get(key) ?? []) away.add(load.id);
     let first: DriveStop | null = null;
-    for (const { body, own, box: { min, max }, by } of tracks(step)) {
-      const nearby = near((min.x + max.x) / 2, (min.y + max.y) / 2, Math.hypot(max.x - min.x, max.y - min.y, max.z - min.z) + 1);
-      const obstacles = [...new Set(nearby)].filter(other => !away.has(other)).map(other => [other, standing(other)] as const).filter(([, solids]) => solids.length);
-      const test = (targets: readonly (readonly [string, readonly Solid[]])[], relative?: typeof by) => {
-        if (!targets.length) return;
+    for (const { body, own, by } of tracks(step)) {
+      const test = (targets: readonly (readonly [string, readonly Solid[]])[] | ((swept: Aabb) => readonly (readonly [string, readonly Solid[]])[]), relative?: typeof by) => {
+        if (typeof targets !== "function" && !targets.length) return;
         let valid = true;
         const met = firstInto(own, targets, t => {
           const a = by(t), b = relative ? relative(t) : IDENTITY_MAT4;
@@ -151,8 +181,26 @@ export function openJoints(model: ModelState): JointCheck {
         });
         if (valid && met?.id && met.share < (first?.share ?? 1)) first = { share: met.share, obstacleId: met.id, piece: body.name, ...(body.loadId ? { loadId: body.loadId } : {}) };
       };
-      test(obstacles);
-      for (const other of live) test([[other.body.loadId || other.id, other.own]], other.by);
+      // Use the narrow phase's swept search envelope, not endpoint boxes.
+      // Stationary played parts are indexed at their real current pose.
+      test(({ min, max }) => {
+        const nearby = near((min.x + max.x) / 2, (min.y + max.y) / 2,
+          Math.hypot(max.x - min.x, max.y - min.y, max.z - min.z) + 1);
+        const obstacles = [...new Set(nearby)].filter(other => !away.has(other))
+          .map(other => [other, standing(other)] as const).filter(([, solids]) => solids.length);
+        const stationary = grid.query({ min, max }).sort((a, b) => a - b).flatMap(slot => {
+          const other = parkedTracks[slot];
+          return other && other.id !== id ? [[other.body.loadId || other.id, other.own] as const] : [];
+        });
+        const targets = [...obstacles, ...stationary];
+        // Only the specific fork body and the exact contact delegated to
+        // the fork reader. Other body/target pairs remain authoritative.
+        return forkContact?.bodyId === body.id && !body.loadId
+          ? targets.filter(([other]) => other !== forkContact.loadId) : targets;
+      });
+      // Do not guess a bound for an independently changing mechanism.
+      // Reuse frame tracks, retaining the exact relative-motion search.
+      for (const other of live) if (other.id !== id) test([[other.body.loadId || other.id, other.own]], other.by);
     }
     return first;
   };
