@@ -165,6 +165,11 @@ import { addOnPack } from "@your-scope/your-add-on"; // must offer <packId>.show
 const model = createAddOnPreviewModel("add-on-preview", { optIn: [addOnPack] });
 ```
 
+Pass at least one pack in `optIn`. Each selected pack must offer its own
+`<packId>.showcase_commands` read. The preview installs the built-in trades
+before checking dependencies. Set `unitSystem` to `"metric"` or `"imperial"`
+to choose the units your read sees.
+
 Use the full Showcase when your commands place things beside its elements,
 and once before you open a pull request.
 
