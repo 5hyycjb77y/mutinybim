@@ -1,4 +1,8 @@
 {
+  "packages/bim-pack-geotech/__tests__/geotech-pack.test.ts": [
+    "geotech.boring_name_shared",
+    "geotech.boring_not_placed"
+  ],
   "packages/bim-pack-plumbing/__tests__/water-straight-drop.test.ts": [
     "water-straight-drop"
   ],
