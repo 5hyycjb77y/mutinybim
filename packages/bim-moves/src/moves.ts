@@ -14,6 +14,7 @@ import { moveFittingEnvelope, moveRouteGeometry, moveRunEnvelope, moveSlopedDuct
 import { classSolidConvexes, elementShape, partPieces, partPrimitives, placedFloor } from "@permitzip/bim-lint";
 import { bodilessRecord } from "./bodiless-record";
 import { missesNumber, recordMissesNumber } from "./missing-number";
+import type { RigidMove } from "./rigid-move";
 
 /** Complete native model, one placed body; displacements from its parked pose in its own frame.
  * A move that starts away from that pose reads clear only if the straight way from there to the start is clear too.
@@ -83,6 +84,11 @@ export function axisOf(part: PartInstance, local: Vec3): P3 | null {
   if (!Number.isFinite(n) || n === 0) return null;
   const xy = partToWorld({position:{x:0,y:0}, rotationDeg:part.rotationDeg},{x:a/n,y:b/n});
   return p3(xy.x,xy.y,c/n);
+}
+/** The way a part slides, once it has been moved. */
+export function slideLine(part: PartInstance, local: Vec3, at: RigidMove | undefined): P3 | null {
+  const along = axisOf(part, local), way = along && at ? at.vector(along) : along;
+  return way && finite(way) ? way : null;
 }
 // Explicitly nonphysical records; unknown/new kinds are NOT silently omitted.
 export const nonphysical: ReadonlySet<string> = new Set(["level","part_type","element_type","view","view_template","sheet","tag","dimension","viewport",
@@ -298,6 +304,9 @@ function body(m: ModelState, e: BimElement, byName: (name:string)=>number|null, 
   return parts(pieces,cut?"outer":"exact",cut?"uncut-host-envelope":e.kind==="slab"?"flat-slab-with-authored-holes":"plain-wall");
 }
 
+const mapped = (c: Convex, point: (p: P3) => P3, vector: (v: P3) => P3): Convex =>
+  ({ points: c.points.map(point), normals: c.normals.map(vector), edges: c.edges.map(vector) });
+
 /** Transform the resolved body, including off-centre features and reflected
  * normals. Replacing only the part yaw loses handedness and hosted geometry. */
 function copiedBody(source: Body, spec: TypicalSpec, copy: TypicalCopy): Body {
@@ -305,10 +314,17 @@ function copiedBody(source: Body, spec: TypicalSpec, copy: TypicalCopy): Body {
   if (missesNumber(copy) || missesNumber(spec.basePoint)) return unknown("typical-copy-number-missing");
   const point = (p: P3) => ({ ...copyPoint(spec, copy, p), z: p.z });
   const vector = (p: P3) => ({ ...copyVector(copy, p), z: p.z });
-  const pieces = source.pieces.map(c => ({
-    points: c.points.map(point), normals: c.normals.map(vector), edges: c.edges.map(vector),
-  }));
+  const pieces = source.pieces.map(c => mapped(c, point, vector));
   return pieces.every(valid) ? { ...source, pieces } : unknown("invalid-typical-transform");
+}
+
+/** The same solid where earlier moves left it. A tilted one has its lowest point read from its pieces again. */
+function movedBody(source: Body, at: RigidMove | undefined): Body {
+  if (!at || !source.pieces.length) return source;
+  const pieces = source.pieces.map(c => mapped(c, at.point, at.vector));
+  if (!pieces.every(valid)) return unknown("invalid-earlier-move");
+  const { lowestMm, ...rest } = source;
+  return { ...rest, pieces, ...(lowestMm !== undefined && at.riseMm !== null ? { lowestMm: lowestMm + at.riseMm } : {}) };
 }
 
 /** Sorted, with spans that meet joined. */
@@ -324,8 +340,9 @@ function unbroken(spans: readonly (readonly [number, number])[]): [number, numbe
 /** Recompute from the current snapshot. Candidate discovery deliberately starts with the record
  * set, not the lint index: that index drops bodiless records, slabs, and some linked kinds. */
 /** `links` is required: pass `linkedMoveBounds(sources, complete)`. `[]` attests a complete
- * native-only model with no linked models at all; an unknown inventory is `linkedMoveBounds([])`. */
-export function checkStraightMove(model: ModelState, request: StraightMove, links: readonly MoveLink[]): MoveAnswer {
+ * native-only model with no linked models at all; an unknown inventory is `linkedMoveBounds([])`.
+ * `order` holds parts that earlier moves left somewhere else, this one too: then 0 is where it was left. */
+export function checkStraightMove(model: ModelState, request: StraightMove, links: readonly MoveLink[], order?: OrderScene): MoveAnswer {
   const result = motionSnapshot(model, request, "slide");
   if (result.spec === null) return {
     ...result.answer, firstContactMm: null, clearBeforeMm: 0,
@@ -333,7 +350,7 @@ export function checkStraightMove(model: ModelState, request: StraightMove, link
     prefix: { ...result.prefix, distanceMm: 0 },
   };
   const { spec } = result;
-  return checkTravel(model, spec, links, model.elements[spec.partId]);
+  return checkTravel(model, spec, links, model.elements[spec.partId], order);
 }
 
 /** How one record of this model reads as a solid, as the mover or as something in its way. */
@@ -400,6 +417,22 @@ export function openScene(model: ModelState, links: readonly MoveLink[]): readon
 
 export const moveKey = (value: unknown): string => sha256HexOf(canonicalJson(value));
 
+/** One model read once for a whole order of moves, and the parts moved so far. */
+export interface OrderScene {
+  readonly native: readonly BimElement[];
+  readonly read: ReturnType<typeof bodyReader>;
+  /** Everything where the model has it. */
+  readonly bodies: readonly [string, Body][];
+  readonly savedKey: string;
+  readonly moved: Map<string, RigidMove>;
+}
+export function openOrder(model: ModelState, links: readonly MoveLink[]): OrderScene {
+  const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
+  const all = !links.length && modelNamesLink(model, native) ? linkedMoveBounds([]) : links;
+  const read = bodyReader(model, native), bodies = bodiesOf(model, native, all, read);
+  return { native, read, bodies, savedKey: moveKey([bodies, all]), moved: new Map() };
+}
+
 /** Read the whole request before looking up the mover. A changing axis or
  * angle can otherwise describe one path in the receipt and sweep another. */
 export function motionSnapshot<T extends { partId: string; restsOn?: readonly string[] }>(model: ModelState, request: T, kind: "slide" | "turn") {
@@ -445,16 +478,17 @@ export function underfoot(moving: Body, offsetZ: number, slack: number, reachMm:
 
 /** Only the moving instance is projected. All stationary copies and indexes
  * continue to use the saved model, including when parked at the other end. */
-export function moveScene(model: ModelState, spec: { readonly partId: string }, links: readonly MoveLink[], movers: BimElement | undefined, restsOn: readonly string[] = []) {
-  const native = elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
+export function moveScene(model: ModelState, spec: { readonly partId: string }, links: readonly MoveLink[], movers: BimElement | undefined, restsOn: readonly string[] = [], order?: OrderScene) {
+  const native = order?.native ?? elementValues(model.elements).sort((a,b)=>byCodePoint(a.id,b.id));
   // Check the same snapshot as the geometry, including changes made since the host read its registry.
-  if (!links.length && modelNamesLink(model, native)) links = linkedMoveBounds([]);
-  const read = bodyReader(model, native);
-  const moving = movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part");
-  const obstacleBodies = bodiesOf(model, native, links, read, spec.partId);
+  if (!order && !links.length && modelNamesLink(model, native)) links = linkedMoveBounds([]);
+  const read = order?.read ?? bodyReader(model, native);
+  const moving = movedBody(movers?.kind==="part" ? read(movers,false) : unknown("missing-moving-part"), order?.moved.get(spec.partId));
+  const obstacleBodies = order ? order.bodies.filter(([id]) => id !== spec.partId).map(([id, b]): [string, Body] => [id, movedBody(b, order.moved.get(id))])
+    : bodiesOf(model, native, links, read, spec.partId);
   const standsOn = Array.isArray(restsOn) && restsOn.every(id => typeof id === "string" && id.trim()) ? new Set<string>(restsOn) : null;
   const basis:MoveAnswer["basis"]={modelId:model.modelId, revision:Number(model.revision),moveKey:moveKey(spec),
-    geometryKey:moveKey([moving,obstacleBodies,links]),contact:"closed",toleranceMm:0};
+    geometryKey:moveKey(order ? [order.savedKey,moving,obstacleBodies.filter(([id])=>order.moved.has(id))] : [moving,obstacleBodies,links]),contact:"closed",toleranceMm:0};
   // Receipt notes for what is drawn but never swept. Coverage only: they are not geometry, so
   // they stay out of geometryKey (a render asset must not expire a travel answer).
   const note=(id:string,reason:string)=>{
@@ -477,18 +511,18 @@ export function moveScene(model: ModelState, spec: { readonly partId: string }, 
 
 export const UNRESOLVED_SUPPORT = "unresolved-resting-support";
 
-function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined): MoveAnswer {
-  const { moving, obstacleBodies, basis, note, context, coverage, standsOn, unresolvedSupports } = moveScene(model, spec, links, movers, spec.restsOn);
+function checkTravel(model: ModelState, spec: StraightMove, links: readonly MoveLink[], movers: BimElement | undefined, order?: OrderScene): MoveAnswer {
+  const { moving, obstacleBodies, basis, note, context, coverage, standsOn, unresolvedSupports } = moveScene(model, spec, links, movers, spec.restsOn, order);
   const fail=(reason:string):MoveAnswer=>({state:"not-proven",contacts:[],unresolved:[spec.partId],
     unresolvedEvidence:[{obstacleId:spec.partId,reason,earliestPossibleMm:0,possibleSpanMm:null}],
     prefix:{distanceMm:0,includesLimit:false,limits:[{kind:"uncertainty",obstacleId:spec.partId}]},firstContactMm:null,clearBeforeMm:0,
     coverage:[...coverage,{id:spec.partId, grade:"unknown",reason}],basis});
   if(spec.kind!=="slide") return fail("unsupported-path");
-  const dir=movers?.kind==="part" ? axisOf(movers,spec.localAxis) : null;
+  const dir=movers?.kind==="part" ? slideLine(movers,spec.localAxis,order?.moved.get(spec.partId)) : null;
   const length=Math.abs(spec.toMm-spec.fromMm);
   // A null would subtract as 0, and text would compare letter by letter.
   const measured=[spec.fromMm,spec.toMm,length].every(Number.isFinite);
-  if(!dir || !finite(dir) || !measured || moving.grade==="unknown") return fail("invalid-or-unresolved-move");
+  if(!dir || !measured || moving.grade==="unknown") return fail("invalid-or-unresolved-move");
   const delta=spec.toMm>=spec.fromMm?dir:p3(-dir.x,-dir.y,-dir.z);
   const start=moving.pieces.map((c,i)=>({solid:translate(c,dir,spec.fromMm),exact:moving.grade==="exact" || moving.exactPieces?.[i]===true}));
   // A swept AABB only excludes distant convex pairs. It cannot suppress

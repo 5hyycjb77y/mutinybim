@@ -1,7 +1,8 @@
-import { canonicalJson, mountPoint, partBaseMm, partToWorld, sha256HexOf, type ModelState, type Vec3 } from "@permitzip/bim-kernel";
+import { canonicalJson, mountPoint, partBaseMm, partToWorld, sha256HexOf, type ModelState, type PartInstance, type Vec3 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, p3, type Convex, type P3 } from "@permitzip/bim-lint";
 import type { MoveLink } from "./linked-bounds";
-import { axisOf, byCodePoint, finite, motionSnapshot, moveScene, startsAway, underfoot, UNRESOLVED_SUPPORT, WAY_NOT_CLEAR, type MoveAnswer, type MovePrefix } from "./moves";
+import { axisOf, byCodePoint, finite, motionSnapshot, moveScene, startsAway, underfoot, UNRESOLVED_SUPPORT, WAY_NOT_CLEAR, type MoveAnswer, type MovePrefix, type OrderScene } from "./moves";
+import type { RigidMove } from "./rigid-move";
 import { slideRoundoff } from "./slide-contact";
 import { sweepTurn, turnsAway } from "./turn-contact";
 
@@ -38,8 +39,19 @@ const pointOf = (point: unknown): Vec3 | null => {
   return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) && !more.length ? [x, y, z] as Vec3 : null;
 };
 
+/** The line a part turns about, once it has been moved. */
+export function turnLine(model: ModelState, part: PartInstance, turn: Pick<TurnMove, "localAxis" | "localPivotMm">, at: RigidMove | undefined): { axis: P3; pivot: P3 } | null {
+  const localAxis = pointOf(turn.localAxis), pivotAt = "localPivotMm" in turn ? pointOf(turn.localPivotMm) : [0, 0, 0] as const;
+  const saved = localAxis && axisOf(part, localAxis);
+  if (!saved || !pivotAt) return null;
+  const [x, y, z] = mountPoint(part.mount, pivotAt), xy = partToWorld(part, { x, y });
+  const point = p3(xy.x, xy.y, z + partBaseMm(model, part));
+  const axis = at ? at.vector(saved) : saved, pivot = at ? at.point(point) : point;
+  return finite(axis) && finite(pivot) ? { axis, pivot } : null;
+}
+
 /** An enclosing shape can shorten the proven turn. It never proves a hit or a measured gap. */
-export function checkTurnMove(model: ModelState, request: TurnMove, links: readonly MoveLink[]): TurnMoveAnswer {
+export function checkTurnMove(model: ModelState, request: TurnMove, links: readonly MoveLink[], order?: OrderScene): TurnMoveAnswer {
   const result = motionSnapshot(model, request, "turn");
   if (result.spec === null) return {
     ...result.answer, kind: "turn", firstContactDeg: null, minimumClearance: null,
@@ -49,21 +61,14 @@ export function checkTurnMove(model: ModelState, request: TurnMove, links: reado
   const { spec } = result;
   const element = model.elements[spec.partId];
   const part = element?.kind === "part" ? element : undefined;
-  const { moving, obstacleBodies, basis, coverage, note, context, standsOn, unresolvedSupports } = moveScene(model, spec, links, part, spec.restsOn);
+  const { moving, obstacleBodies, basis, coverage, note, context, standsOn, unresolvedSupports } = moveScene(model, spec, links, part, spec.restsOn, order);
 
-  const pivotAt = "localPivotMm" in spec ? pointOf(spec.localPivotMm) : [0, 0, 0] as const;
-  let axis: P3 | null = null, pivot: P3 | null = null;
-  const localAxis = pointOf(spec.localAxis);
-  if (part && localAxis && pivotAt) {
-    axis = axisOf(part, localAxis);
-    const [x, y, z] = mountPoint(part.mount, pivotAt);
-    const xy = partToWorld(part, { x, y });
-    pivot = p3(xy.x, xy.y, z + partBaseMm(model, part));
-  }
+  const pivotReads = !("localPivotMm" in spec) || pointOf(spec.localPivotMm) !== null;
+  const line = part ? turnLine(model, part, spec, order?.moved.get(spec.partId)) : null;
   // The same solid can be placed from different insertion points, which gives a different path.
-  basis.geometryKey = sha256HexOf(canonicalJson([basis.geometryKey, pivot, axis]));
-  const path = standsOn && spec.kind === "turn" && axis && finite(axis) && pivot && finite(pivot) &&
-    Number.isFinite(spec.fromDeg) && Number.isFinite(spec.toDeg) && Math.max(Math.abs(spec.fromDeg), Math.abs(spec.toDeg)) <= 360_000 ? { axis, pivot } : null;
+  basis.geometryKey = sha256HexOf(canonicalJson([basis.geometryKey, line?.pivot ?? null, line?.axis ?? null]));
+  const path = standsOn && spec.kind === "turn" && line &&
+    Number.isFinite(spec.fromDeg) && Number.isFinite(spec.toDeg) && Math.max(Math.abs(spec.fromDeg), Math.abs(spec.toDeg)) <= 360_000 ? line : null;
 
   const contacts: TurnMoveAnswer["contacts"] = [];
   const unresolvedEvidence: TurnMoveAnswer["unresolvedEvidence"] = [];
@@ -71,7 +76,7 @@ export function checkTurnMove(model: ModelState, request: TurnMove, links: reado
   for (const id of unresolvedSupports) doubt(id, UNRESOLVED_SUPPORT);
   const progress = (deg: number) => Math.abs(deg - spec.fromDeg);
   const startOf = (b: Pick<TurnBracket, "loDeg" | "hiDeg">) => Math.min(progress(b.loDeg), progress(b.hiDeg));
-  if (moving.grade === "unknown" || !path) doubt(spec.partId, !standsOn ? "invalid-rests-on" : moving.grade === "unknown" ? moving.reason : pivotAt ? "invalid-turn-axis-or-angle" : "invalid-turn-pivot");
+  if (moving.grade === "unknown" || !path) doubt(spec.partId, !standsOn ? "invalid-rests-on" : moving.grade === "unknown" ? moving.reason : pivotReads ? "invalid-turn-axis-or-angle" : "invalid-turn-pivot");
 
   // The part never leaves a sphere about its pivot. `awayMm` is each obstacle box's distance from that sphere, less rounding.
   const reach = (p: P3) => path ? Math.hypot(p.x - path.pivot.x, p.y - path.pivot.y, p.z - path.pivot.z) : Infinity;

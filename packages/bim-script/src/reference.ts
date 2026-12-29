@@ -10351,6 +10351,18 @@ export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | 
   /** Only for a clear turn. lowerMm is proven over every obstacle; the rest describe the smallest gap measured. */
   minimumClearance: {lowerMm:number;upperMm:number|null;atDeg:number|null;obstacleId:string|null} | null;
 }
+/** One step of a sequence. "by" counts from where the steps before it left the part: a length to slide, an angle to turn. */
+export type MoveStepSpec =
+  | { kind: "slide"; partId: string; localAxis: readonly [number,number,number]; by: Measure; restsOn?: readonly string[] }
+  | { kind: "turn"; partId: string; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; by: Measure; restsOn?: readonly string[] };
+export interface MoveSequenceSpec { kind: "sequence"; steps: readonly MoveStepSpec[] }
+export interface MoveSequenceAnswer extends Pick<MoveAnswer, "state" | "basis"> {
+  kind: "sequence";
+  /** Which step is blocked, and the first that isn't clear. Both count from 0. */
+  blockedAt: number | null; firstNotClear: number | null;
+  /** In order. Null: not asked, because an earlier step is blocked or has no readable end. */
+  steps: readonly (MoveAnswer | TurnMoveAnswer | null)[];
+}
 export interface MoveAnswer {
   state: "clear" | "blocked" | "not-proven"; firstContactMm:number|null; clearBeforeMm:number;
   contacts: {obstacleId:string;enterMm:number;exitMm:number}[]; unresolved:string[];
