@@ -2201,7 +2201,22 @@ describe("createShowcaseDemoModel", () => {
         // One part down and raised: its hoses follow both of its bodies.
         const svg = sceneToSvg(scene);
         for (const mark of ["ARM-1", "ARM-2", "FOX-1"]) expect(svg).toContain(mark);
-        for (const text of ["Space meets", "40 mm interior", "height-violation", "40 mm end only", "Outer envelope only", "outer-overlap", "Pleated shade meets", "Crossed rails", "rail-order"]) expect(svg).toContain(text);
+        // The print renderer deliberately substitutes NBSP for note spaces.
+        // Match text within this exact note, not unrelated SVG attributes or geometry.
+        const note = svg.match(/<g\s[^>]*data-note-id="note-g449-blind-shade"[^>]*>([\s\S]*?)<\/g>/)?.[1] ?? "";
+        const printed = Array.from(note.matchAll(/<text\s[^>]*>([\s\S]*?)<\/text>/g), m => (m[1] ?? "").replace(/\u00a0/g, " ")).join("\n");
+        for (const text of [
+          "RECORDED 2D BLIND AND SHADE CHECKS", "Space meets: met (certified).",
+          "40 mm interior: short (height-violation).", "40 mm end only: met (certified).",
+          "Outer envelope only: not proven (outer-overlap).", "Pleated shade meets: met (certified).",
+          "Crossed rails: short (rail-order).",
+        ]) expect(printed).toContain(text);
+        const proof = sheetProof(model, sh.id, { projectName: "MutinyBIM Showcase" });
+        expect(proof.findings).toEqual([]);
+        expect(proof.counts).toEqual({
+          collision: 0, tight: 0, label_off_host: 0, value_mismatch: 0, part_mark_omitted: 0, unit_leak: 0,
+          title_block_overflow: 0, viewport_overhang: 0, viewport_overlap: 0, note_overhang: 0, faces_unordered: 0,
+        });
         const arm = model.elements["showcase-skins-arm-up"];
         const type = arm?.kind === "part" ? model.elements[arm.typeId] : undefined;
         const [hoses] = type?.kind === "part_type" ? partDrawnSkins(type.definition) : [];

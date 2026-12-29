@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Standalone geometry replay: compile no solver, recompute each claimed leaf. */
-import { canonicalJson, copyPlainData, sha384Digest } from "@permitzip/bim-kernel";
+import { canonicalJson, copyPlainData, isReadonlyArray, sha384Digest } from "@permitzip/bim-kernel";
 import type { FlexPaveInput } from "./flex-pave";
 
 const FLEX_PAVE_SCHEMA = "mutiny.flex-pave/1" as const;
@@ -77,7 +77,7 @@ function replay(w:unknown){
   let matched=false,short=false,unknown=false,overlap=false;
   const claim=w.obstacles.failure;
   function walk(box:B,depth:number,node:unknown):boolean {
-    if(Array.isArray(node)){
+    if(isReadonlyArray(node)){
       if(node.length!==3||depth>=(maxDepth as number)||!(node[0]===0||node[0]===1))return false;
       const axis:0|1=node[0], range=box[axis], m=range[0]+(range[1]-range[0])/2;
       if(m<=range[0]||m>=range[1])return false;

@@ -90,7 +90,7 @@ export function proveFlexPave(value:FlexPaveInput) {
     return [k,a,b];
   }
   const ready=valid(i), tree=ready?solve(i.driver,0):"unknown";
-  const onlyMet=(n:Node):boolean=>n==="met"||(Array.isArray(n)&&onlyMet(n[1])&&onlyMet(n[2]));
+  const onlyMet=(n:Node):boolean=>typeof n==="string"?n==="met":onlyMet(n[1])&&onlyMet(n[2]);
   const witness=fail as Fail|null, met=ready&&onlyMet(tree);
   const verdict=met?"met":witness?"short":"not_proven";
   const stop:Stop=met?"certified":!ready?"invalid-input":witness?witness.row==="height"?"height-violation":"rail-order":overlap?"outer-overlap":"interval-limit";
