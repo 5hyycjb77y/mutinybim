@@ -1840,6 +1840,7 @@ describe("createShowcaseDemoModel", () => {
       "G-469",
       "G-470",
       "G-471",
+      "G-472",
       "G-473",
       "G-474",
       "G-477",
@@ -3164,6 +3165,10 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-468") {
         // The Level 2 slab plan and the coverage read as a note (showcase-floor-coverage.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(40);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-472") {
+        // The Level 2 terrace plan and the budget read as a note (showcase-floor-area-budget.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(20);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "G-962") {
         // A small plan of one duct and beam and three live log blocks (showcase-finding-trace.test.ts).
