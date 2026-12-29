@@ -23282,6 +23282,46 @@ export default defineScript({
 });
 ```
 
+## Conduit body and manufactured sweep
+
+Saves a synthetic LL conduit body and a 90 degree sweep for 3/4 inch EMT from dimensioned records. See the body on Showcase E-207.
+
+Run it: `npm run example -- raceway-product`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/raceway-product.ts`](../../packages/bim-script/examples/raceway-product.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Synthetic drawing records only. Use verified dimensions and distinct type IDs for real products. */
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part_type"] },
+  parameters: {},
+  run(ctx) {
+    const bodyId = "example.raceway-ll", sweepId = "example.raceway-sweep";
+    if (ctx.model.find(bodyId) || ctx.model.find(sweepId)) throw new Error("The sample types already exist. Use a fresh model.");
+    const section = {
+      maker: "Synthetic", source: "Example drawing A, page 1", conduitType: "emt",
+      tradeInches: 0.75, outsideDiameterMm: 23.42, internalAreaMm2: 343,
+    } as const;
+    const body = electrical.racewayProduct(ctx, {
+      ...section, catalog: "LL-1", kind: "LL", widthMm: 48, lengthMm: 160, depthMm: 55,
+      hubs: [
+        { face: "top", offsetMm: [0, 0], projectionMm: 20, diameterMm: 30 },
+        { face: "left", offsetMm: [0, 0], projectionMm: 20, diameterMm: 30 },
+      ],
+    });
+    const sweep = electrical.racewayProduct(ctx, {
+      ...section, catalog: "SW-1", kind: "sweep", angleDeg: 90, radiusMm: 157,
+      inletStraightMm: 30, outletStraightMm: 50,
+    });
+    ctx.report("Type dimensions in mm and mm²", { body: body.typeValues, sweep: sweep.typeValues });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: bodyId, definition: body }, { typeId: sweepId, definition: sweep }] });
+    ctx.note({ publicNote: "Add two synthetic EMT fitting types for the drawing example." });
+  },
+});
+```
+
 ## Why a soft clash passed or failed
 
 Draws a 20 x 12 in. supply duct with a 12 in. round return-air duct beside its bottom corner and a rectangular return-air duct beside its other side, each with a real gap of 22 mm, inside the 1 in. clearance. Runs the soft clash check, then checks.clearanceEvidence on each pair: how each body was measured, the clearance, the gap on the solids and the least the real gap can be. The round pair's corners clear 1 in. and its least gap does not; the rectangular pair is exact. Set gap_mm to 30 and both pass.

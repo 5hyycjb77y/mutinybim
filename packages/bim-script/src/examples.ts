@@ -1088,6 +1088,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["clearance", "soft clash", "round duct", "round pipe", "oval duct", "12-sided", "facets", "least gap", "clearance range", "may be too close", "checks.clashes", "routes.suggestConduit", "G-465"],
   },
   {
+    name: "raceway-product",
+    title: "Conduit body and manufactured sweep",
+    builds: "Saves a synthetic LL conduit body and a 90 degree sweep for 3/4 inch EMT from dimensioned records. See the body on Showcase E-207.",
+    topics: ["conduit fitting", "conduit body", "manufactured sweep", "raceway", "EMT", "hubs", "E-207"],
+  },
+  {
     name: "clearance-evidence",
     title: "Why a soft clash passed or failed",
     builds: "Draws a 20 x 12 in. supply duct with a 12 in. round return-air duct beside its bottom corner and a rectangular return-air duct beside its other side, each with a real gap of 22 mm, inside the 1 in. clearance. Runs the soft clash check, then checks.clearanceEvidence on each pair: how each body was measured, the clearance, the gap on the solids and the least the real gap can be. The round pair's corners clear 1 in. and its least gap does not; the rectangular pair is exact. Set gap_mm to 30 and both pass.",
