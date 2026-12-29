@@ -93,7 +93,7 @@ const LazyPerformanceLibraryPanel = lazy(() =>
   import('./PerformanceLibraryPanel').then((m) => ({ default: m.PerformanceLibraryPanel })),
 )
 
-export interface ThermalLoadsPanelProps extends Pick<RailSectionProps, 'vectorViewer' | 'onOpenModel3d'> {
+export interface ThermalLoadsPanelProps extends Pick<RailSectionProps, 'viewRequest' | 'vectorViewer' | 'onOpenModel3d'> {
   /** Null while the model is loading. */
   readonly model: ModelState | null
   readonly error?: string | null
@@ -1205,6 +1205,7 @@ export function ThermalLoadsPanel({
   vectorViewer,
   onOpenModel3d,
   model,
+  viewRequest,
   error,
   canEdit,
   blockedReason = null,
@@ -1575,7 +1576,7 @@ export function ThermalLoadsPanel({
         </p>
       ) : null}
 
-      <VelocityPlaybackPanel model={model} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d} />
+      <VelocityPlaybackPanel key={viewRequest?.nonce} model={model} initialPlanId={viewRequest?.viewId} vectorViewer={vectorViewer} onOpenModel3d={onOpenModel3d} />
       <Tabs defaultValue="loads" className="flex flex-col gap-3">
         <TabsList className="w-full" aria-label="Thermal analysis views">
           <TabsTrigger value="loads" className="text-xs" data-testid="thermal-tab-loads">
