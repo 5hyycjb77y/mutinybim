@@ -25,13 +25,13 @@ function run(model: ModelState, commands: readonly Command[]): ModelState {
  * elements fail here; use `createShowcaseDemoModel` for those.
  */
 export function createAddOnPreviewModel(modelId: string, options: { optIn: readonly Pack[]; unitSystem?: UnitSystem }): ModelState {
+  installFirstPartyAddOns();
   const offered = PackSet.create(options.optIn).rowsByPack(PACK_READ_POINT);
   for (const { manifest: { id } } of options.optIn) {
     if (!offered.some(({ packId, rows }) => packId === id && rows.some((row) => row.id === `${id}.showcase_commands`))) {
       throw new Error(`add-on preview: ${id} has no ${id}.showcase_commands read, so there is nothing to preview.`);
     }
   }
-  installFirstPartyAddOns();
   return withUpgradePolicy(
     () => true,
     () => {

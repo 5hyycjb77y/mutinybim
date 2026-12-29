@@ -1,9 +1,18 @@
 /** @jest-environment node */
+// @mutinybim-bare-kernel The preview is also a standalone entry point.
 import { modelSetupOf, unitSystemOf } from "@permitzip/bim-kernel";
 import { PACK_READ_POINT, contribute, definePack } from "@permitzip/bim-kernel/packs";
 import { addOnPack } from "../../bim-script-runner/__tests__/fixtures/opt-in-showcase";
 import { addOnPack as readOnly } from "../../bim-script-runner/__tests__/fixtures/opt-in-addon";
 import { createAddOnPreviewModel } from "../src/seed/add-on-preview";
+
+it("resolves first-party dependencies without a host installing them first", () => {
+  const dependent = definePack({
+    ...addOnPack.manifest, requires: [{ id: "architecture", range: "^1.0.0" }],
+  }, addOnPack.contributions);
+  const model = createAddOnPreviewModel("dependent", { optIn: [dependent] });
+  expect(model.elements["optintest-sheet"]).toMatchObject({ kind: "sheet", number: "OPT-101" });
+});
 
 it("puts an add-on's Showcase sheet on a one-level model", () => {
   const model = createAddOnPreviewModel("preview", { optIn: [addOnPack] });
