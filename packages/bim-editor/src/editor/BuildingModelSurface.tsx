@@ -274,6 +274,7 @@ import { useTrimAlignChords } from './trim-align-chord'
 import { PROPERTIES_DEFAULT_WIDTH_PX, PROPERTIES_SURFACE, ResizableSideRail } from './layout/ResizableSideRail'
 import { isPlaneLockKey, isTurnKey } from './placement-keys'
 import { LivePlanConnectGrip } from './connect-grip/LivePlanConnectGrip'
+import { LivePlanReferencePlanes } from './LivePlanReferencePlanes'
 import { LivePlanRouteTicks, type LivePlanRouteTicksProps } from './LivePlanRouteTicks'
 import { RunGrabHandle } from './RunGrabHandle'
 import type { ModelEditBridge } from './view-input/bridge'
@@ -1192,7 +1193,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     return () => viewer.setXrayOverlay(null)
   }, [viewer, live3dOpen, witness])
   const pendingInspection = useRef<SampledCameraPose | null>(null)
-  const publicationPreview = publishedReview?.publicationPreview ? publishedReview : null
   const [previewCanvas, setPreviewCanvas] = useState<{ review: PublishedModelReview; viewer: ModelViewer3D } | null>(null)
   // Read before the canvas resizes under the drawing and the viewer re-fits the plan beneath it.
   useLayoutEffect(() => {
@@ -1217,10 +1217,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         await openWholeModel(viewer, cameraKey === 'model:plan' ? 'plan' : '3d', levelFilter, { frame: !returning, planCamera })
         // The model's own 3D reopens where this person left it.
         if (cameraKey !== 'model:3d' || placement.cancelled) return
-        // Let the publication overlay frame its own bounds after the mode switch.
+        // Let the comparison frame its own bounds after the mode switch.
         // Restoring a saved camera or fitting the site can hide a proposed addition.
-        if (publicationPreview) {
-          setPreviewCanvas({ review: publicationPreview, viewer })
+        if (publishedReview) {
+          setPreviewCanvas({ review: publishedReview, viewer })
           return
         }
         // A check opened from plan owns the first shot after the mode switch.
@@ -1285,10 +1285,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       toast.error("The view couldn't be shown in the canvas. Its printed drawing is still available.")
     }).finally(placement.finish)
     return placement.cancel
-  }, [cameraKey, showDrawing, viewer, currentModel, cameraMemory.loaded, publicationPreview])
+  }, [cameraKey, showDrawing, viewer, currentModel, cameraMemory.loaded, publishedReview])
 
   // Remember where this person is in a 3D view each time the camera rests (saved per person, per view, in the database).
-  const cameraRememberKey = redlineReview || publicationPreview ? null : cameraMemoryKey(open, openView, showDrawing)
+  const cameraRememberKey = redlineReview || publishedReview ? null : cameraMemoryKey(open, openView, showDrawing)
   const rememberCamera = cameraMemory.remember
   useEffect(() => {
     if (!viewer || !cameraRememberKey || !cameraMemory.loaded) return
@@ -5589,6 +5589,18 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {boxDrag && <BoxOverlay drag={boxDrag} />}
           {grabHandle && tool === 'select' && !showDrawing && <RunGrabHandle handle={grabHandle} />}
+          {viewer && livePlanOpen && (
+            <ModelFromStore store={modelStore}>{(live) => live && (
+              <LivePlanReferencePlanes
+                viewer={viewer}
+                model={live}
+                levelId={openView ? viewLevelId : level === 'all' ? activeLevel : (viewModelLevel(live, level)?.id ?? null)}
+                display={displayContext}
+                view={openView ?? { viewType: 'floor_plan', props: freeCategoryProps }}
+                crop={openView && openView.props?.cropView !== false ? { min: openView.cropMin, max: openView.cropMax } : undefined}
+              />
+            )}</ModelFromStore>
+          )}
           {viewer && model && livePlanOpen && tool === 'select' && canEdit && (
             // The grip reads what a source already serves and has spare: the newest model, not the chrome's.
             <ModelFromStore store={modelStore}>{(live) => live && <LivePlanConnectGrip viewer={viewer} model={live} elementId={liveGripId} submit={submitWithUndo} hint={setToolHint} />}</ModelFromStore>
@@ -5657,8 +5669,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     branchId={pageBranch}
                     onClose={() => onClosePublishedReview?.()} onDetails={onPublishedReviewDetails} detailsLabel={publishedReviewDetailsLabel}
                     docked overlayHost={sheetDiffHost} rightInsetPx={besidePropertiesRight(propertiesOpen, propertiesWidth)}
-                    viewer={live3dOpen && (!publicationPreview ||
-                      (previewCanvas?.review === publicationPreview && previewCanvas.viewer === viewer)) ? viewer : null}
+                    viewer={live3dOpen && previewCanvas?.review === publishedReview && previewCanvas.viewer === viewer ? viewer : null}
                     selectedIds={selectedIds}
                     onShowInModel={() => {
                       // Free-view display only: show the proposed phase and
