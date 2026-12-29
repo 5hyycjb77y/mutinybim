@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { DEFAULT_SETTINGS, ROUTING_PIPE_HEADINGS_FEATURE, readModelSnapshot, planCommit, validateModel, withUpgradePolicy, type Command, type ModelState, type RunSize } from "../src";
+import { DEFAULT_SETTINGS, ROUTING_PIPE_HEADINGS_FEATURE, readModelSnapshot, planCommit, validateModel, withUpgradePolicy, type Command, type ModelState, type PartTypeDefinition, type RunSegment, type RunSize } from "../src";
 
 const NOW = () => "2026-12-28T12:00:00.000Z";
 const RAD = Math.PI / 180;
@@ -132,4 +132,81 @@ it("keeps new policy pipe-only and refuses an opted riser jog on an older peer",
   const jog: Command = { type: "offset_run", idPrefix: "old-jog", segmentId: "r-old-s1", atMm: 2000, offset: { x: dx, y: dy, z: 0 }, style: "90" };
   expect(attempt(riser, jog, false).ok).toBe(false);
   expect(attempt(riser, jog, true).ok).toBe(true);
+});
+
+/** Synthetic fixed part ports, authored with their actual outward directions. */
+function fixedPorts({ directionA, directionB, endXY = [3000, 0], endZ = 1000 }: {
+  directionA: [number, number, number]; directionB: [number, number, number];
+  endXY?: [number, number]; endZ?: number;
+}): ModelState {
+  let m = empty();
+  const parts = [
+    { id: "a", dir: directionA, x: 0, y: 0, z: 1000 },
+    { id: "b", dir: directionB, x: endXY[0], y: endXY[1], z: endZ },
+  ];
+  for (const p of parts) {
+    const partType: PartTypeDefinition = {
+      familyName: "Synthetic fixed water port", typeName: p.id, category: "generic", typeParams: [], typeValues: {}, instanceParams: [], tagFields: ["mark"],
+      connectors: [{ id: "water", label: "Water", domain: "pipe", systemKind: "domestic_cold_water", position: [0, 0, 0], direction: p.dir, shape: "round", diameter: 25.4 }],
+      geometry: [{ kind: "box", center: [0, 0, -50], size: [100, 100, 100] }], symbol: [{ kind: "circle", center: [0, 0], radius: 50 }], source: { kind: "builtin", libraryVersion: "test" },
+    };
+    m = commit(m, { type: "place_part", partId: p.id, typeId: `type-${p.id}`, partType, levelId: "L1",
+      position: { x: p.x, y: p.y }, offsetMm: p.z, rotationDeg: 0, mark: p.id, values: {} });
+  }
+  return m;
+}
+const up: [number, number, number] = [0, 0, 1];
+const portRoute = (system: typeof SYSTEM | typeof FREE, height: number): Command => run("ports", system, [], {
+  elevationMm: height, from: { kind: "part", partId: "a", connectorId: "water" }, to: { kind: "part", partId: "b", connectorId: "water" },
+});
+const portPieces = (m: ModelState) => Object.values(m.elements).filter((e): e is RunSegment => e.kind === "run_segment" && e.id.startsWith("ports-"));
+
+it.each([SYSTEM, FREE])("preserves an overhead rise/horizontal/drop with two up-facing part ports (%j)", (system) => {
+  const before = fixedPorts({ directionA: up, directionB: up });
+  const made = commit(before, portRoute(system, 2500));
+  const segments = portPieces(made);
+  expect(segments).toHaveLength(3);
+  expect(segments[0]).toMatchObject({ start: { x: 0, y: 0, z: 1000 }, end: { x: 0, y: 0, z: 2500 }, links: { start: { elementId: "a", port: "water" } } });
+  expect(segments[1]).toMatchObject({ start: { x: 0, y: 0, z: 2500 }, end: { x: 3000, y: 0, z: 2500 } });
+  expect(segments[2]).toMatchObject({ start: { x: 3000, y: 0, z: 2500 }, end: { x: 3000, y: 0, z: 1000 }, links: { end: { elementId: "b", port: "water" } } });
+  expect(Object.values(made.elements).filter((e) => e.kind === "run_fitting" && e.id.startsWith("ports-") && e.fittingType === "elbow")).toHaveLength(2);
+  expect(validateModel(made)).toEqual([]);
+  const wrong = attempt(before, portRoute(system, 500));
+  expect(wrong.ok).toBe(false);
+  if (!wrong.ok) expect(wrong.error.message).toMatch(/faces up/);
+  expect(portPieces(before)).toHaveLength(0);
+});
+
+it("keeps a skew overhead approach only for the opted-in system", () => {
+  const m = fixedPorts({ directionA: up, directionB: up, endXY: at(3000, 10) });
+  expect(attempt(m, portRoute(SYSTEM, 2500)).ok).toBe(false);
+  const made = commit(m, portRoute(FREE, 2500));
+  const legs = portPieces(made);
+  expect(legs).toHaveLength(3);
+  expect(legs[1]?.start.z).toBe(2500);
+  expect(legs[1]?.end.z).toBe(2500);
+  expect(Math.atan2((legs[1]?.end.y ?? 0) - (legs[1]?.start.y ?? 0), (legs[1]?.end.x ?? 0) - (legs[1]?.start.x ?? 0)) / RAD).toBeCloseTo(10, 3);
+  expect(validateModel(made)).toEqual([]);
+});
+
+it("does not suppress ordinary explicit elevation refusal for level facing ports", () => {
+  const m = fixedPorts({ directionA: [1, 0, 0], directionB: [-1, 0, 0] });
+  for (const system of [SYSTEM, FREE]) {
+    expect(portPieces(commit(m, portRoute(system, 1000)))).toHaveLength(1);
+    const wrong = attempt(m, portRoute(system, 2500));
+    expect(wrong.ok).toBe(false);
+    if (!wrong.ok) expect(wrong.error.message).toMatch(/route at that height/);
+  }
+});
+
+it("still routes one real inclined straight reach between aligned fixed parts, but refuses a false slope or wrong height", () => {
+  const [x, y] = at(Math.SQRT1_2, 10);
+  const m = fixedPorts({ directionA: [x, y, Math.SQRT1_2], directionB: [-x, -y, -Math.SQRT1_2], endXY: at(3000, 10), endZ: 4000 });
+  const made = commit(m, portRoute(FREE, 1000));
+  expect(portPieces(made)).toHaveLength(1);
+  expect(portPieces(made)[0]).toMatchObject({ start: { z: 1000 }, end: { z: 4000 }, links: { start: { elementId: "a", port: "water" }, end: { elementId: "b", port: "water" } } });
+  expect(validateModel(made)).toEqual([]);
+  expect(attempt(m, portRoute(FREE, 2500)).ok).toBe(false);
+  const misaligned = fixedPorts({ directionA: [x, y, Math.SQRT1_2], directionB: [-1, 0, 0], endXY: at(3000, 10), endZ: 4000 });
+  expect(attempt(misaligned, portRoute(FREE, 1000)).ok).toBe(false);
 });

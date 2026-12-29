@@ -439,6 +439,17 @@ function turnDepthMm(system: MepSystem, size: RunSize, domain: RouteRun["domain"
 }
 
 /** Nodes of the route in 3D, anchors included, before fittings are chosen. */
+/** A tilted straight reach is already prescribed by two facing, fixed part ports.
+ * Leave level runs, plumb joins and every required approach leg to routeNodes. */
+function fixedPartSlopeReach(start: Anchor, end: Anchor, elevationMm: number, tol: number): boolean {
+  if (start.kind !== "part" || end.kind !== "part" || isVertical(start.outward) || isVertical(end.outward) ||
+      Math.abs(start.position.z - end.position.z) <= tol || Math.abs(start.position.z - elevationMm) > tol) return false;
+  const direction = dir3(sub3(end.position, start.position));
+  // Match the existing part-end alignment gate below; no new tolerance or
+  // connector angle is invented and the normal leg/fitting checks still run.
+  return dot3(direction, start.outward) >= 0.999 && dot3(direction, end.outward) <= -0.999;
+}
+
 function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, source: Map<RunPoint, number>, turnDepth: (a: Anchor) => number, slopeAngles: readonly number[], heightGiven: boolean, graded: boolean): RunPoint[] {
   const { cmd } = b;
   const tol = b.model.settings.connectorToleranceMm;
@@ -762,8 +773,10 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   }
   const graded = gravity || (onRequest && cmd.slopeInPerFt !== undefined);
 
-  // Two fixed ports determine the pitch and bearing of a straight reach.
-  let nodes = freeHeading && start && end && cmd.from?.kind === "part" && cmd.to?.kind === "part" && cmd.points.length === 0
+  // Only a mutually facing tilted reach determines both pitch and bearing.
+  // An arbitrary plan heading alone never waives the normal connector approaches.
+  let nodes = freeHeading && start && end && cmd.points.length === 0 &&
+      fixedPartSlopeReach(start, end, cmd.elevationMm, model.settings.connectorToleranceMm)
     ? [start.position, end.position]
     : routeNodes(b, start, end, source, turnDepth, riseSlopes, given.elevationMm !== undefined, graded);
   const ownAt = (point: RunPoint | undefined) => {
