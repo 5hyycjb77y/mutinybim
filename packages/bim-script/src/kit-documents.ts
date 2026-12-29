@@ -2722,7 +2722,7 @@ const REVISION_DOCUMENT_OPTIONS = knownOptionKeys<NonNullable<SubmittalRevisionC
 
 const EXPORT_MODEL_OPTIONS = knownOptionKeys<ExportModelSpec>({
   format: true, scope: true, label: true, fileName: true, detail: true, centerAtOrigin: true, unit: true,
-  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, findings: true, metrics: true, recordEvidenceIds: true, schema: true, include4d: true, zones: true,
+  upAxis: true, version: true, mode: true, points: true, columns: true, zip: true, questions: true, findings: true, metrics: true, recordEvidenceIds: true, schema: true, include4d: true, zones: true, options: true,
 });
 const BCF_TOPIC_OPTIONS = knownOptionKeys<Pick<ExportModelSpec, "questions">>({ questions: true });
 const BCF_IMPORT_PREVIEW_OPTIONS = knownOptionKeys<Pick<BcfImportScriptOptions, "projectId">>({ projectId: true });
@@ -3404,6 +3404,8 @@ export interface ExportModelSpec {
   readonly findings?: readonly BcfFindingLike[];
   /** `metrics-json` only (and required there): the metric set the file computes on the saved revision, as `documents.metricsPackage` takes it. */
   readonly metrics?: MetricSet;
+  /** Optional format-specific settings passed through to `EXPORT_TARGET_POINT` writers (for example LandXML `linearUnit`/`includeSurfaces`/`includeAlignments` or Radiance `skyModel`/`sunAzimuthDeg`/`sunElevationDeg`/`includeLuminaires`/`gridSpacingFt`/`workplaneHeightIn`). */
+  readonly options?: Readonly<Record<string, unknown>>;
 }
 
 /** Where a linked CAD (`.dwg` / `.dxf`) or scaled vector PDF underlay sits in 3D model space. */
@@ -8038,6 +8040,7 @@ export const documents = {
         ...(questions ? { questions } : {}),
         ...(findings ? { findings } : {}),
         ...(metrics ? { metrics } : {}),
+        ...(spec.options !== undefined ? { options: spec.options } : {}),
       };
     });
     ctx.export(req);

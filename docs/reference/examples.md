@@ -4,6 +4,85 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Export LandXML 1.2 as a downloadable file
+
+Queues a host-written LandXML 1.2 .xml file export (civil.exportLandXmlFile) covering the saved model's grading TIN surfaces, alignments, and civil pipe networks without overflowing ctx.report.
+
+Run it: `npm run example -- export-landxml --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/export-landxml.ts`](../../packages/bim-script/examples/export-landxml.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Export the saved model's civil grading TIN surfaces, alignments, and civil
+ * pipe networks as a downloadable LandXML 1.2 `.xml` file.
+ *
+ * Unlike `civil.exportLandXml` (which returns XML text inside the script),
+ * `civil.exportLandXmlFile` queues the `"landxml"` writer on
+ * `EXPORT_TARGET_POINT`. The host writes the file from the saved revision so
+ * large sites never overflow `ctx.report` or depend on the script's `reads`.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- export-landxml --showcase`.
+ */
+import { civil, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    civil.exportLandXmlFile(ctx, {
+      linearUnit: "foot",
+      includeSurfaces: true,
+      includeAlignments: true,
+      fileName: "site-export.xml",
+    });
+  },
+});
+```
+
+## Export a Radiance scene ZIP archive
+
+Queues a host-written LBNL Radiance .zip archive (electrical.exportRadianceFile) containing sky.rad, materials.rad, geometry.rad, luminaires.rad, sensors.pts, commands.txt, and ies/*.ies ready for oconv and rtrace.
+
+Run it: `npm run example -- export-radiance --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/export-radiance.ts`](../../packages/bim-script/examples/export-radiance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Export the saved model as a downloadable LBNL Radiance scene `.zip` archive
+ * containing `sky.rad`, `materials.rad`, `geometry.rad`, `luminaires.rad`,
+ * `sensors.pts`, `commands.txt`, and `ies/*.ies`.
+ *
+ * Extract the ZIP and run the commands in `commands.txt` (`oconv` and
+ * `rtrace`) directly without rebuilding the `ies/` layout by hand. Unlike
+ * `electrical.exportRadiance` (which returns scene text inside the script),
+ * `electrical.exportRadianceFile` queues the `"radiance"` writer on
+ * `EXPORT_TARGET_POINT` so large models never overflow `ctx.report`.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- export-radiance --showcase`.
+ */
+import { defineScript, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    electrical.exportRadianceFile(ctx, {
+      skyModel: "cie_clear",
+      sunAzimuthDeg: 180,
+      sunElevationDeg: 45,
+      includeLuminaires: true,
+      gridSpacing: units.ft(2),
+      workplaneHeight: units.in(30),
+      fileName: "lighting-radiance.zip",
+    });
+  },
+});
+```
+
 ## Straight pipe in a skewed plan
 
 Draws 10, 15 and 21.3 degree straight cold-water spokes on one opted-in pipe system, shows resetting and restoring its policy, and reports unchanged discrete elbow turn rules. The matching synthetic saved pipes are on Showcase P-140; no connected network or sizing claim.

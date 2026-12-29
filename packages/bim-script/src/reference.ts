@@ -8437,6 +8437,9 @@ export interface RadianceExportSpec {
   skyModel?: DaylightSkyModel; sunAzimuthDeg?: number; sunElevationDeg?: number;
   includeLuminaires?: boolean; gridSpacing?: Measure | number; workplaneHeight?: Measure | number;
 }
+export interface RadianceExportFileSpec extends RadianceExportSpec {
+  readonly fileName?: string; readonly label?: string;
+}
 export interface EgressLightingCheckSpec {
   level?: string; gridSpacing?: Measure | number; workplaneHeight?: Measure | number;
   calculationMode?: PhotometricsCalculationMode; includeFurnitureOcclusion?: boolean;
@@ -11169,6 +11172,8 @@ export interface ScriptRenderRequest {
   readonly longEdgePx?: number;
 }
 export interface ScriptExportRequest {
+  /** Format-specific settings passed to the file writer. */
+  readonly options?: Readonly<Record<string, unknown>>;
   readonly indoorRelativeHumidity?: number;
   readonly target: string;
   readonly scope:
@@ -11268,6 +11273,8 @@ export interface LayoutPointSet {
   readonly skipped: readonly string[];
 }
 export interface ExportModelSpec {
+  /** Format-specific settings passed to the file writer. */
+  readonly options?: Readonly<Record<string, unknown>>;
   /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. Format "ifc" writes the whole model as IFC 4.3, or only chosen rooms, ceilings, slabs, walls with what is cut in them, parts, run segments and fittings with scope { elements: [...] }; the file's metadata.skipped lists what it left out and why. Format "csv" with scope { view: "<schedule>" } writes one schedule's rows (documents.scheduleCsv gives the same text). */
   readonly format?: string;
   readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
@@ -15369,6 +15376,11 @@ export interface CivilImportLandXmlPipeNetworksSpec {
 export interface CivilExportLandXmlSpec {
   readonly linearUnit?: "foot" | "meter"; readonly includeSurfaces?: boolean;
   readonly includeAlignments?: boolean; readonly projectName?: string;
+}
+export interface CivilExportLandXmlFileSpec extends CivilExportLandXmlSpec {
+  readonly diameterUnit?: "inch" | "millimeter" | "foot" | "meter";
+  readonly networkIds?: readonly string[];
+  readonly fileName?: string; readonly label?: string;
 }
 export type CivilSiteZonePurpose =
   | "civil.parcel" | "civil.setback" | "civil.easement" | "civil.parking_bay"

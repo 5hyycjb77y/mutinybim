@@ -24,6 +24,12 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "export-landxml", title: "Export LandXML 1.2 as a downloadable file", fixture: "showcase",
+    builds: "Queues a host-written LandXML 1.2 .xml file export (civil.exportLandXmlFile) covering the saved model's grading TIN surfaces, alignments, and civil pipe networks without overflowing ctx.report.",
+    topics: ["civil", "landxml", "export", "file", "civil 3d", "surface", "pipe network", "alignment", "civil.exportLandXmlFile", "documents.exportModel"] },
+  { name: "export-radiance", title: "Export a Radiance scene ZIP archive", fixture: "showcase",
+    builds: "Queues a host-written LBNL Radiance .zip archive (electrical.exportRadianceFile) containing sky.rad, materials.rad, geometry.rad, luminaires.rad, sensors.pts, commands.txt, and ies/*.ies ready for oconv and rtrace.",
+    topics: ["electrical", "radiance", "photometrics", "daylight", "lighting", "ies", "zip", "oconv", "rtrace", "export", "electrical.exportRadianceFile", "documents.exportModel"] },
   { name: "pipe-plan-headings", title: "Straight pipe in a skewed plan",
     builds: "Draws 10, 15 and 21.3 degree straight cold-water spokes on one opted-in pipe system, shows resetting and restoring its policy, and reports unchanged discrete elbow turn rules. The matching synthetic saved pipes are on Showcase P-140; no connected network or sizing claim.",
     topics: ["pipe", "routing", "plan headings", "working angle", "skewed", "spokes", "P-140"] },
