@@ -2104,6 +2104,7 @@ describe("createShowcaseDemoModel", () => {
       "S-656",
       "S-657",
       "S-660",
+      "S-701",
       doorHoleSheet,
       storefrontSheet,
       mullionSheet,
@@ -3196,6 +3197,12 @@ describe("createShowcaseDemoModel", () => {
         for (const text of ["3 FINDINGS", "2 CHANGED", "NO FINDINGS", "1 CHANGED"]) expect(printed).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-g947-risk-changes")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "S-701") {
+        // One live calculation block and its note, no views: the seismic base shear table (showcase-seismic-base-shear.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["SEISMIC BASE SHEAR (SYNTHETIC CASE)", "SETS Cs", "403.696"]) expect(printed).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-s701-seismic-base-shear")).toBe(true);
       } else if (sh.number === "C-134") {
         // A received control list against the saved benchmarks, worked by reviewSurveyControlList (survey-control-list.test.ts).
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
