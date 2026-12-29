@@ -304,6 +304,13 @@ describe("a turn on a named floor", () => {
       expect(said(answer)).toMatch(/; named-as-stood-on-but-not-excused$/);
     }
     expect(spin(high(350), {}, ["low"]).state).not.toBe("clear");
+    // Moving the assembly 100 km across the site must not excuse a 15 nm penetration.
+    for (const x of [100, 99_990_000]) {
+      const model = scene({ low: [low], high: [high(350.000015)] }, [...feet, deck], { position: { x, y: 200 } });
+      expect(checkTurnMove(model, { ...turn, toDeg: 60, restsOn: ["low", "high"] }, [])).toMatchObject({
+        state: "blocked", contacts: [{ obstacleId: "high" }],
+      });
+    }
     const post = spin(high(350), { post: [box([0, 5000, 700], [100, 100, 500])] });
     expect(post.state).toBe("clear");
     const met = spin(high(350), { post: [box([2500, 4330, 700], [100, 100, 500])] });

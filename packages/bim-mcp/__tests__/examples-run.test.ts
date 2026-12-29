@@ -1920,6 +1920,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("check-turn-supports excuses both supports and reports the post on G-451 without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-turn-supports"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { value: { state: "not-proven", supportsExcused: ["LOW-A", "HIGH-A"], touchingByDeg: null } },
+      { value: { state: "blocked", supportsExcused: ["LOW-A", "HIGH-A"], meets: "POST-A" } },
+    ]);
+  }, 120_000);
+
   it("yard-race names what stops each machine on G-452 and finishes the race without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["yard-race"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

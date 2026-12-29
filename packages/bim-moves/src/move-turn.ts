@@ -94,15 +94,19 @@ export function checkTurnMove(model: ModelState, request: TurnMove, links: reado
   const nearby: { id: string; exact: boolean; reason: string; piece: Convex; awayMm: number }[] = [];
   // Use the mounted world axis. Even a slight tilt can lower a corner.
   const upright = path && path.axis.x === 0 && path.axis.y === 0;
-  const isUnderfoot = underfoot(moving, 0, slideRoundoff(moving.pieces, 0), 0);
+  const slack = slideRoundoff(moving.pieces, 0);
+  const isUnderfoot = underfoot(moving, 0, slack, 0);
   let rings: Ring[] | undefined;
   const isPassedOver = (obstacle: Body) => {
     if (!path || moving.grade === "unknown" || obstacle.grade !== "exact" && obstacle.grade !== "outer" || !obstacle.pieces.length) return false;
     const over = rings ??= moving.pieces.map(a => ringOf(a, path.pivot));
     return obstacle.pieces.every(b => {
       const under = ringOf(b, path.pivot);
-      const rounding = 1024 * Number.EPSILON * Math.max(1, radius, reach(path.axis), ...b.points.map(reach));
-      return over.every(a => under.high <= a.low + rounding || a.outer + rounding < under.inner || under.outer + rounding < a.inner);
+      // Only the radial separation proof needs extra allowance for the pivot and projections.
+      // Heights are unchanged by the turn, so use the same contact tolerance as underfoot.
+      const heightSlack = Math.max(slack, slideRoundoff([b], 0));
+      const radialSlack = 1024 * Number.EPSILON * Math.max(1, radius, Math.abs(path.pivot.x), Math.abs(path.pivot.y), ...b.points.map(reach));
+      return over.every(a => under.high <= a.low + heightSlack || a.outer + radialSlack < under.inner || under.outer + radialSlack < a.inner);
     });
   };
   for (const [id, obstacle] of obstacleBodies) {
