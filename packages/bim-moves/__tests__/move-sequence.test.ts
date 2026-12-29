@@ -396,3 +396,15 @@ it("a turn on a support takes no excuse from rounding either", () => {
   const tipped = (top: number) => states(run(stands(top), far("a", 90, [0, 1, 0]), far("a", -90, [0, 1, 0]), onB, spin)).slice(2);
   expect([tipped(-0.001), tipped(0)]).toEqual([["clear", "clear"], ["not-proven", "not-proven"]]);
 });
+
+it("a support the part swings over is excused by the same rule", () => {
+  // An arm 350 up and a body on the floor. The kerb stands outside the body's circle, and the quarter turn brings the arm over it.
+  const swing = (high: number) => model(part("a", [box([0, 0, 200], [400, 400, 400]), box([0, 750, 400], [300, 300, 100])]),
+    part("kerb", [box([0, 0, (350 + high) / 2], [100, 200, 350 + high])], { x: -750 }));
+  const quarter = turn("a", 90, { restsOn: ["kerb"] }), last = (high: number, ...steps: readonly MoveStep[]) => run(swing(high), ...steps, quarter).steps.at(-1)?.state;
+  for (const high of [-1e-6, 0, 1e-8, 1e-7, 1e-6]) {
+    expect([high, last(high) === "clear"]).toEqual([high, high <= 0]);
+    expect([high, last(high, far("a", 90), far("a", -90)) === "clear"]).toEqual([high, high <= 0]);
+  }
+  expect([-0.001, 0].map(high => last(high, far("a", 90, [1, 0, 0]), far("a", -90, [1, 0, 0])))).toEqual(["clear", "not-proven"]);
+});
