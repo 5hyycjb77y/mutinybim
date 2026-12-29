@@ -90,9 +90,10 @@ export type { SteerSlewCheck };
 export type { SteerSlewInput } from "@permitzip/bim-moves";
 import { routedTension } from "./kit-routed-tension";
 export type { RoutedTensionFixture } from "@permitzip/bim-moves";
-import { articulatedYard, heldTrack, loadedHandover, drivenMotion, move, uses, scissorLift, momentBalance } from "./kit-move";
+export type { VehicleSteerInput } from "./kit-move";
+import { articulatedYard, heldTrack, loadedHandover, drivenMotion, move, timedVehiclePair, uses, scissorLift, momentBalance, vehicleSteer } from "./kit-move";
 export type { ArticulatedYardCheck, HeldTrackCheck, LoadedHandoverCheck, DeclaredGraphCheck } from "./kit-move";
-export type { ArticulatedYardInput, LoadHandoverInput, HeldTrackInput, TierCheck, TierFixture, ScissorLiftInput, ScissorLiftSectionRect, MomentBalanceInput } from "@permitzip/bim-moves";
+export type { ArticulatedYardInput, LoadHandoverInput, HeldTrackInput, TierCheck, TierFixture, ScissorLiftInput, ScissorLiftSectionRect, MomentBalanceInput, VehicleSteerWitnessCheck } from "@permitzip/bim-moves";
 import { trailerHitch, type TrailerHitchCheck } from "./kit-trailer-hitch";
 export type { TrailerHitchCheck };
 export type { TrailerHitchInput } from "@permitzip/bim-moves";
@@ -307,7 +308,7 @@ export interface ClashCheckSpec {
   /**
    * Run these rules and no others (their ids, as `checks.rules` lists them). The check then costs
    * what those rules cost, so a code check on a large model fits inside a script run. With no
-   * `ruleset` given, every rule set is searched ("issue"). A misspelt id is refused.
+   * `ruleset` given, every rule set is searched ("issue"). A misspelt id is refused. Use "water-straight-drop" to review offsets below a domestic water main.
    * Use ["no-host"] for ceiling air terminals and any part whose type's hosting is "ceiling" (a sensor, a light): it finds
    * one with no ceiling, slab or roof at its height, or one above the ceiling. Ceilings are read at the part's centre.
    * Lights and electrical devices whose type has no hosting are counted in `not_checked`.
@@ -1574,7 +1575,7 @@ function contactPointMm(p: Point3Spec) {
   return { x: measureIn(p.x, "mm"), y: measureIn(p.y, "mm"), z: measureIn(p.z, "mm") };
 }
 
-export type { DriveSegmentSpec, JointPathCheckSpec, MoveCheckSpec, ObstacleSpec, SlideCheckSpec, TurnCheckSpec, UseCheckSpec, VehicleCheckSpec, VehiclePieceSpec } from "./kit-move";
+export type { DriveSegmentSpec, JointPathCheckSpec, MoveCheckSpec, ObstacleSpec, SlideCheckSpec, TurnCheckSpec, UseCheckSpec, VehicleCheckSpec, VehiclePieceSpec, TimedVehicleSpec, TimedVehiclePairSpec, TimedVehiclePairCheck } from "./kit-move";
 
 /** `checks.riskReport`: which findings to count, how to bucket them, and where to look. */
 export interface RiskReportSpec extends Omit<RiskReportOptions, "changes"> {
@@ -1696,10 +1697,12 @@ export const checks = {
   assemblyFireEvidence,
   steerSlew,
   heldTrack,
+  vehicleSteer,
   articulatedYard,
   loadedHandover,
   scissorLift,
   momentBalance,
+  timedVehiclePair,
   drivenMotion,
   trailerHitch,
   move,
@@ -1838,8 +1841,9 @@ export const checks = {
   /**
    * A fall-hazard design review: unguarded slab and roof edges and openings where the drop is more
    * than `minDrop` and nothing modelled reaches `guardHeight`, with parts near each run. Both are
-   * the person's to supply. Uses the guard rule's edge scan. Needs `reads: { all: true }`. Not a
-   * code compliance check or a safety certification.
+   * the person's to supply. Uses the guard rule's edge scan. With construction stages, each run
+   * and opening says whether it is open in the finished model or only until a later stage guards
+   * it (`timing`). Needs `reads: { all: true }`. Not a code compliance check or a safety certification.
    */
   fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport {
     assertFallHazardsSpec(spec);
