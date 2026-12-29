@@ -39,12 +39,12 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Form schedules | 11 |
 | Lamps | 1 |
 | Link-type catalogs | 1 |
-| Lint rules | 22 |
+| Lint rules | 23 |
 | Load sections | 1 |
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 28 |
+| Pack reads | 29 |
 | Parameter sets | 7 |
 | Position policies | 1 |
 | Preview calculations | 1 |
