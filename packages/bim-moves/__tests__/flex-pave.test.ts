@@ -96,11 +96,11 @@ it("binds actual receiving declaration rather than trusting a self-signed witnes
   expect(checkDeclaredFlexPaveWitness(copy(unknown()),{...flexBlindFixture,obstacles:[[[0,3],[0,3]]]})).toEqual({ok:true,verdict:"not_proven",stop:"outer-overlap"});
 });
 const copy=<T>(x:T):T=>JSON.parse(JSON.stringify(x));
-it("rejects hidden, sparse, unexpected and accessor data before running any getter", () => {
+it("rejects hidden, sparse, unexpected proof fields and accessor data before running any getter", () => {
   const current=met();let calls=0;
   const getter=Object.defineProperty({...current},"travel",{enumerable:true,get(){calls++;return current.travel;}});
   const hidden=Object.defineProperty({...current},"hidden",{enumerable:false,value:"met"});
-  for(const raw of [getter,hidden,reseal({...current,unexpected:true} as ReturnType<typeof proveFlexPave>),{...current,tree:[0,"met",, "met"]}]) {
+  for(const raw of [getter,hidden,reseal({...current,travel:{...current.travel,unexpected:true}} as ReturnType<typeof proveFlexPave>),{...current,unexpected:true},{...current,tree:[0,"met",, "met"]}]) {
     expect(checkFlexPaveWitness(raw).ok).toBe(false);
     expect(checkDeclaredFlexPaveWitness(raw,flexBlindFixture).ok).toBe(false);
   }
@@ -176,4 +176,16 @@ it("does not invent material contact in 60 seeded near-envelope projections",()=
     }
   }
   expect(clear).toBeGreaterThan(5);expect(unresolved).toBeGreaterThan(5);
+});
+
+it("replays producer metadata covered by the receipt digests without treating it as a proof or a new input", () => {
+  const original = met();
+  const newer = { ...original, producer: { version: "2" } };
+  const saved = reseal(newer);
+  expect(accepted(saved)).toBe(true);
+  expect(checkDeclaredFlexPaveWitness(saved, flexBlindFixture)).toMatchObject({ ok: true, verdict: "met" });
+  expect(accepted(newer)).toBe(false);
+  expect(accepted({ ...saved, producer: { version: "3" } })).toBe(false);
+  const changed = { ...newer, travel: { ...newer.travel, input: { ...newer.travel.input, producer: "extra" } } };
+  expect(accepted(reseal(changed))).toBe(false);
 });

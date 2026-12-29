@@ -16,7 +16,8 @@ const n=(x:unknown):x is number=>typeof x==="number"&&Math.abs(x)<=1e6;
 const i=(x:unknown):x is I=>Array.isArray(x)&&x.length===2&&n(x[0])&&n(x[1])&&x[0]<=x[1];
 const b=(x:unknown):x is B=>Array.isArray(x)&&x.length===2&&i(x[0])&&i(x[1]);
 const eq=(a:unknown,b:unknown)=>canonicalJson(a)===canonicalJson(b);
-const keys=(x:O,names:readonly string[])=>Object.keys(x).length===names.length && names.every(k=>Object.hasOwn(x,k));
+const hasKeys=(x:O,names:readonly string[])=>names.every(k=>Object.hasOwn(x,k));
+const keys=(x:O,names:readonly string[])=>Object.keys(x).length===names.length && hasKeys(x,names);
 function inputShape(x:unknown): x is FlexPaveInput {
   return obj(x) && keys(x,["kind","driver","obstacles","folds","layer","foldReach","deployed","halfDepth","allowance","heightLimit","maxDepth"]) &&
     (x.kind==="blind"||x.kind==="shade") && b(x.driver) && Array.isArray(x.obstacles) && x.obstacles.every(b) &&
@@ -40,7 +41,9 @@ const assumed=["Guides remain engaged; no unmodeled knots, skew, stretch or slac
   "Obstacles are projected over the complete assembly width. Outer overlap does not prove contact."];
 const digestShape=(x:unknown):boolean=>typeof x==="string"&&/^sha384:[0-9a-f]{96}$/.test(x);
 function receiptShape(w:unknown):w is O {
-  return obj(w)&&keys(w,["schema","kind","assumptions","travelDigest","obstacleDigest","travel","obstacles","tree","digest","storedDigest"])&&
+  // Producers may add receipt metadata. Replay includes those fields in both
+  // digests below. The input and proof still have their exact versioned shapes.
+  return obj(w)&&hasKeys(w,["schema","kind","assumptions","travelDigest","obstacleDigest","travel","obstacles","tree","digest","storedDigest"])&&
     w.schema===FLEX_PAVE_SCHEMA&&w.kind==="flex-pave"&&
     [w.travelDigest,w.obstacleDigest,w.digest,w.storedDigest].every(digestShape);
 }
