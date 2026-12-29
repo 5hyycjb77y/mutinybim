@@ -113,6 +113,7 @@ export type { WhichChangedGroup, WhichChangedReport, WhichChangedSpec } from "./
 export * from "./kit-cost";
 export type { CatalogComponentMatch, CatalogComponentReport, CatalogMatchSpec } from "./kit-catalog-match";
 export type { CatalogCitation, CatalogMatch, CatalogMatchStatus, CatalogPick, ProductRecord, ProductCatalog } from "@permitzip/bim-kernel";
+export type { RoomLayoutClash, RoomLayoutPieceResult, RoomLayoutPieceSpec, RoomLayoutResult, RoomLayoutSpec } from "./kit-room-layout";
 export type { CountertopCutoutSpec, CountertopReportSpec, CountertopSpec } from "./kit-countertop";
 export type { CountertopCutout, CountertopReport } from "@permitzip/bim-pack-architecture";
 export type { CompartmentReportSpec, CompartmentSpec } from "./kit-compartments";
