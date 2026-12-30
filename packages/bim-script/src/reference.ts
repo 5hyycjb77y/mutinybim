@@ -11815,6 +11815,18 @@ export interface UnderlayControlReview {
     readonly residualMm?: number;
   }[];
 }
+/** One line of a linked DXF or DWG, given by its two ends in drawing units, placed as an unfilled wall opening. */
+export interface OpeningFromCadSpec {
+  readonly underlay: string;
+  readonly line: { readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number } };
+  readonly wall: string;
+  readonly openingLayers: readonly string[];
+  readonly height: Measure; readonly sill: Measure;
+  readonly tolerance?: Measure; readonly id?: string; readonly mark?: string;
+}
+export type OpeningFromCadResult =
+  | { readonly status: "staged"; readonly openingId: string; readonly wall: string; readonly layer: string; readonly along: Measure; readonly width: Measure }
+  | { readonly status: "not_placed"; readonly reason: string };
 /** A change from the exemplar that a script must allow before a copy counts. Moving a mark always counts. */
 export type VectorMarkTransform = "quarter_turn" | "uniform_scale" | "mirror";
 export interface VectorMarkReviewSpec {

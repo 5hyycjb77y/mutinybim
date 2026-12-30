@@ -5608,6 +5608,13 @@ export default defineScript({
     topics: ["underlay", "revision compare", "opening", "drawing changes"],
   },
   {
+    name: "documents.openingFromCad",
+    summary: "Places one unfilled opening in a wall from one line of a linked DXF or DWG. Give the line by its two ends in drawing units, exactly as the drawing has them, and name the opening layers: the line must be a stored line on one of them, not part of an arc or polyline (a layer name alone never makes an opening). Both ends, mapped through the drawing's saved scale and placement, must lie on the wall's centreline within tolerance (default 5 mm). The line gives the width and centre; give height and sill. Otherwise returns not_placed with the reason and stages nothing. The opening keeps the drawing, layer and line ends in its values; documents.reviewUnderlayOpeningImpacts flags it when a later revision moves the line. Usual preview and approval apply.",
+    signature: "openingFromCad(ctx: ScriptContext, spec: OpeningFromCadSpec): OpeningFromCadResult",
+    example: kitExampleSource("opening-from-cad"),
+    topics: ["underlay", "dxf", "dwg", "opening", "wall opening", "cad line", "opening layer"],
+  },
+  {
     name: "documents.reviewUnderlayVectorMarks",
     summary: "Tell whether a mark on a linked vector PDF page is a copy of a chosen exemplar: exact, quarter-turned, uniformly scaled (0.5x to 2x) or mirrored. Exact integer comparison of the stored segments. A transformed copy counts only when allow names it. Raster or no vectors is unavailable, never no match. Counts and places nothing. Example review-vector-mark-transforms.",
     signature: "reviewUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkReviewSpec): VectorMarkReview",
