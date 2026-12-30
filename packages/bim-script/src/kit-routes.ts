@@ -72,7 +72,7 @@ import { ScriptReadError } from "./slice";
 import { slopeCommand, slopeOrder } from "./slope-steps";
 import { partTypeRef } from "./part-type-ref";
 import { resolveSheetElement } from "./sheet-reference";
-import { clearSpools, makeSpools, proposeSpools, spoolNumbers, spoolTakeoff } from "./kit-spools";
+import { clearSpools, makeSpools, proposeSpools, setSpoolTakeouts, split, spoolNumbers, spoolTakeoff } from "./kit-spools";
 
 /**
  * `routes`: the kit's route helpers. Each one builds the kernel's own
@@ -691,10 +691,14 @@ export const routes = {
    * of materials by length (`schedule.billOfMaterials` with `runs`, `documents.runBillOfMaterialsSchedule`) reads it.
    */
   setSystemProduct,
-  /** Divide pipe segments into prefab spools for review (split at branches and before maxLength). Writes nothing. */
+  /** Divide pipe segments into prefab spools for review (split at branches, before maxLength, or plan splits along over-long segments). Writes nothing. */
   proposeSpools,
-  /** Store spool numbers on their segments; refuses to move a segment out of another spool. */
+  /** Store spool numbers on their segments (applying planned splits first when given); refuses to move a segment out of another spool. */
   makeSpools,
+  /** Split a straight duct or pipe segment into two joined pieces at a distance along it from its start. */
+  split,
+  /** Store (or clear with null) a fabricator take-out table on a system (`fab.spool_takeouts`). */
+  setSpoolTakeouts,
   /** Take spool numbers off every segment that carries them. */
   clearSpools,
   /** The spool numbers in the model, in natural order. */

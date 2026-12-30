@@ -9790,27 +9790,37 @@ export interface UnhostedAnchor { readonly id: string; readonly supportId: strin
 export interface AnchorPointSet { readonly points: readonly AnchorPoint[]; readonly unhosted: readonly UnhostedAnchor[]; readonly skipped: readonly { readonly supportId: string; readonly reason: string }[]; readonly siteDefined: boolean; readonly edgeZoneMm: number; readonly beamZoneMm: number; }
 /** routes.placeAnchorPoints: the support whose holes a live block lists, the sheet and the block's top-left corner (paper mm), and optionally a floor or ceiling plan view that rings them too. */
 export interface PlaceAnchorPointsSpec extends Pick<AnchorPointsOptions, "edgeZone" | "beamZone"> { readonly support: string; readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure }; readonly view?: string; readonly title?: string; readonly textSize?: Measure; readonly id?: string; }
-/** routes.proposeSpools options. maxLength: start a new spool before the segments' centreline length passes it (absent: no limit). splitAtBranches absent: true. startNumber absent: "SP-101". */
-export interface ProposeSpoolsOptions { readonly maxLength?: Measure; readonly splitAtBranches?: boolean; readonly startNumber?: string; }
+/** One row of a fabricator's fitting take-out table (typed lengths). At least family or fittingType is required. */
+export interface SpoolTakeoutEntryInput { readonly family?: string; readonly fittingType?: "elbow" | "tee" | "wye" | "transition" | "cap" | "accessory" | "tap"; readonly nominal?: Measure; readonly branchNominal?: Measure; readonly takeout: Measure; readonly runHalf?: Measure; readonly branchTakeout?: Measure; readonly portTakeouts?: Readonly<Record<string, Measure>>; }
+/** Explicit fabricator take-out override table for spool cut lengths. */
+export interface SpoolTakeoutTableInput { readonly name?: string; readonly weldGap?: Measure; readonly entries: readonly SpoolTakeoutEntryInput[]; }
+/** routes.proposeSpools options. maxLength: start a new spool before the segments' centreline length passes it (absent: no limit). splitAtBranches absent: true. splitLongSegments: plan legal field-joint splits along over-long segments (absent: false). startNumber absent: "SP-101". */
+export interface ProposeSpoolsOptions { readonly maxLength?: Measure; readonly splitAtBranches?: boolean; readonly splitLongSegments?: boolean; readonly startNumber?: string; }
+/** Planned field-joint split points along one over-long pipe segment. */
+export interface ProposedSplit { readonly segmentId: string; readonly atMm: readonly number[]; readonly points: readonly { readonly x: number; readonly y: number; readonly z: number }[]; readonly pieceLengthsMm: readonly number[]; readonly idPrefixes: readonly string[]; readonly resultingSegmentIds: readonly string[]; }
+/** routes.makeSpools options: planned field-joint splits to apply before assigning spool numbers. */
+export interface MakeSpoolsOptions { readonly splits?: readonly ProposedSplit[]; }
+/** routes.split options. */
+export interface SplitRunOptions { readonly idPrefix?: string; }
 export type SpoolProblemCode = "not_found" | "not_pipe" | "flexible" | "no_length" | "missing_takeout" | "unknown_family" | "too_short" | "longer_than_max" | "broken_link" | "number_in_use";
 /** Something to check before cutting: named, never dropped. */
 export interface SpoolProblem { readonly code: SpoolProblemCode; readonly elementIds: readonly string[]; readonly message: string; }
 /** A proposed spool: its segments, the fittings that go with it, and the segments' centreline length (mm). */
 export interface ProposedSpool { readonly number: string; readonly segmentIds: readonly string[]; readonly fittingIds: readonly string[]; readonly centrelineMm: number; }
-/** skippedNumbers: numbers passed over because a segment outside the proposal already carries them. */
-export interface SpoolProposal { readonly spools: readonly ProposedSpool[]; readonly skippedNumbers: readonly string[]; readonly problems: readonly SpoolProblem[]; }
-/** "takeout": centre to centre less each fitting's take-out (default). "centre": centre to centre, no take-out. */
-export type SpoolCutRule = "takeout" | "centre";
-export interface SpoolTakeoffOptions { readonly cutRule?: SpoolCutRule; }
+/** splits: planned field-joint splits when splitLongSegments is true. skippedNumbers: numbers passed over because a segment outside the proposal already carries them. */
+export interface SpoolProposal { readonly spools: readonly ProposedSpool[]; readonly splits?: readonly ProposedSplit[]; readonly skippedNumbers: readonly string[]; readonly problems: readonly SpoolProblem[]; }
+/** "takeout": centre to centre less each fitting's take-out (default). "centre": centre to centre, no take-out. "fabricator": only entries from takeoutTable (or stored on the system). */
+export type SpoolCutRule = "takeout" | "centre" | "fabricator";
+export interface SpoolTakeoffOptions { readonly cutRule?: SpoolCutRule; readonly takeoutTable?: SpoolTakeoutTableInput; }
 /** One piece of pipe to cut (mm). A segment with a hosted tee or valve gives two or more pieces. */
-export interface SpoolPiece { readonly mark: number; readonly segmentId: string; readonly piece: number; readonly size: string; readonly nominalMm: number; readonly cutLengthMm: number; readonly takeoutStartMm: number; readonly takeoutEndMm: number; }
-export interface SpoolFitting { readonly id: string; readonly fittingType: string; readonly label: string; readonly family: string | null; readonly size: string; readonly hostId: string | null; }
+export interface SpoolPiece { readonly mark: number; readonly pieceMark: string; readonly segmentId: string; readonly piece: number; readonly size: string; readonly nominalMm: number; readonly cutLengthMm: number; readonly takeoutStartMm: number; readonly takeoutEndMm: number; readonly startStationMm: number; readonly endStationMm: number; }
+export interface SpoolFitting { readonly mark: string; readonly id: string; readonly fittingType: string; readonly label: string; readonly family: string | null; readonly size: string; readonly hostId: string | null; }
 /** shop: welded or made up inside the spool. field: where it meets pipe outside it (to, and that pipe's spool). open: a free end. */
 export interface SpoolJoint { readonly kind: "shop" | "field" | "open"; readonly at: string; readonly to?: string; readonly toSpool?: string | null; }
 /** routes.spoolTakeoff: one spool read from the model now. A number no segment carries gives no pieces and a not_found problem. */
-export interface SpoolTakeoff { readonly number: string; readonly cutRule: SpoolCutRule; readonly systems: readonly { readonly id: string; readonly name: string }[]; readonly segmentIds: readonly string[]; readonly fittingIds: readonly string[]; readonly pieces: readonly SpoolPiece[]; readonly fittings: readonly SpoolFitting[]; readonly joints: { readonly shop: number; readonly field: number; readonly open: number; readonly list: readonly SpoolJoint[] }; readonly totalCutLengthMm: number; readonly problems: readonly SpoolProblem[]; }
-/** documents.spoolSheets: the spools (one sheet each, in order; an empty list draws none), the first sheet number (later ones count up), and optionally a spool schedule sheet number. isometric (default true): a 3D view of the spool alone beside each block; it needs reads: { all: true }, false leaves the block alone. */
-export interface SpoolSheetsSpec { readonly spools: readonly string[]; readonly firstSheet: string; readonly scheduleSheet?: string; readonly cutRule?: SpoolCutRule; readonly textSize?: Measure; readonly isometric?: boolean; }
+export interface SpoolTakeoff { readonly number: string; readonly cutRule: SpoolCutRule; readonly takeoutTableName?: string; readonly systems: readonly { readonly id: string; readonly name: string }[]; readonly segmentIds: readonly string[]; readonly fittingIds: readonly string[]; readonly pieces: readonly SpoolPiece[]; readonly fittings: readonly SpoolFitting[]; readonly joints: { readonly shop: number; readonly field: number; readonly open: number; readonly list: readonly SpoolJoint[] }; readonly totalCutLengthMm: number; readonly problems: readonly SpoolProblem[]; }
+/** documents.spoolSheets: the spools (one sheet each, in order; an empty list draws none), the first sheet number (later ones count up), and optionally a spool schedule sheet number. isometric (default true): a locked 3D view of the spool alone beside each block with piece marks, fitting marks and cut-length dimensions (annotateIsometric, default true); it needs reads: { all: true }, false leaves the block alone. */
+export interface SpoolSheetsSpec { readonly spools: readonly string[]; readonly firstSheet: string; readonly scheduleSheet?: string; readonly cutRule?: SpoolCutRule; readonly takeoutTable?: SpoolTakeoutTableInput; readonly textSize?: Measure; readonly isometric?: boolean; readonly annotateIsometric?: boolean; }
 /** Sheet id by spool number, the schedule sheet's id (null when none was asked for), and each isometric's 3D view id by spool number. */
 export interface SpoolSheets { readonly sheets: Readonly<Record<string, string>>; readonly scheduleSheetId: string | null; readonly isometricViews: Readonly<Record<string, string>>; }
 /** checks.orphanRuns: one system (id or name), and the seeds; absent seeds: every part joined to a run of the system, directly or through a fitting port. */

@@ -371,10 +371,10 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   },
   {
     name: "documents.spoolSheets",
-    summary: "Draw one shop sheet per prefab pipe spool, numbered up from firstSheet (\"M-601\", \"M-602\", ...), each with a live block printing the spool's cut list, fittings, joints and checks (the {spool_sheet.SP_101} field, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system. Beside each block, an isometric of the spool alone: a saved 3D view (south-west, orthographic, fine detail) cropped round its pipe and fittings, with everything else in that box hidden in the view; it needs reads: { all: true }, and isometric: false leaves the block alone. Nothing is typed in: move a segment or change a fitting and the sheet follows at the next print. Refuses a spool no segment carries and a sheet number already used.",
+    summary: "Draw one shop sheet per prefab pipe spool, numbered up from firstSheet (\"M-601\", \"M-602\", ...), each with a live block printing the spool's cut list (piece marks P1..), fittings (F1..), joints and checks (the {spool_sheet.SP_101} field, or .centre / .fabricator, its system as subject); optionally a spool schedule sheet (the {spool_schedule} field) listing every spool on the first spool's system. Pass cutRule: \"fabricator\" with takeoutTable (or store one first via routes.setSpoolTakeouts) to use explicit fabricator take-outs. Beside each block, an annotated isometric of the spool alone: a locked orthographic 3D view cropped round its pipe and fittings with piece marks, fitting marks and cut-length 3D dimensions, with everything else in that box hidden in the view; it needs reads: { all: true }, isometric: false leaves the block alone, and annotateIsometric: false leaves the isometric bare. Refuses a spool no segment carries and a sheet number already used.",
     signature: "spoolSheets(ctx: ScriptContext, spec: SpoolSheetsSpec): SpoolSheets",
     example: kitExampleSource("spool-sheets"),
-    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "field joint", "shop weld", "spool schedule", "live sheet", "field block", "spool isometric", "isometric", "iso", "3D view"],
+    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "takeout table", "fabricator", "piece mark", "field joint", "shop weld", "spool schedule", "live sheet", "field block", "spool isometric", "isometric", "iso", "3D view", "dimension"],
   },
   {
     name: "cost.procurementPlanDigest",
@@ -1447,17 +1447,31 @@ export default defineScript({
   },
   {
     name: "routes.proposeSpools",
-    summary: "Divide pipe segments into prefab spools for a person to review: walks each connected run from an end through elbows and reducers, starts a new spool at a branch (splitAtBranches, default true) or before the segments' centreline length would pass maxLength. Segments are never cut: one longer than maxLength is its own spool with a longer_than_max problem. Numbers count up from startNumber (default SP-101), passing over numbers other segments already carry. Ids that aren't live pipe segments are named in problems. Writes nothing; store the result with routes.makeSpools.",
+    summary: "Divide pipe segments into prefab spools for a person to review: walks each connected run from an end through elbows and reducers, starts a new spool at a branch (splitAtBranches, default true) or before the segments' centreline length would pass maxLength. With splitLongSegments: true, over-long segments get legal field-joint split points in proposal.splits (clearing end fittings, hosted branches and minimum straight lengths) and are grouped into post-split spools; otherwise over-long segments stay whole with a longer_than_max problem. Numbers count up from startNumber (default SP-101), passing over numbers other segments already carry. Writes nothing; store the result with routes.makeSpools(ctx, proposal.spools, { splits: proposal.splits }).",
     signature: "proposeSpools(ctx: ScriptContext, segmentIds: readonly string[], options?: ProposeSpoolsOptions): SpoolProposal",
     example: kitExampleSource("spool-sheets"),
-    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "field joint", "shop weld"],
+    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "field joint", "shop weld", "split segment", "over-long pipe", "maxLength"],
   },
   {
     name: "routes.makeSpools",
-    summary: "Store spool numbers on their pipe segments (the fab.spool value); fittings go with their host segment, or the segment at their first port. Refuses, writing nothing, when a segment is already in another spool (clear it first) or a number is already on segments not listed. Every other value is kept. Takes routes.proposeSpools(...).spools as is. Returns the numbers stored.",
-    signature: "makeSpools(ctx: ScriptContext, spools: readonly { number: string; segmentIds: readonly string[] }[]): readonly string[]",
+    summary: "Store spool numbers on their pipe segments (the fab.spool value); fittings go with their host segment, or the segment at their first port. Pass { splits: proposal.splits } to apply planned field-joint splits from routes.proposeSpools(..., { splitLongSegments: true }) before tagging the resulting segments. Refuses, writing nothing, when a segment is already in another spool (clear it first) or a number is already on segments not listed. Every other value is kept. Returns the numbers stored.",
+    signature: "makeSpools(ctx: ScriptContext, spools: readonly { number: string; segmentIds: readonly string[] }[], options?: MakeSpoolsOptions): readonly string[]",
     example: kitExampleSource("spool-sheets"),
-    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "field joint", "shop weld"],
+    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "field joint", "shop weld", "split segment"],
+  },
+  {
+    name: "routes.split",
+    summary: "Split a straight duct or pipe segment into two joined pieces at distance `at` from its start (the `split_run` command). Keeps the size, system, connections and hosted branches clear of the cut. Returns { headId, tailId }.",
+    signature: "split(ctx: ScriptContext, segmentId: string, at: Measure, options?: SplitRunOptions): { headId: string; tailId: string }",
+    example: kitExampleSource("spool-sheets"),
+    topics: ["split", "split run", "split pipe", "field joint", "spool", "cut segment", "routing"],
+  },
+  {
+    name: "routes.setSpoolTakeouts",
+    summary: "Store (or clear with null) a fabricator fitting take-out table on a system (`fab.spool_takeouts`). Live `{spool_sheet.SP_101.fabricator}` blocks, `{spool_schedule.fabricator}` and `routes.spoolTakeoff(..., { cutRule: \"fabricator\" })` read this table; any fitting missing from the table is reported as `missing_takeout`, never invented.",
+    signature: "setSpoolTakeouts(ctx: ScriptContext, systemId: string, table: SpoolTakeoutTableInput | null): { systemId: string }",
+    example: kitExampleSource("spool-sheets"),
+    topics: ["spool", "spools", "take-out", "takeout table", "fabricator", "cut rule", "cut length", "pipe fabrication", "weld gap"],
   },
   {
     name: "routes.clearSpools",
@@ -1475,10 +1489,10 @@ export default defineScript({
   },
   {
     name: "routes.spoolTakeoff",
-    summary: "One spool's take-off, read from the model now: the cut list (one piece per straight run of pipe, mm, largest size first; a hosted tee or valve cuts its host in two and takes its own length out), the fittings, the joints (shop inside the spool, field where it meets other pipe, open at free ends, each counted once) and problems. cutRule \"takeout\" (default) is centre to centre less each fitting's take-out; \"centre\" is centre to centre. A fitting with no take-out to read is a missing_takeout problem, never a silent zero; a duct, flexible or zero-length segment is named and left out.",
+    summary: "One spool's take-off, read from the model now: the cut list (one piece per straight run of pipe with pieceMark P1.., mm, largest size first; a hosted tee or valve cuts its host in two and takes its own length out), the fittings (mark F1..), the joints (shop inside the spool, field where it meets other pipe, open at free ends, each counted once) and problems. cutRule \"takeout\" (default) is centre to centre less each fitting's model take-out (overridable via takeoutTable); \"centre\" is centre to centre; \"fabricator\" uses only takeoutTable (or the table stored on the system via routes.setSpoolTakeouts) and reports any missing entry as missing_takeout, never inventing numbers.",
     signature: "spoolTakeoff(ctx: ScriptContext, number: string, options?: SpoolTakeoffOptions): SpoolTakeoff",
     example: kitExampleSource("spool-sheets"),
-    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "field joint", "shop weld"],
+    topics: ["spool", "spools", "prefab", "prefabrication", "shop drawing", "spool sheet", "cut length", "cut list", "pipe fabrication", "take-out", "takeout table", "fabricator", "cut rule", "weld gap", "piece mark", "field joint", "shop weld"],
   },
   {
     name: "routes.serviceRuns",
