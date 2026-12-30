@@ -3616,6 +3616,20 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     }
   }
 
+  /** The last text checked for each audience, until this turn ends: a change goes to everybody watching as one text. */
+  const checked = new Map<boolean, { readonly data: string; readonly out: string }>();
+  function readableOnce(data: string, privateNotes: boolean): string {
+    const last = checked.get(privateNotes);
+    if (last?.data === data) return last.out;
+    const out = timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, privateNotes));
+    // Only what had to be changed is worth keeping. Text that passes as it is costs one look.
+    if (out !== data) {
+      if (checked.size === 0) setImmediate(() => checked.clear());
+      checked.set(privateNotes, { data, out });
+    }
+    return out;
+  }
+
   /**
    * One connection to the model server, for a person: the first hello names
    * the model, the person's access to it is checked, and the connection
@@ -3635,7 +3649,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const seesPrivateNotes = () => entry?.access === "owner";
     // A view or edit grant does not include internal notes. Apply the same
     // rule to a complete welcome before the hub slices it into opaque text.
-    const readable = (data: string) => timedWork("hold back private notes", undefined, () => withoutInternalNotesOnWire(data, seesPrivateNotes()));
+    const readable = (data: string) => readableOnce(data, seesPrivateNotes());
     let conn: HubConnection = {
       id: randomUUID(),
       filterBeforeSplit: readable,
