@@ -662,6 +662,13 @@ export default defineScript({
     example: kitExampleSource("layer-packages"),
   },
   {
+    name: "cost.finishAssembly",
+    summary: "Works out a finish recipe with several materials on the walls, floors and ceilings you name: board, sheathing, membrane, cladding, tile, mortar, bead, sealant. Each line names its driver: face (net of openings), layer (the element's own layers of a material), opening_edges (head, jambs, sill), outline or each. Give covers for one package, waste and a source; give the recipe a revision. Installed quantity, waste and whole packages come back apart, with the elements behind them. One component used in several recipes is bought together and rounded up once; the same component taken twice from one element is refused. With no covers, packages is null. What can't be measured is in notMeasured. Every rate is yours: no product data or prices. It doesn't lay out joints, laps or patterns; for a tile pattern use cost.tileLayout. Changes nothing. Needs reads: { all: true }.",
+    signature: "finishAssembly(ctx: ScriptContext, spec: FinishAssemblySpec): FinishAssemblyTakeoff",
+    example: kitExampleSource("finish-assembly"),
+    topics: ["finish recipe", "finish assembly", "material takeoff", "thinset", "mortar", "grout", "membrane", "corner bead", "cladding", "drywall accessories", "coverage rate", "waste", "tile setting materials", "A-1176"],
+  },
+  {
     name: "cost.runInsulation",
     summary: "How much insulation the duct and pipe runs carry, read from each run's own wrap or liner. One line per system, kind, material, R-value, liner surface, thickness and exact size, with lengthM (straight pieces between fitting faces), centrelineM (through the fittings) and the area of both faces in m² for the straight pieces: onMetalM2 against the duct or pipe, and exposedM2 on the other side. Use runSize for exact dimensions when two sizes share the same printed label. A pipe is taken at its outside diameter. Give waste for a second set of figures; none is assumed. bare lists duct and pipe with no insulation, without saying it needs any. Insulated fittings are in fittingsNotMeasured by type: their insulation isn't in the lines. Runs being taken out and runs with unreadable sizes or lengths are in notMeasured. No prices, laps, tape, jackets or stretch-out. Needs reads: { all: true }.",
     signature: "runInsulation(ctx: ScriptContext, spec?: RunInsulationSpec): RunInsulationTakeoff",
