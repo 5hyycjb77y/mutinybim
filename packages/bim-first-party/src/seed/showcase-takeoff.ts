@@ -4,6 +4,7 @@ import { STRUCTURAL_PART_CLASH_GROUP } from "./showcase-structural-part-clashes"
 import { EMERGENCY_SOURCE_PORTS } from "./showcase-emergency-source-ports";
 import { METAL_DECK_GROUP } from "./showcase-metal-deck";
 import { scheduleExclusions, takeoffScheduleDefinition } from "@permitzip/bim-kernel";
+import { ROUTE_PROPOSALS } from "./showcase-route-proposals";
 import { CONDUIT_ROUTES_GROUP } from "./showcase-conduit-routes";
 import { PONDING_GROUP } from "./showcase-ponding";
 import { DRAINAGE_ANGLES_GROUP } from "./showcase-drainage-angles";
@@ -154,6 +155,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     SHOWCASE_STEEL_GROUP,
     EXCLUDE_SECONDARY_GIRDER.value,
     CONDUIT_ROUTES_GROUP,
+    ROUTE_PROPOSALS.groupId,
   ],
 } as const;
 
