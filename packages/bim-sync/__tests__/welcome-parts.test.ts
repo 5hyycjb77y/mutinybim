@@ -123,6 +123,35 @@ test("a filter that goes by field names is given the records in pieces, and read
   client.closed();
 });
 
+test("people who join a large model at one moment get it one after another, with several turns for others in between", async () => {
+  const { hub } = await served(large);
+  let turns = 0, counting = true;
+  const count = () => { turns += 1; if (counting) setImmediate(count); };
+  setImmediate(count);
+  const writtenAt: number[] = [];
+  const clients = ["a", "b", "c"].map((id) => {
+    const conn = {
+      id,
+      // As long as a much larger model takes.
+      filterBeforeSplit: (raw: string) => { writtenAt.push(turns); for (const until = performance.now() + 45; performance.now() < until;); return raw; },
+      send: (data: string) => client.receive(data),
+    };
+    const client: SyncClient = new SyncClient({ send: data => void hub.handle(conn, data), close: () => undefined }, { ...sam, id }, {}, 0, { modelId: large.modelId });
+    hub.join(conn);
+    return client;
+  });
+  for (const client of clients) client.opened();
+  for (const until = performance.now() + 5000; writtenAt.length < 3 && performance.now() < until;) await flush();
+  counting = false;
+  expect(writtenAt).toHaveLength(3);
+  expect(writtenAt[1]! - writtenAt[0]!).toBeGreaterThanOrEqual(4);
+  expect(writtenAt[2]! - writtenAt[1]!).toBeGreaterThanOrEqual(4);
+  for (const client of clients) {
+    expect(client.confirmedModel()?.elements).toEqual(large.elements);
+    client.closed();
+  }
+});
+
 test("an older client, and a small model, still get one whole message", async () => {
   const { hub } = await served(large);
   const frames: string[] = [];

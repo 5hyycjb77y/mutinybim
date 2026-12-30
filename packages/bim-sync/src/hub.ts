@@ -122,6 +122,23 @@ const ROUND_TALK_PER_SECOND = 32 * 1024;
 const ROUND_TALK_EACH = 200;
 const JOIN_HISTORY = 50;
 const MAX_WELCOME_READS = 4;
+/** A large whole copy that took this long to write is followed by a pause: requests waiting meanwhile are answered before the next one. */
+const LONG_COPY_MS = 40;
+const LARGE_COPY_RECORDS = 2000;
+/** A new request needs several turns of the loop: to connect, to be read, to be answered. One long pause gives it one turn when the reader of the copy runs in it too. */
+const PAUSE_TURNS = 5;
+const PAUSE_TURN_MS = 5;
+/** Set during that pause. One for the process: all its models share one thread. */
+let pausing: Promise<void> | null = null;
+async function pauseTurns(): Promise<void> {
+  for (let turn = 0; turn < PAUSE_TURNS; turn++) await new Promise<void>((resolve) => setTimeout(resolve, PAUSE_TURN_MS));
+  pausing = null;
+}
+function pauseAfterCopy(records: number, tookMs: number): void {
+  if (records < LARGE_COPY_RECORDS || tookMs < LONG_COPY_MS) return;
+  // A copy is only written when no pause is on.
+  pausing = pauseTurns();
+}
 /** Records written, and filtered, as one piece of a welcome. */
 const RECORDS_PER_PIECE = 250;
 const ELEMENTS_HERE = `elements-${globalThis.crypto.randomUUID()}`;
@@ -1227,6 +1244,8 @@ export class SyncHub {
     let copyGeneration: string | undefined;
     try {
       for (let attempt = 0; attempt < MAX_WELCOME_READS; attempt++) {
+        // Many can join, or be owed a fresh copy, at one moment. Written one straight after another, their copies would hold everybody up.
+        while (pausing) await pausing;
         const startedEpoch = this.headEpoch;
         const snapshot = await this.sequencer.headSnapshot();
         if (!this.principals.has(conn.id)) return;
@@ -1254,6 +1273,11 @@ export class SyncHub {
           return;
         }
         if (snapshot.model.revision < latest) continue;
+        // Another connection wrote its copy while this one read the head. Read it again after the pause.
+        if (pausing) {
+          attempt--;
+          continue;
+        }
         head = snapshot.model;
         copyGeneration = snapshot.copyGeneration;
         break;
@@ -1330,6 +1354,7 @@ export class SyncHub {
       bytes: sentLength,
       elements: elementCount(model.elements),
     });
+    pauseAfterCopy(records, performance.now() - sliceStarted);
     this.releaseScheduleHeld(conn.id, conn);
     if (this.metrics.joins.length > JOIN_HISTORY) this.metrics.joins.splice(0, this.metrics.joins.length - JOIN_HISTORY);
   }
