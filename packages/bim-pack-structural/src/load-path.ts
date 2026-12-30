@@ -9,6 +9,7 @@ import type { BimElement, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { fromCanonical, qty, to, type Quantity } from "@permitzip/bim-units";
 import { GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID, METAL_DECK_CLASS } from "./catalog";
 import { frameOf, frameSupportsOf, linkedBeamOf, type BeamBody, type Frame, type FrameBeam, type FrameColumn, type FrameDeck, type FrameFooting, type FrameSupportColumn, type FrameSupports, type LinkedBeam } from "./frame";
+import { deckOverhangs } from "./deck-check";
 import { liveLoadRate } from "./live-loads";
 import { sectionKey } from "./sections-precast";
 import type { StatedWideFlangeSection } from "./sections-stated";
@@ -870,6 +871,13 @@ function readBeams(model: ModelState, frame: Frame, problems: string[], units: U
     if (deck.selfWeightPsf === null) problems.push(`${deck.label} has no stated self-weight, so its own weight isn't counted`);
   }
   if (tributaryOn) {
+    for (const deck of frame.decks) {
+      for (const { beamIds, pastMm } of deckOverhangs(deck, frame.beamsByLevel.get(deck.levelId) ?? [])) {
+        const labels = beamIds.map((id) => work.get(id)?.beam.label ?? id), one = labels.length === 1;
+        const beams = labels.length > 3 ? `${labels.slice(0, 3).join(", ")} and ${labels.length - 3} more` : labels.join(", ");
+        problems.push(`${deck.label} runs ${one ? "" : "up to "}${lengthText(pastMm, units)} past ${beams} with no beam under that edge, so ${one ? `${beams} is` : "they are"} given all of that part's load. If a wall or another support holds the edge, ${one ? `${beams}'s` : "their"} real load is less.`);
+      }
+    }
     for (const w of work.values()) {
       const el = model.elements[w.beam.id];
       if (!el) continue;
