@@ -1631,6 +1631,16 @@ export function componentMissingClassBody(elements: Elements, el: BimElement): s
   return classMissingBodyOf(el, elements, activeClassRegistry());
 }
 
+/**
+ * "stair" or "cabinet" for one the clash check has no solid for; null for one it can measure, and for anything else.
+ * A cabinet whose class only lacks a dimension is left to `componentMissingClassBody`, which says what to set.
+ */
+export function withoutClashSolid(elements: Elements, el: BimElement): "stair" | "cabinet" | null {
+  const noun = el.kind === "architecture.stair" ? "stair" : el.kind === "component" && el.category === "casework" ? "cabinet" : null;
+  if (noun === null || componentMissingClassBody(elements, el) !== null) return null;
+  return elementShape(elements, el, levelLookupFor(elements)) === null ? noun : null;
+}
+
 /** Plain-words assumed-dimension basis when a structural component's clash body used a default dimension; null otherwise. */
 export function componentAssumedBody(elements: Elements, el: BimElement): string | null {
   if (el.kind !== "component") return null;
