@@ -1117,6 +1117,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   }
   const warnings: string[] = [];
   const missingProxyClasses = new Map<string, number>();
+  /** Values stored on parts that nothing in the file holds, by key: the parts they are on. */
+  const unwrittenPartValues = new Map<string, string[]>();
   const warn = (s: string) => warnings.push(s);
   /** What each element's writer did instead of writing it as the model has it, decided as it writes (#2155). */
   const approximations = new Map<string, { kind: IfcApproximationKind; why: string }[]>();
@@ -1940,14 +1942,6 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
                 bag.set("MutinyBIM_Part", { kind: "text", name: "Class", value: cls.classId });
                 bag.set("MutinyBIM_Part", { kind: "text", name: "Category", value: type.definition.category });
                 bag.set("MutinyBIM_Part", { kind: "number", name: "ConnectorCount", value: connectors.length });
-                // The class has its own instance fields beside the part type's parameters.
-                const classValues: Record<string, ParamValue> = {};
-                for (const field of parameterRegistry.fieldsFor(cls.classId)) {
-                  if (!field.key || field.binding !== "instance" || !field.ifc || !("pset" in field.ifc)) continue;
-                  const value = el.values[field.key];
-                  if (value !== undefined) classValues[field.key] = value;
-                }
-                parameterValues(bag, classValues, undefined, cls.entity);
               }
             }
             if (!body && type.definition.model && partModelReady(type.definition)) {
@@ -2009,8 +2003,18 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         })(), {}, cls.objectType);
         t.members.push(product.ref);
         typeObjectSources.set(t.ref.ref, type.id);
-        partValues(bag, type.definition, el.values, "instance");
       } else if (planned) warn(`${el.id}: its part type ${el.typeId} is not in the model`);
+      // The class has its own instance fields beside the part type's parameters, whatever shape the part has, or none.
+      const classValues: Record<string, ParamValue> = {};
+      for (const field of cls.classId ? parameterRegistry.fieldsFor(cls.classId) : []) {
+        if (!field.key || field.binding !== "instance" || !field.ifc || !("pset" in field.ifc)) continue;
+        const value = el.values[field.key];
+        if (value !== undefined) classValues[field.key] = value;
+      }
+      parameterValues(bag, classValues, undefined, cls.entity);
+      if (type) partValues(bag, type.definition, el.values, "instance");
+      const own = new Set(type?.definition.instanceParams.map((p) => p.name));
+      for (const key of Object.keys(el.values)) if (!own.has(key) && classValues[key] === undefined) push(unwrittenPartValues, key, el.id);
     } else if (el.kind === "wall") {
       const dx = el.end.x - el.start.x;
       const dy = el.end.y - el.start.y;
@@ -3689,6 +3693,11 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const unitAssignment = units.write(g);
   g.fill(projectHandle, "IFCPROJECT", [str(projectGuid), $, str255(projectName), opt(opts.project.description), $, opt(opts.project.number), $, list([context]), unitAssignment]);
 
+  for (const [key, ids] of [...unwrittenPartValues].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const on = ids.filter((id) => products.has(id));
+    if (on.length === 0) continue;
+    warn(`${key} is stored on ${on.length} part${on.length === 1 ? "" : "s"} (${on.slice(0, 5).join(", ")}${on.length > 5 ? ", …" : ""}) and is not in the file: neither the part's type nor an active add-on says where it goes`);
+  }
   for (const [classId, count] of missingProxyClasses) {
     warn(`IFC export used ${PROXY} for ${count} building element${count === 1 ? "" : "s"} because class "${classId}" is unavailable. Check that the export host has the add-on or library that provides this class.`);
   }
