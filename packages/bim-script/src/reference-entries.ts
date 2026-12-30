@@ -6341,6 +6341,14 @@ export default defineScript({
     searchPhrases: ["proof every sheet", "print proof the whole set", "callouts to views not on a sheet", "find callouts that say view removed"],
   },
   {
+    name: "documents.reviewSchedules",
+    summary: "Does each printed schedule cell say what the model stores? Reads every cell of the list schedules named by schedule, those placed on sheets, or all of them, against the value stored on the row's element, then on its type. Reports not_printed (a stored value the cell leaves blank or prints as something else), differs_from_type (the element's own value against its type's, for a person to decide), not_stored (one per column: cells blank because nothing is stored for those elements) and empty_column (nothing stored on any row). A cell with no stored value to hold it against, such as an area worked out from geometry, counts as unchecked, never as agreeing. Form schedules are skipped. Reports only. Read-only; needs reads: { all: true }.",
+    signature: "reviewSchedules(ctx: ScriptContext, spec?: { schedule?: string | readonly string[]; sheets?: readonly string[]; maxFindings?: number }): ReviewSchedulesReport",
+    example: kitExampleSource("schedule-review"),
+    topics: ["schedule review", "schedule check", "door schedule", "fire rating", "blank cells", "schedule against model", "type value", "print proof", "QA before issue", "checks"],
+    searchPhrases: ["does the schedule match the model", "why is a schedule cell blank", "check schedules against the model", "door rating not printing in the schedule"],
+  },
+  {
     name: "documents.indexCheck",
     summary: "The drawing index against the set. Reads an index, either entries from an issued or received set ({ number, title?, revision? } per line) or a sheet list schedule (schedule, else every sheet list placed on a sheet), and matches each line to a sheet by number. Reports not_in_set (a line no sheet has), not_in_index (a sheet the index leaves out), title_differs and revision_differs (against the sheet's title block: its title in capitals, and its latest revision), and number_format, a note for a number that matches only once case, spaces, dashes, dots and leading zeros are set aside (\"A101\" for \"A-101\"). A line with no title or revision is not compared on it. A sheet list prints each sheet's own values, so read from the model only sheets its filters leave out can differ. sheets limits the set compared. Reports only. Needs reads: { all: true }. Read-only.",
     signature: "indexCheck(ctx: ScriptContext, spec?: { entries?: readonly SheetIndexEntry[]; schedule?: string | readonly string[]; sheets?: readonly string[] }): IndexCheckReport",
