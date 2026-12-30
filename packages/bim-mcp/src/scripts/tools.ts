@@ -146,7 +146,7 @@ import {
 import type { Extra } from "../caller";
 import { libraryPartTypesFor } from "./library-parts";
 import type { LibrarySaveResult, ModelAccess, ModelArgs, ScriptAnalysisResult, ScriptExportedFile, ScriptLibrary, ScriptRenderedImage, ScriptToolHost, ToolResult } from "../host";
-import { confirmedExportModel, exportProjectIdFor, exportSourceArgs, describeScriptExports, exportedFileFields, exportsAfterSave, partLibraryExportModel, scriptExportManifest, writeScriptExports } from "./deferred-export";
+import { confirmedExportModel, exportProjectIdFor, exportSourceArgs, describeScriptExports, exportedFileFields, exportsAfterSave, partLibraryExportModel, rebasedWhileWriting, scriptExportManifest, writeScriptExports } from "./deferred-export";
 import { exportScopeIssue, stillPreviewOf } from "./export-files";
 import { acceptingText } from "./apply-args";
 import { actionReceipt, reviewInput, withActionResult } from "./action-receipt";
@@ -3203,11 +3203,13 @@ async function applyAnalysisWritebacks(args: {
   readonly extra: unknown;
   readonly modelArgs: ModelArgs;
   readonly model: ModelState;
+  /** Where the branch's numbers started when `model` was read: nothing is written back once a rebase moved it. */
+  readonly branchStart: string | null;
   readonly requests: readonly ScriptAnalysisRequest[];
   readonly results: readonly ScriptAnalysisResult[];
   readonly requireGate: boolean;
 }): Promise<{ readonly results: readonly ScriptAnalysisResult[]; readonly anyWritebackSaved: boolean }> {
-  const { helpers, server, extra, modelArgs, model, requests, results, requireGate } = args;
+  const { helpers, server, extra, modelArgs, model, branchStart, requests, results, requireGate } = args;
   let currentRevision = model.revision;
   let anyWritebackSaved = false;
   const out: ScriptAnalysisResult[] = [];
@@ -3308,6 +3310,7 @@ async function applyAnalysisWritebacks(args: {
         model_id: modelArgs.model_id,
         ...(modelArgs.branch !== undefined ? { branch: modelArgs.branch } : {}),
         base_revision: expectedRev,
+        ...(branchStart ? { branch_start: branchStart } : {}),
       };
       const editResult = await helpers.edit(
         SCRIPT_APPLY_TOOL,
@@ -3364,6 +3367,7 @@ function analysesAfterSave(
   extra: unknown,
   args: ModelArgs,
   basis: Pick<ModelState, "modelId" | "revision">,
+  branchStart: string | null,
   requests: readonly ScriptAnalysisRequest[],
 ): Parameters<ModelAccess["edit"]>[5] {
   if (requests.length === 0) return undefined;
@@ -3380,7 +3384,7 @@ function analysesAfterSave(
       };
     }
     try {
-      const savedModel = await confirmedExportModel(helpers, extra, args, { modelId: basis.modelId, revision: saved.revision });
+      const savedModel = await confirmedExportModel(helpers, extra, args, { modelId: basis.modelId, revision: saved.revision, branchStart });
       const { runAnalyses } = helpers;
       const rawResults = await duringAnalyses(() => runAnalyses({
         extra,
@@ -3396,6 +3400,7 @@ function analysesAfterSave(
         extra,
         modelArgs: args,
         model: savedModel,
+        branchStart,
         requests,
         results: rawResults,
         requireGate: false,
@@ -4388,7 +4393,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             const target = { project_id: args.project_id, model_id: args.model_id };
             const result = await checkedRender(helpers, extra, { ...target, ...(effectiveBranch ? { branch: effectiveBranch } : {}) }, run, lib.callerId,
               resumable ? { args: renderArgs, requests: exportRequests, startedAt, ...(poll ? { poll } : {}) } : null, async () => {
-                const model = await confirmedExportModel(helpers, extra, target, run.head);
+                const model = await confirmedExportModel(helpers, extra, target, { modelId: run.head.modelId, revision: run.head.revision, branchStart: run.branchStart });
                 const pngRequests = exportRequests.flatMap((r): ScriptRenderRequest[] =>
                   r.target === "png" && (r.scope.kind === "sheet" || r.scope.kind === "view")
                     ? [{ kind: r.scope.kind, targetId: r.scope.kind === "sheet" ? r.scope.sheetId : r.scope.viewId, label: r.label, ...(r.image ?? {}) }]
@@ -4416,7 +4421,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               });
             if ("answer" in result) return result.answer;
             exportedFiles = result.receipt.files;
-            exportNote = result.receipt.note;
+            const moved = exportedFiles?.length ? await rebasedWhileWriting(helpers, extra, target, { modelId: run.head.modelId, revision: run.head.revision, branchStart: run.branchStart }) : null;
+            exportNote = [result.receipt.note, moved].filter(Boolean).join(" ") || undefined;
             renderRunId = result.runId;
           } catch (err) {
             exportNote = `File export failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -4570,12 +4576,13 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         // Library part types use their unmodified output hash for provenance.
         const boundHash = got.output.kind === "part_types" ? got.hash : scriptPreviewHash(got.hash, pin, run.head.modelId, run.linkedRevisions);
         // What the approved call carries back, so a changed registration is named instead of a bare hash mismatch.
-        // An edit also carries where its branch's numbers start: after a rebase the same script can make the same output on
-        // the same number again, and that preview is new work, never a retry of the one saved before.
+        // An edit or a merge proposal also carries where its branch's numbers start: after a rebase the same script can make
+        // the same output on the same number again, and that preview is new work, never a retry of the one saved before.
         // Whether it read private notes too: the saved answer needs that access for as long as it can be read again.
+        const proposes = got.output.kind === "branch_action" && got.output.branchAction.action === "propose_merge";
         const lineArgs = {
           ...(run.linkedRevisions ? { linked_revisions: run.linkedRevisions } : {}),
-          ...(got.output.kind === "edits" && run.branchStart ? { branch_start: run.branchStart } : {}),
+          ...((got.output.kind === "edits" || proposes) && run.branchStart ? { branch_start: run.branchStart } : {}),
           ...(got.output.kind === "edits" && helpers.includePrivateNotes ? { private_notes: run.slice.includePrivateNotes === true } : {}),
         };
         // A branch name or a thread bookmark can change between preview and approval,
@@ -5368,7 +5375,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               const permission = await helpers.authorize(extra, { action: "script.run", projectId: normArgs.project_id });
               const visible = permission.ok ? await listSessionBranches(session) : [];
               const source = visible.find(b => b.modelId === run.branchRef?.modelId && branchAcceptsEdits(b.state));
-              if (!source || !run.branchRef || session.branch()?.modelId !== run.branchRef.modelId || session.revision() !== run.slice.revision) {
+              if (!source || !run.branchRef || session.branch()?.modelId !== run.branchRef.modelId || session.revision() !== run.slice.revision ||
+                  branchStartOf(source, visible) !== run.branchStart) {
                 return { status: "refused", message: "The branch changed during approval. Preview the proposal again." } as const;
               }
               return branchActions.proposeMerge({
@@ -5647,6 +5655,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             extra,
             modelArgs: normArgs,
             model: run.head,
+            branchStart: run.branchStart ?? null,
             requests: analyses,
             results: rawResults,
             requireGate: false,
@@ -5798,8 +5807,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             },
             composeAfterSave(
               verifyForAttempt,
-              exportsAfterSave(helpers, extra, normArgs, runForAttempt.head, exportsForAttempt, () => drawingEngine(helpers)),
-              analysesAfterSave(helpers, server, extra, normArgs, runForAttempt.head, analysesForAttempt),
+              exportsAfterSave(helpers, extra, normArgs, runForAttempt.head, runForAttempt.branchStart ?? null, exportsForAttempt, () => drawingEngine(helpers)),
+              analysesAfterSave(helpers, server, extra, normArgs, runForAttempt.head, runForAttempt.branchStart ?? null, analysesForAttempt),
             ),
           ));
           return {
@@ -5993,7 +6002,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 return { typeId: item.key, definition };
               });
               await drawingEngine(helpers);
-              const basis = args.model_id ? await confirmedExportModel(helpers, extra, { project_id: args.project_id, model_id: args.model_id }, run.head) : undefined;
+              const basis = args.model_id ? await confirmedExportModel(helpers, extra, { project_id: args.project_id, model_id: args.model_id }, { modelId: run.head.modelId, revision: run.head.revision, branchStart: run.branchStart }) : undefined;
               const compiled = compileLibraryExport(definitions, basis);
               if (!compiled.ok) throw new Error(compiled.error.message);
               const exported = await writeScriptExports(helpers, extra, args, compiled.model, requestedExports, true);
@@ -6251,8 +6260,8 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
       },
       composeAfterSave(
         verifyForAttempt,
-        exportsAfterSave(helpers, extra, args, headForAttempt, exports, () => drawingEngine(helpers)),
-        analysesAfterSave(helpers, server, extra, args, headForAttempt, analyses),
+        exportsAfterSave(helpers, extra, args, headForAttempt, activeBranchStart, exports, () => drawingEngine(helpers)),
+        analysesAfterSave(helpers, server, extra, args, headForAttempt, activeBranchStart, analyses),
       ),
     );
     return {
