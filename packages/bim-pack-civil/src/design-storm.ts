@@ -107,6 +107,28 @@ function logDepthCurve(depths: readonly RainfallDepth[]): readonly LookupPoint[]
   return sorted.map((d) => ({ x: Math.log(d.durationMin), y: Math.log(d.depth) }));
 }
 
+/**
+ * An intensity-duration table with one curve, from one return period's rainfall
+ * depths. The reverse of {@link rainfallDepthsFromIdf}.
+ */
+export function idfFromRainfallDepths(depths: readonly RainfallDepth[], returnPeriodYr: number): readonly Table2DColumn[] {
+  if (!(Number.isFinite(returnPeriodYr) && returnPeriodYr > 0)) fail(`the return period must be more than zero years, not ${returnPeriodYr}`);
+  logDepthCurve(depths);
+  const points = depths
+    .map((d) => ({ x: d.durationMin, y: (to(d.depth, "in") * 60) / d.durationMin }))
+    .sort((a, b) => a.x - b.x);
+  points.forEach((p, i) => {
+    const prev = points[i - 1];
+    if (prev && p.y > prev.y * (1 + 1e-9)) {
+      fail(
+        `the ${p.x}-minute depth is ${p.y.toFixed(2)} in/h, harder rain than the ${prev.y.toFixed(2)} in/h of the ${prev.x}-minute depth. ` +
+          "Average intensity can't rise with duration, so check both depths",
+      );
+    }
+  });
+  return [{ key: returnPeriodYr, points }];
+}
+
 /** Alternating-block design storm whose blocks around the peak add up to the published depth for each duration. */
 export function alternatingBlockStorm(spec: DesignStormSpec): DesignStorm {
   const { durationMin } = spec;

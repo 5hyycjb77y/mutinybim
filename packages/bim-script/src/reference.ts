@@ -16849,7 +16849,10 @@ export interface CivilTimeOfConcentrationSpec {
   readonly returnPeriodYr?: number; readonly subareas?: readonly Record<string, unknown>[];
 }
 export interface CivilStormHydraulicsSpec {
+  /** Default 10. Required with \`depths\`. */
   readonly returnPeriodYr?: number; readonly useIdf?: boolean;
+  /** The site's own rainfall depths for \`returnPeriodYr\`, in place of the built-in made-up table. A plain number is inches. */
+  readonly depths?: readonly { readonly durationMin: number; readonly depth: Measure | number }[];
   readonly tailwaterElev?: Measure | number; readonly minFreeboard?: Measure | number;
 }
 export interface CivilHec22SegmentSpec {
