@@ -5155,7 +5155,7 @@ export default defineScript({
     summary: "Read electrical.conduit_fill for one assigned EMT or FMC segment. Flexible metal conduit (FMC) fill and nec.conduit_fill sizing support NEC 2023 only, 1/2 through 1-1/4 in. Check built-in areas before permit use. Chapter 9 fill counts all wires. Check adjustment separately for the NEC Table 310.15(C)(1) factor under simultaneous use. Multipole neutrals return conditional counts for review. Use complete reads of run_segment, service_link, service_catalog and determination. Needs one supported NEC record, ordinary runs over 24 inches and one complete set per link. For short EMT legs, the same assignments must continue through connected EMT bends with over 24 inches of straight tubing after cutbacks. No nipple exceptions, inferred assignments, ambient correction or final ampacity.",
     signature: "conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview",
     example: kitExampleSource("raceway-adjustment"),
-    topics: ["conduit fill", "current carrying conductors", "CCC", "conduit derating", "shared raceway", "ampacity adjustment", "neutral duty", "310.15(C)(1)", "EMT", "FMC", "FMC fill", "flexible metal conduit", "flexible conduit fill", "nec.conduit_fill", "electrical.conduit_fill"],
+    topics: ["conduit fill", "current carrying conductors", "CCC", "conduit derating", "shared raceway", "ampacity adjustment", "neutral duty", "phase only", "no neutral", "zero neutrals", "neutralCount", "phaseOnlyLinkIds", "310.15(C)(1)", "EMT", "FMC", "FMC fill", "flexible metal conduit", "flexible conduit fill", "nec.conduit_fill", "electrical.conduit_fill"],
   },
   {
     name: "electrical.wirewayFill",
@@ -9372,6 +9372,7 @@ const authoredRecipes = defineRecipes([
     steps: [
       'Read ctx.read("electrical.catalog", { kind: "feeder_types" }) for the available marks. Read the original service_catalog entry before changing it.',
       'Use ctx.edit with save_catalog_entry and type "feeder_type" to add a mark or update its entry. Preserve conduitBelowGrade and basis on unrelated edits.',
+      'For a two- or three-pole phase-only set, specify conductors.neutralCount = 0 and omit neutralSize. Blank alone stays unverified. A link conductor override replaces the entire set. See phase-only-fill and electrical.conduitReview for phaseOnlyLinkIds.',
       'Use documents.formSchedule with kind "feeder" for a new schedule. On a placed schedule, Edit template can show {description} as remarks.',
     ],
     uses: ["ctx.read", "ctx.edit", "documents.formSchedule"],

@@ -1764,6 +1764,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["conduit fill", "shared raceway", "current carrying conductors", "CCC", "conduit derating", "ampacity adjustment", "neutral duty", "310.15(C)(1)", "electrical.conduitReview"],
   },
   {
+    name: "phase-only-fill",
+    title: "Check EMT fill for a phase-only branch",
+    fixture: "showcase",
+    builds: "Preview a WH-1 span with three phases, zero neutrals and an equipment ground. Check installed fill and the current-carrying count together.",
+    topics: ["phase only", "no neutral", "zero neutrals", "neutralCount", "phaseOnlyLinkIds", "electrical.conduitReview", "feeder type"],
+  },
+  {
     name: "wireway-fill",
     title: "Check metal wireway fill and splice space",
     builds: "Screen a wire trough and a narrower sheet metal auxiliary gutter under NEC 2020. Report the fill percentages, minimum area and current-carrying conductor review flag without changing the model.",
