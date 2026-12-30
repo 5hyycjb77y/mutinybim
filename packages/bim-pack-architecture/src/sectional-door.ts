@@ -49,7 +49,8 @@ function sectionalBody(el: BimElement, ctx: KindSolidContext): readonly ClassSol
       return box(h, at, at + width, Math.min(near, far), Math.max(near, far), bottom, top);
     };
     if (vertical) panels.push(track(vertical.depth, h.lo, h.hi + SECTIONAL_TRACK.verticalRiseMm(el.height)));
-    else panels.push(track(SECTIONAL_TRACK.depthMm, h.lo, trackBase), track(sectionalBackroomMm(el, ctx.elements), trackBase, trackTop));
+    // The rollers run through the middle of the drawn channel, so a track further off the wall moves out with them.
+    else panels.push(track(positive(elementTypeValue(ctx.elements, el, "architecture.sectional_track_standoff_mm"), SECTIONAL_TRACK.rollerInsetMm) + SECTIONAL_TRACK.rollerInsetMm, h.lo, trackBase), track(sectionalBackroomMm(el, ctx.elements), trackBase, trackTop));
   }
   return panels;
 }
