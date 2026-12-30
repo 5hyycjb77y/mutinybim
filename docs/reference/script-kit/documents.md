@@ -180,6 +180,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.proofSheet`](#documentsproofsheet): Print Proof: check one sheet against the model that printed it.
 - [`documents.tagAudit`](#documentstagaudit): Tag audit across the set: reads each row of a schedule (or several) against the marks that print on floor and ceiling plans placed on sheets.
 - [`documents.proofSet`](#documentsproofset): Print Proof across the set: documents.proofSheet's checks on every sheet, or the sheets named, plus callout_unresolved, which only this set mode adds: a callout whose head prints that the view it points at is on no sheet ("NOT ON A SHEET") or gone ("VIEW REMOVED"), or, with its label hidden, prints "—" for the sheet.
+- [`documents.reviewSchedules`](#documentsreviewschedules): Does each printed schedule cell say what the model stores?
 - [`documents.indexCheck`](#documentsindexcheck): The drawing index against the set.
 - [`documents.siteSummarySheet`](#documentssitesummarysheet): A one-page site summary on a new sheet, for an owner or lender deciding whether to pursue a site: zoning fit, yield, cost and carbon, each figure with its source and state.
 - [`documents.changeSummarySheet`](#documentschangesummarysheet): Build a printable Change Summary sheet from cost.versionDelta or cost.quantityChange, showing element counts added/modified/removed per kind, quantity delta lines with contributor counts, opt-in priced columns (priced from cost.priceDelta plus showAmounts: true), and optional embodied carbon A1-A3 deltas (carbon from cost.carbonDelta).
@@ -7755,6 +7756,62 @@ export default defineScript({
       `${proof.counts.callout_unresolved} unresolved callout(s) over ${proof.sheets.length} sheets; index: ${index.counts.title_differs} title, ${index.counts.revision_differs} revision, ${index.counts.number_format} number format, ${index.counts.not_in_set} not in the set, ${index.counts.not_in_index} not in the index`,
       { proof, index },
     );
+  },
+});
+```
+
+</details>
+
+## documents.reviewSchedules
+
+Does each printed schedule cell say what the model stores? Reads every cell of the list schedules named by schedule, those placed on sheets, or all of them, against the value stored on the row's element, then on its type. Reports not_printed (a stored value the cell leaves blank or prints as something else), differs_from_type (the element's own value against its type's, for a person to decide), not_stored (one per column: cells blank because nothing is stored for those elements) and empty_column (nothing stored on any row). A cell with no stored value to hold it against, such as an area worked out from geometry, counts as unchecked, never as agreeing. Form schedules are skipped. Reports only. Read-only; needs reads: { all: true }.
+
+```ts
+reviewSchedules(ctx: ScriptContext, spec?: { schedule?: string | readonly string[]; sheets?: readonly string[]; maxFindings?: number }): ReviewSchedulesReport
+```
+
+Topics: schedule review, schedule check, door schedule, fire rating, blank cells, schedule against model, type value, print proof, QA before issue, checks
+
+Search phrases: does the schedule match the model, why is a schedule cell blank, check schedules against the model, door rating not printing in the schedule
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Does the door schedule say what the model stores? Three doors on one schedule. D-1's "45 min" prints as its rating.
+ * D-2 says "90 min", but it also carries 0.75 hours, and the rating column prefers the number: it prints 45-minute.
+ * D-3 has no rating at all. The review tells the lost value from the missing one. It reports and changes nothing.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+// Clear of the Showcase building and of the other examples.
+const pt = (x: number, y: number) => ({ x: units.ft(2300 + x), y: units.ft(1700 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review a door schedule against the model");
+    ctx.note({ publicNote: "Hold each printed schedule cell against the value its door stores." });
+    const level = building.level(ctx, { name: "Schedule Review Level", elevation: units.ft(0) });
+    const wall = building.walls(ctx, { level, points: [pt(0, 0), pt(30, 0)], thickness: units.in(8), height: units.ft(10) });
+    const door = (along: number, mark: string, fireRating?: string) =>
+      building.door(ctx, { wall: wall.element(1), along: units.ft(along), width: units.in(36), mark, ...(fireRating ? { fireRating } : {}) });
+    door(5, "D-1", "45 min");
+    const d2 = door(15, "D-2", "90 min");
+    ctx.edit({ type: "set_element_values", elementIds: [d2], values: { "arch.fire_resistance": 0.75 } });
+    door(25, "D-3");
+    const schedule = documents.schedule(ctx, {
+      name: "Sample schedule review doors", classes: ["arch.door"], levels: ["Schedule Review Level"], sort: ["mark"],
+      columns: ["mark", "width", { id: "rating", kind: "field", path: "fire_rating", heading: "RATING" }],
+    });
+    const sheet = documents.sheet(ctx, { number: "A-956", name: "SCHEDULE REVIEW SAMPLE", discipline: "architecture" });
+    documents.place(ctx, sheet, schedule, { x: units.mm(225), y: units.mm(175) });
+    // Leave both options out to review every list schedule in the model.
+    const review = documents.reviewSchedules(ctx, { schedule });
+    ctx.report(`${review.counts.not_printed} stored value(s) not printed; ${review.counts.not_stored} column(s) with nothing stored for some doors`, review);
   },
 });
 ```
