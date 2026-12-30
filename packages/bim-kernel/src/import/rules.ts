@@ -9,7 +9,7 @@ import { fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import { MIN_WALL_MM } from "../validate";
 import { GLOBAL_PARTITION } from "../partition";
 import type { Beam, BimElement, Column, Component, ElementId, Level, MepSystem, Opening, ParamValue, PartInstance, PartTypeElement, Room, RunDomain, RunFitting, RunSegment, RunSize, Slab, Vec2, Wall, WallRecess } from "../types";
-import { checkCeilingHole, checkCeilingOutline, type HoleFault } from "../ceilings/outline";
+import { ceilingRingsProblem, checkCeilingHole, checkCeilingOutline, type HoleFault } from "../ceilings/outline";
 import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, CEILING_THICKNESS_MAX_MM, type Ceiling } from "../ceilings/types";
 import { AIR_RUN_DOMAIN, FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
 import { angleBetween, dir3, dist3, dot3, hostedPoints, segmentAxis, segmentLength3, sub3, unit3 } from "../routing/geometry";
@@ -982,6 +982,8 @@ const ceiling: ImportRuleDef = {
       if (hole.fault) return fail(`one of its holes ${OUTLINE_FAULTS[hole.fault]}`);
       holes.push(hole.outline);
     }
+    const problem = ceilingRingsProblem(outline, holes);
+    if (problem) return fail(`in its shape, ${problem}`);
     const heightMm = round(prism.bottom - level.elevationMm);
     if (!(heightMm > 0)) return fail("it sits at or below the floor of its level, and a ceiling here is above it");
     if (heightMm > CEILING_HEIGHT_MAX_MM) return fail(`it is more than ${CEILING_HEIGHT_MAX_MM / 1000} m above its level, higher than a ceiling here can be`);

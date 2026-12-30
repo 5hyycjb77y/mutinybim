@@ -9,7 +9,7 @@ import { outlineAreaMm2, outlineProblem, MM2_PER_M2 } from "../spaces/space-geom
 import { draftElements } from "../store";
 import { asElementId, type BimElement, type ElementId, type Level, type ModelState, type Partition, type Vec2 } from "../types";
 import { CEILING_CLASS_ID, CEILINGS_NOT_YET, ceilingsWritable } from "./feature";
-import { checkCeilingHole, checkCeilingOutline } from "./outline";
+import { ceilingRingsProblem, checkCeilingHole, checkCeilingOutline } from "./outline";
 import { ceilingForm, ceilingLabel, ceilingSlope, defaultRoleForForm, isCeiling, storedCeilingThicknessMm, surfaceRoles } from "./read";
 import { ceilingStructureProblem } from "./structure";
 import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_THICKNESS_MAX_MM, CEILING_OUTLINE_MAX_POINTS, KNOWN_CEILING_FORMS, type Ceiling, type CeilingForm, type CeilingGrid, type CeilingSlope } from "./types";
@@ -210,6 +210,8 @@ function cleanedHoles(holes: readonly (readonly Vec2[])[] | null | undefined, ar
     if (fault) refuse("invalid_value", "A ceiling hole needs at least three distinct corners in order, without crossing itself");
     out.push(hole);
   }
+  const problem = ceilingRingsProblem(around, out);
+  if (problem) refuse("invalid_value", `In this ceiling, ${problem}`);
   return out;
 }
 
