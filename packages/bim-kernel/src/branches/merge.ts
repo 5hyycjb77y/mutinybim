@@ -121,9 +121,9 @@ function collectGraphCouplingConflictFields(
   let theirsChanged = false;
   const touched: MergeFieldConflict[] = [];
   for (const key of GRAPH_COUPLING_MERGE_KEYS) {
-    const bv = key in baseObj ? baseObj[key] : undefined;
-    const ov = key in oursObj ? oursObj[key] : undefined;
-    const tv = key in theirsObj ? theirsObj[key] : undefined;
+    const bv = Object.hasOwn(baseObj, key) ? baseObj[key] : undefined;
+    const ov = Object.hasOwn(oursObj, key) ? oursObj[key] : undefined;
+    const tv = Object.hasOwn(theirsObj, key) ? theirsObj[key] : undefined;
     const oChanged = !sameValue(bv, ov);
     const tChanged = !sameValue(bv, tv);
     if (oChanged) oursChanged = true;
@@ -166,16 +166,17 @@ function mergeById(base: unknown = {}, ours: unknown = {}, theirs: unknown = {})
   return Object.fromEntries(result);
 }
 
-/** A conflict and the keys that lead to it. A value's own name can hold dots, so the keys can't be read back from its path. */
+/**
+ * The actual slot in the new merge result. A display path can contain dots
+ * inside a key. Never parse it to locate a chosen value, or clone a whole
+ * values map for every choice. These targets never point at an input record.
+ */
 interface FoundConflict {
-  readonly keys: readonly string[];
   readonly field: MergeFieldConflict;
-}
-
-/** What to show for them. Two that read the same can't be told apart by name, so the record is then settled as a whole. */
-function namedFields(found: readonly FoundConflict[]): { fields?: MergeFieldConflict[] } {
-  const fields = found.map(({ field }) => field);
-  return new Set(fields.map((f) => f.path)).size === fields.length ? { fields } : {};
+  readonly target: Record<string, unknown>;
+  readonly key: string;
+  readonly ours: unknown;
+  readonly theirs: unknown;
 }
 
 /**
@@ -197,17 +198,17 @@ function mergeObjectThreeWay(
   const out: Record<string, unknown> = {};
   for (const key of keys) {
     if (skipIgnoredTopLevel && (IGNORED_MERGE_KEYS.has(key) || derivedKeys?.has(key))) {
-      if (key in oursObj) out[key] = oursObj[key];
+      if (Object.hasOwn(oursObj, key)) out[key] = oursObj[key];
       continue;
     }
-    const bHas = key in baseObj;
-    const oHas = key in oursObj;
-    const tHas = key in theirsObj;
+    const bHas = Object.hasOwn(baseObj, key);
+    const oHas = Object.hasOwn(oursObj, key);
+    const tHas = Object.hasOwn(theirsObj, key);
     const bv = bHas ? baseObj[key] : undefined;
     const ov = oHas ? oursObj[key] : undefined;
     const tv = tHas ? theirsObj[key] : undefined;
     const at = [...parents, key];
-    const differs = () => conflicts.push({ keys: at, field: { path: at.join("."), base: bv ?? null, ours: ov ?? null, theirs: tv ?? null } });
+    const differs = () => conflicts.push({ target: out, key, ours: ov, theirs: tv, field: { path: at.join("."), base: bv ?? null, ours: ov ?? null, theirs: tv ?? null } });
 
     const oursChanged = !sameValue(bv, ov);
     const theirsChanged = !sameValue(bv, tv);
@@ -271,16 +272,28 @@ function mergeObjectThreeWay(
   return out;
 }
 
-function setFieldAt(obj: Record<string, unknown>, [key, ...inner]: readonly string[], value: unknown): Record<string, unknown> {
-  if (key === undefined) return obj;
-  if (inner.length > 0) {
-    const held = obj[key];
-    return { ...obj, [key]: setFieldAt(isPlainRecord(held) ? held : {}, inner, value) };
+/** Walk the same normalized records for both preview and resolution. */
+function mergeFields(base: BimElement, ours: BimElement, theirs: BimElement, reviewReverts = false) {
+  const sameSchema = schemaVersionOf(base) === schemaVersionOf(ours) && schemaVersionOf(ours) === schemaVersionOf(theirs);
+  const fieldsOf = (el: BimElement) => storedFields(sameSchema ? el : (normalizeSchemaForMerge(el) ?? el));
+  const baseRec = fieldsOf(base), oursRec = fieldsOf(ours), theirsRec = fieldsOf(theirs);
+  const graph = collectGraphCouplingConflictFields(baseRec, oursRec, theirsRec);
+  const found: FoundConflict[] = [];
+  const merged = mergeObjectThreeWay(baseRec, oursRec, theirsRec, [], found, true, derivedTotalKeysOf(ours), false, reviewReverts);
+  const byPath = new Map<string, FoundConflict>();
+  // Concurrent graph edits require choices even for links edited on just
+  // one side. They do not settle unrelated conflicts on that same element.
+  for (const field of graph) {
+    const key = field.path;
+    byPath.set(key, { field, key, target: merged, ours: ownValue(oursRec, key), theirs: ownValue(theirsRec, key) });
   }
-  const next = { ...obj };
-  if (value === undefined) delete next[key];
-  else next[key] = value;
-  return next;
+  for (const item of found) {
+    if (graph.length && item.target === merged && GRAPH_COUPLING_MERGE_KEYS.has(item.key)) continue;
+    // Two different slots with one display name require a whole-record choice.
+    if (byPath.has(item.field.path)) return { merged, byPath: null };
+    byPath.set(item.field.path, item);
+  }
+  return { merged, byPath };
 }
 
 /** Take the matching rows out of `list` itself, keeping the order of the rest. */
@@ -1001,37 +1014,9 @@ export function threeWayMerge(
     }
     const kind = conflictKindOf(baseEl, ours, theirs);
     if (baseEl !== null && ours !== null && theirs !== null && baseEl.kind === ours.kind && baseEl.kind === theirs.kind) {
-      const sameSchema = schemaVersionOf(baseEl) === schemaVersionOf(ours) && schemaVersionOf(ours) === schemaVersionOf(theirs);
-      const cmpBase = sameSchema ? baseEl : (normalizeSchemaForMerge(baseEl) ?? baseEl);
-      const cmpOurs = sameSchema ? ours : (normalizeSchemaForMerge(ours) ?? ours);
-      const cmpTheirs = sameSchema ? theirs : (normalizeSchemaForMerge(theirs) ?? theirs);
-      const baseRec = storedFields(cmpBase);
-      const oursRec = storedFields(cmpOurs);
-      const theirsRec = storedFields(cmpTheirs);
-      const graphFields = collectGraphCouplingConflictFields(baseRec, oursRec, theirsRec);
-      if (graphFields.length > 0) {
-        conflicts.push({
-          elementId: id,
-          kind,
-          fields: graphFields,
-          words: conflictWords(id, baseEl, ours, theirs, sides),
-        });
-        continue;
-      }
-      const fieldConflicts: FoundConflict[] = [];
-      const derivedKeys = derivedTotalKeysOf(ours);
-      const mergedRecord = rebuilt(ours, mergeObjectThreeWay(
-        baseRec,
-        oursRec,
-        theirsRec,
-        [],
-        fieldConflicts,
-        true,
-        derivedKeys,
-        false,
-        reviewReverts,
-      ));
-      if (fieldConflicts.length === 0) {
+      const { merged, byPath } = mergeFields(baseEl, ours, theirs, reviewReverts);
+      if (byPath?.size === 0) {
+        const mergedRecord = rebuilt(ours, merged);
         if (sameMergeContent(mergedRecord, ours)) {
           alreadyOnMain.push(id);
           continue;
@@ -1043,7 +1028,7 @@ export function threeWayMerge(
       conflicts.push({
         elementId: id,
         kind,
-        ...namedFields(fieldConflicts),
+        ...(byPath ? { fields: Array.from(byPath.values(), (item) => item.field) } : {}),
         words: conflictWords(id, baseEl, ours, theirs, sides),
       });
       continue;
@@ -1206,39 +1191,27 @@ export function resolveMergeConflicts(
     }
 
     if (baseEl && ours && theirs && conflict.fields && conflict.fields.length > 0) {
-      // Use the same schema representation and derived-total exclusions as
-      // the preview. A legacy field may be a named value in the preview.
-      const sameSchema = schemaVersionOf(baseEl) === schemaVersionOf(ours) && schemaVersionOf(ours) === schemaVersionOf(theirs);
-      const baseRec = storedFields(sameSchema ? baseEl : (normalizeSchemaForMerge(baseEl) ?? baseEl));
-      const oursRec = storedFields(sameSchema ? ours : (normalizeSchemaForMerge(ours) ?? ours));
-      const theirsRec = storedFields(sameSchema ? theirs : (normalizeSchemaForMerge(theirs) ?? theirs));
-      const derivedKeys = derivedTotalKeysOf(ours);
-      const graphFields = collectGraphCouplingConflictFields(baseRec, oursRec, theirsRec);
-      const found: FoundConflict[] = [];
-      let merged = mergeObjectThreeWay(baseRec, oursRec, theirsRec, [], found, true, derivedKeys);
-      // A field only one side changed is a conflict too when the merge reviews what was put back.
-      const reviewed: FoundConflict[] = [];
-      if (conflict.fields.some((fc) => !found.some(({ field }) => field.path === fc.path))) mergeObjectThreeWay(baseRec, oursRec, theirsRec, [], reviewed, true, derivedKeys, false, true);
+      let { merged, byPath } = mergeFields(baseEl, ours, theirs);
+      // A restored field may also be offered for review. Rebuild that
+      // preview only if its additional choices are actually needed.
+      if (byPath && conflict.fields.some((fc) => !byPath?.has(fc.path))) {
+        ({ merged, byPath } = mergeFields(baseEl, ours, theirs, true));
+      }
+      const choices = new Map<string, MergeResolution>();
+      for (const choice of resList) {
+        if (choice.field && !choices.has(choice.field)) choices.set(choice.field, choice);
+      }
       const unresolvedFields: MergeFieldConflict[] = [];
       for (const fc of conflict.fields) {
-        const match = resList.find((r) => r.field === fc.path);
-        if (!match) {
+        const match = choices.get(fc.path);
+        const slot = byPath?.get(fc.path);
+        if (!match || !slot || !sameValue(slot.field.base, fc.base) || !sameValue(slot.field.ours, fc.ours) || !sameValue(slot.field.theirs, fc.theirs)) {
           unresolvedFields.push(fc);
           continue;
         }
-        // Only a known graph field has a literal top-level key. Otherwise
-        // refuse an unrecognized choice instead of guessing from its label.
-        const sameField = (field: MergeFieldConflict) => field.path === fc.path && sameValue(field.base, fc.base) && sameValue(field.ours, fc.ours) && sameValue(field.theirs, fc.theirs);
-        const normal = found.filter(({ field }) => sameField(field));
-        const revert = reviewed.filter(({ field }) => sameField(field));
-        const matches = normal.length ? normal : revert;
-        const keys = graphFields.some(sameField) ? [fc.path] : matches.length === 1 ? matches[0]?.keys : undefined;
-        if (!keys) {
-          unresolvedFields.push(fc);
-          continue;
-        }
-        const held = (rec: StoredFields) => keys.reduce<unknown>(ownValue, rec);
-        merged = setFieldAt(merged, keys, match.choose === "ours" ? held(oursRec) : match.choose === "theirs" ? held(theirsRec) : match.value);
+        const chosen = match.choose === "ours" ? slot.ours : match.choose === "theirs" ? slot.theirs : match.value;
+        if (chosen === undefined) delete slot.target[slot.key];
+        else slot.target[slot.key] = chosen;
       }
       if (unresolvedFields.length === 0) {
         if (resList.some(r => r.choose === "custom")) {

@@ -7,6 +7,7 @@ import {
 } from "../src";
 
 import { executeCommand, recomputeDerived, KINDS_ADDON_OWNED_FEATURE } from "../src";
+import { resolveThreeWayMerge } from "../src/branches/merge";
 import { AIRFLOW_KEY, airflowOf } from "@permitzip/bim-pack-mechanical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 
@@ -174,4 +175,38 @@ test.each([
   if (!result.ok) throw new Error(result.error.message);
   expect(validateModel(result.model)).toEqual([]);
   expect(airflowOf(result.model.elements[id]!)).toBe(expected);
+});
+test("settling concurrent graph edits does not settle an unrelated dotted value", () => {
+  const record = (source: string, sill: number): ModelState => {
+    const model = set(plain, { "acme.sill": sill });
+    return { ...model, elements: { ...model.elements, [wall]: { ...model.elements[wall], source } } } as ModelState;
+  };
+  const base = record("base", 900), target = record("receiving", 1000), incoming = record("incoming", 800);
+  const key = "values.acme.sill";
+  const preview = plan(base, target, incoming);
+  expect(preview.conflicts[0]?.fields?.map((field) => field.path)).toEqual(["source", key]);
+  const graphChoice: MergeResolution = { elementId: wall, field: "source", choose: "ours" };
+  const partial = plan(base, target, incoming, [graphChoice]);
+  expect(partial.writes).toEqual([]);
+  expect(partial.conflicts[0]?.fields?.map((field) => field.path)).toEqual([key]);
+  const complete = plan(base, target, incoming, [graphChoice, { elementId: wall, field: key, choose: "theirs" }]);
+  expect(complete.conflicts).toEqual([]);
+  expect(complete.writes[0]?.record).toMatchObject({ source: "receiving", values: { "acme.sill": 800 } });
+  expect(landed(target, complete.writes)).toEqual({ "acme.sill": 800 });
+});
+
+test("many choices on one record preserve every selected field and leave input maps untouched", () => {
+  const keys = Array.from({ length: 2000 }, (_, index) => `acme.field.${index}`);
+  const values = (offset: number) => Object.freeze(Object.fromEntries(keys.map((key, index) => [key, offset + index])));
+  const record = (offset: number): ElementAt => at({
+    ...plain, elements: { ...plain.elements, [wall]: { ...plain.elements[wall], values: values(offset) } },
+  } as ModelState);
+  const choices: MergeResolution[] = keys.map((key, index) => ({
+    elementId: wall, field: `values.${key}`, choose: index % 2 === 0 ? "ours" : "theirs",
+  }));
+  const result = resolveThreeWayMerge(record(0), record(1), record(2), [wall], [wall], choices);
+  expect(result.conflicts).toEqual([]);
+  expect(result.writes[0]?.record).toMatchObject({
+    values: Object.fromEntries(keys.map((key, index) => [key, index + (index % 2 === 0 ? 1 : 2)])),
+  });
 });
