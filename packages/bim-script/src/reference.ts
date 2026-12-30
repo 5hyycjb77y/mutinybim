@@ -8247,6 +8247,7 @@ export interface CropBoxSpec {
   headExt?: Measure; tailExt?: Measure; splitGap?: boolean;
 }
 export interface PlanViewSpec {
+  hideUnplacedMarks?: boolean;
   level: string; name: string; discipline?: string; scale?: number; cutHeight?: Measure;
   viewTop?: Measure; viewTopRef?: "associated_level" | "level_above" | "unlimited"; viewBottom?: Measure; viewDepth?: Measure;
   /** By discipline, "Plumbing / Domestic Water" nests under the matching Plumbing heading. */
@@ -8285,6 +8286,7 @@ export interface CeilingViewSpec extends PlanViewSpec {
 }
 type ViewLinkDisplay = NonNullable<Extract<EditCommand, { type: "create_3d_view" }>["references"]>[string];
 export interface ViewChanges {
+  hideUnplacedMarks?: boolean; showInDisciplines?: readonly string[] | null;
   level?: null; markerLevelId?: string | null;
   /** Replace grid bubble offsets in this plan by grid ID. Signed paper lengths up to 50 mm. Positive is right looking from start to end. Pass {} to reset. */
   gridHeadOffsets?: Readonly<Record<string, Measure>>;
@@ -8374,6 +8376,7 @@ export interface DetachViewTemplateOptions {
   readonly reset?: boolean;
 }
 export interface ViewTemplateSpec {
+  hideUnplacedMarks?: boolean;
   id?: string; name: string; description?: string;
   viewTypes?: readonly ("floor_plan" | "ceiling_plan" | "section" | "elevation" | "three_d" | "detail" | "schedule" | "profile" | "chart")[];
   locks: readonly ViewTemplateLockKey[];
@@ -12231,6 +12234,7 @@ export interface ViewTemplateSummary {
 }
 /** A view's settings after its view template. null: not set. Heights in mm. */
 export interface ViewSettingsReport {
+  readonly hideUnplacedMarks: boolean; readonly showInDisciplines: readonly string[] | null;
   readonly id: string; readonly name: string; readonly viewType: ViewKind;
   readonly viewTemplateId: string | null; readonly viewTemplateName: string | null; readonly lockedGroups: readonly ViewTemplateLockKey[];
   readonly level: string | null; readonly discipline: string | null; readonly scale: number | null;
