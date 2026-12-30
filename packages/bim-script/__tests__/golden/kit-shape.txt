@@ -492,6 +492,8 @@ controls.setPoint :: setPoint(ctx: ScriptContext, points: string | readonly stri
 controls.starterPoints :: starterPoints(ctx: ScriptContext, unit: ControlDevice, options?: StarterPointsOptions): readonly (ControlPointSpec & { readonly key: string })[]
 cost.areaAllowance :: areaAllowance(ctx: ScriptContext, spec: { waste: Measure; packageArea?: Measure; rows?: readonly string[] }): readonly AreaAllowance[]
 cost.auditIntegrity :: auditIntegrity(ctx: ScriptContext, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit
+cost.bidPackageScope :: bidPackageScope(ctx: ScriptContext, pkg: BidPackageDef | BidPackageResult, options?: BidPackageScopeOptions): BidPackageScope
+cost.bidPackageScopeBlock :: bidPackageScopeBlock(pkg: BidPackageDef | BidPackageResult, options?: BidPackageScopeBlockOptions): BidPackageScopeBlock
 cost.bidPackages :: bidPackages(ctx: ScriptContext, packages: readonly BidPackageDef[], options?: BidPackageOptions): BidPackageSplit
 cost.bidPackagesBlock :: bidPackagesBlock(packages: readonly BidPackageDef[], options?: BidPackageOptions): BidPackagesBlock
 cost.captureBaseline :: captureBaseline(ctx: ScriptContext, priced: PricedTakeoff): PricingBaseline

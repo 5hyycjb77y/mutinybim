@@ -20153,6 +20153,7 @@ export interface QuantityChangeBlock { readonly template: string; readonly optio
 export interface BidPackageDef {
   readonly id: string; readonly label?: string; readonly system?: string; readonly codes?: readonly string[];
   readonly exclude?: readonly string[]; readonly include?: readonly string[];
+  readonly splitRole?: string; readonly allowSharedWith?: readonly string[];
 }
 export interface BidPackageOptions { readonly system?: string; readonly phaseId?: string }
 export type BidPackageWork = "new" | "demolition";
@@ -20162,18 +20163,50 @@ export interface BidPackageLine {
 }
 export interface BidPackageResult {
   readonly id: string; readonly label: string; readonly system: string | null; readonly codes: readonly string[];
-  readonly exclude: readonly string[]; readonly include: readonly string[]; readonly lines: readonly BidPackageLine[];
+  readonly exclude: readonly string[]; readonly include: readonly string[];
+  readonly splitRole: string | null; readonly allowSharedWith: readonly string[];
+  readonly lines: readonly BidPackageLine[];
   readonly elementIds: readonly string[]; readonly unmatchedCodes: readonly string[];
 }
 export interface BidPackageDoubleAssignment { readonly elementId: string; readonly packageIds: readonly string[]; readonly lines: readonly BidPackageLine[] }
+export interface BidPackageSplitAssignment { readonly packageId: string; readonly splitRole: string | null }
+export interface BidPackageDeliberateSplit {
+  readonly elementId: string; readonly packages: readonly BidPackageSplitAssignment[];
+  readonly packageIds: readonly string[]; readonly lines: readonly BidPackageLine[];
+}
 export interface BidPackageNamedProblem { readonly packageId: string; readonly elementId: string; readonly list: "include" | "exclude"; readonly reason: "not_in_model" | "not_measured" | "not_in_codes" }
 export interface BidPackageSplit {
   readonly packages: readonly BidPackageResult[]; readonly unassigned: readonly BidPackageLine[]; readonly uncoded: readonly BidPackageLine[];
-  readonly doubleAssigned: readonly BidPackageDoubleAssignment[]; readonly empty: readonly string[];
+  readonly doubleAssigned: readonly BidPackageDoubleAssignment[]; readonly deliberateSplits: readonly BidPackageDeliberateSplit[];
+  readonly empty: readonly string[];
   readonly namedProblems: readonly BidPackageNamedProblem[]; readonly groupedBy: string | null;
   readonly measuredElements: number; readonly spacesLeftOut: number;
 }
 export interface BidPackagesBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
+export interface BidPackageScopePriceSpec { readonly sourceId: string; readonly reader: ReaderParty; readonly sources?: ReaderCostSources }
+export interface BidPackageScopeOptions { readonly system?: string; readonly phaseId?: string; readonly discipline?: string; readonly price?: BidPackageScopePriceSpec }
+export type BidPackageScopeBlockOptions = Omit<BidPackageScopeOptions, "price">;
+export interface BidPackageDrawingRef {
+  readonly sheetId: string; readonly sheetNumber: string; readonly sheetTitle: string;
+  readonly viewIds: readonly string[]; readonly matchedElementIds: readonly string[]; readonly reasons: readonly string[];
+}
+export type BidPackageQuestionMatch = "element" | "sheet" | "discipline";
+export interface BidPackageOpenQuestion {
+  readonly questionId: string; readonly number: string; readonly type: string; readonly text: string;
+  readonly askOf: string; readonly blocksIssue: boolean; readonly closeBy?: string;
+  readonly matchedBy: readonly BidPackageQuestionMatch[]; readonly matchedElementIds: readonly string[]; readonly matchedSheetIds: readonly string[];
+}
+export interface BidPackagePricingSummary {
+  readonly sourceId: string; readonly partyLabel: string; readonly basis: string; readonly currency: string; readonly effectiveDate: string;
+  readonly total: Money; readonly pricedLineCount: number; readonly unpricedLineCount: number; readonly noRateCount: number; readonly coverage: PricingCoverage;
+}
+export interface BidPackageScope {
+  readonly package: BidPackageResult; readonly groupedBy: string | null; readonly phaseId: string | null; readonly discipline: string | null;
+  readonly sheets: readonly BidPackageDrawingRef[]; readonly unshownElementIds: readonly string[];
+  readonly openQuestions: readonly BidPackageOpenQuestion[]; readonly blockingQuestionCount: number;
+  readonly namedProblems: readonly BidPackageNamedProblem[]; readonly pricing?: BidPackagePricingSummary;
+}
+export interface BidPackageScopeBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
 export interface GateSummary {
   readonly id: string; readonly stageId: string; readonly label: string; readonly purpose: string; readonly lineageId: string;
   readonly revision: number; readonly frozenBy: string; readonly frozenAt: string; readonly digest: string; readonly intact: boolean; readonly quantityLines: number;
@@ -20315,7 +20348,7 @@ export interface CompareCostSourcesOptions extends PriceTakeoffOptions {
   readonly scope?: BidPackageDef | BidPackageResult;
 }
 export interface BidLevelingScope {
-  readonly packageId: string; readonly label: string;
+  readonly packageId: string; readonly label: string; readonly splitRole?: string;
   readonly elementIds: readonly string[]; readonly unmatchedCodes: readonly string[];
 }
 export interface BidLevelingSourceCell {

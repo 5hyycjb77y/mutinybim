@@ -1575,6 +1575,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["bid leveling", "bid package", "bids per package", "trade", "scope", "scope gaps", "subcontractor", "hvac", "cost.compareBids", "cost.bidPackages"],
   },
   {
+    name: "bid-package-scope",
+    title: "Bid package scope cover sheet and furnish-and-install split",
+    builds: "Marks a deliberate furnish-and-install split across two packages with splitRole so shared elements land in deliberateSplits rather than doubleAssigned, reads one package's matching drawing sheets, unshown elements and open questions with cost.bidPackageScope, and places a live cover-sheet block on G-992 with cost.bidPackageScopeBlock and documents.placeCalcBlock. Quantities, drawings and open questions only; no amounts are stored or printed.",
+    topics: ["bid package", "bid package scope", "scope sheet", "cover sheet", "furnish and install", "deliberate split", "splitRole", "drawings index", "open questions", "unshown elements", "live block", "cost.bidPackageScope", "cost.bidPackageScopeBlock", "cost.bidPackages"],
+  },
+  {
     name: "version-delta",
     title: "Quantity change between two saved versions",
     builds: "Reads the quantity change between the saved versions named Issue 1 and Issue 2 with cost.versionDelta: the versions it resolved, how many elements changed, and one line per measure and group with the elements behind it. Quantities only; pass the lines to cost.priceDelta with your own book. Reports why when the model server keeps no saved versions. Saves nothing.",

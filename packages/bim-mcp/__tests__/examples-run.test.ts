@@ -3374,6 +3374,32 @@ export default defineScript({
     expect(whole.value.gaps).toBeGreaterThan(within.value.gaps.length);
   }, 120_000);
 
+  it("bid-package-scope with showcase marks a deliberate furnish/install split, reads drawings & questions, and places G-992 (#2284)", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["bid-package-scope"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [splitReport, scopeReport] = result.report as unknown as [
+      { label: string; value: { deliberateSplits: { element: string; packages: string[] }[]; doubleAssigned: unknown[] } },
+      { label: string; value: { package: string; splitRole: string | null; elements: number; sheets: { number: string; shown: number }[]; unshownElements: number } },
+    ];
+    expect(splitReport.label).toBe("Deliberate furnish/install split");
+    expect(splitReport.value.deliberateSplits.length).toBe(28);
+    expect(splitReport.value.doubleAssigned).toEqual([]);
+    expect(scopeReport.label).toBe("Package scope bundle");
+    expect(scopeReport.value.splitRole).toBe("furnish");
+    expect(scopeReport.value.elements).toBe(28);
+    expect(scopeReport.value.sheets.map((s) => s.number)).toEqual(["A-1147", "M-152", "M-621", "M-622"]);
+    expect(scopeReport.value.unshownElements).toBe(0);
+    const sheet = Object.values(result.model.elements).find((e) => e.kind === "sheet" && (e as { number?: string }).number === "G-992");
+    expect(sheet).toBeDefined();
+    const placed = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && (e as { block?: { calc?: { template?: string } } }).block?.calc?.template === "kernel.bid_package_scope");
+    expect((placed as { block: { calc: { options: Record<string, string> } } }).block.calc.options).toMatchObject({
+      "package.id": "BP-23-F",
+      "package.splitRole": "furnish",
+      phaseId: "phase-2-data-center",
+      discipline: "mechanical",
+    });
+    expect(JSON.stringify(result.report)).not.toMatch(/USD|\$/);
+  }, 120_000);
+
   it("blocking-input asks for the pad height every option waits on and ranks none, without applying anything", async () => {
     const result = await run("blocking-input");
     expect(result.steps).toBe(0);
