@@ -783,9 +783,10 @@ export async function safetyZonesCheck(ctx: ScriptContext, spec: SafetyZoneCheck
       ...(m.reversing !== undefined ? { reversing: m.reversing } : {}),
     };
   } else if (m.kind === "vehicle") {
-    assertVehicleOptions(m);
-    const resolvedLevelId = levelOf(ctx, m.levelId);
-    nativeMotion = vehicleMove({ ...m, levelId: resolvedLevelId });
+    const drive = singleVehicleRequest(m);
+    assertVehicleOptions(drive);
+    const resolvedLevelId = levelOf(ctx, drive.levelId);
+    nativeMotion = vehicleMove({ ...drive, levelId: resolvedLevelId });
   } else if (m.kind === "slide") {
     assertKnownOptions(m, SLIDE_OPTIONS, "checks.safetyZones motion");
     nativeMotion = {

@@ -87,7 +87,8 @@ it("does not share a vehicle conversion's mapped arrays with the caller", async 
       return Reflect.get(target, key, receiver);
     } });
     const pending = checks.move(ctx, { ...spec, segments });
-    if (captured.segments) captured.segments[0].lengthMm = 500;
+    const first = captured.segments?.[0];
+    if (first) first.lengthMm = 500;
     return [await pending, await checks.move(ctx, question(2000)), await checks.move(ctx, question(500))];
   });
   expect([expected.state, short.state]).toEqual(["blocked", "clear"]);
