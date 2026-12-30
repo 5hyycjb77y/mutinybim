@@ -11517,6 +11517,21 @@ export type MoveStepSpec =
   | { kind: "slide"; partId: string; localAxis: readonly [number,number,number]; by: Measure; restsOn?: readonly string[] }
   | { kind: "turn"; partId: string; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; by: Measure; restsOn?: readonly string[] };
 export interface MoveSequenceSpec { kind: "sequence"; steps: readonly MoveStepSpec[] }
+/** travel counts from where the part stands in the model, and the first is 0. Steady from each moment to the next, still before the first and after the last. */
+export type TimedMoveSpec = { partId: string; localAxis: readonly [number,number,number]; moments: readonly { at: Measure; travel: Measure }[]; restsOn?: readonly string[] }
+  & ({ kind: "slide" } | { kind: "turn"; localPivot?: readonly [Measure,Measure,Measure] });
+export interface MoveTogetherSpec { kind: "together"; movers: readonly TimedMoveSpec[] }
+export interface TogetherAnswer extends Pick<MoveAnswer, "state" | "unresolved" | "coverage" | "basis"> {
+  kind: "together";
+  /** From the first moment of any mover to the last. */
+  spanS: readonly [number, number] | null;
+  /** In order of time. Apart strictly before freeToS, touching at atS. Travels are in mm or degrees; obstacleTravel is null for what stays put. */
+  contacts: readonly { partId: string; obstacleId: string; freeToS: number; atS: number; travel: number; obstacleTravel: number | null }[];
+  /** Null even with contacts if something earlier wasn't resolved. */
+  firstContactS: { freeToS: number; atS: number } | null;
+  unresolvedEvidence: readonly { partId: string | null; obstacleId: string; reason: string; fromS: number }[];
+  prefix: { untilS: number; includesLimit: boolean };
+}
 export interface MoveSequenceAnswer extends Pick<MoveAnswer, "state" | "basis"> {
   kind: "sequence";
   /** Which step is blocked, and the first that isn't clear. Both count from 0. */

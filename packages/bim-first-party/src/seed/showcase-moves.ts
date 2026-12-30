@@ -20,7 +20,7 @@ export const SHOWCASE_MOVES = {
   forklift: { partId: "showcase-moves-forklift", meets: "showcase-moves-rail", travelMm: 7000, stopsMm: 6000 },
   door: { partId: "showcase-moves-door", meets: "showcase-moves-column", travelDeg: 90, stopsDeg: 50.194 },
   truck: { partId: "showcase-moves-truck", meets: "showcase-moves-pallet-1", stopsMm: 1930.482 },
-  trolley: { partId: "showcase-moves-trolley", meets: "showcase-moves-door", openDeg: 50, travelMm: 2100, stopsMm: 760 },
+  trolley: { partId: "showcase-moves-trolley", meets: "showcase-moves-door", openDeg: 50, travelMm: 2100, stopsMm: 760, slowDegS: 10, meetsS: 1.984 },
   floor: "showcase-moves-floor",
 } as const;
 /** The truck's drive: ahead, then left about a centre 1,800 mm to its side. It is measured from its front axle, where the part's own origin is. */
@@ -199,18 +199,19 @@ export function showcaseMovesSheet(): readonly Command[] {
       cropBox: { center: { ...at(12_500, 1000), z: 2000 }, halfSize: { x: 15_600, y: 5100, z: 2300 }, rotationDeg: 0 },
     },
     { type: "set_view_properties", viewId: "view-g451-hop-in", props: { ...show, visualStyle: "shaded_edges", detailLevel: "fine" } },
-    showcaseTable(sheetId, "note-g451-answers", 2.6, 22, 179, 318, "CONFIRMED CONTACTS", [
+    showcaseTable(sheetId, "note-g451-answers", 2.4, 22, 179, 318, "CONFIRMED CONTACTS", [
       "Move | Meets | Moves says | By hand",
       `FORKLIFT-A drives ${forklift.travelMm.toLocaleString("en-US")} mm ahead | Its carriage meets RAIL-A. The forks pass under | ${forklift.stopsMm.toLocaleString("en-US")} mm | 6,930 - 930`,
       `DOOR-A swings ${door.travelDeg} degrees open | Floor pivot, leaf meets COLUMN-A | ${door.stopsDeg} degrees | atan(600 / 500)`,
       `TROLLEY-A rolls ahead before DOOR-A opens | Its front meets the shut leaf. Opened ${cart.openDeg} degrees first, it goes through | ${cart.stopsMm} mm | 800 - 40`,
+      `TROLLEY-A rolls at 500 mm/s as DOOR-A opens at ${cart.slowDegS} degrees/s | It meets the moving leaf. At 25 degrees/s it goes through | ${cart.meetsS} s | 650 tan(10t) - 40 / cos(10t) = 500t - 800`,
       `TRUCK-A turns left | Its counterweight swings right into PALLET-A1 | ${lorry.stopsMm.toLocaleString("en-US")} mm | 1500 + 1800 x (atan(2100/2370) - acos(2800/hypot(2100,2370)))`,
     ]),
     {
       type: "create_text_note", itemId: "note-g451-moves", ownerId: sheetId, at: { x: 247, y: 182 }, width: 92, textSize: 2.4,
       paragraphs: [
         { runs: [{ text: "TRY IT", bold: true }] },
-        { runs: [{ text: "Run check-showcase-moves, then check-turn-supports. Beside DOOR-A, STAND-A turns on 100 and 135 mm supports and meets POST-A by 60 degrees. Run check-moves-in-order for DOOR-A and TROLLEY-A, and check-joint-path and check-driven-arm for ARM-A and PEG-A." }] },
+        { runs: [{ text: "Run check-showcase-moves, then check-turn-supports. Beside DOOR-A, STAND-A turns on 100 and 135 mm supports and meets POST-A by 60 degrees. Run check-moves-in-order and check-moves-together for DOOR-A and TROLLEY-A, and check-joint-path and check-driven-arm for ARM-A and PEG-A." }] },
         { runs: [{ text: "Or hop in: open the 3D view Hop in the forklift, start a walk, face FORKLIFT-A, press E and hold W. Moves stops it at the rail and the screen says what met what." }] },
         { runs: [{ text: "Moves reports the proven prefix, not a clearance guarantee. The script also reads parked PLAY-1 on G-441: its outer bound may exclude contact, never witness it." }] },
       ],
