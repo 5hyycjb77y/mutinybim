@@ -15,6 +15,7 @@ export {
   effectiveRuleParams,
   elementTypeReadIssue,
   ruleNotChecked,
+  ruleNoSolid,
   type RuleNotChecked,
   clashComparisonKey,
   findingId,
