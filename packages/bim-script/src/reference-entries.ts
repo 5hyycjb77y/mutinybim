@@ -195,17 +195,17 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   },
   {
     name: "documents.designMetrics",
-    summary: "Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind and, when you bind one, a cost. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: \"ft2\" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. A use or group with no price is named in unpriced, never priced as zero. The cost basis is yours and is never written to the model. The same read as the editor's metrics strip; it carries edit by edit, measuring only the floors an edit touched. Needs reads: { all: true }; refuses a level or zone slice.",
-    signature: "designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: DesignMetricsCostInput }): DesignMetricsRead",
-    searchPhrases: ["gross floor area"],
-    topics: ["design metrics", "gross area", "gfa", "gsf", "area by use", "area by level", "element counts", "live cost", "cost per area", "price list", "massing", "feasibility"],
+    summary: "Live design metrics of the whole model: gross floor area (total, by use from each floor's use value, by level), the floors left out and why (no use: counted in the total and by level but not by use; no area from the outline: named, never counted as zero; demolished in a phase: left out), element counts by kind, optional cost, optional A1-A3 embodied carbon, and the latest recorded energy run with explicit current/stale freshness. cost: your rates per area by use ({ currency, uses: { residential: { hardCost: { amount, per: \"ft2\" } } } }, the pro forma's shape) or a price list you may read ({ source, reader }); absent, cost reads not_bound in words. carbon: your private CarbonFactorSourceDef ({ id, name, version, factors() }); absent, carbon reads not_bound in words, and uncovered materials or elements are named in notEstimated, never counted as zero. Cost and carbon assumptions are yours and are never written to the model. energy reads saved analysis_result records and marks them stale when watched envelope or space inputs change (never runs EnergyPlus synchronously). The same incremental read powers the editor's metrics strip. Needs reads: { all: true }; refuses a level or zone slice.",
+    signature: "designMetrics(ctx: ScriptContext, options?: { occupancyKey?: string; cost?: DesignMetricsCostInput; carbon?: CarbonFactorSourceDef }): DesignMetricsRead",
+    searchPhrases: ["gross floor area", "embodied carbon", "energy stale"],
+    topics: ["design metrics", "gross area", "gfa", "gsf", "area by use", "area by level", "element counts", "live cost", "cost per area", "price list", "embodied carbon", "kgco2e", "tco2e", "a1-a3", "energy indicator", "eui", "stale", "massing", "feasibility"],
     example: kitExampleSource("design-metrics"),
   },
   {
     name: "documents.designMetricsChange",
-    summary: "What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind and cost. It checks like with like first: two models, two use keys, a different cost basis (other rates or price list) or a different set of unpriced work withholds that figure with the reason instead of subtracting. Needs no model.",
+    summary: "What changed between two documents.designMetrics reads: gross area (total, by use, by level), counts by kind, cost, and A1-A3 embodied carbon. It checks like with like first: two models, two use keys, a different cost or carbon basis, or a different set of uncovered work withholds that figure with the reason instead of subtracting. Needs no model.",
     signature: "designMetricsChange(before: DesignMetricsRead, after: DesignMetricsRead): DesignMetricsChange",
-    topics: ["design metrics", "change", "delta", "before and after", "area change", "cost change"],
+    topics: ["design metrics", "change", "delta", "before and after", "area change", "cost change", "carbon change"],
     example: kitExampleSource("design-metrics"),
   },
   {
