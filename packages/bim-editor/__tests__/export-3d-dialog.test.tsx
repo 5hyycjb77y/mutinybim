@@ -384,3 +384,42 @@ it('shows every USDZ writer note before the existing confirm/download action', a
   expect(finalNote.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(createUrl).not.toHaveBeenCalled()
 })
+
+describe('writer notes', () => {
+  // The saved wall, and ids that are gone from the model. The writer gives one real note for each.
+  const gone = (count: number) => Array.from({ length: count }, (_, i) => `gone-${i + 1}`)
+  const said = (count: number) => gone(count).map((id) => `Element "${id}" was not found in the model.`)
+
+  it.each([
+    { choice: /glTF 2.0/, format: 'GLB', region: 'Prepared 3D export' },
+    { choice: /Wavefront OBJ/, format: 'OBJ', region: 'Prepared 3D export' },
+    { choice: /Binary STL/, format: 'STL', region: 'Prepared 3D export' },
+    { choice: /USDZ/, format: 'USDZ', region: 'Prepared 3D export' },
+    { choice: /AutoCAD Binary Drawing/, format: 'DWG', region: 'Prepared CAD export' },
+    { choice: /AutoCAD Drawing Exchange/, format: 'DXF', region: 'Prepared CAD export' },
+  ])('lists every $format note, so the last one can say what was left out', async ({ choice, format, region }) => {
+    render(show(fixture(), ['wall-a', ...gone(6)]))
+    chooseOption('export-3d-format', choice)
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare export preview' }))
+    const review = within(await screen.findByRole('region', { name: region }))
+    const { warnings } = artifact().row
+    expect(warnings).toEqual(expect.arrayContaining(said(6)))
+    expect(warnings.filter((note) => review.queryByText(note) === null)).toEqual([])
+    // The whole list, in the writer's order, in a box a keyboard can reach to scroll.
+    const list = review.getByRole('list', { name: 'Writer notes' })
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual(warnings)
+    expect(list).toHaveAttribute('tabindex', '0')
+    expect(review.getByText(`Writer notes (${warnings.length})`)).toBeVisible()
+    expect(review.queryByText(/Showing the first/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: `Confirm and download ${format}` })).toBeEnabled()
+  })
+
+  it.each([3, 0])('stays as it was with %i notes', async (count) => {
+    render(show(fixture(), ['wall-a', ...gone(count)]))
+    const review = await prepare()
+    expect(artifact().row.warnings).toEqual(said(count))
+    for (const note of said(count)) expect(review.getByText(note)).toBeVisible()
+    expect(review.queryAllByText(/^Writer notes/).map((el) => el.textContent)).toEqual(count ? [`Writer notes (${count})`] : [])
+    expect(review.queryByText(/Showing the first/)).not.toBeInTheDocument()
+  })
+})
