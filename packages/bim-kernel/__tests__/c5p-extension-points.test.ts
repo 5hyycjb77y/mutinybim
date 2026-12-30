@@ -60,7 +60,7 @@ describe("c5p kernel points outside any scope: what they answered before packs",
     expect(tradeAdapter("mechanical")).toBe(mechanicalAdapter);
     expect(adapterForService("sanitary")).toBe(plumbingAdapter);
     // Round 14: Structural is first-party, and Civil follows with its storm adapter.
-    expect(activePackSet().items(NETWORK_ADAPTER_POINT).map((a) => a.id)).toEqual(["electrical", "plumbing", "mechanical", "struct.load_path", "civil.storm_network"]);
+    expect(activePackSet().items(NETWORK_ADAPTER_POINT).map((a) => a.id)).toEqual(["electrical", "plumbing", "plumbing_gas.roof_area", "mechanical", "struct.load_path", "civil.storm_network"]);
     expect(NETWORK_ADAPTER_POINT.builtins).toBeUndefined();
     expect(tradeAdapter("zz.slurry_flow")).toBeNull();
   });

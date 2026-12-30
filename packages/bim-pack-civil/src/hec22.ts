@@ -687,8 +687,9 @@ export function solveStormHydraulics(elements: Elements, options: StormHydraulic
   const directIncAc = new Map<string, number>();
   const directIncrCa = new Map<string, number>();
   const directTcMin = new Map<string, number>();
-  for (const c of net.site.catchments) {
-    if (!c.drainsTo || c.c === null) continue;
+  if (net.unknownFrom.size > 0) problems.push("A roof piped into this network has no area stated, so the flows and water levels here leave it out and read low");
+  for (const c of [...net.site.catchments, ...net.roofLeaders]) {
+    if (!c.drainsTo || c.c === null || c.area === null) continue;
     const areaAc = to(c.area, "acre");
     directIncAc.set(c.drainsTo, (directIncAc.get(c.drainsTo) ?? 0) + areaAc);
     directIncrCa.set(c.drainsTo, (directIncrCa.get(c.drainsTo) ?? 0) + c.c * areaAc);

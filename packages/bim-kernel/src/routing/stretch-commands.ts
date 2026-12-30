@@ -1,5 +1,6 @@
 import { dragAtGrade, gradeAwareDrag } from "./trim-end";
 export { ROUTING_DRAG_GRADE_FEATURE } from "./trim-end";
+import { HANDOFF_FROM_SYSTEM_KEY, HANDOFF_QUANTITY_PREFIX, HANDOFF_TARGET_ID_KEY, HANDOFF_TO_SYSTEM_KEY } from "../connections/handoff-keys";
 import { withoutOpenEndMark } from "../connections/open-end-keys";
 import { z } from "zod";
 import { lengthText, unitSystemOf } from "../display-units";
@@ -173,6 +174,19 @@ function tooShort(lengthMm: number, minimumMm: number, size: RunSize): boolean {
 
 // ------------------------------------------------------------------ split
 
+/** Whether what a run hands to another service leaves at its start: the open end, else the lower one. */
+function handsOffAtStart(seg: RunSegment): boolean {
+  if (!seg.links.start !== !seg.links.end) return !seg.links.start;
+  return seg.start.z < seg.end.z;
+}
+
+/** A piece the water only passes through hands nothing over, so it doesn't keep the run's handoff or what crosses there. */
+function withoutHandoff(seg: RunSegment): RunSegment {
+  if (!seg.values || !(HANDOFF_TARGET_ID_KEY in seg.values)) return seg;
+  const crossing = (key: string) => key === HANDOFF_TARGET_ID_KEY || key === HANDOFF_FROM_SYSTEM_KEY || key === HANDOFF_TO_SYSTEM_KEY || key.startsWith(HANDOFF_QUANTITY_PREFIX);
+  return { ...seg, values: Object.fromEntries(Object.entries(seg.values).filter(([key]) => !crossing(key))) };
+}
+
 /** Cut `seg` at `s` (mm from its start). The head keeps the id; returns both pieces. */
 function splitAt(ctx: Ctx, seg: RunSegment, s: number): { head: RunSegment; tail: RunSegment } {
   const { model, working } = ctx;
@@ -197,8 +211,9 @@ function splitAt(ctx: Ctx, seg: RunSegment, s: number): { head: RunSegment; tail
     else refuse("outside_host", `The ${runLabel(working, b)} at ${lengthText(b.host.s, unitSystemOf(model))} is where the split goes; split clear of it or slide it first`, [b.id, seg.id]);
   }
   const tailId = newId(ctx, "s");
+  const leavesAtStart = handsOffAtStart(seg);
   const tail: RunSegment = {
-    ...withoutOpenEndMark(seg, "start"),
+    ...withoutOpenEndMark(leavesAtStart ? withoutHandoff(seg) : seg, "start"),
     id: tailId,
     version: 0,
     authoredRev: {},
@@ -206,7 +221,7 @@ function splitAt(ctx: Ctx, seg: RunSegment, s: number): { head: RunSegment; tail
     links: { start: { elementId: seg.id, port: "end" }, ...(seg.links.end ? { end: seg.links.end } : {}) },
     branches: moving.map((b) => b.id),
   };
-  const head: RunSegment = { ...withoutOpenEndMark(seg, "end"), end: P, links: { ...seg.links, end: { elementId: tailId, port: "start" } }, branches: staying };
+  const head: RunSegment = { ...withoutOpenEndMark(leavesAtStart ? seg : withoutHandoff(seg), "end"), end: P, links: { ...seg.links, end: { elementId: tailId, port: "start" } }, branches: staying };
   put(ctx, head);
   put(ctx, tail);
   if (seg.links.end) {

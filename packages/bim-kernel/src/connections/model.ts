@@ -114,7 +114,8 @@ export const quantityRecordMonoid: Monoid<NetworkQuantities> = {
   },
 };
 
-function scaleQuantities(value: NetworkQuantities, times: number): NetworkQuantities {
+/** Every quantity counted `times` times. */
+export function scaleQuantities(value: NetworkQuantities, times: number): NetworkQuantities {
   const out = quantityRecord();
   for (const [k, v] of Object.entries(value)) out[k] = v * times;
   return out;

@@ -94,7 +94,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Load sections | 3 |
 | Materials | 18 |
 | Measure rules | 1 |
-| Network adapters | 1 |
+| Network adapters | 2 |
 | Network couplings | 1 |
 | Pack reads | 10 |
 | Parameter sets | 2 |

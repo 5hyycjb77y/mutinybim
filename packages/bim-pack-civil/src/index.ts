@@ -5,6 +5,7 @@ export * from "./manning";
 export * from "./stationing";
 export * from "./model";
 export * from "./network";
+export type { StormRoofLeader } from "./roof-leaders";
 export * from "./checks";
 export * from "./calcs";
 export * from "./classes";

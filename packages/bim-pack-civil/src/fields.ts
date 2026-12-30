@@ -26,7 +26,8 @@ type Elements = Readonly<Record<string, BimElement>>;
 const locked = (reason: string): FieldWriter => ({ kind: "none", reason });
 const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
-const READS_STORM = { elementKinds: ["part", "run_segment", "zone", "mep_system"] } as const;
+// A roof leader's area is read through the building's own storm piping: its fittings, drains and their types, and load points.
+const READS_STORM = { elementKinds: ["part", "part_type", "run_segment", "run_fitting", "load_point", "service_link", "zone", "mep_system"] } as const;
 
 interface StormIndex {
   readonly solved: StormNetworkResult;
@@ -123,12 +124,14 @@ function stormIndexOf(elements: Elements): StormIndex {
   }
   const capBySegment = new Map<string, PipeCapacityRow>();
   for (const row of hydraulics.pipeCapacity) {
+    if (solved.unknownFrom.has(row.from)) continue;
     capBySegment.set(row.pipeId, row);
     const segId = solved.runs.segmentOf.get(row.pipeId);
     if (segId) capBySegment.set(segId, row);
   }
   const hglBySegment = new Map<string, HglPipeRow>();
-  for (const row of hydraulics.hgl) {
+  // A water level depends on the flow in every pipe below it, so one unknown roof leaves them all unknown.
+  for (const row of solved.unknownFrom.size > 0 ? [] : hydraulics.hgl) {
     hglBySegment.set(row.pipeId, row);
     const segId = solved.runs.segmentOf.get(row.pipeId);
     if (segId) hglBySegment.set(segId, row);
