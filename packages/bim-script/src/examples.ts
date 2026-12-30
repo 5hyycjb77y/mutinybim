@@ -3415,8 +3415,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "see-inside",
     title: "What is inside this wall here",
-    builds: "Two partitions with the same layers, one framed with 2x6 studs and a pipe in it and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and \"No framing modeled here\".",
-    topics: ["look inside", "see inside", "inside a wall", "wall layers", "framing", "studs", "building.lookInside", "drill"],
+    builds: "Two partitions with the same layers, one framed with 2x6 studs and a pipe measured end to end and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and \"No framing modeled here\".",
+    topics: ["look inside", "see inside", "inside a wall", "wall layers", "framing", "studs", "building.lookInside", "drill", "building.measureDistance", "walk measurement"],
   },
   {
     name: "wall-layer-joints",

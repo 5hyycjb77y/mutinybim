@@ -55244,7 +55244,7 @@ export default defineScript({
 
 ## What is inside this wall here
 
-Two partitions with the same layers, one framed with 2x6 studs and a pipe in it and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and "No framing modeled here".
+Two partitions with the same layers, one framed with 2x6 studs and a pipe measured end to end and one with nothing modeled inside, and what building.lookInside says of each at one place: the layers, the stud under the middle, and "No framing modeled here".
 
 Run it: `npm run example -- see-inside`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/see-inside.ts`](../../packages/bim-script/examples/see-inside.ts).
 
@@ -55305,6 +55305,9 @@ export default defineScript({
         notes: [...(words?.notes ?? [])],
       });
     }
+    // Measure the same pipe from end to end. In Walk, aim at each end and press 5.
+    const span = building.measureDistance({ ...beside, z: ft(1) }, { ...beside, z: ft(7) });
+    ctx.report("Pipe height", span.height);
     ctx.label("Look inside a framed wall and a bare one");
   },
 });
