@@ -204,6 +204,7 @@ export type { PoolFeatureKind, PoolFeatureSpec, PoolPartUse, PoolReport, PoolRep
 export type { RoadPoint, RoadPoints, RoadPointsSpec } from "./kit-road-points";
 export type { AlignmentSpec, GradeRoadSpec, RoadGroundReport, RoadGroundSide, RoadGroundSpec, RoadReport, RoadReportSpec, RoadSectionPoint, RoadSpec, RoadStripQuantity, RoadStripSpec, RoadStripUse, JunctionSpec, RoadJunctionPart, RoadJunctionReport, RoadNetwork } from "./kit-roads";
 export type { CivilSlopeTieIn, CivilSlopeTieInSpec } from "./civil-slope-tie-in";
+export type { CivilPathLeg, CivilPathLimits, CivilPathPoint, CivilPathReview, CivilPathReviewSpec, CivilPathSlope, CivilPathSpec } from "./kit-path-review";
 export type { CivilMulch, CivilMulchSpec, CivilPathPlace, CivilPlantingAlong, CivilPlantingAlongSpec } from "./civil-planting-path";
 export type { CivilPlantCategory, CivilPlantingLayout, CivilPlantingLayoutSpec, CivilPlantingMixItem, CivilPlantingPlace } from "./civil-planting";
 export * from "./kit-rendering";

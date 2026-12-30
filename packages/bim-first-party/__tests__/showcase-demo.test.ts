@@ -1737,6 +1737,7 @@ describe("createShowcaseDemoModel", () => {
     const storefrontInWallSheet = "A-1114";
     const wetAreaSheet = "A-1183";
     const wallOpeningSheet = "M-211";
+    const pathReviewSheet = "C-149";
     const regionSheet = "G-907";
     const firestopSheet = "A-1179";
     const connectorSheet = "M-210";
@@ -1854,6 +1855,7 @@ describe("createShowcaseDemoModel", () => {
       "C-138",
       "C-140",
       "C-142",
+      pathReviewSheet,
       "C-301",
       "C-302",
       "C-303",
@@ -3613,6 +3615,12 @@ describe("createShowcaseDemoModel", () => {
         }
         expect(sh.id).toBe("sheet-c142");
         expect(scene.textBlocks?.some((block) => block.itemId === "note-c142")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === pathReviewSheet) {
+        const printed = flat(sceneToSvg(scene));
+        expect(printed).toContain("8% ALONG AND 0% ACROSS AT MOST. OVER A LIMIT.");
+        expect(printed).toContain("HAS NO PAVING.");
+        expect(printed).toContain("ACCESSIBILITY FINDING.");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "C-134") {
         // A received control list against the saved benchmarks, worked by reviewSurveyControlList (survey-control-list.test.ts).
