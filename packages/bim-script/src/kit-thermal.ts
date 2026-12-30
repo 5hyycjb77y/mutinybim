@@ -26,6 +26,7 @@ import {
   BUILT_IN_WEATHER_STATIONS,
   mapRoomBoundaries, type MapRoomBoundariesSpec, type MapRoomBoundariesResult,
   EPJSON_VERSION,
+  motorHeatBalance, type MotorHeatBalanceSpec, type MotorHeatBalanceResult,
   designDayImport,
   designDayImportKeys,
   type VelocityPlaybackInput,
@@ -532,6 +533,10 @@ export interface VentilationChartSpec {
   readonly title?: string;
 }
 
+export type { MotorHeatBalanceSpec, MotorHeatBalanceResult };
+const motorHeatBalanceKeys = knownOptionKeys<MotorHeatBalanceSpec>({
+  equipmentId: true, source: true, interval: true, shaftW: true, efficiency: true, casingTo: true, shaftTo: true, roomId: true,
+});
 const TRACER_PASSAGE_OPTIONS = new Set(tracerPassagesKeys);
 const rankThermostatsKeys = {
   input: knownOptionKeys<RankThermostatsSpec>({ maxBiasK: true, cases: true, sites: true }),
@@ -981,6 +986,12 @@ export const thermal = {
         buildingNorthAxisDeg: compiled.buildingNorthAxisDeg,
       };
     });
+  },
+
+  /** Route shaft work and casing losses to named destinations at a stated operating point. Report electrical demand and watts entering the selected room, with the source and operating interval for review. Shaft output must be mechanical watts at that load. */
+  motorHeatBalance(spec: MotorHeatBalanceSpec): MotorHeatBalanceResult {
+    assertKnownOptions(spec, motorHeatBalanceKeys, "thermal.motorHeatBalance");
+    return motorHeatBalance(spec);
   },
 
   /**
