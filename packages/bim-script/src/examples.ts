@@ -1242,6 +1242,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["long lead", "lead time", "order by", "need by", "4D", "construction stage", "procurement", "timeline", "schedule"],
   },
   {
+    name: "long-lead-timeline-runs",
+    title: "Long-lead timeline with staged runs, per-size products and allowance items",
+    builds: "Places an allowance switchboard and routes one busway system with two nominal sizes carrying distinct products (8\"x5\" selected, 10\"x5\" marked as an explicit allowance), assigns them to a 4D construction stage, then reads schedule.longLeadTimeline with runs and creates a live longLeadTimelineSchedule showing order-by dates, summed lengths and allowance states without fabricating vendor names.",
+    topics: ["long lead", "lead time", "order by", "need by", "4D", "construction stage", "procurement", "timeline", "schedule", "busway", "cable tray", "runs", "per size", "allowance", "selection state"],
+  },
+  {
     name: "spool-sheets",
     title: "Prefab pipe spool sheets with cut lengths",
     builds: "Routes a steel chilled water header with an elbow and a branch off a tee, proposes spools no longer than 32 ft that split at branches, stores them, reads each spool's cut list less fitting take-outs with its fittings and shop and field joints, and draws one live sheet per spool plus a spool schedule.",
