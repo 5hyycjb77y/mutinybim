@@ -81,9 +81,11 @@ The ERV alone moves **200 CFM more out than in**. Another unit supplying
 500 CFM of outdoor air in the same operating mode would bring the combined
 mechanical flow difference to **+300 CFM** before any other paths are counted.
 
-This is a hand calculation. `mech.pressurization` assigns one airflow role
-per modeled part. Check that the report includes each physical stream once.
-Entering two values on one part does not guarantee two contributions.
+This is a hand calculation. `mech.pressurization` gives the same result from one
+modeled part: enter the unit's outdoor airflow (`outdoor_cfm`) and its exhaust
+airflow (`exhaust_cfm`), and the report lists each stream on its own line. If
+one of the two is on the part but blank, the report names it and gives no net.
+Don't also model the same air on a separate fan, or it counts twice.
 
 For the whole building, reconcile other intakes, makeup air, exhaust and
 relief. Account separately for leakage, wind, stack effect and internal
