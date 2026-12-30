@@ -73,3 +73,23 @@ it("asks a value only once, so one that answers differently the second time can'
   });
   expect([answer.state, again]).toEqual(["blocked", 1]);
 });
+
+it("does not share a vehicle conversion's mapped arrays with the caller", async () => {
+  const [answer, expected, short] = await inRoom(async (ctx) => {
+    const question = (length: number) => ({ kind: "vehicle" as const, levelId: "L1", partId: undefined,
+      start: { x: mm(0), y: mm(3000), headingDeg: 0 }, segments: [{ kind: "straight" as const, length: mm(length) }],
+      vehicle: { wheelbase: mm(500), maxSteerDeg: 40, pieces: [{ id: "body", x: [mm(-100), mm(100)] as const, y: [mm(-100), mm(100)] as const, z: [mm(10), mm(900)] as const }] },
+      obstacles: [{ kind: "post" as const, id: "road-post", at: { x: mm(1000), y: mm(3000) }, radius: mm(100), z: [mm(0), mm(1000)] as const }] });
+    const spec = question(2000);
+    const captured: { segments?: { lengthMm: number }[] } = {};
+    const segments = new Proxy(spec.segments, { get(target, key, receiver) {
+      if (key === "map") return (convert: (s: typeof target[number]) => { lengthMm: number }) => (captured.segments = target.map(convert));
+      return Reflect.get(target, key, receiver);
+    } });
+    const pending = checks.move(ctx, { ...spec, segments });
+    if (captured.segments) captured.segments[0].lengthMm = 500;
+    return [await pending, await checks.move(ctx, question(2000)), await checks.move(ctx, question(500))];
+  });
+  expect([expected.state, short.state]).toEqual(["blocked", "clear"]);
+  expect(answer).toEqual(expected);
+});

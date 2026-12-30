@@ -105,11 +105,11 @@ function vehicleMove(spec: VehicleCheckSpec): VehicleMove {
     kind: "vehicle", levelId, ...(partId === undefined ? {} : { partId }),
     vehicle: {
       wheelbaseMm: mm(vehicle.wheelbase), maxSteerDeg: vehicle.maxSteerDeg,
-      pieces: vehicle.pieces.map(({ id, x, y, z }) => ({ id, x: span(x), y: span(y), z: span(z) })),
+      pieces: Array.from(vehicle.pieces, ({ id, x, y, z }) => ({ id, x: span(x), y: span(y), z: span(z) })),
     },
     start: { x: mm(start.x), y: mm(start.y), headingDeg: start.headingDeg },
-    segments: segments.map((s) => (s.kind === "straight" ? { kind: s.kind, lengthMm: mm(s.length) } : { kind: s.kind, radiusMm: mm(s.radius), side: s.side, deg: s.deg })),
-    obstacles: obstacles.map((o) => (o.kind === "box"
+    segments: Array.from(segments, (s) => (s.kind === "straight" ? { kind: s.kind, lengthMm: mm(s.length) } : { kind: s.kind, radiusMm: mm(s.radius), side: s.side, deg: s.deg })),
+    obstacles: Array.from(obstacles, (o) => (o.kind === "box"
       ? { id: o.id, kind: o.kind, x: span(o.x), y: span(o.y), z: span(o.z), rotDeg: o.rotDeg === undefined ? 0 : o.rotDeg }
       : { id: o.id, kind: o.kind, at: [mm(o.at.x), mm(o.at.y)], radiusMm: mm(o.radius), z: span(o.z) })),
   };
