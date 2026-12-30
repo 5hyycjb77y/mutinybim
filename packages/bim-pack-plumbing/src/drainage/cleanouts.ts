@@ -1094,6 +1094,7 @@ export const CLEANOUT_PROPOSER: ProposerDef = {
   id: CLEANOUT_PROPOSER_ID,
   label: "Cleanouts",
   hosts: "drain pipes",
+  modelKinds: ["run_segment", "run_fitting", "part", "part_type", "mep_system", "service_catalog"],
   propose: (model, request) => proposeCleanouts(model, request),
   acceptAt: () => null,
 };
