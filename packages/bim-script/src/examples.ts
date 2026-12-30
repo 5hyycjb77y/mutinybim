@@ -4294,9 +4294,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "daylight-study",
-    title: "Daylight study of three rooms, overcast and sunny",
-    builds: "A 16 m by 5 m block in three rooms: an office with a south window, a store with no glazing and a court with no roof. Under a CIE overcast sky (building.daylight) the office gets its mean and minimum daylight factor and the share of its workplane at or above a 2 % threshold the script supplies; the store and the court are listed as not checked, with why. Then a sunny sky places the sun from the site at noon on 21 March 2027 (a blank model gets a sample site first). A study, not a certification. Sheet A-1125 shows the same study live for Showcase Level 1.",
-    topics: ["daylight", "daylight factor", "daylight study", "overcast sky", "sunny sky", "sun position", "illuminance", "workplane", "window", "no glazing", "open to sky", "threshold", "building.daylight", "A-1125"],
+    title: "Daylight study per room: windows, sloped skylight and borrowed light",
+    builds: "Five rooms in a row: an office with a south window, a windowless alcove borrowing daylight from the office through an open doorway, a studio lit by a skylight with explicit visible transmittance in a sloped shed roof, a closed store with no glazing, and a court with no roof. Under a CIE overcast sky (building.daylight) the office, alcove and studio get mean and minimum daylight factor, source breakdown and share above a 2 % threshold; the store and court are listed as not checked with why. Then a sunny sky places the sun from the site at noon on 21 March 2027. A study, not a certification. Sheet A-1125 shows the live study and DF hatch bands on Showcase Level 1.",
+    topics: ["daylight", "daylight factor", "daylight study", "overcast sky", "sunny sky", "sun position", "illuminance", "workplane", "window", "skylight", "sloped roof", "roof glazing", "borrowed light", "open doorway", "cased opening", "no glazing", "open to sky", "threshold", "building.daylight", "A-1125"],
   },
   {
     name: "staged-unit-run",
