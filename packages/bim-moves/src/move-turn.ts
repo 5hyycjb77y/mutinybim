@@ -106,7 +106,7 @@ export function checkTurnMove(model: ModelState, request: TurnMove, links: reado
   const either = (...said: readonly (boolean | null)[]) => said.includes(true) ? true : said.includes(null) ? null : false;
   let rings: Ring[] | undefined;
   const isPassedOver = (obstacle: Body): boolean | null => {
-    if (!path || moving.grade === "unknown" || obstacle.grade !== "exact" && obstacle.grade !== "outer" || !obstacle.pieces.length) return false;
+    if (!path || moving.grade === "unknown" || obstacle.topNotStated || obstacle.grade !== "exact" && obstacle.grade !== "outer" || !obstacle.pieces.length) return false;
     const over = rings ??= moving.pieces.map(a => ringOf(a, path.pivot));
     const offMm = (moving.offMm ?? 0) + (obstacle.offMm ?? 0), heightOffMm = (moving.heightOffMm ?? 0) + (obstacle.heightOffMm ?? 0);
     const said = obstacle.pieces.flatMap(b => {

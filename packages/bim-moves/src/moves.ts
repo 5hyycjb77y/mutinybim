@@ -510,7 +510,8 @@ export function underfoot(moving: Body, offsetZ: number, slack: number, reachMm:
   const lowestMm = (moving.lowestMm ?? Math.min(...moving.pieces.map(bottomOf))) + offsetZ;
   const bounded = (b: Body) => (b.grade === "exact" || b.grade === "outer") && b.pieces.length > 0;
   return (o: Body): boolean | null => {
-    if (!bounded(moving) || !bounded(o)) return false;
+    // A drawn extent is not a real support top, even when the rounding allowance exceeds it.
+    if (o.topNotStated || !bounded(moving) || !bounded(o)) return false;
     const offMm = (moving.heightOffMm ?? 0) + (o.heightOffMm ?? 0);
     const below = o.pieces.map(b => within(aabbOfPoints(b.points).max.z - lowestMm, Math.max(slack, slideRoundoff([b], reachMm)), offMm));
     return below.includes(false) ? false : below.includes(null) ? null : true;

@@ -122,3 +122,11 @@ it("a stated height is a top at any height", () => {
   const raised = { ...m, elements: { ...m.elements, cart: { ...m.elements.cart, offsetMm: 2e10 } as BimElement } };
   expect(slide(raised).state).toBe("clear");
 });
+
+it("an unstated furniture top cannot become an excused support from the stroke's roundoff", () => {
+  const m = room({ ...NO_HEIGHT, ...at(2000, 0) });
+  const result = checkStraightMove(m, { partId: "cart", kind: "slide", localAxis: [1, 0, 0], fromMm: 0, toMm: 1e26, restsOn: ["desk"] }, []);
+  expect(result.state).not.toBe("clear");
+  expect(result.unresolved).toContain("desk");
+  expect(desk(result)?.reason).not.toContain("stood-on-and-excused");
+});
