@@ -1744,6 +1744,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1172",
       "A-1173",
       "A-1176",
+      "A-1181",
       "A-1185",
       "A-1260",
       "A-1263",
@@ -3231,6 +3232,10 @@ describe("createShowcaseDemoModel", () => {
         const printed = flat(sceneToSvg(scene));
         for (const words of ["TERRACE FINISH RECIPE PLAN", "6 SHEETS WITH WASTE", "NOBODY HAS SAID WHAT A PACKAGE COVERS", "TERRACE TILE, REVISION B", "86 BOXES WITH WASTE"]) expect(printed).toContain(words);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "A-1181") {
+        const svg = flat(sceneToSvg(scene));
+        expect(svg).toContain(drawingCaps("The building alone"));
+        expect(svg).toContain(drawingCaps("With its surroundings"));
       } else if (sh.number === "A-1185") {
         expect(scene.textBlocks?.some((block) => block.itemId === "note-a1185-records-basis")).toBe(true);
         expect(flat(sceneToSvg(scene))).toContain(drawingCaps("Hot water port lost"));
