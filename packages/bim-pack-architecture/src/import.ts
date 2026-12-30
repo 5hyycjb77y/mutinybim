@@ -1,4 +1,4 @@
-import { areaRingsProblem, asElementId, IFC_IMPORT_RULE_POINT, isMeshOnlyBody, joinPlanPieces, rectangleAxis, roundPlan, OUTLINE_WITH_HOLES, OUTSIDE_EDGE_ONLY, signedPolygonArea, verticalPrism, withoutPointsOnEdges, type BimElement, type ImportExtrusion, type ImportProduct, type ImportRuleContext, type ImportRuleDef, type ImportRuleResult, type Level, type Vec2 } from "@permitzip/bim-kernel";
+import { areaRingsProblem, asElementId, IFC_IMPORT_RULE_POINT, isConvexRing, isMeshOnlyBody, joinPlanPieces, rectangleAxis, roundPlan, sameLoop, OUTLINE_WITH_HOLES, OUTSIDE_EDGE_ONLY, signedPolygonArea, verticalPrism, withoutPointsOnEdges, type BimElement, type ImportExtrusion, type ImportProduct, type ImportRuleContext, type ImportRuleDef, type ImportRuleResult, type Level, type Vec2 } from "@permitzip/bim-kernel";
 import { measureIn } from "@permitzip/bim-units";
 import type { ImportSource } from "@permitzip/bim-kernel";
 import { RAILING_KIND } from "./railing";
@@ -7,7 +7,7 @@ import { readStairMeshTreads, straightFlightFromTreads } from "./stair-brep";
 
 /**
  * Roofs and stairs from a linked model (`kernel.ifc_import_rule`): an
- * `IfcRoof` becomes a roof from its body's footprint, thickness and height
+ * `IfcRoof` becomes a roof from its body's true outline, thickness and height
  * (its `ROOF` slab part is how it is made, not a second record). A roof with
  * no body of its own is read from the slabs it is made of: sloped plates with
  * plumb edges become one shed, gable or hip roof when together they are
@@ -91,6 +91,74 @@ function hull(points: readonly Vec2[]): Vec2[] {
   const lower = half(q);
   const upper = half([...q].reverse());
   return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+
+const PIECES_APART = "its pieces don't join into one outline of one thickness, which is what a flat roof is here";
+const LEANING_NOTCH = "its edges lean, and only a roof with no notch in it is read from edges that lean";
+
+interface FlatRoof {
+  readonly outline: readonly Vec2[];
+  readonly holes: readonly (readonly Vec2[])[];
+  readonly bottom: number;
+  readonly top: number;
+}
+
+/** A roof is stored to this, mm, so a seam or a step finer than it is none. A wider one is a gap the file leaves open. */
+const SEAM_MM = 0.1;
+
+/** The pieces of a flat body at one height and of one thickness. */
+interface Layer {
+  readonly bottom: number;
+  readonly top: number;
+  readonly pieces: (readonly Vec2[])[];
+}
+
+/** Pieces side by side as one outline with the openings they leave, to the 0.1 mm a roof is stored to, or null. */
+function joined(pieces: readonly (readonly Vec2[])[]): Pick<FlatRoof, "outline" | "holes"> | null {
+  const stored = (ring: readonly Vec2[]): Vec2[] => {
+    const r = ring.map(roundPlan);
+    return r.filter((p, i) => { const q = r[(i + 1) % r.length]; return !q || p.x !== q.x || p.y !== q.y; });
+  };
+  // As the file has them first: rounding moves a corner off a slanting edge it lies on. Then rounded, which closes a seam finer than that.
+  for (const rings of [pieces, pieces.map(stored)]) {
+    const [one, ...more] = joinPlanPieces(rings) ?? [];
+    if (!one || more.length > 0) continue;
+    const outline = stored(one.outline);
+    const holes = one.holes.map(stored);
+    if (areaRingsProblem(outline, holes) === null) return { outline, holes };
+  }
+  return null;
+}
+
+/**
+ * A body of flat blocks as one flat roof, notches and openings kept: pieces side by side, or layers of one outline
+ * stacked with no gap. Else, in words, why not: nothing the file leaves open is ever filled.
+ */
+function flatRoofOf(extrusions: readonly ImportExtrusion[], blocks: readonly Block[]): FlatRoof | string {
+  const leans = extrusions.some((x) => Math.hypot(x.along.x, x.along.y) > PLUMB_MM);
+  const [only, ...rest] = blocks;
+  if (leans && only && rest.length === 0) {
+    // Its outline is all it covers seen from above: the convex outline of both faces, when each face is convex.
+    const foot = straight((extrusions[0] as ImportExtrusion).base.map((q) => ({ x: q.x, y: q.y })));
+    if (!isConvexRing(foot)) return LEANING_NOTCH;
+    return { outline: hull(only.outline).map(roundPlan), holes: [], bottom: only.bottom, top: only.top };
+  }
+  if (leans) return PIECES_APART;
+  const layers: Layer[] = [];
+  for (const [i, { bottom, top }] of blocks.entries()) {
+    const foot = (extrusions[i] as ImportExtrusion).base.map((q) => ({ x: q.x, y: q.y }));
+    const layer = layers.find((l) => Math.abs(l.bottom - bottom) <= SEAM_MM && Math.abs(l.top - top) <= SEAM_MM);
+    if (layer) layer.pieces.push(foot);
+    else layers.push({ bottom, top, pieces: [foot] });
+  }
+  layers.sort((a, b) => a.bottom - b.bottom);
+  const [first, ...others] = layers.map((l) => joined(l.pieces));
+  if (!first) return rest.length === 0 ? "its outline crosses or touches itself, or has no area" : PIECES_APART;
+  const alike = others.every((o) => o && sameLoop(o.outline, first.outline) && o.holes.length === first.holes.length
+    && o.holes.every((h) => first.holes.some((g) => sameLoop(h, g))));
+  const touching = layers.every((l, i) => i === 0 || Math.abs(l.bottom - (layers[i - 1] as Layer).top) <= SEAM_MM);
+  if (!alike || !touching) return PIECES_APART;
+  return { ...first, bottom: (layers[0] as Layer).bottom, top: (layers.at(-1) as Layer).top };
 }
 
 /** A plate's edges count as plumb when its far face moves this little across, mm. */
@@ -398,12 +466,10 @@ export const ROOF_IMPORT_RULE: ImportRuleDef = {
       return { ok: true, records: [{ ...base(ctx, p, level), ...roof, id: asElementId(roof.id) }] };
     }
     if (said !== null && ROOF_FORM_OF[said] !== "flat") return fail(`the file calls it ${said}, but its body makes a flat roof`);
-    const outline = hull(blocks.flatMap((b) => b.outline)).map(roundPlan);
-    if (outline.length < 3) return fail("its footprint has no area");
-    const bottom = Math.min(...blocks.map((b) => b.bottom));
-    const top = Math.max(...blocks.map((b) => b.top));
-    if (blocks.length > 1) ctx.note(`${p.name?.trim() || p.sourceId}: its openings come in on their own; the roof is drawn round them`);
-    const roof: RoofRecord = { id: ctx.idFor(p.sourceId), kind: ROOF_KIND, levelId: level.id, outline, thicknessMm: round(top - bottom), baseOffsetMm: round(bottom - level.elevationMm) };
+    const flat = flatRoofOf(p.geometry.extrusions, blocks);
+    if (typeof flat === "string") return fail(flat);
+    const { outline, holes, bottom, top } = flat;
+    const roof: RoofRecord = { id: ctx.idFor(p.sourceId), kind: ROOF_KIND, levelId: level.id, outline, ...(holes.length > 0 ? { holes } : {}), thicknessMm: round(top - bottom), baseOffsetMm: round(bottom - level.elevationMm) };
     return { ok: true, records: [{ ...base(ctx, p, level), ...roof, id: asElementId(roof.id) }] };
   },
 };

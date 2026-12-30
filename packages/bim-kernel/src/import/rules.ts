@@ -823,7 +823,7 @@ function gapsAreOpenings(run: PieceRun, record: Wall, openings: readonly ImportP
 const SLAB_LAYERS = "it is made of several solids that aren't layers of one footprint stacked one on the next";
 
 /** The same loop of corners, from any corner and either way round, within 1 mm. */
-function sameLoop(a: readonly Vec2[], b: readonly Vec2[]): boolean {
+export function sameLoop(a: readonly Vec2[], b: readonly Vec2[]): boolean {
   const near = (p: Vec2, q: Vec2): boolean => Math.hypot(p.x - q.x, p.y - q.y) <= 1;
   const start = b.findIndex((q) => near(a[0] as Vec2, q));
   if (a.length !== b.length || start < 0) return false;
