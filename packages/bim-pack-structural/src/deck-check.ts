@@ -3,7 +3,7 @@ import { elementsOfKind, lengthText, unitSystemOf, type ModelState, type UnitSys
 import { to } from "@permitzip/bim-units";
 import { METAL_DECK_CLASS } from "./catalog";
 import { frameOf, type FrameDeck } from "./frame";
-import { deckBands, SAME_LINE_MM } from "./tributary";
+import { deckBands, deckReaches, SAME_LINE_MM } from "./tributary";
 import { liveLoadRate } from "./live-loads";
 
 /**
@@ -27,6 +27,11 @@ export interface DeckSpans {
   readonly unsupported: boolean;
 }
 
+/** A strip along a side of the deck no wider than an edge detail: a beam may stop that short of the side. */
+function isEndClearance(f: { readonly pMin: number; readonly pMax: number }, from: number, to: number): boolean {
+  return (from - f.pMin <= SAME_LINE_MM || f.pMax - to <= SAME_LINE_MM) && to - from <= EDGE_MM && f.pMax - f.pMin > EDGE_MM;
+}
+
 /**
  * The spans under a deck, strip by strip across it: a short support shortens the span only where it lies. Supports are
  * the beams square to the span, as the load path reads them.
@@ -36,7 +41,7 @@ export function deckSpans(deck: Pick<FrameDeck, "outline" | "spanDirectionDeg">,
   for (const { f, from, to, lines } of deckBands(deck, supports)) {
     // End clearance is allowed only at an outside edge. Even a narrow gap
     // between two beam ends exposes the full span across that gap.
-    if ((from === f.pMin || to === f.pMax) && to - from <= EDGE_MM && f.pMax - f.pMin > EDGE_MM) continue;
+    if (isEndClearance(f, from, to)) continue;
     const here = lines.map(l => l.t);
     const first = here[0], last = here[here.length - 1];
     if (first === undefined || last === undefined || last - first <= SAME_LINE_MM) {
@@ -47,6 +52,65 @@ export function deckSpans(deck: Pick<FrameDeck, "outline" | "spanDirectionDeg">,
     for (let k = 1; k < here.length; k++) spanMm = Math.max(spanMm ?? 0, (here[k] ?? 0) - (here[k - 1] ?? 0));
   }
   return { spanMm, overhangMm, unsupported };
+}
+
+export interface DeckOverhang {
+  /** The beams last along this edge, in order across the deck. */
+  readonly beamIds: readonly string[];
+  /** The furthest the deck runs past them. */
+  readonly pastMm: number;
+  /** The edge is square to the span. A beam along any other edge isn't read as a support, so one may hold it. */
+  readonly square: boolean;
+}
+
+/**
+ * The deck's own edges across its span that run too far past their last beam to be a cantilever: more than an edge
+ * detail, on top of half the next bay where there is one. They are read from the outline, so a notch or a step ends where
+ * it is drawn. The tributary strips give that beam everything out to the edge. The load path reads no walls, so one may
+ * hold the edge.
+ */
+export function deckOverhangs(deck: Pick<FrameDeck, "outline" | "spanDirectionDeg">, supports: readonly { readonly id: string; readonly start: Vec2; readonly end: Vec2 }[]): DeckOverhang[] {
+  const bands = [...deckBands(deck, supports)];
+  const f = bands[0]?.f;
+  if (!f) return [];
+  const reaches = deckReaches(f, deck.outline);
+  const sides = [...new Set(reaches.flatMap((r) => [r.from, r.to]))];
+  const out: DeckOverhang[] = [];
+  for (const edge of ["first", "last"] as const) {
+    const found: { from: number; to: number; id: string; pastMm: number; square: boolean }[] = [];
+    for (const band of bands) {
+      const lines = edge === "first" ? band.lines : [...band.lines].reverse();
+      const line = lines[0];
+      if (!line) continue;
+      const next = lines.find((l) => Math.abs(l.t - line.t) > SAME_LINE_MM);
+      const allowed = EDGE_MM + (next ? Math.abs(next.t - line.t) / 2 : 0);
+      for (const reach of reaches) {
+        const from = Math.max(band.from, reach.from), to = Math.min(band.to, reach.to);
+        if (to - from < 1e-6) continue;
+        const { atFrom, atTo, square } = reach[edge];
+        const past = (p: number) => (edge === "first" ? -1 : 1) * (atFrom + ((atTo - atFrom) * (p - reach.from)) / (reach.to - reach.from) - line.t);
+        const pastMm = Math.max(past(from), past(to));
+        if (pastMm > allowed) found.push({ from, to, id: line.support.id, pastMm, square });
+      }
+    }
+    // A beam cut a little short of the deck's side still holds its edge, as in `deckSpans`. A step has a side too.
+    const runs: (typeof found)[] = [];
+    for (const strip of found) {
+      const run = runs[runs.length - 1], before = run?.[run.length - 1];
+      if (run && before && strip.from - before.to < 1e-6) run.push(strip);
+      else runs.push([strip]);
+    }
+    const held = (run: typeof found): boolean => {
+      const from = run[0]?.from ?? 0, to = run[run.length - 1]?.to ?? 0;
+      return to - from <= EDGE_MM && f.pMax - f.pMin > EDGE_MM && sides.some((side) => Math.abs(side - from) <= SAME_LINE_MM || Math.abs(side - to) <= SAME_LINE_MM);
+    };
+    const open = runs.filter((run) => !held(run)).flat();
+    for (const square of [true, false]) {
+      const strips = open.filter((strip) => strip.square === square);
+      if (strips.length > 0) out.push({ beamIds: [...new Set(strips.map((strip) => strip.id))], pastMm: Math.max(...strips.map((strip) => strip.pastMm)), square });
+    }
+  }
+  return out;
 }
 
 export interface MetalDeckCheck extends DeckSpans {
