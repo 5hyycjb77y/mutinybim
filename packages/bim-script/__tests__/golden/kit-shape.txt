@@ -1155,6 +1155,7 @@ routes.catalogKey :: catalogKey(name: string): string
 routes.changeHeight :: changeHeight(ctx: ScriptContext, spec: ChangeHeightSpec): ChangedHeight
 routes.changeLevel :: changeLevel(ctx: ScriptContext, spec: { ids?: readonly string[]; prefixes?: readonly string[]; level: string; keep?: "elevation" | "offset" }): { levelId: string; keep: "elevation" | "offset"; elementIds: readonly string[] }
 routes.clearSpools :: clearSpools(ctx: ScriptContext, numbers: readonly string[]): readonly string[]
+routes.comparePreview :: comparePreview(ctx: ScriptContext, spec: RouteCompareSpec): RouteComparison
 routes.conduit :: conduit(tradeSize: Measure, type: ConduitType): RunSize
 routes.connectInto :: connectInto(ctx: ScriptContext, spec: { from: readonly { elementId: string; port: string }[]; into: string; id?: string; pumped?: boolean; points?: readonly { x: Measure; y: Measure; height?: Measure }[] }): string
 routes.continueToSide :: continueToSide(ctx: ScriptContext, spec: { segment: string; end: "start" | "end"; trunk: string; id?: string }): void

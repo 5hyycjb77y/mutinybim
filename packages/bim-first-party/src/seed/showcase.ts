@@ -568,6 +568,7 @@ import { SHORT_LEG_OA_SYSTEM, SHORT_LEG_SA_SYSTEM, showcaseShortLegRuns, showcas
 import { ROUTE_PROPOSALS, showcaseRouteProposals, showcaseRouteProposalsSheet } from "./showcase-route-proposals";
 import { showcaseAssetIntake } from "./showcase-asset-intake";
 import { showcaseConduitRoutes, showcaseConduitRoutesSheet } from "./showcase-conduit-routes";
+import { showcaseRouteCompare, showcaseRouteCompareSheet } from "./showcase-route-compare";
 import { showcaseDwellingVentilationSheet } from "./showcase-dwelling-ventilation";
 import { DRYER_EXHAUST_GROUP, DRYER_EXHAUST_PART_IDS, DRYER_EXHAUST_SYSTEM, showcaseDryerExhaust, showcaseDryerExhaustSheet } from "./showcase-dryer-exhaust";
 import { SMALL_AIR_TERMINALS_GROUP, SMALL_AIR_TERMINALS_PART_IDS, SMALL_AIR_TERMINALS_SYSTEMS, showcaseSmallAirTerminals, showcaseSmallAirTerminalsSheet, showcaseSmallAirTerminalsTags } from "./showcase-small-air-terminals";
@@ -9942,6 +9943,8 @@ function buildShowcase(modelId: string): ModelState {
   // P-149 (#225): one drain past a column, drawn the first way routes.reviewProposals ranks of three.
   m = runCmds(m, showcaseRouteProposals());
   m = runCmds(m, showcaseRouteProposalsSheet(m));
+  m = runCmds(m, showcaseRouteCompare());
+  m = runCmds(m, showcaseRouteCompareSheet(m));
   // A-1185 (#233): products looked over before they go into the model.
   m = runCmds(m, showcaseAssetIntake());
   // E-205: a 208/230 V air handler on a 120/208 V single-phase unit panel (dual-rated voltage).
