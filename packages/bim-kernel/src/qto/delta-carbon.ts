@@ -11,7 +11,7 @@ import type { ClassificationAssignment } from "./types";
  *
  * Mirrors `priceQuantityDeltas`: no emission factors are bundled in the kernel
  * and none are written to the shared model. The caller supplies an attributed
- * `CarbonFactorSourceDef` in memory, and each quantity delta line is matched
+ * `CarbonDeltaSourceDef` in memory, and each quantity delta line is matched
  * with the same selector and specificity rules used for pricing.
  *
  * Honesty invariants:
@@ -23,9 +23,9 @@ import type { ClassificationAssignment } from "./types";
  *   carbon are never netted into A1-A3 totals.
  */
 
-export type CarbonModule = "A1-A3";
+export type CarbonDeltaModule = "A1-A3";
 
-export interface CarbonFactor extends RateSelector {
+export interface CarbonDeltaFactor extends RateSelector {
   /** Factor identifier within the source (e.g. an EPD or database row id). */
   readonly id: string;
   /** "demolition": optional factor for demolition rows. Absent: new work. */
@@ -36,18 +36,18 @@ export interface CarbonFactor extends RateSelector {
   /** Embodied carbon intensity in kgCO2e per declared unit (finite, >= 0). */
   readonly kgCO2ePerUnit: number;
   /** Lifecycle scope. Defaults to "A1-A3". */
-  readonly module?: CarbonModule;
+  readonly module?: CarbonDeltaModule;
   readonly description?: string;
 }
 
-export interface CarbonFactorSourceDef {
+export interface CarbonDeltaSourceDef {
   readonly id: string;
   /** Human-readable dataset or publisher attribution (e.g. "ICE v3.0" or "Illustrative factors (made up)"). */
   readonly source: string;
   /** Version or publication date of the factor set. */
   readonly version: string;
   readonly effectiveDate?: string;
-  factors(): readonly CarbonFactor[];
+  factors(): readonly CarbonDeltaFactor[];
 }
 
 export type CarbonCoverageStatus = "complete" | "partial" | "unfactored";
@@ -64,7 +64,7 @@ export interface CarbonDeltaLine {
   readonly measure: string;
   readonly label: string;
   readonly factorId: string;
-  readonly module: CarbonModule;
+  readonly module: CarbonDeltaModule;
   /** The quantity change converted into the factor's declared unit (negative = reduction). */
   readonly quantity: number;
   readonly per: string;
@@ -89,7 +89,7 @@ export interface CarbonDelta {
     readonly version: string;
     readonly effectiveDate?: string;
   };
-  readonly module: CarbonModule;
+  readonly module: CarbonDeltaModule;
   readonly lines: readonly CarbonDeltaLine[];
   /** Lines with no matching factor or an incompatible unit, named with the reason (never zero). */
   readonly unfactored: readonly UnfactoredCarbonLine[];
@@ -133,12 +133,12 @@ function nonEmptyText(value: unknown, field: string): string {
   return value.trim();
 }
 
-function validateSource(source: CarbonFactorSourceDef): {
+function validateSource(source: CarbonDeltaSourceDef): {
   readonly id: string;
   readonly source: string;
   readonly version: string;
   readonly effectiveDate?: string;
-  readonly factors: readonly CarbonFactor[];
+  readonly factors: readonly CarbonDeltaFactor[];
 } {
   if (!source || typeof source !== "object") {
     throw new Error("Carbon factor source must be an object with id, source, version, and factors().");
@@ -149,16 +149,16 @@ function validateSource(source: CarbonFactorSourceDef): {
   const effectiveDate =
     source.effectiveDate === undefined ? undefined : nonEmptyText(source.effectiveDate, "effectiveDate");
   if (typeof source.factors !== "function") {
-    throw new Error(`Carbon factor source "${id}": factors must be a function returning a list of CarbonFactor entries.`);
+    throw new Error(`Carbon factor source "${id}": factors must be a function returning a list of CarbonDeltaFactor entries.`);
   }
   const rawFactors = source.factors();
   if (!isReadonlyArray(rawFactors)) {
-    throw new Error(`Carbon factor source "${id}": factors() must return a list of CarbonFactor entries.`);
+    throw new Error(`Carbon factor source "${id}": factors() must return a list of CarbonDeltaFactor entries.`);
   }
   for (let i = 0; i < rawFactors.length; i++) {
     const f = rawFactors[i];
     if (!f || typeof f !== "object") {
-      throw new Error(`Carbon factor source "${id}": factors()[${i}] must be a CarbonFactor object.`);
+      throw new Error(`Carbon factor source "${id}": factors()[${i}] must be a CarbonDeltaFactor object.`);
     }
     const factorId = nonEmptyText(f.id, `factors()[${i}].id`);
     nonEmptyText(f.measure, `factor "${factorId}".measure`);
@@ -182,8 +182,8 @@ function validateSource(source: CarbonFactorSourceDef): {
 }
 
 interface FactorsFor {
-  readonly general: Map<string, CarbonFactor[]>;
-  readonly limited: CarbonFactor[];
+  readonly general: Map<string, CarbonDeltaFactor[]>;
+  readonly limited: CarbonDeltaFactor[];
 }
 
 const newFactors = (): FactorsFor => ({ general: new Map(), limited: [] });
@@ -201,11 +201,11 @@ function targetOf(d: Row, part: QuantityDeltaPart, measure: string): RateTarget 
 }
 
 /**
- * Compute embodied carbon A1-A3 deltas for `deltas` using an attributed `CarbonFactorSourceDef`.
+ * Compute embodied carbon A1-A3 deltas for `deltas` using an attributed `CarbonDeltaSourceDef`.
  * Pure: reads no model state and writes nothing. Unfactored lines are explicitly listed and
  * `totalKgCO2e` is `null` when no lines are factored.
  */
-export function carbonQuantityDeltas(deltas: readonly Row[], sourceDef: CarbonFactorSourceDef): CarbonDelta {
+export function carbonQuantityDeltas(deltas: readonly Row[], sourceDef: CarbonDeltaSourceDef): CarbonDelta {
   if (!isReadonlyArray(deltas)) {
     throw new Error("carbonQuantityDeltas expects deltas as a list of quantity delta lines.");
   }
@@ -250,7 +250,7 @@ export function carbonQuantityDeltas(deltas: readonly Row[], sourceDef: CarbonFa
 
   let runningTotal = 0;
 
-  const limitedFactorFor = (d: Row, part: QuantityDeltaPart, measure: string): CarbonFactor | undefined => {
+  const limitedFactorFor = (d: Row, part: QuantityDeltaPart, measure: string): CarbonDeltaFactor | undefined => {
     const target = targetOf(d, part, measure);
     const matches = d.classification && factoredSystems.has(d.classification.system) ? classificationRateMatches : selectorRateMatches;
     const [first, ...rest] = factorsByWork[d.work === "demolition" ? "demolition" : "new"].limited.filter((f) =>
@@ -270,7 +270,7 @@ export function carbonQuantityDeltas(deltas: readonly Row[], sourceDef: CarbonFa
         ? targetOf(d, scope, d.measure).group.key
         : d.group;
 
-    const generalFactorFor = (measure: string): CarbonFactor | undefined => {
+    const generalFactorFor = (measure: string): CarbonDeltaFactor | undefined => {
       const classId = scope?.classId ?? ("classId" in d ? d.classId : undefined);
       const byGroup = general.get(`${group}\u0000${measure}`) ?? [];
       const classified = d.classification && factoredSystems.has(d.classification.system);
@@ -278,7 +278,7 @@ export function carbonQuantityDeltas(deltas: readonly Row[], sourceDef: CarbonFa
         !classified && classId && group !== `class:${classId}`
           ? [...byGroup, ...(general.get(`class:${classId}\u0000${measure}`) ?? [])]
           : byGroup;
-      let best: CarbonFactor | undefined;
+      let best: CarbonDeltaFactor | undefined;
       for (const f of candidates) {
         if (classified && !f.classification) continue;
         if (f.groupKey !== undefined && f.groupKey !== group) continue;
@@ -290,7 +290,7 @@ export function carbonQuantityDeltas(deltas: readonly Row[], sourceDef: CarbonFa
       return best;
     };
 
-    const factorFor = (measure: string): CarbonFactor | undefined => {
+    const factorFor = (measure: string): CarbonDeltaFactor | undefined => {
       const whole = generalFactorFor(measure);
       const limited = part && limitedFactorFor(d, part, measure);
       return limited && (!whole || specificity(limited) > specificity(whole)) ? limited : whole;
