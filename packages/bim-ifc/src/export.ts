@@ -1,3 +1,4 @@
+import { AEC_LIBRARY } from "@permitzip/bim-library";
 import { geometryAt } from "@permitzip/bim-kernel";
 import {
   BUILDING_FALLBACK_CLASS_ID,
@@ -377,6 +378,22 @@ export interface IfcExportResult<Schema extends string = typeof IFC_SCHEMA> {
   readonly text: string;
   readonly bytes: Uint8Array;
   readonly report: IfcExportReport<Schema>;
+}
+
+/** The standard set other tools look for a fire rating in, by the class an element is written as. */
+const FIRE_RATING_SETS: Readonly<Record<string, string>> = { IfcWall: "Pset_WallCommon", IfcDoor: "Pset_DoorCommon" };
+
+/**
+ * An element's fire rating as the label IFC's `FireRating` holds, from the element, then its type: hours in the words
+ * the schedules print ("1.5-hour"), else the text typed on it, as typed. Text is never read as a number here.
+ */
+function fireRatingLabel(elements: ModelState["elements"], el: BimElement): string | null {
+  const hours = elementTypeValue(elements, el, "arch.fire_resistance");
+  if (typeof hours === "number" && Number.isFinite(hours) && hours > 0) {
+    return hours < 1 ? `${Number((hours * 60).toPrecision(15))}-minute` : `${hours}-hour`;
+  }
+  const typed = elementTypeValue(elements, el, "arch.fire_rating");
+  return typeof typed === "string" && typed.trim() ? typed.trim() : null;
 }
 
 /** Records the exporter writes in their own way (spatial tree, groups, ports), and the note an import leaves, which it never writes or counts. */
@@ -1115,6 +1132,10 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       }
     }
   }
+  // The built-in library's own values (a wall's fire resistance, in hours) are not fields of a class registry.
+  for (const { key, storage, unit } of AEC_LIBRARY.fields ?? []) {
+    if (unit && storage?.kind === "values" && !parameterUnits.has(key)) parameterUnits.set(key, unit);
+  }
   const warnings: string[] = [];
   const missingProxyClasses = new Map<string, number>();
   /** Values stored on parts that nothing in the file holds, by key: the parts they are on. */
@@ -1436,6 +1457,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         parameterValues(bag, { ...values, [pocketKey]: activePocket(element) }, undefined, entity);
       } else if (values) parameterValues(bag, values, undefined, entity);
     }
+    const ratingSet = entity ? FIRE_RATING_SETS[entity] : undefined;
+    const rating = ratingSet && element ? fireRatingLabel(els, element) : null;
+    if (ratingSet && rating) bag.set(ratingSet, { kind: "text", name: "FireRating", value: rating });
     // A door's own host side overrides its swing direction and handing, and has no property of its own. Where they
     // would give the other side, the swing direction written says the side it is on, as its placement does.
     if (element?.kind === "opening" && element.openingType === "door" && doorSide(element) !== statedDoorSide(element)) {
