@@ -296,6 +296,7 @@ import { showcaseFinishSchedule } from "./showcase-finish-schedule";
 import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
 import { showcaseEmergencySourcePorts, showcaseEmergencySourceRuns, showcaseEmergencySourceSheet } from "./showcase-emergency-source-ports";
 import { showcaseSweepPrecision, showcaseSweepPrecisionSheet } from "./showcase-sweep-precision";
+import { showcaseFixtureUnitSources } from "./showcase-fixture-unit-sources";
 import { airRing, airRingSheet } from "./showcase-compressed-air";
 import { RUN_PARTS_STORM_SYSTEM, RUN_PARTS_WATER_SYSTEMS, showcaseRunPartsPipes, showcaseRunPartsPrint, showcaseRunPartsSheet } from "./showcase-run-parts";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
@@ -9491,6 +9492,8 @@ function buildShowcase(modelId: string): ModelState {
   // A-1187: small trims keep the size they were given (#363).
   m = runCmds(m, showcaseSweepPrecision());
   m = runCmds(m, showcaseSweepPrecisionSheet(m));
+  // P-148: where the fixtures' supply and drainage units come from (#259).
+  m = runCmds(m, showcaseFixtureUnitSources(m));
   m = runCmds(m, airRing());
   m = runCmds(m, airRingSheet(m));
   // P-147: an RPZ, hangers, a balancing valve, a pull box and roof overflow, on runs of their own.
