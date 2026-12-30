@@ -6,11 +6,12 @@ import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { checkTurnMove } from "@permitzip/bim-moves";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import inOrder from "../examples/check-moves-in-order";
+import atOnce from "../examples/check-moves-together";
 import example from "../examples/check-showcase-moves";
 import stand from "../examples/check-turn-supports";
-import { checks, defineScript, type MoveSequenceSpec, runScript, searchReference, sliceModel, units } from "../src";
+import { checks, defineScript, type MoveSequenceSpec, type MoveTogetherSpec, runScript, searchReference, sliceModel, units } from "../src";
 
-it.each(["slide a part", "does a part collide", "swing a door", "check paths", "will it fit", "move a part up a slope", "will a carrier clear the crossbar", "open a door then roll a cart through", "check moves in order"])(
+it.each(["slide a part", "does a part collide", "swing a door", "check paths", "will it fit", "move a part up a slope", "will a carrier clear the crossbar", "open a door then roll a cart through", "check moves in order", "two parts moving at the same time"])(
   "finds the motion check for %s",
   (query) => {
     expect(searchReference(query, 3).map((hit) => hit.name)).toContain("checks.move");
@@ -110,6 +111,41 @@ it("rolls the trolley through the opened door, and meets the shut one", async ()
   expect(trolley.stopsMm).toBe(800 - 40);
   // Wider to the left by half its width: now the open leaf is in its way.
   expect((await run(moved(freshShowcase(), trolley.partId, { x: -110, y: 0 })))[0]).toMatchObject({ state: "blocked", blockedAt: 1, steps: [free, { state: "blocked", meets: "DOOR-A" }, null] });
+}, 120_000);
+
+it("times the trolley against the opening door", async () => {
+  const slice = sliceModel(freshShowcase(), { all: true }, [], Object.values(PROTOCOL_FEATURES), {}, {});
+  const [quick, slow] = ((await runScript(atOnce, { slice, scriptHash: "sha256:g451-together", values: {} })).report ?? []).map((r) => r.value as Record<string, unknown>);
+  // Nothing meets, but the Showcase can't all be read, so this never says clear.
+  expect(quick).toMatchObject({ state: "not-proven", meets: null, contactCount: 0 });
+  // The trolley's left front corner is 650 along from the hinge and starts 800 back. The leaf's near face is 40 back from the hinge.
+  const gap = (t: number) => { const turned = trolley.slowDegS * t * Math.PI / 180; return 650 * Math.tan(turned) - 40 / Math.cos(turned) - (500 * t - 800); };
+  let apart = 0, past = 4.2;
+  for (let i = 0; i < 60; i++) { const mid = (apart + past) / 2; if (gap(mid) > 0) apart = mid; else past = mid; }
+  expect(slow).toMatchObject({ state: "blocked", meets: ["DOOR-A", "TROLLEY-A"], contactCount: 1 });
+  expect(slow?.apartBeforeS).toBeLessThanOrEqual(apart);
+  expect(slow?.touchingAtS).toBeGreaterThanOrEqual(apart);
+  expect(slow?.touchingAtS).toBeCloseTo(apart, 4);
+  expect(trolley.meetsS).toBeCloseTo(apart, 3);
+}, 120_000);
+
+it("refuses parts moving together that it could misread", async () => {
+  const slice = sliceModel(freshShowcase(), { all: true }, [], Object.values(PROTOCOL_FEATURES), {}, {});
+  const ask = (spec: unknown) => runScript(defineScript({ kind: "layout", parameters: {}, reads: { all: true }, async run(ctx) {
+    ctx.report("together", { state: (await checks.move(ctx, spec as MoveTogetherSpec)).state });
+  } }), { slice, scriptHash: "sha256:together", values: {} });
+  const at = units.of("time", 0, "s"), deg = units.of("angle", 0, "deg"), mover = { kind: "turn", partId: door.partId, localAxis: [0, 0, 1], moments: [{ at, travel: deg }] };
+  const refused: readonly (readonly [unknown, RegExp])[] = [
+    [{ kind: "together", movers: [] }, /1 to 32 movers/], [{ kind: "together" }, /1 to 32 movers/],
+    [{ kind: "together", movers: [{ ...mover, moments: [] }] }, /1 to 256 moments/],
+    [{ kind: "together", movers: [{ ...mover, moments: [{ at: deg, travel: deg }] }] }, /`at` as a time/],
+    [{ kind: "together", movers: [{ ...mover, moments: [{ at, travel: units.mm(1) }] }] }, /`travel` as an angle/],
+    [{ kind: "together", movers: [{ ...mover, moments: [{ at, travel: deg, speed: 1 }] }] }, /speed/],
+    [{ kind: "together", movers: [{ ...mover, by: deg }] }, /by/],
+    [{ kind: "together", movers: [{ ...mover, restsOn: undefined }] }, /plain data/],
+    [{ kind: "together", movers: [{ ...mover, kind: "vehicle" }] }, /Unknown checks.move mover kind/],
+  ];
+  for (const [spec, words] of refused) await expect(ask(spec)).rejects.toThrow(words);
 }, 120_000);
 
 it("refuses a sequence it could misread", async () => {
