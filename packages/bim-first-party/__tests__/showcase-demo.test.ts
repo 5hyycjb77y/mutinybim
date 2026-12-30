@@ -2148,6 +2148,7 @@ describe("createShowcaseDemoModel", () => {
       "P-151",
       "P-153",
       "P-155",
+      "P-160",
       "P-501",
       "Q-001",
       "Q-005",
@@ -3124,6 +3125,10 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-151") {
         // Four short synthetic drains and one note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p151-angles")).toBe(true);
+        expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "P-160") {
+        // One small section and its note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p160-upward-outlets")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-153") {
         // One short synthetic drain, one branch and one note: a sparse sheet on purpose.

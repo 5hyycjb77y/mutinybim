@@ -555,6 +555,7 @@ import { KEEP_STACKS_AFTER, keepStacksDelete, showcaseKeepStacksRuns, showcaseKe
 import { showcaseKeepTagsRuns, showcaseKeepTagsSheet } from "./showcase-keep-tags";
 import { PIPE_GRADE_SYSTEM, showcasePipeGradeRuns, showcasePipeGradeSheet } from "./showcase-pipe-grade";
 import { RUN_END_MEASURE_SYSTEM, showcaseRunEndMeasureRuns, showcaseRunEndMeasureSheet } from "./showcase-run-end-measure";
+import { UPWARD_OUTLETS_SYSTEM, showcaseUpwardOutletRuns, showcaseUpwardOutletSheet } from "./showcase-upward-outlets";
 import { showcaseDrainageAnglesRuns, showcaseDrainageAnglesSheet, DRAINAGE_ANGLES_SYSTEM } from "./showcase-drainage-angles";
 import { showcaseUnequalDrainsRuns, showcaseUnequalDrainsSheet, UNEQUAL_DRAINS_SYSTEM } from "./showcase-unequal-drains";
 import { PIPE_PLAN_HEADINGS_SYSTEM, showcasePipePlanHeadingsRuns, showcasePipePlanHeadingsSheet } from "./showcase-pipe-plan-headings";
@@ -689,6 +690,10 @@ const OVERHEAD_DOOR_SUPPLY_SYSTEM = "showcase-ohdoor-supply";
 // M-101 VAV inlet dogleg detail: a trunk and one VAV with no unit.
 const VAV_DETAIL_SYSTEM = "detail-air";
 
+// The demo branches and three upward outlets have their own pipework.
+// Hiding a system leaves equipment with a second, visible connection in the building schematic.
+const STANDALONE_HYDRONIC_SYSTEMS = [...HYDRONIC_BRANCHES_SCHEMATIC_HIDDEN, UPWARD_OUTLETS_SYSTEM];
+
 // These detail sheets illustrate isolated runs without equipment. Keep them out of
 // the building air schematics while preserving normal disconnected-unit checks.
 const STANDALONE_AIR_SYSTEMS = [
@@ -738,7 +743,7 @@ const STANDALONE_AIR_SYSTEMS = [
   // G-465's two round return-air ducts near a beam and a supply duct.
   ...ROUND_CLEARANCE_SYSTEMS,
   ...UNIT_DROP_SCHEMATIC_HIDDEN,
-  ...HYDRONIC_BRANCHES_SCHEMATIC_HIDDEN,
+  ...STANDALONE_HYDRONIC_SYSTEMS,
   ...Object.values(SMALL_AIR_TERMINALS_SYSTEMS),
   // S-604's two trial ducts across a frame bay.
   ...STRUCTURAL_FRAME_PARTS_SYSTEMS,
@@ -9241,7 +9246,7 @@ function buildShowcase(modelId: string): ModelState {
       props: {
         discipline: "mechanical",
         // The M-215 demo's heat pumps feed their air handlers through mechanical line sets; they stay off the building's schematic.
-        diagram: { kind: "hydronic_schematic", hints: { showInternalSections: true, showControls: true, hidden: [...PART_LEVEL_SCHEMATIC_HIDDEN, ...HYDRONIC_BRANCHES_SCHEMATIC_HIDDEN, ...CONTROL_POINTS_PART_IDS, ...SEQUENCE_PART_IDS, ...EQUIPMENT_AIR_UNITS] } },
+        diagram: { kind: "hydronic_schematic", hints: { showInternalSections: true, showControls: true, hidden: [...PART_LEVEL_SCHEMATIC_HIDDEN, ...STANDALONE_HYDRONIC_SYSTEMS, ...CONTROL_POINTS_PART_IDS, ...SEQUENCE_PART_IDS, ...EQUIPMENT_AIR_UNITS] } },
       },
     },
     { type: "create_sheet", sheetId: "sheet-m202", number: "M-202", name: "HVAC SYSTEM & CHILLED WATER SCHEMATICS", discipline: "mechanical", group: "Mechanical", sortOrder: 403 },
@@ -10160,6 +10165,9 @@ function buildShowcase(modelId: string): ModelState {
   // P-151 (#382): drains joined through a wye with no elbow and with one, and a 45° bend off a 30° leg.
   m = runCmds(m, showcaseDrainageAnglesRuns());
   m = runCmds(m, showcaseDrainageAnglesSheet(m));
+  // P-160 (#406): outlets that face up, each to its own riser or header.
+  m = runCmds(m, showcaseUpwardOutletRuns());
+  m = runCmds(m, showcaseUpwardOutletSheet(m));
   // P-153 (#383): a 1½ in. drain made 3 in. before a 3 in. drain joins it.
   m = runCmds(m, showcaseUnequalDrainsRuns());
   m = runCmds(m, showcaseUnequalDrainsSheet(m));
