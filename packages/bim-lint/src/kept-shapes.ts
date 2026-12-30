@@ -34,7 +34,10 @@ export class ModelShapes {
   /** Work done so far, for tests and measurements. */
   readonly work = { kept: 0, reused: 0 };
 
-  constructor(private readonly digestOf: (record: BimElement) => string) {}
+  constructor(
+    private readonly digestOf: (record: BimElement) => string,
+    private readonly resized: (model: ModelShapes, delta: number) => void,
+  ) {}
 
   get size(): number {
     return this.boxes.size;
@@ -45,7 +48,9 @@ export class ModelShapes {
     const packs = activePackSet();
     const geometry = partGeometryEpoch();
     if (packs === this.packs && geometry === this.geometry) return;
+    const removed = this.boxes.size;
     this.boxes.clear();
+    if (removed) this.resized(this, -removed);
     this.packs = packs;
     this.geometry = geometry;
   }
@@ -68,13 +73,17 @@ export class ModelShapes {
     const level = elements[el.levelId];
     if (!type || !level) return;
     this.work.kept += 1;
+    const before = this.boxes.size;
     this.boxes.set(el.id, { part: this.digestOf(el), type: this.digestOf(type), level: this.digestOf(level), source, box });
+    if (this.boxes.size !== before) this.resized(this, 1);
   }
 
   /** Forget parts the model no longer has, once they could outnumber what it does have. */
   trim(elements: Elements): void {
-    if (this.boxes.size <= elementCount(elements)) return;
+    const before = this.boxes.size;
+    if (before <= elementCount(elements)) return;
     for (const id of this.boxes.keys()) if (!elements[id]) this.boxes.delete(id);
+    if (this.boxes.size !== before) this.resized(this, this.boxes.size - before);
   }
 }
 
@@ -83,23 +92,36 @@ export class KeptShapes {
   /** Records never change once made, so each is read once however many indexes one call builds. */
   private readonly digests = new WeakMap<BimElement, string>();
   private readonly models = new Map<string, ModelShapes>();
+  private parts = 0;
 
   /** `digest`: a collision-resistant digest of a text. The host gives it, as this package also runs where there is none. */
   constructor(private readonly digest: (text: string) => string, private readonly maxParts = 100_000, private readonly maxModels = 64) {}
 
   /** The boxes of a model or branch, by its own id. Makes room by letting go of the models checked longest ago. */
   of(modelId: string): ModelShapes {
-    const shapes = this.models.get(modelId) ?? new ModelShapes((record) => this.digestOf(record));
+    const shapes = this.models.get(modelId) ?? new ModelShapes(
+      (record) => this.digestOf(record),
+      (model, delta) => {
+        // A paused check can still hold an evicted model, even after its id is opened again.
+        if (this.models.get(modelId) !== model) return;
+        this.parts += delta;
+        if (this.parts > this.maxParts) this.evict();
+      },
+    );
     this.models.delete(modelId);
     this.models.set(modelId, shapes);
-    let total = 0;
-    for (const { size } of this.models.values()) total += size;
-    for (const [id, { size }] of this.models) {
-      if ((total <= this.maxParts && this.models.size <= this.maxModels) || id === modelId) break;
-      this.models.delete(id);
-      total -= size;
-    }
+    this.evict();
     return shapes;
+  }
+
+  /** Drop whole models in access order. One model can be larger than the budget on its own. */
+  private evict(): void {
+    if (this.models.size <= 1 || (this.parts <= this.maxParts && this.models.size <= this.maxModels)) return;
+    for (const [id, { size }] of this.models) {
+      this.models.delete(id);
+      this.parts -= size;
+      if (this.models.size === 1 || (this.parts <= this.maxParts && this.models.size <= this.maxModels)) break;
+    }
   }
 
   private digestOf(record: BimElement): string {

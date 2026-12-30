@@ -376,6 +376,52 @@ describe("part boxes a host keeps between calls", () => {
     expect([...seen].filter((value) => "kind" in (value as object))).toEqual([]);
   });
 
+  // Inspect what the host still owns before another lookup can hide an overrun.
+  const retained = (host: KeptShapes) => [...host["models"].values()].reduce((sum, entry) => sum + entry.size, 0);
+
+  it("enforces the part budget as the second model fills, before another lookup", () => {
+    const host = store(everyPart);
+    call(base, host.of("first"));
+    const second = host.of("second");
+    expect(call(base, second)).toEqual(call(base, null));
+    expect(retained(host)).toBe(everyPart);
+    expect(counted(base, host.of("second")).reused).toBe(everyPart);
+    expect(host.of("first").size).toBe(0);
+  });
+
+  it("accounts for trim, invalidation, replacement and stale work without charging them twice", () => {
+    const host = store(everyPart + 1);
+    const first = host.of("first");
+    call(base, first);
+    call(apply(base, { type: "move_elements", ids: ["p-3"], delta: { x: 200, y: 0 } }), first);
+    importedBodiesChanged();
+    expect(counted(base, first).reused).toBe(0);
+    const few = changed(base, (r) => { for (const id of Object.keys(r)) if (id.startsWith("p-") && id !== "p-0") delete r[id]; });
+    call(few, first);
+    expect(first.size).toBe(1);
+    const second = host.of("second");
+    call(base, second);
+    expect(retained(host)).toBe(everyPart + 1);
+    expect(host.of("first")).toBe(first);
+    // First is now the most recent. Growing it displaces second.
+    call(base, first);
+    const replacement = host.of("second");
+    expect(replacement).not.toBe(second);
+    second.trim({});
+    call(base, replacement);
+    expect(retained(host)).toBe(everyPart);
+    expect(counted(base, host.of("second")).reused).toBe(everyPart);
+  });
+
+  it("keeps a single oversize model whole until another model displaces it", () => {
+    const host = store(everyPart - 1);
+    call(base, host.of("only"));
+    expect(retained(host)).toBe(everyPart);
+    expect(counted(base, host.of("only")).reused).toBe(everyPart);
+    expect(host.of("next").size).toBe(0);
+    expect(retained(host)).toBe(0);
+  });
+
   it("lets go of parts long gone, and of the models checked longest ago", () => {
     const kept = store().of("m");
     call(base, kept);
