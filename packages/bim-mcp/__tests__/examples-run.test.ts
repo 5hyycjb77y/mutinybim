@@ -2158,6 +2158,9 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.steps).toBe(0);
     expect(result.report).toMatchObject([
       ...["RAIL-A", "COLUMN-A", "PALLET-A1"].map((meets) => ({ value: { state: "blocked", meets } })),
+      { label: "Fire apparatus route on the site plan", value: {
+        id: "fl-swept-fire", grade: "reference", reason: "truck-path-is-a-drawn-study-line", unresolved: false,
+      } },
       { value: {
         part: "PLAY-1", grade: "outer", reason: "saved-modeled-convex-extrusion-envelope",
         unresolved: false, contacts: 0,
