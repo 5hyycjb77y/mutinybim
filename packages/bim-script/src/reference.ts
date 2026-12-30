@@ -144,7 +144,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.frameFloor",
-    summary: "Frame a floor (a slab: the deck) in wood, or change its framing: one framing set per floor, updated in place. Stores only the engineer's inputs: sawn joistSize or an engineered joistProduct (drawn to its maker's stated size; structural.designFloorMember checks it against capacities you state from the maker's report), rimSize, spacing, direction in degrees, layoutFrom, the walls and beams the joists bear on (supports, never inferred), girders (id, a point it passes through, built-up size, post positions, postSize, postBaseBelowJoists), headerPlies and trimmerPlies for the floor's holes (drawn, or cut by what it hosts), per-hole plies, blocking at supports, blocking and bridging rows, cantilevers (each support the joists run over to a free end, with their backspan), and per-joist double or skip. Rims, bands, joists, headers, trimmers, tail joists, girder plies, posts, blocking and bridging are derived on every read. Refused or reported, never guessed: a joist end over no support, a support whose top is not at the joists, a cantilever nobody stated or without its backspan, a hole that reaches an edge, a girder or another hole, an edge in short facets (a curve) with no curvedRim stated, an edge nearly along the joists, a thickened slab. curvedRim \"segments\" cuts the rim in the curve's own straight pieces and each joist to the piece in front of it. A hole that is not a rectangle square to the joists is framed as the smallest one around it, and says so; openings: { hole1: { follow: true } } adds a header along each angled edge and short joists to it. Along an angled edge the rim follows the edge and the joists are cut to it. A sloped floor is framed as a plane, with structural.frameRoof. Nothing is sized. Read slab, wall, beam, component and part.",
+    summary: "Frame a floor (a slab: the deck) in wood, or change its framing: one framing set per floor, updated in place. Stores only the engineer's inputs: sawn joistSize or an engineered joistProduct (drawn to its maker's stated size; structural.designFloorMember checks it against capacities you state from the maker's report), rimSize, spacing, direction in degrees, layoutFrom, the walls and beams the joists or girder ends bear on (supports, never inferred, including flat wall pockets), girders (id, a point it passes through, built-up size, post positions, postSize, postBaseBelowJoists), headerPlies and trimmerPlies for the floor's holes (drawn, or cut by what it hosts), per-hole plies, blocking at supports, blocking and bridging rows, cantilevers (each support the joists run over to a free end, with their backspan), and per-joist double or skip. Rims, bands, joists, headers, trimmers, tail joists, girder plies, posts, blocking and bridging are derived on every read. Refused or reported, never guessed: a joist end over no support, a support whose top is not at the joists, a cantilever nobody stated or without its backspan, a hole that reaches an edge, a girder or another hole, an edge in short facets (a curve) with no curvedRim stated, an edge nearly along the joists, a thickened slab. curvedRim \"segments\" cuts the rim in the curve's own straight pieces and each joist to the piece in front of it. A hole that is not a rectangle square to the joists is framed as the smallest one around it, and says so; openings: { hole1: { follow: true } } adds a header along each angled edge and short joists to it. Along an angled edge the rim follows the edge and the joists are cut to it. A sloped floor is framed as a plane, with structural.frameRoof. Nothing is sized. Read slab, wall, beam, component and part.",
     topics: ["structural", "wood", "floor framing", "joist", "joists", "rim joist", "band joist", "header", "trimmer", "tail joist", "girder", "post", "blocking", "bridging", "opening", "stair opening", "floor opening", "cantilever", "backspan", "overhang", "angled edge", "curved edge", "curved floor", "angled opening", "skewed opening", "sloped floor", "I-joist", "engineered wood", "residential", "derived", "regenerate"],
     signature: "frameFloor(ctx: ScriptContext, spec: FrameFloorSpec): string",
     example: kitExampleSource("wood-floor-framing"),
@@ -5576,6 +5576,16 @@ export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string;
 /** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). */
 export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
+/** Values for the hosted script host.model-access. On create, supply both organization and grant or neither. */
+export type ModelAccessRequest =
+  | { action: "status" }
+  | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; organization?: string | undefined; grant?: "view" | "edit" | undefined }
+  | { action: "share"; organization: string; previous: "none" | "view" | "edit"; grant: "none" | "view" | "edit" };
+export interface ModelAccessCall {
+  readonly model_id: string;
+  readonly script: { readonly key: "host.model-access"; readonly version: "1" };
+  readonly values: ModelAccessRequest;
+}
 /** Main (id "main") or a branch. */
 export interface BranchLine { readonly id: string; readonly name: string }
 /** Another branch's question, or one asked here that got replies there. status: where it was read (line). replies: the newest few this branch doesn't have; earlierReplies: older ones left out. */
@@ -11462,7 +11472,7 @@ export interface ClearanceEvidence {
   readonly clearance: Measure | null;
   /** measured: on the solids, the most the real gap can be. broad_phase_only: between boxes or envelopes, the least it can be. */
   readonly gap?: Measure;
-  /** measured: the least the real gap can be; equal to gap when both bodies are exact. */
+  /** measured: the least the real gap can be; equal to gap when both bodies are exact, but less where the check takes the wall at a recess as a little thicker than it is. */
   readonly least?: Measure;
   /** measured: how deep the solids overlap, when they do. */
   readonly overlap?: Measure;
@@ -12091,6 +12101,120 @@ export interface SafetyZoneSeries {
   readonly periods: readonly SafetyZonePeriod[];
   /** Every zone read, in force or not, as civil.safetyZones returns them. */
   readonly zones: SafetyZoneSet;
+}
+export type SafetyZoneKind = "exclusion" | "pedestrian_route" | "swing_sector" | "fall_zone" | "reversing_path";
+export type SafetyZonePolicy = "exclude" | "warn" | "permit";
+export type SafetyZoneTrigger = "always" | "moving" | "slewing" | "reversing";
+export interface SafetyZoneRule {
+  readonly subject: string;
+  readonly policy: SafetyZonePolicy;
+}
+export interface SafetyZoneSubject {
+  readonly category: "machines" | "people";
+  readonly role?: string;
+}
+export interface SafetyZoneCircleSpec {
+  readonly center: { readonly x: Measure | number; readonly y: Measure | number };
+  readonly radius: Measure;
+  readonly segments?: number;
+}
+export interface CreateSafetyZoneSpec {
+  readonly id?: string;
+  readonly name: string;
+  readonly kind: SafetyZoneKind;
+  readonly level?: string;
+  readonly outline?: readonly { readonly x: Measure | number; readonly y: Measure | number }[];
+  readonly circle?: SafetyZoneCircleSpec;
+  readonly bottom?: Measure;
+  readonly top?: Measure;
+  readonly from?: string;
+  readonly to?: string;
+  readonly stage?: string;
+  readonly rules: readonly SafetyZoneRule[];
+  readonly trigger?: SafetyZoneTrigger;
+  readonly trackerKind?: "restricted" | "hazard" | "muster";
+}
+export interface CreatedSafetyZone {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: SafetyZoneKind;
+  readonly levelId: string;
+  readonly bottomMm: number;
+  readonly topMm: number;
+  readonly rules: readonly SafetyZoneRule[];
+  readonly trigger: SafetyZoneTrigger;
+  readonly window?: { readonly from?: string; readonly to?: string };
+  readonly stage?: { readonly id: string; readonly name: string };
+}
+export interface StandingMotionSpec {
+  readonly kind: "standing";
+  readonly level: string;
+  readonly at: { readonly x: Measure; readonly y: Measure; readonly z?: Measure };
+  readonly radius?: Measure;
+  readonly height?: Measure;
+}
+export interface PathMotionSpec {
+  readonly kind: "path";
+  readonly level: string;
+  readonly points: readonly { readonly x: Measure; readonly y: Measure }[];
+  readonly radius?: Measure;
+  readonly bottom?: Measure;
+  readonly height?: Measure;
+  readonly reversing?: boolean;
+}
+export type SafetyZoneMotionSpec =
+  | StandingMotionSpec
+  | PathMotionSpec
+  | VehicleCheckSpec
+  | { readonly partId: string; readonly kind: "slide"; readonly localAxis: readonly [number, number, number]; readonly from: Measure; readonly to: Measure; readonly restsOn?: readonly string[] }
+  | { readonly partId: string; readonly kind: "turn"; readonly localAxis: readonly [number, number, number]; readonly localPivot?: readonly [Measure, Measure, Measure]; readonly from: Measure; readonly to: Measure; readonly restsOn?: readonly string[] };
+export type SafetyZoneWhenSpec =
+  | { readonly at: string }
+  | { readonly from?: string; readonly to?: string }
+  | { readonly stage: string };
+export interface SafetyZoneCheckSpec {
+  readonly subject: SafetyZoneSubject;
+  readonly motion: SafetyZoneMotionSpec;
+  readonly when?: SafetyZoneWhenSpec;
+  readonly activeTriggers?: readonly SafetyZoneTrigger[];
+}
+export interface SafetyZoneWitness {
+  readonly zoneId: string;
+  readonly piece?: string;
+  readonly enterMm?: number;
+  readonly exitMm?: number;
+  readonly enterDeg?: number;
+  readonly exitDeg?: number;
+  readonly atMm: { readonly x: number; readonly y: number; readonly z: number };
+}
+export interface SafetyZoneBreach {
+  readonly zoneId: string;
+  readonly zoneName: string;
+  readonly zoneKind: SafetyZoneKind;
+  readonly severity: "error" | "warning";
+  readonly policy: "exclude" | "warn";
+  readonly matchedRule: SafetyZoneRule;
+  readonly trigger: SafetyZoneTrigger;
+  readonly window: { readonly from?: string; readonly to?: string; readonly stage?: { readonly id: string; readonly name: string } };
+  readonly subject: SafetyZoneSubject;
+  readonly witness: SafetyZoneWitness;
+  readonly summary: string;
+}
+export interface SafetyZonePermitted {
+  readonly zoneId: string;
+  readonly zoneName: string;
+  readonly zoneKind: SafetyZoneKind;
+  readonly matchedRule: SafetyZoneRule;
+  readonly window: { readonly from?: string; readonly to?: string; readonly stage?: { readonly id: string; readonly name: string } };
+}
+export interface SafetyZoneCheckAnswer {
+  readonly state: "clear" | "warn" | "breached" | "not-proven";
+  readonly breaches: readonly SafetyZoneBreach[];
+  readonly warnings: readonly SafetyZoneBreach[];
+  readonly permitted: readonly SafetyZonePermitted[];
+  readonly checkedZones: readonly string[];
+  readonly skipped: readonly string[];
+  readonly basis: { readonly modelId: string; readonly revision: number };
 }
 export interface LayoutPointSet {
   readonly points: readonly LayoutPointRow[];
@@ -13121,6 +13245,8 @@ export interface SheetLayoutInspection {
 }
 export type TitleBlockLength = Measure | number;
 export interface TitleBlockGraphicSlotSpec {
+  /** Coordinates in paper mm. The number prefix applies only if no discipline is set. */
+  readonly variants?: readonly { discipline: string; numberPrefix?: string; texts: TitleBlockGraphicSlotSpec["texts"]; lines?: TitleBlockGraphicSlotSpec["lines"] }[];
   readonly kind: "graphic"; readonly height?: TitleBlockLength; readonly heightMm?: number; readonly width?: TitleBlockLength; readonly widthMm?: number; readonly label?: string;
   readonly lines?: readonly { readonly x1: TitleBlockLength; readonly y1: TitleBlockLength; readonly x2: TitleBlockLength; readonly y2: TitleBlockLength; readonly weightMm?: number; readonly color?: string; readonly dashed?: boolean }[];
   readonly rects?: readonly { readonly x: TitleBlockLength; readonly y: TitleBlockLength; readonly width: TitleBlockLength; readonly height: TitleBlockLength; readonly fill?: string; readonly stroke?: string; readonly weightMm?: number }[];
@@ -13154,6 +13280,7 @@ export interface SheetImageSpec {
 export interface PlacedSheetImage { readonly id: string; readonly widthMm: number; readonly heightMm: number; readonly widthPx: number; readonly heightPx: number; readonly dpi: number }
 export interface PictureInfo { readonly mime: "image/png" | "image/jpeg"; readonly widthPx: number; readonly heightPx: number; readonly bytes: number }
 export interface TitleBlockDefinitionSpec {
+  readonly projectFields?: readonly { key: string; label: string; choices?: readonly string[]; source?: "latitude" | "elevation_ft" | "climate_zone" | "summer_db_wb_f" | "winter_db_f" }[];
   readonly borderStyles?: Partial<Record<"left" | "top" | "right" | "bottom" | "strip", "solid" | "dashed" | "hidden">>;
   readonly alignmentGuides?: { columns: number; rows: number; centerlines: boolean; headerOffsetMm?: number };
   readonly paperName?: string; readonly paper?: { readonly width: TitleBlockLength; readonly height: TitleBlockLength }; readonly paperMm?: { readonly x: number; readonly y: number };
@@ -19790,6 +19917,80 @@ export interface FindingTrace {
 }
 /** \`checks.findingLedger\`: findings about these elements (omit for every finding read and every decision on file); \`sources\` the source ids to read ("lint_rule" runs the clash check near the elements); \`open\` only those still needing someone. */
 export interface FindingLedgerSpec { readonly elementIds?: readonly string[]; readonly sources?: readonly string[]; readonly open?: boolean; }
+export interface EditLockSelector {
+  readonly elementIds?: readonly string[]; readonly groupIds?: readonly string[]; readonly categories?: readonly string[];
+  readonly disciplines?: readonly string[]; readonly kinds?: readonly string[]; readonly levelIds?: readonly string[]; readonly systemIds?: readonly string[];
+}
+export interface EditLockEntry { readonly id: string; readonly selector: EditLockSelector; readonly reason: string; readonly lockedBy?: string; }
+export interface PolicyAuthorRef { readonly provider: string; readonly subject: string; readonly kind: "person" | "agent" | "system"; readonly displayName?: string; }
+export interface AuthorizedLockException {
+  readonly id: string; readonly lockId: string; readonly elementIds: readonly string[]; readonly reason: string;
+  readonly by: PolicyAuthorRef; readonly at: string; readonly inheritToChildren?: boolean;
+}
+export interface EditLockPolicy {
+  readonly scopeId: string; readonly parent?: EditLockPolicy; readonly locks?: readonly EditLockEntry[];
+  readonly editableScope?: EditLockSelector; readonly exceptions?: readonly AuthorizedLockException[]; readonly enforceModelLocks?: boolean;
+}
+export interface RequiredCheckRule { readonly id: string; readonly blockingSeverity?: "error" | "warning"; }
+export interface AuthorizedFindingException {
+  readonly id: string; readonly findingId?: string; readonly rule?: string; readonly elementIds?: readonly string[];
+  readonly sourceVersion?: string; readonly reason: string; readonly by: PolicyAuthorRef; readonly at: string; readonly inheritToChildren?: boolean;
+}
+export interface CheckpointPolicy {
+  readonly checkpointId?: string; readonly scopeId: string; readonly parent?: CheckpointPolicy; readonly editLocks?: EditLockPolicy;
+  readonly requiredChecks?: readonly (string | RequiredCheckRule)[]; readonly baselinePolicy?: "preserve_traceable" | "require_clean";
+  readonly requireLinksReadable?: boolean; readonly requireCompleteSlice?: boolean; readonly exceptions?: readonly AuthorizedFindingException[];
+  readonly lineageId?: string;
+}
+/** \`checks.feasibility\` input (#886). */
+export interface FeasibilitySpec {
+  readonly policy: CheckpointPolicy; readonly ruleset?: "default" | "coordination" | "documents" | "issue" | "constructability";
+  readonly scope?: "impacted" | "all"; readonly includeLinked?: boolean; readonly includeConnectivity?: boolean;
+  readonly includeValidation?: boolean; readonly missingLinks?: readonly string[];
+}
+export interface EditLockViolation {
+  readonly protectedElementId: string; readonly triggerElementId: string; readonly writeKind: "direct" | "indirect";
+  readonly via?: "part_type" | "element_type" | "level" | "system" | "host";
+  readonly lockSource: "element_lock" | "organization_element" | "organization_group" | "organization_category" | "policy_lock" | "outside_editable_scope";
+  readonly lockId?: string; readonly scopeId: string; readonly inherited: boolean; readonly reason: string; readonly lockedBy?: string; readonly message: string;
+}
+export interface EditLockEvaluation {
+  readonly status: "pass" | "fail"; readonly scopeId: string; readonly inheritedFrom: readonly string[];
+  readonly directTouchedIds: readonly string[];
+  readonly indirectWrites: readonly { readonly protectedElementId: string; readonly triggerElementId: string; readonly via: "part_type" | "element_type" | "level" | "system" | "host"; readonly detail: string }[];
+  readonly violations: readonly EditLockViolation[];
+  readonly appliedExceptions: readonly { readonly exceptionId: string; readonly lockId: string; readonly protectedElementId: string; readonly triggerElementId: string; readonly writeKind: "direct" | "indirect"; readonly reason: string; readonly by: PolicyAuthorRef; readonly at: string }[];
+  readonly rejectedExceptions: readonly { readonly exceptionId: string; readonly lockId: string; readonly protectedElementId: string; readonly reason: string; readonly by: PolicyAuthorRef; readonly refusal: string }[];
+}
+export interface TraceableFinding {
+  readonly id: string; readonly key: string; readonly rule: string; readonly ruleVersion?: string; readonly sourceKind?: string;
+  readonly severity: "error" | "warning" | "info"; readonly elementIds: readonly string[];
+  readonly linked?: readonly { readonly modelId: string; readonly globalId: string; readonly name?: string; readonly ifcClass?: string }[];
+  readonly subject?: string; readonly message: string;
+  readonly classification: "introduced" | "baseline" | "resolved" | "excepted";
+  readonly presentInBaseline: boolean; readonly blocking: boolean;
+  readonly exception?: { readonly source: "finding_disposition" | "policy_exception"; readonly action: string; readonly reason: string; readonly by: PolicyAuthorRef; readonly at: string; readonly sourceVersion: string; readonly recordId?: string | null; readonly exceptionId?: string; readonly inherited?: boolean };
+}
+export interface UnknownEvidence {
+  readonly kind: "missing_link" | "incomplete_slice" | "unverified_geometry" | "evaluator_failed" | "evaluator_unavailable";
+  readonly subject: string; readonly reason: string; readonly elementIds: readonly string[]; readonly rule?: string;
+}
+export interface FeasibilityImpact {
+  readonly directIds: readonly string[]; readonly indirectIds: readonly string[]; readonly typedIds: readonly string[];
+  readonly networkIds: readonly string[]; readonly spatialIds: readonly string[]; readonly clearanceZoneOwnerIds: readonly string[];
+  readonly allImpactedIds: readonly string[];
+}
+export interface CrossTradeFeasibilityReport {
+  readonly verdict: "pass" | "fail" | "unknown"; readonly checkpointId: string; readonly scopeId: string;
+  readonly inheritedFrom: readonly string[]; readonly baselineRevision: number; readonly candidateRevision: number;
+  readonly baselinePolicy: "preserve_traceable" | "require_clean"; readonly lockCheck: EditLockEvaluation;
+  readonly impact: FeasibilityImpact; readonly rulesEvaluated: readonly string[];
+  readonly findings: { readonly introduced: readonly TraceableFinding[]; readonly baseline: readonly TraceableFinding[]; readonly resolved: readonly TraceableFinding[]; readonly excepted: readonly TraceableFinding[] };
+  readonly unknowns: readonly UnknownEvidence[];
+  readonly rejectedExceptions: readonly { readonly source: "finding_disposition" | "policy_exception"; readonly id: string; readonly findingKey: string; readonly reason: string; readonly by?: PolicyAuthorRef; readonly refusal: string }[];
+  readonly counts: { readonly lockViolations: number; readonly blockingIntroduced: number; readonly blockingBaseline: number; readonly introduced: number; readonly baseline: number; readonly resolved: number; readonly excepted: number; readonly unknowns: number };
+  readonly summary: string;
+}
 /** \`documents.decisionReach\`: one question (by id or number) or one determination. */
 export type DecisionReachSpec = { readonly questionId: string; readonly determinationId?: undefined } | { readonly determinationId: string; readonly questionId?: undefined };
 export interface DecisionReach {
@@ -20657,6 +20858,198 @@ export interface EnergyPerformance {
   readonly savingsUsd: number | null;
   readonly warnings: readonly string[];
 }
+export interface HourlyWeatherPoint {
+  readonly month: number; readonly day: number; readonly hour: number; readonly dayOfYear: number;
+  readonly dryBulbC: number; readonly ghiWPerM2: number; readonly dniWPerM2: number; readonly dhiWPerM2: number;
+  readonly windSpeedMPerS: number; readonly albedo: number;
+}
+export interface PvArraySpec {
+  readonly id?: string; readonly label?: string; readonly ratedDcKw?: number; readonly areaM2?: number;
+  readonly packingFactor?: number; readonly moduleEfficiency?: number; readonly tiltDeg: number; readonly azimuthTrueDeg: number;
+  readonly dcAcRatio?: number; readonly inverterEfficiency?: number; readonly systemLossFraction?: number;
+  readonly tempCoeffPerC?: number; readonly noctC?: number; readonly shadingFactor?: number;
+  readonly hourlyShadingFactors?: readonly number[]; readonly skyViewFactor?: number;
+  readonly sourceSurfaceId?: string; readonly sourceElementId?: string;
+}
+export interface ResolvedPvArray {
+  readonly id: string; readonly label: string; readonly areaM2: number; readonly ratedDcKw: number; readonly ratedAcKw: number;
+  readonly tiltDeg: number; readonly azimuthTrueDeg: number; readonly moduleEfficiency: number; readonly dcAcRatio: number;
+  readonly inverterEfficiency: number; readonly systemLossFraction: number; readonly tempCoeffPerC: number; readonly noctC: number;
+  readonly meanShadingTransmittance: number; readonly skyViewFactor: number;
+  readonly shadingSource: "model_3d_raycast" | "hourly_override" | "constant_override" | "unshaded";
+  readonly sourceSurfaceId?: string; readonly sourceElementId?: string;
+}
+export interface PvConfig {
+  readonly enabled?: boolean; readonly arrays?: readonly PvArraySpec[]; readonly roofUtilizationFraction?: number;
+  readonly defaultFlatRoofTiltDeg?: number; readonly defaultFlatRoofAzimuthTrueDeg?: number; readonly moduleEfficiency?: number;
+  readonly dcAcRatio?: number; readonly inverterEfficiency?: number; readonly systemLossFraction?: number;
+  readonly tempCoeffPerC?: number; readonly noctC?: number; readonly useModelShading?: boolean;
+  readonly windCooling?: boolean; readonly scaleRatedDcKw?: number;
+}
+export type HeatPumpMode = "heating_only" | "heating_and_cooling" | "heating_cooling_dhw";
+export type HeatPumpBackupType = "electric_resistance" | "fuel";
+export interface HeatPumpConfig {
+  readonly enabled?: boolean; readonly mode?: HeatPumpMode; readonly ratedHeatingCapacityKw?: number;
+  readonly ratedCoolingCapacityKw?: number; readonly ratedHeatingCop?: number; readonly ratedHeatingTempC?: number;
+  readonly ratedCoolingCop?: number; readonly ratedCoolingTempC?: number; readonly dhwCop?: number;
+  readonly minOperatingTempC?: number; readonly heatingCopSlopePerC?: number; readonly coolingCopSlopePerC?: number;
+  readonly heatingCapacitySlopePerC?: number; readonly minCop?: number; readonly maxCop?: number;
+  readonly backupType?: HeatPumpBackupType; readonly backupEfficiency?: number; readonly baselineHeatingEfficiency?: number;
+  readonly baselineCoolingCop?: number; readonly baselineDhwEfficiency?: number;
+}
+export type BatteryDispatchStrategy = "self_consumption" | "tou_arbitrage" | "peak_shaving";
+export interface BatteryConfig {
+  readonly capacityKwh: number; readonly maxChargeKw?: number; readonly maxDischargeKw?: number;
+  readonly roundTripEfficiency?: number; readonly chargeEfficiency?: number; readonly dischargeEfficiency?: number;
+  readonly minSocFraction?: number; readonly maxSocFraction?: number; readonly initialSocFraction?: number;
+  readonly selfDischargePerHour?: number; readonly exportLimitKw?: number; readonly strategy?: BatteryDispatchStrategy;
+  readonly touGridChargeTargetSoc?: number; readonly peakShavingThresholdKw?: number;
+}
+export interface TouRateSchedule {
+  readonly offPeak: number; readonly midPeak?: number; readonly peak: number;
+  readonly peakHours: readonly number[]; readonly midPeakHours?: readonly number[]; readonly weekendOffPeak?: boolean;
+}
+export interface Hourly24RateSchedule { readonly hourly24: readonly number[]; }
+export type TariffRateSchedule = number | TouRateSchedule | Hourly24RateSchedule;
+export interface TariffConfig {
+  readonly currency?: string; readonly importRate?: TariffRateSchedule; readonly exportRate?: TariffRateSchedule;
+  readonly fixedMonthlyCharge?: number; readonly monthlyDemandChargePerKw?: number; readonly fuelRatePerKwh?: number;
+  readonly annualElectricityEscalation?: number; readonly annualFuelEscalation?: number;
+}
+export interface ExternalCostAdjustment {
+  readonly label: string; readonly kind: "upfront_credit" | "annual_fixed" | "per_kwh_generated" | "per_kwh_exported";
+  readonly amount: number; readonly durationYears?: number; readonly basis?: string;
+}
+export interface EconomicsConfig {
+  readonly analysisPeriodYears?: number; readonly discountRate?: number; readonly pvCapexPerKw?: number;
+  readonly batteryCapexPerKwh?: number; readonly heatPumpCapex?: number; readonly heatPumpCapexPerKw?: number;
+  readonly annualOmFractionOfCapex?: number; readonly batteryReplacementYear?: number;
+  readonly batteryReplacementCostFraction?: number; readonly inverterReplacementYear?: number;
+  readonly inverterReplacementCostPerKw?: number; readonly pvAnnualDegradation?: number;
+  readonly batteryAnnualDegradation?: number; readonly costAdjustments?: readonly ExternalCostAdjustment[];
+}
+export interface EnergyPlusHourlyInput {
+  readonly esoText?: string; readonly meterCsv?: string; readonly electricLoadKw?: readonly number[];
+  readonly heatingThermalKw?: readonly number[]; readonly coolingThermalKw?: readonly number[]; readonly dhwThermalKw?: readonly number[];
+}
+export interface PvBatteryHeatPumpOptions {
+  readonly weatherRef?: string; readonly epwText?: string; readonly weather?: readonly HourlyWeatherPoint[];
+  readonly latitudeDeg?: number; readonly longitudeDeg?: number; readonly timeZoneOffsetHours?: number;
+  readonly trueNorthDeg?: number; readonly energyPlus?: EnergyPlusHourlyInput; readonly pv?: PvConfig;
+  readonly heatPump?: HeatPumpConfig; readonly battery?: BatteryConfig; readonly tariff?: TariffConfig;
+  readonly economics?: EconomicsConfig; readonly includeHourlySeries?: boolean;
+}
+export interface MonthlyEnergyBalanceRow {
+  readonly month: number; readonly label: string; readonly pvGenerationKwh: number; readonly baseElectricDemandKwh: number;
+  readonly heatPumpElectricKwh: number; readonly totalElectricDemandKwh: number; readonly fuelInputKwh: number;
+  readonly selfConsumedKwh: number; readonly batteryChargeKwh: number; readonly batteryDischargeKwh: number;
+  readonly gridImportKwh: number; readonly gridExportKwh: number; readonly curtailmentKwh: number;
+  readonly peakGridImportKw: number; readonly importCost: number; readonly exportCredit: number;
+  readonly demandCharge: number; readonly fixedCharge: number; readonly fuelCost: number; readonly netEnergyCost: number;
+}
+export interface HourlyTimelineSeries {
+  readonly pvAcKw: readonly number[]; readonly baseElectricKw: readonly number[]; readonly heatPumpElecKw: readonly number[];
+  readonly backupElecKw: readonly number[]; readonly totalElectricDemandKw: readonly number[]; readonly fuelInputKw: readonly number[];
+  readonly batteryChargeKw: readonly number[]; readonly batteryDischargeKw: readonly number[]; readonly batterySocKwh: readonly number[];
+  readonly gridImportKw: readonly number[]; readonly gridExportKw: readonly number[]; readonly curtailmentKw: readonly number[];
+  readonly importPricePerKwh: readonly number[]; readonly exportPricePerKwh: readonly number[];
+}
+export interface HeatPumpSummary {
+  readonly enabled: boolean; readonly mode: HeatPumpMode; readonly ratedHeatingCapacityKw: number; readonly ratedCoolingCapacityKw: number;
+  readonly heatingThermalServedKwh: number; readonly backupHeatingThermalKwh: number; readonly coolingThermalServedKwh: number;
+  readonly dhwThermalServedKwh: number; readonly heatPumpHeatingElecKwh: number; readonly backupHeatingElecKwh: number;
+  readonly heatPumpCoolingElecKwh: number; readonly heatPumpDhwElecKwh: number; readonly totalHeatPumpElecKwh: number;
+  readonly fuelInputKwh: number; readonly seasonalHeatingCop: number | null; readonly seasonalCoolingCop: number | null;
+  readonly hoursBelowCutoff: number;
+}
+export interface BatterySummary {
+  readonly capacityKwh: number; readonly usableCapacityKwh: number; readonly maxChargeKw: number; readonly maxDischargeKw: number;
+  readonly strategy: BatteryDispatchStrategy; readonly roundTripEfficiency: number; readonly totalChargedKwh: number;
+  readonly totalDischargedKwh: number; readonly totalLossesKwh: number; readonly equivalentFullCycles: number;
+  readonly startSocKwh: number; readonly endSocKwh: number; readonly peakImportReductionKw: number;
+}
+export interface EnergyBalanceTotals {
+  readonly hours: number; readonly pvDcPotentialKwh: number; readonly pvGenerationKwh: number; readonly inverterClippingKwh: number;
+  readonly specificYieldKwhPerKwp: number; readonly baseElectricDemandKwh: number; readonly heatPumpElectricKwh: number;
+  readonly totalElectricDemandKwh: number; readonly fuelInputKwh: number; readonly directPvSelfConsumedKwh: number;
+  readonly totalSelfConsumedKwh: number; readonly gridImportKwh: number; readonly gridExportKwh: number;
+  readonly curtailmentKwh: number; readonly selfConsumptionPct: number; readonly selfSufficiencyPct: number;
+  readonly peakGridImportKw: number; readonly peakGridExportKw: number; readonly energyConservationMaxErrorKw: number;
+  readonly energyBalanced: boolean;
+}
+export interface TariffCostSummary {
+  readonly currency: string; readonly year1ImportCost: number; readonly year1ExportCredit: number; readonly year1DemandCharge: number;
+  readonly year1FixedCharge: number; readonly year1FuelCost: number; readonly year1NetEnergyCost: number; readonly year1AdjustmentsCredit: number;
+}
+export interface LifetimeEconomicsSummary {
+  readonly currency: string; readonly analysisPeriodYears: number; readonly discountRate: number;
+  readonly pvCapex: number; readonly batteryCapex: number; readonly heatPumpCapex: number; readonly grossCapex: number;
+  readonly upfrontAdjustmentsCredit: number; readonly netCapex: number; readonly lifetimeEnergyCostNpv: number;
+  readonly lifetimeOmAndReplacementNpv: number; readonly lifetimeAdjustmentsNpv: number; readonly totalLifetimeCostNpv: number;
+  readonly year1SavingsVsBaseline: number | null; readonly npvSavingsVsBaseline: number | null;
+  readonly simplePaybackYears: number | null; readonly discountedPaybackYears: number | null; readonly pvLcoePerKwh: number | null;
+}
+export interface PvBatteryHeatPumpResult {
+  readonly weather: {
+    readonly source: "epw_text" | "custom_hourly" | "starter_tmy"; readonly stationLabel: string; readonly climateZone: string;
+    readonly latitudeDeg: number; readonly longitudeDeg: number; readonly timeZoneOffsetHours: number; readonly trueNorthDeg: number; readonly hours: number;
+  };
+  readonly loadSource: "energyplus_eso" | "energyplus_csv" | "custom_hourly" | "model_analytical";
+  readonly roofAreaM2: number; readonly pvTotalDcKw: number; readonly pvTotalAcKw: number;
+  readonly arrays: readonly ResolvedPvArray[]; readonly heatPump: HeatPumpSummary; readonly battery: BatterySummary;
+  readonly annual: EnergyBalanceTotals; readonly tariff: TariffCostSummary; readonly economics: LifetimeEconomicsSummary;
+  readonly monthly: readonly MonthlyEnergyBalanceRow[]; readonly hourly?: HourlyTimelineSeries; readonly warnings: readonly string[];
+}
+export interface EnergySystemScenarioSpec {
+  readonly id: string; readonly label: string; readonly pv?: PvConfig; readonly heatPump?: HeatPumpConfig;
+  readonly battery?: BatteryConfig; readonly economics?: EconomicsConfig;
+}
+export interface CompareEnergySystemScenariosOptions extends Omit<PvBatteryHeatPumpOptions, "pv" | "heatPump" | "battery"> {
+  readonly pv?: PvConfig; readonly heatPump?: HeatPumpConfig; readonly battery?: BatteryConfig;
+  readonly scenarios?: readonly EnergySystemScenarioSpec[];
+}
+export interface EnergySystemScenarioRow {
+  readonly id: string; readonly label: string; readonly pvDcKw: number; readonly batteryCapacityKwh: number;
+  readonly heatPumpEnabled: boolean; readonly pvGenerationKwh: number; readonly totalElectricDemandKwh: number;
+  readonly fuelInputKwh: number; readonly gridImportKwh: number; readonly gridExportKwh: number;
+  readonly selfConsumptionPct: number; readonly selfSufficiencyPct: number; readonly peakGridImportKw: number;
+  readonly year1NetEnergyCost: number; readonly netCapex: number; readonly totalLifetimeCostNpv: number;
+  readonly year1SavingsVsBaseline: number; readonly npvSavingsVsBaseline: number;
+  readonly simplePaybackYears: number | null; readonly discountedPaybackYears: number | null;
+  readonly energyBalanced: boolean; readonly result: PvBatteryHeatPumpResult;
+}
+export interface EnergySystemScenarioComparison {
+  readonly currency: string; readonly weatherLabel: string; readonly climateZone: string;
+  readonly loadSource: PvBatteryHeatPumpResult["loadSource"]; readonly baselineId: string;
+  readonly scenarios: readonly EnergySystemScenarioRow[]; readonly rankedByLifetimeCost: readonly string[];
+  readonly rankedByYear1Cost: readonly string[]; readonly rankedBySelfSufficiency: readonly string[]; readonly warnings: readonly string[];
+}
+export type SystemOptimizationObjective = "min_lifetime_cost" | "max_npv_savings" | "max_self_sufficiency" | "min_grid_import";
+export interface OptimizePvBatteryOptions extends Omit<PvBatteryHeatPumpOptions, "includeHourlySeries"> {
+  readonly pvSizesKw?: readonly number[]; readonly batterySizesKwh?: readonly number[];
+  readonly strategies?: readonly BatteryDispatchStrategy[]; readonly heatPumpOptions?: readonly boolean[];
+  readonly objective?: SystemOptimizationObjective; readonly maxNetCapex?: number; readonly maxSimplePaybackYears?: number;
+}
+export interface OptimizationCandidateRow {
+  readonly pvDcKw: number; readonly batteryCapacityKwh: number; readonly strategy: BatteryDispatchStrategy;
+  readonly heatPumpEnabled: boolean; readonly pvGenerationKwh: number; readonly gridImportKwh: number;
+  readonly gridExportKwh: number; readonly selfConsumptionPct: number; readonly selfSufficiencyPct: number;
+  readonly peakGridImportKw: number; readonly year1NetEnergyCost: number; readonly netCapex: number;
+  readonly totalLifetimeCostNpv: number; readonly npvSavingsVsBaseline: number;
+  readonly simplePaybackYears: number | null; readonly feasible: boolean;
+}
+export interface PvBatteryOptimizationResult {
+  readonly objective: SystemOptimizationObjective; readonly currency: string; readonly baseline: EnergySystemScenarioRow;
+  readonly recommended: OptimizationCandidateRow; readonly candidates: readonly OptimizationCandidateRow[];
+  readonly evaluatedCount: number; readonly feasibleCount: number; readonly warnings: readonly string[];
+}
+export interface PvBenchmarkSpec {
+  readonly latitudeDeg: number; readonly longitudeDeg: number; readonly timeZoneOffsetHours: number; readonly trueNorthDeg?: number;
+  readonly weather: readonly HourlyWeatherPoint[]; readonly arrays: readonly PvArraySpec[]; readonly electricLoadKw: readonly number[];
+  readonly heatingThermalKw?: readonly number[]; readonly coolingThermalKw?: readonly number[]; readonly dhwThermalKw?: readonly number[];
+  readonly heatPump?: HeatPumpConfig; readonly battery?: BatteryConfig; readonly tariff?: TariffConfig;
+  readonly economics?: EconomicsConfig; readonly windCooling?: boolean; readonly includeHourlySeries?: boolean;
+}
 export interface ScenarioEvaluationEntry extends Readonly<Record<string, unknown>> {
   readonly id: string;
   readonly label: string;
@@ -21264,7 +21657,7 @@ export interface ChartValues {
 }
 /** \`building.lookInside\`: where to look in, from a point toward another or straight at a place on a wall. */
 export type LookInsideSpec = {
-  /** The round window's radius. Default 300 mm, as in a walk. */
+  /** The round window's radius. Default 600 mm, as in a walk. */
   readonly radius?: Measure;
 } & (
   | {
@@ -22315,7 +22708,6 @@ export function prepareDiscoveryCatalog(): void {
   for (const entry of KIT_ENTRIES) kitOptions(entry);
   for (const command of scriptCommands()) {
     commandOptions(command);
-    commandDeclaration(command);
   }
   // Every option is read now. This holds a second copy of the kit's types, over
   // a megabyte of the lookup's memory cap, and is read again if anything asks.
