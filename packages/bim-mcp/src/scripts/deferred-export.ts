@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { BRANCH_SEPARATOR, DEFAULT_SETTINGS, metricSetDigest, parseBranchModelId, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import { RENDER_QUALITY_TIER, flythroughFrameCount, type PresentationRenderJob, type ScriptExportRequest } from "@permitzip/bim-script";
+import { BRANCH_REBASED, sessionBranchStart } from "../branches";
 import type { ModelAccess, ModelArgs, PinnedSheetAccess, ScriptExportedFile, ScriptToolHost } from "../host";
 import { defaultExportProjectId, exportScriptRequests } from "./export-files";
 
@@ -143,12 +144,15 @@ export function exportSourceArgs(args: ExportTarget & { readonly branch?: string
   return { project_id: args.project_id, model_id: sourceModelId, ...(!copy ? { branch: "main" } : {}) };
 }
 
-/** Load the full authorized saved model, never a partial slice or a replay of proposed edits. */
+/**
+ * Load the full authorized saved model, never a partial slice or a replay of proposed edits. `branchStart` is where the
+ * branch's numbers started when `basis` was read: once a rebase moved it, the same revision number is other work.
+ */
 export async function confirmedExportModel(
   helpers: ScriptToolHost,
   extra: unknown,
   args: ModelArgs,
-  basis: { readonly modelId: string; readonly revision: number },
+  basis: { readonly modelId: string; readonly revision: number; readonly branchStart?: string | null | undefined },
 ): Promise<ModelState> {
   const source = exportSourceArgs(args, basis.modelId);
   return helpers.withModel(extra, { project_id: args.project_id, model_id: source.model_id ?? args.model_id, ...(source.branch ? { branch: source.branch } : {}) }, async (session) => {
@@ -156,6 +160,7 @@ export async function confirmedExportModel(
     if (model.revision !== basis.revision || model.modelId !== basis.modelId) {
       throw new Error("The exact saved revision is no longer the current model. Preview the export again.");
     }
+    if (basis.branchStart !== undefined && await sessionBranchStart(session) !== basis.branchStart) throw new Error(BRANCH_REBASED);
     return model;
   });
 }
@@ -207,6 +212,7 @@ export function exportsAfterSave(
   extra: unknown,
   args: ModelArgs,
   basis: ExportBasis,
+  branchStart: string | null,
   requests: readonly ScriptExportRequest[],
   drawingEngine: () => Promise<void>,
 ): Parameters<ModelAccess["edit"]>[5] {
@@ -217,7 +223,7 @@ export function exportsAfterSave(
     }
     try {
       await drawingEngine();
-      const model = await confirmedExportModel(helpers, extra, args, { modelId: basis.modelId, revision: saved.revision });
+      const model = await confirmedExportModel(helpers, extra, args, { modelId: basis.modelId, revision: saved.revision, branchStart });
       return exportedFileFields(await writeScriptExports(helpers, extra, args, model, requests, true));
     } catch (error) {
       return { export_note: `The edit was saved, but file export did not finish: ${error instanceof Error ? error.message : String(error)}` };

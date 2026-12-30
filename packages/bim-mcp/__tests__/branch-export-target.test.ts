@@ -26,6 +26,7 @@ import {
 } from "@permitzip/bim-mcp/local";
 import { runConnectedScript } from "../src/examples";
 import { exportScriptRequests } from "../src/scripts/export-files";
+import { BRANCH_REBASED } from "../src/branches";
 import { confirmedExportModel, exportSourceArgs, writeScriptExports } from "../src/scripts/deferred-export";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -121,6 +122,9 @@ describe("script exports on a branch (hosted identity check)", () => {
     const head = (await models.head("demo"))!;
     try {
       await expect(confirmedExportModel(local, {}, args, { modelId: "demo", revision: head.revision + 1 })).rejects.toThrow(/exact saved revision/);
+      // The same revision number after a rebase is other work.
+      await expect(confirmedExportModel(local, {}, args, { modelId: "demo", revision: head.revision, branchStart: null })).resolves.toMatchObject({ revision: head.revision });
+      await expect(confirmedExportModel(local, {}, args, { modelId: "demo", revision: head.revision, branchStart: "4" })).rejects.toThrow(BRANCH_REBASED);
       const denied = { ...local, withModel: async () => { throw new Error("No copy access"); } };
       await expect(confirmedExportModel(denied, {}, args, { modelId: "demo~restricted", revision: head.revision })).rejects.toThrow(/No copy access/);
       const exportFiles = jest.fn();
