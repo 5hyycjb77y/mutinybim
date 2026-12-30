@@ -101,6 +101,7 @@ import {
   detailAssemblyCommands,
   detailComponents,
   detailsLinkedToElement,
+  diagramHintsSchema,
   diagramKinds,
   designOptionSelectedIds,
   designOptionPairSheetCommands,
@@ -857,6 +858,34 @@ export interface SheetContentLibrarySummary {
   readonly discipline: string;
   readonly subtitle: string;
   readonly assemblyId?: string;
+}
+
+const DIAGRAM_HINTS_OPTIONS = new Set<string>(Object.keys(diagramHintsSchema.shape));
+
+const LIVE_DIAGRAM_OPTIONS = knownOptionKeys<LiveDiagramSpec>({
+  name: true,
+  kind: true,
+  hints: true,
+  id: true,
+  compact: true,
+  maxWidthMm: true,
+  sheetIndex: true,
+  sheetCount: true,
+  sheetNumbers: true,
+});
+
+const SET_DIAGRAM_OPTIONS = knownOptionKeys<SetDiagramSpec>({
+  hints: true,
+  name: true,
+  discipline: true,
+  browserGroup: true,
+  sortOrder: true,
+});
+
+function validateDiagramHints(hints: DiagramHints | undefined, helper: string): void {
+  if (hints !== undefined && hints !== null && typeof hints === "object") {
+    assertKnownOptions(hints as Record<string, unknown>, DIAGRAM_HINTS_OPTIONS, `${helper} hints`);
+  }
 }
 
 function mergeDiagramHints(spec: { readonly hints?: DiagramHints } & DiagramPaginationHints): DiagramHints | undefined {
@@ -5453,6 +5482,8 @@ export const documents = {
   },
   /** Updates a live diagram view in place (merging `hints` such as `compact` / `maxWidthMm`, plus optional name/discipline/browserGroup/sortOrder). */
   setDiagram(ctx: ScriptContext, viewRef: string, spec: SetDiagramSpec): SetDiagramResult {
+    assertKnownOptions(spec, SET_DIAGRAM_OPTIONS, "documents.setDiagram");
+    validateDiagramHints(spec.hints, "documents.setDiagram");
     const view = onWorking(ctx, "documents.setDiagram", (model) => {
       const v = viewIn(model, viewRef, "diagram view");
       if (!v.props?.diagram) {
@@ -7003,6 +7034,8 @@ export const documents = {
   },
   /** A live diagram view from an active pack. See `documents.diagramKinds(ctx)`. Routed air schematics follow the model units for size and airflow. Returns the view id. */
   diagram(ctx: ScriptContext, spec: LiveDiagramSpec): string {
+    assertKnownOptions(spec, LIVE_DIAGRAM_OPTIONS, "documents.diagram");
+    validateDiagramHints(spec.hints, "documents.diagram");
     const viewId = spec.id ?? ctx.id("view");
     const hints = mergeDiagramHints(spec);
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "detail", props: { diagram: { kind: spec.kind, ...(hints ? { hints } : {}) } } });
