@@ -166,6 +166,18 @@ function mergeById(base: unknown = {}, ours: unknown = {}, theirs: unknown = {})
   return Object.fromEntries(result);
 }
 
+/** A conflict and the keys that lead to it. A value's own name can hold dots, so the keys can't be read back from its path. */
+interface FoundConflict {
+  readonly keys: readonly string[];
+  readonly field: MergeFieldConflict;
+}
+
+/** What to show for them. Two that read the same can't be told apart by name, so the record is then settled as a whole. */
+function namedFields(found: readonly FoundConflict[]): { fields?: MergeFieldConflict[] } {
+  const fields = found.map(({ field }) => field);
+  return new Set(fields.map((f) => f.path)).size === fields.length ? { fields } : {};
+}
+
 /**
  * Recursive field-level 3-way merge over plain objects (e.g. `element`, `element.values`, `element.props`).
  * Disjoint edits merge cleanly; conflicting edits on the same leaf path are collected into `conflicts`.
@@ -174,8 +186,8 @@ function mergeObjectThreeWay(
   baseObj: StoredFields,
   oursObj: StoredFields,
   theirsObj: StoredFields,
-  prefix: string,
-  conflicts: MergeFieldConflict[],
+  parents: readonly string[],
+  conflicts: FoundConflict[],
   skipIgnoredTopLevel: boolean,
   derivedKeys?: ReadonlySet<string>,
   viewProps = false,
@@ -194,7 +206,8 @@ function mergeObjectThreeWay(
     const bv = bHas ? baseObj[key] : undefined;
     const ov = oHas ? oursObj[key] : undefined;
     const tv = tHas ? theirsObj[key] : undefined;
-    const path = prefix ? `${prefix}.${key}` : key;
+    const at = [...parents, key];
+    const differs = () => conflicts.push({ keys: at, field: { path: at.join("."), base: bv ?? null, ours: ov ?? null, theirs: tv ?? null } });
 
     const oursChanged = !sameValue(bv, ov);
     const theirsChanged = !sameValue(bv, tv);
@@ -207,7 +220,7 @@ function mergeObjectThreeWay(
       // The target touched this record, but the prior source line cannot be verified.
       // A field equal to the fork may be a deliberate restoration after landing.
       if (reviewReverts) {
-        conflicts.push({ path, base: bv ?? null, ours: ov ?? null, theirs: tv ?? null });
+        differs();
         if (oHas) out[key] = ov;
         continue;
       }
@@ -239,32 +252,30 @@ function mergeObjectThreeWay(
     }
     if (skipIgnoredTopLevel && baseObj.kind === "view" && key === "props" &&
         (bv === undefined || isPlainRecord(bv)) && isPlainRecord(ov) && isPlainRecord(tv)) {
-      out[key] = mergeObjectThreeWay(bv ?? {}, ov, tv, path, conflicts, false, undefined, true, reviewReverts);
+      out[key] = mergeObjectThreeWay(bv ?? {}, ov, tv, at, conflicts, false, undefined, true, reviewReverts);
       continue;
     }
     // Both sides changed this key differently — recurse into nested plain maps (`values`, `props`, `fields`)
     if (isPlainRecord(bv) && isPlainRecord(ov) && isPlainRecord(tv) && (key === "values" || key === "props" || key === "fields" || key === "typeValues")) {
-      out[key] = mergeObjectThreeWay(bv, ov, tv, path, conflicts, false, undefined, false, reviewReverts);
+      out[key] = mergeObjectThreeWay(bv, ov, tv, at, conflicts, false, undefined, false, reviewReverts);
       continue;
     }
-    conflicts.push({ path, base: bv ?? null, ours: ov ?? null, theirs: tv ?? null });
+    differs();
     if (oHas) out[key] = ov;
   }
   return out;
 }
 
-function setFieldAtPath(obj: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
-  const dot = path.indexOf(".");
-  if (dot < 0) {
-    const next = { ...obj };
-    if (value === undefined) delete next[path];
-    else next[path] = value;
-    return next;
+function setFieldAt(obj: Record<string, unknown>, [key, ...inner]: readonly string[], value: unknown): Record<string, unknown> {
+  if (key === undefined) return obj;
+  if (inner.length > 0) {
+    const held = obj[key];
+    return { ...obj, [key]: setFieldAt(isPlainRecord(held) ? held : {}, inner, value) };
   }
-  const head = path.slice(0, dot);
-  const held = obj[head];
-  const child = isPlainRecord(held) ? held : {};
-  return { ...obj, [head]: setFieldAtPath(child, path.slice(dot + 1), value) };
+  const next = { ...obj };
+  if (value === undefined) delete next[key];
+  else next[key] = value;
+  return next;
 }
 
 /** Take the matching rows out of `list` itself, keeping the order of the rest. */
@@ -274,16 +285,6 @@ function removeFrom<T>(list: T[], goes: (row: T) => boolean): void {
     if (!goes(row)) list[kept++] = row;
   }
   list.length = kept;
-}
-
-function getFieldAtPath(obj: StoredFields | null, path: string): unknown {
-  if (!obj) return undefined;
-  let cur: unknown = obj;
-  for (const part of path.split(".")) {
-    if (!isPlainRecord(cur)) return undefined;
-    cur = cur[part];
-  }
-  return cur;
 }
 
 function conflictKindOf(base: BimElement | null, main: BimElement | null, branch: BimElement | null): MergeConflictKind {
@@ -1012,13 +1013,13 @@ export function threeWayMerge(
         });
         continue;
       }
-      const fieldConflicts: MergeFieldConflict[] = [];
+      const fieldConflicts: FoundConflict[] = [];
       const derivedKeys = derivedTotalKeysOf(ours);
       const mergedRecord = rebuilt(ours, mergeObjectThreeWay(
         baseRec,
         oursRec,
         theirsRec,
-        "",
+        [],
         fieldConflicts,
         true,
         derivedKeys,
@@ -1037,7 +1038,7 @@ export function threeWayMerge(
       conflicts.push({
         elementId: id,
         kind,
-        fields: fieldConflicts,
+        ...namedFields(fieldConflicts),
         words: conflictWords(id, baseEl, ours, theirs, sides),
       });
       continue;
@@ -1200,15 +1201,18 @@ export function resolveMergeConflicts(
     }
 
     if (baseEl && ours && theirs && conflict.fields && conflict.fields.length > 0) {
-      const dummy: MergeFieldConflict[] = [];
+      const found: FoundConflict[] = [];
       let merged = mergeObjectThreeWay(
         storedFields(baseEl),
         storedFields(ours),
         storedFields(theirs),
-        "",
-        dummy,
+        [],
+        found,
         true,
       );
+      // A field only one side changed is a conflict too when the merge reviews what was put back.
+      const reviewed: FoundConflict[] = [];
+      if (conflict.fields.some((fc) => !found.some(({ field }) => field.path === fc.path))) mergeObjectThreeWay(storedFields(baseEl), storedFields(ours), storedFields(theirs), [], reviewed, true, undefined, false, true);
       const unresolvedFields: MergeFieldConflict[] = [];
       for (const fc of conflict.fields) {
         const match = resList.find((r) => r.field === fc.path);
@@ -1216,13 +1220,10 @@ export function resolveMergeConflicts(
           unresolvedFields.push(fc);
           continue;
         }
-        const chosen =
-          match.choose === "ours"
-            ? getFieldAtPath(storedFields(ours), fc.path)
-            : match.choose === "theirs"
-              ? getFieldAtPath(storedFields(theirs), fc.path)
-              : match.value;
-        merged = setFieldAtPath(merged, fc.path, chosen);
+        // Not found by either walk: a graph field, which is the record's own.
+        const keys: readonly string[] = [...found, ...reviewed].find(({ field }) => field.path === fc.path)?.keys ?? [fc.path];
+        const held = (el: BimElement) => keys.reduce<unknown>(ownValue, storedFields(el));
+        merged = setFieldAt(merged, keys, match.choose === "ours" ? held(ours) : match.choose === "theirs" ? held(theirs) : match.value);
       }
       if (unresolvedFields.length === 0) {
         if (resList.some(r => r.choose === "custom")) {

@@ -1,0 +1,123 @@
+/** @jest-environment node */
+// SPDX-License-Identifier: Apache-2.0
+import {
+  DEFAULT_SETTINGS, asElementId, asRevision, commandSchema, landMergePart,
+  planBranchMergeInto, planCommit, validateModel, withUpgradePolicy,
+  type ElementAt, type MergeResolution, type ModelState,
+} from "../src";
+
+const wall = asElementId("wall");
+const at = (model: ModelState): ElementAt => id => model.elements[id] ?? null;
+
+function commit(model: ModelState, command: unknown): ModelState {
+  const result = withUpgradePolicy(() => true, () => planCommit(model, [], {
+    idempotencyKey: `values-${model.revision}`, baseRevision: model.revision,
+    actor: { id: "test", name: "Test", kind: "human" }, command: commandSchema.parse(command),
+  }, () => "2026-12-30T12:00:00.000Z"));
+  if (!result.ok) throw new Error(result.error.message);
+  return result.model;
+}
+
+const set = (model: ModelState, values: Record<string, unknown>) =>
+  commit(model, { type: "set_element_values", elementIds: [wall], values });
+
+const plain = [
+  { type: "create_level", levelId: "level", name: "Level", elevationMm: 0 },
+  { type: "create_element", elementId: wall, kind: "wall", levelId: "level", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } } },
+].reduce(commit, { modelId: "values", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS } as ModelState);
+
+const plan = (base: ModelState, target: ModelState, source: ModelState, resolutions: MergeResolution[] = [], reviewReverts = false) =>
+  planBranchMergeInto({ base: at(base), target: at(target), source: at(source), changedOnTarget: [wall], changedOnSource: [wall], resolutions, reviewReverts });
+
+function landed(target: ModelState, writes: ReturnType<typeof plan>["writes"]): unknown {
+  const result = withUpgradePolicy(() => true, () => landMergePart(target, writes));
+  if (!result.ok) throw new Error(result.error.message);
+  expect(validateModel(result.model)).toEqual([]);
+  const record = result.model.elements[wall];
+  return record && "values" in record ? record.values : undefined;
+}
+
+describe.each(["acme.sill", "acme.window.sill", "sill"])("a choice on %s", key => {
+  const base = set(plain, { [key]: 900, other: "kept" });
+  const target = set(base, { [key]: 1000 }), source = set(base, { [key]: 800 });
+  const field = `values.${key}`;
+
+  test("is offered by name", () => {
+    expect(plan(base, target, source).conflicts.map(c => c.fields)).toEqual([[{ path: field, base: 900, ours: 1000, theirs: 800 }]]);
+  });
+
+  test.each([
+    [{ choose: "ours" }, 1000],
+    [{ choose: "theirs" }, 800],
+    [{ choose: "custom", value: 850 }, 850],
+  ] as const)("%j is what lands", (choice, want) => {
+    const settled = plan(base, target, source, [{ elementId: wall, field, ...choice }]);
+    expect(settled.conflicts).toEqual([]);
+    expect(landed(target, settled.writes)).toEqual({ [key]: want, other: "kept" });
+  });
+
+  test("taking the side that cleared it clears it", () => {
+    const cleared = set(base, { [key]: null });
+    const settled = plan(base, target, cleared, [{ elementId: wall, field, choose: "theirs" }]);
+    expect(settled.conflicts).toEqual([]);
+    expect(landed(target, settled.writes)).toEqual({ other: "kept" });
+  });
+});
+
+test("a name and a longer name that starts with it stay apart", () => {
+  const base = set(plain, { acme: 1, "acme.sill": 1 });
+  const target = set(base, { acme: 2, "acme.sill": 2 }), source = set(base, { acme: 3, "acme.sill": 3 });
+  const settled = plan(base, target, source, [
+    { elementId: wall, field: "values.acme", choose: "ours" },
+    { elementId: wall, field: "values.acme.sill", choose: "theirs" },
+  ]);
+  expect(settled.conflicts).toEqual([]);
+  expect(landed(target, settled.writes)).toEqual({ acme: 2, "acme.sill": 3 });
+});
+
+// A newer app may leave a field this one doesn't know. Its name can read the same as the path to a value.
+describe("a stored field named like the path to a value", () => {
+  const path = "values.acme.sill";
+  const holding = (model: ModelState, field: number): ModelState =>
+    ({ ...model, elements: { ...model.elements, [wall]: { ...model.elements[wall], [path]: field } } }) as ModelState;
+  const base = holding(set(plain, { "acme.sill": 900 }), 42);
+  const target = holding(set(base, { "acme.sill": 1000 }), 42);
+  const source = holding(set(base, { "acme.sill": 800 }), 42);
+  const cleared = holding(set(base, { "acme.sill": null, note: "kept" }), 42);
+
+  it.each<[string, ModelState, ModelState, Omit<MergeResolution, "elementId">, object]>([
+    ["the incoming value", target, source, { choose: "theirs" }, { "acme.sill": 800 }],
+    ["the receiving value", target, source, { choose: "ours" }, { "acme.sill": 1000 }],
+    ["a value of your own", target, source, { choose: "custom", value: 850 }, { "acme.sill": 850 }],
+    ["a cleared value", target, cleared, { choose: "theirs" }, { note: "kept" }],
+  ])("doesn't take the choice of %s", (_name, into, from, choice, values) => {
+    for (const model of [base, into, from]) expect(validateModel(model)).toEqual([]);
+    const settled = plan(base, into, from, [{ elementId: wall, field: path, ...choice }]);
+    expect(settled.conflicts).toEqual([]);
+    const result = withUpgradePolicy(() => true, () => landMergePart(into, settled.writes));
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.model.elements[wall]).toMatchObject({ [path]: 42 });
+    expect((result.model.elements[wall] as { values?: unknown }).values).toEqual(values);
+  });
+
+  it("doesn't take the choice when the merge asks about a value put back", () => {
+    // The receiving side changed the value and put it back, so only the source differs from the base.
+    const putBack = holding(set(base, { note: "seen" }), 42);
+    const open = plan(base, putBack, source, [], true).conflicts;
+    expect(open.map((c) => c.fields)).toEqual([[{ path, base: 900, ours: 900, theirs: 800 }]]);
+    const settled = plan(base, putBack, source, [{ elementId: wall, field: path, choose: "theirs" }], true);
+    expect(settled.conflicts).toEqual([]);
+    expect(settled.writes[0]?.record).toMatchObject({ [path]: 42, values: { "acme.sill": 800, note: "seen" } });
+  });
+
+  it("is settled as a whole record when both conflict, since one name can't say which", () => {
+    const into = holding(target, 43), from = holding(source, 44);
+    const [open] = plan(base, into, from).conflicts;
+    expect(open).toMatchObject({ elementId: wall, kind: "both_modified" });
+    expect(open).not.toHaveProperty("fields");
+    const named = plan(base, into, from, [{ elementId: wall, field: path, choose: "theirs" }]);
+    expect([named.conflicts.length, named.resolutions[0]?.outcome]).toEqual([1, "not_applied"]);
+    const whole = plan(base, into, from, [{ elementId: wall, choose: "theirs" }]);
+    expect([whole.conflicts, whole.writes[0]?.record]).toEqual([[], from.elements[wall]]);
+  });
+});
