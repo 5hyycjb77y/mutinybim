@@ -165,13 +165,16 @@ const DECK_FIELDS = [
   { key: 'struct.deck_instructions', label: 'Added instruction', placeholder: 'None' },
 ] as const
 
+/** A deck and a plain slab state their own weight under one key, the one the load path reads. */
+const SELF_WEIGHT = 'struct.deck_self_weight'
+
 const SLAB_CHOICES = [
   { key: SLAB_TYPE_KEYS.rebarDirection, label: 'Bar direction', options: [['EW', 'Each way'], ['N-S', 'N-S'], ['E-W', 'E-W']] },
   { key: SLAB_TYPE_KEYS.rebarLayer, label: 'Bar layer', options: [['top', 'Top'], ['bottom', 'Bottom'], ['both', 'Top and bottom']] },
   { key: SLAB_TYPE_KEYS.onGrade, label: 'On grade', options: [['yes', 'Yes'], ['no', 'No']] },
 ] as const
 
-/** What a slab's plan note prints and which of its forms it takes. Each control writes this slab; what it leaves alone comes from its type. */
+/** What a slab's plan note prints, which of its forms it takes, and the weight stated for it. Each control writes this slab; what it leaves alone comes from its type. */
 function SlabNote({ model, slab, canEdit, onSubmit }: { readonly model: ModelState; readonly slab: BimElement; readonly canEdit: boolean; readonly onSubmit: SubmitCommand }): ReactNode {
   const [problem, setProblem] = useState<string | null>(null)
   const set = (key: string, value: ParamValue | null, what: string) => setProblem(onSubmit({ type: 'set_element_values', elementIds: [slab.id], values: { [key]: value } }, `Set the slab's ${what}`))
@@ -214,6 +217,15 @@ function SlabNote({ model, slab, canEdit, onSubmit }: { readonly model: ModelSta
       {word(SLAB_TYPE_KEYS.reference, 'General notes sheet', 'S0.00')}
       {word(SLAB_TYPE_KEYS.notes, 'Own wording after the reinforcement', 'Standard wording', 'Takes the place of the standard subgrade and vapor retarder wording in the full note.')}
       {word(SLAB_TYPE_KEYS.customNote, 'Added instruction', 'None')}
+      <ValueInput id={SELF_WEIGHT} label="Self-weight (psf)" placeholder="Not stated" value={read(SELF_WEIGHT)} disabled={!canEdit} inputMode="decimal"
+        description="Counts as dead load where the slab spans to beams. It isn't worked out from the thickness, and it doesn't print."
+        onApply={(v) => {
+          if (v.trim() === '') return set(SELF_WEIGHT, null, 'self-weight')
+          const psf = Number(v)
+          if (!Number.isFinite(psf) || psf < 0) return setProblem("The self-weight is pounds per square foot, zero or more. Leave it empty if it isn't known.")
+          set(SELF_WEIGHT, psf, 'self-weight')
+        }}
+        onClear={() => set(SELF_WEIGHT, null, 'self-weight')} />
       {problem ? <Alert variant="destructive" role="alert"><AlertDescription>{problem}</AlertDescription></Alert> : null}
     </section>
   )

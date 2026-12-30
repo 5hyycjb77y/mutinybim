@@ -5,6 +5,7 @@ import { PackSet, withPackSet } from '@permitzip/bim-kernel/packs'
 import { executeCommand } from '@permitzip/bim-kernel/commands'
 import { FIRST_PARTY_ADDONS } from '@permitzip/bim-first-party'
 import { STEEL_BEAM_PLAN_GRAPHICS } from '../../bim-pack-structural/src/graphics'
+import { structuralLoadPath } from '../../bim-pack-structural/src'
 import { twoBayFrame } from '../../bim-pack-structural/__tests__/two-bay-frame'
 import { StructuralAnnotationControls, annotatableMembers, tosReferencesOf } from '../src/editor/structural/StructuralAnnotationControls'
 import type { SubmitCommand } from '../src/editor/views-sheets/types'
@@ -147,6 +148,25 @@ describe('structural annotation controls', () => {
     expect(values(s.model, 'S1')['struct.slab_annotation']).toBe('short')
     fireEvent.change(screen.getByLabelText('Bar size'), { target: { value: '#5' } }); fireEvent.blur(screen.getByLabelText('Bar size')); s.rerender()
     expect(values(s.model, 'S1')['struct.slab_rebar_size']).toBe('#5')
+  })
+
+  it('a plain slab takes a stated weight that the beam under it carries, and never one from its thickness', () => {
+    const base = inPacks(() => twoBayFrame()) as ModelState
+    const deck = base.elements['DECK-1'] as BimElement
+    const m = { ...base, elements: { ...base.elements, 'DECK-1': { ...deck, classId: 'arch.slab', thickness: 152.4 } as unknown as BimElement } }
+    const s = mount(['DECK-1'], m)
+    const box = () => screen.getByLabelText('Self-weight (psf)') as HTMLInputElement
+    const set = (text: string) => { fireEvent.change(box(), { target: { value: text } }); fireEvent.blur(box()); s.rerender() }
+    const path = () => inPacks(() => structuralLoadPath(s.model))
+    const plf = () => Math.round(path().beams.find((b) => (b.id as string) === 'B2')!.uniformDead / (4.4482216152605 / 0.3048))
+    const named = () => path().problems.filter((p) => p.includes('self-weight'))
+    expect([box().value, plf(), named().length]).toEqual(['', 26, 1])
+    // 26 plf of W16X26 and 50 psf over 25 ft.
+    set('50'); expect([box().value, plf(), named().length]).toEqual(['50', 1276, 0])
+    set('0'); expect([box().value, plf(), named().length]).toEqual(['0', 26, 0])
+    for (const bad of ['-5', 'heavy']) { set(bad); expect(screen.getByRole('alert').textContent).toMatch(/zero or more/); expect(values(s.model, 'DECK-1')['struct.deck_self_weight']).toBe(0) }
+    set(''); expect(values(s.model, 'DECK-1')['struct.deck_self_weight']).toBeUndefined()
+    expect(named()).toHaveLength(1)
   })
 
   it('a column and its footing can have their tags put on one side, and back to automatic', () => {

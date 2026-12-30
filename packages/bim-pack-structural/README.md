@@ -551,8 +551,9 @@ and criteria records.
   passes down.
 - One-way rectangular decks; beams square to the span; simple spans only.
 - Footing self-weight is not counted. A deck's or slab's own weight counts only
-  where it is stated, never from its thickness. `problems` names each one that
-  states none.
+  where it is stated, never from its thickness. State a plain slab's in its
+  Slab tag panel, on its type, or with `building.annotateSlab`. `problems`
+  names each one that states none.
 - A post standing on a beam: the load path carries none of its load into the
   beam. `struct.column_on_beam` warns and names the beam when the post's
   centre is on it in plan (within 50 mm, never past the post's edge) and its

@@ -5974,7 +5974,7 @@ export interface BeamAnnotationSpec {
 }
 export interface SlabAnnotationSpec {
   readonly tag?: "full" | "short" | "mark"; readonly barSize?: string | null; readonly barSpacing?: Measure | null; readonly barDirection?: "EW" | "N-S" | "E-W" | null; readonly barLayer?: "top" | "bottom" | "both" | null;
-  readonly reference?: string | null; readonly notes?: string | null; readonly instructions?: string | null; readonly onGrade?: boolean | null;
+  readonly reference?: string | null; readonly notes?: string | null; readonly instructions?: string | null; readonly onGrade?: boolean | null; readonly selfWeightPsf?: number | null;
 }
 export interface DeckAnnotationSpec {
   readonly spanDirectionDeg?: number; readonly profile?: string | null; readonly gauge?: string | null; readonly deckType?: string | null; readonly reference?: string | null; readonly instructions?: string | null;

@@ -120,6 +120,26 @@ describe("structural annotation in the script kit", () => {
     expect(read(marked, "a")).toEqual({ field: "SAW CUT JOINTS", printed: "S1", tag: ["S1"] });
   });
 
+  it("states a plain slab's own weight, on the slab or its type, and refuses one it can't use", async () => {
+    const m0 = await run((ctx) => {
+      ctx.edit({ type: "create_element_type", typeId: "typical", name: "S1", forKinds: ["slab"], values: { "struct.slab_mark": "S1" } });
+      for (const [id, x] of [["a", 0], ["b", 40]] as const) building.floor(ctx, { id, level: "L1", typeId: "typical", points: [p(x, 0), p(x + 30, 0), p(x + 30, 20), p(x, 20)], thickness: units.in(5) });
+    }, await frame());
+    const m = await run((ctx) => {
+      building.annotateSlab(ctx, "a", { selfWeightPsf: 0 });
+      building.annotateSlab(ctx, "typical", { selfWeightPsf: 62.5 });
+    }, m0);
+    const read = (model: ModelState, id: string) => withPackSet(PackSet.create([...installedFirstPartyPacks()]), () =>
+      fieldProviderRegistry().fieldsFor("arch.slab").find((f) => f.path === "struct.deck_self_weight")?.read?.(model.elements[id]!, { elements: model.elements }));
+    // A stated zero is an answer; the other slab takes its type's.
+    expect(["a", "b"].map((id) => read(m, id))).toEqual([0, 62.5]);
+    expect(vals(await run((ctx) => building.annotateSlab(ctx, "a", { selfWeightPsf: null }), m), "a")["struct.deck_self_weight"]).toBeUndefined();
+    // Quiet control: a note alone states no weight.
+    expect(read(await run((ctx) => building.annotateSlab(ctx, "a", { tag: "short" }), m0), "a")).toBeNull();
+    for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY, "50"]) expect(await refusal((ctx) => building.annotateSlab(ctx, "a", { selfWeightPsf: bad as never }), m0)).toMatch(/annotateSlab: selfWeightPsf is zero or more, in pounds per square foot, or null/);
+    expect(await refusal((ctx) => building.annotateDeck(ctx, "a", { selfWeightPsf: 50 }), m0)).toMatch(/building\.annotateSlab/);
+  });
+
   it("names a deck and turns it, notes a slab in its short form, sets camber, and turns a key", async () => {
     const m0 = await run((ctx) => {
       const outline = [p(0, 0), p(30, 0), p(30, 20), p(0, 20)];

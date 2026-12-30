@@ -2303,8 +2303,10 @@ export interface SlabAnnotationSpec {
   readonly instructions?: string | null;
   /** Whether it bears on the ground; null goes back to what the model shows. */
   readonly onGrade?: boolean | null;
+  /** The slab's own weight, lb per sq ft. Dead load where it spans to beams; never worked out from the thickness. */
+  readonly selfWeightPsf?: number | null;
 }
-const SLAB_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["tag", "barSize", "barSpacing", "barDirection", "barLayer", "reference", "notes", "instructions", "onGrade"]);
+const SLAB_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["tag", "barSize", "barSpacing", "barDirection", "barLayer", "reference", "notes", "instructions", "onGrade", "selfWeightPsf"]);
 const DECK_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["spanDirectionDeg", "profile", "gauge", "deckType", "reference", "instructions", "selfWeightPsf", "superimposedDeadPsf", "allowableLoadPsf", "maxSpan", "capacitySource"]);
 const METAL_DECK_OPTIONS = knownOptionKeys<MetalDeckSpec>({ level: true, points: true, holes: true, spanDirectionDeg: true, depth: true, occupancy: true, baseOffset: true, id: true, mark: true, profile: true, gauge: true, deckType: true, reference: true, instructions: true, selfWeightPsf: true, superimposedDeadPsf: true, allowableLoadPsf: true, maxSpan: true, capacitySource: true });
 const COLUMN_ANNOTATION_OPTIONS: ReadonlySet<string> = new Set(["footing", "basePlate", "basePlateSize", "note", "gradeNote"]);
@@ -4058,7 +4060,8 @@ export const building = {
    * Set how concrete slabs are noted on a structural plan. `tag` picks the form: `full` prints the thickness, the
    * reinforcement, subgrade, the general notes sheet and the vapor retarder; `short` prints `5" SLAB ON GRADE REINF WITH
    * #4 AT 12" OC EA WAY TOP.`; `mark` prints the slab type's mark. Reinforcement is what you enter; until `barSize` and
-   * `barSpacing` are both set the note shows a blank line for it. Takes slabs or slab types; null clears a value.
+   * `barSpacing` are both set the note shows a blank line for it. `selfWeightPsf` is the slab's own weight, which the load
+   * path counts and the note doesn't print. Takes slabs or slab types; null clears a value.
    */
   annotateSlab(ctx: ScriptContext, slabIds: string | readonly string[], spec: SlabAnnotationSpec): void {
     assertKnownOptions(spec, SLAB_ANNOTATION_OPTIONS, "annotateSlab");
@@ -4089,8 +4092,12 @@ export const building = {
       if (spacing !== null && spacing <= 0) throw new ScriptRunError("building.annotateSlab: barSpacing is above zero, or null.");
       values[SLAB_TYPE_KEYS.rebarSpacingMm] = spacing;
     }
+    if (spec.selfWeightPsf !== undefined) {
+      if (spec.selfWeightPsf !== null && (!Number.isFinite(spec.selfWeightPsf) || spec.selfWeightPsf < 0)) throw new ScriptRunError("building.annotateSlab: selfWeightPsf is zero or more, in pounds per square foot, or null.");
+      values["struct.deck_self_weight"] = spec.selfWeightPsf;
+    }
     if (spec.onGrade !== undefined) values[SLAB_TYPE_KEYS.onGrade] = spec.onGrade === null ? null : spec.onGrade ? "yes" : "no";
-    if (Object.keys(values).length === 0) throw new ScriptRunError("building.annotateSlab: give at least one of tag, barSize, barSpacing, barDirection, barLayer, reference, notes, instructions, onGrade.");
+    if (Object.keys(values).length === 0) throw new ScriptRunError("building.annotateSlab: give at least one of tag, barSize, barSpacing, barDirection, barLayer, reference, notes, instructions, onGrade, selfWeightPsf.");
     editElementValues(ctx, ids, values);
   },
   /**
@@ -4123,7 +4130,7 @@ export const building = {
     withWorkingEdits(ctx, "building.annotateDeck", () => {
       for (const id of ids) {
         const el = ctx.model.find(id);
-        if (el && !deckOf(el)) throw new ScriptRunError(`building.annotateDeck: ${id} is not a structural deck (class struct.metal_deck, struct.roof_deck or struct.floor_deck).`);
+        if (el && !deckOf(el)) throw new ScriptRunError(`building.annotateDeck: ${id} is not a structural deck (class struct.metal_deck, struct.roof_deck or struct.floor_deck).${el.kind === "slab" ? " For another slab's own weight, use building.annotateSlab." : ""}`);
         if (deg === undefined) continue;
         const turn = deckSpanCommand(el, deg);
         if (!turn) throw new ScriptRunError(`building.annotateDeck: ${id} isn't in what this script read, so it can't be turned. Include slabs in the script's reads.`);
