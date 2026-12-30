@@ -169,7 +169,7 @@ import {
 import { unitAirPath } from "@permitzip/bim-pack-thermal";
 import { LIGHTING_FIXTURE_SCHEDULE, branchWireSettingsCommand, conduitFill, conduitFillReader, conduitInternalAreas, conduitOutsideDiameterMm, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modeledSupplyPaths } from "@permitzip/bim-pack-electrical";
 import { convert, measureIn, parseQuantity, PROFILE_METRIC_MM, to } from "@permitzip/bim-units";
-import { officeReceptacleMinimum2020, SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
+import { exitOccupantsOf, officeReceptacleMinimum2020, SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
 import {
   AIR_DEVICE_SCHEDULE,
   BUILDING_ENVELOPE_THERMAL_SCHEDULE,
@@ -8647,7 +8647,16 @@ function buildShowcase(modelId: string): ModelState {
       : row.message;
     return { runs: [{ text: `Stair ${row.id} (${row.assigned} people) — ${details}` }] };
   });
+  // The same room's two people counts: the exit factor's and the ventilation density's.
+  const exitPeople = exitOccupantsOf(m, { spaces: ["sp-201"] }).rows.map((r) =>
+    `${r.label}: ${r.people ?? "unknown"} people for exits (${r.factor?.source ?? "no factor"}), ${r.ventilationPeople ?? "unknown"} for ventilation. See the exit-occupants example.`);
   m = runCmds(m, [{
+    type: "create_text_note", itemId: "note-g024-exit-people", ownerId: "sheet-g024-plot", at: { x: 28, y: 122 }, width: 290, textSize: 3.5,
+    paragraphs: [
+      { runs: [{ text: "PEOPLE FOR EXITS", bold: true }] },
+      ...exitPeople.map((text) => ({ runs: [{ text }] })),
+    ],
+  }, {
     type: "create_text_note", itemId: "note-g024-exit-width", ownerId: "sheet-g024-plot", at: { x: 28, y: 145 }, width: 290, textSize: 3.5,
     paragraphs: [
       { runs: [{ text: "STATION 0 • EXIT WIDTH EXERCISE", bold: true }] },

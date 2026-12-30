@@ -10662,6 +10662,38 @@ export interface ExitMeasurement {
   readonly verified: boolean;
   readonly source: string;
 }
+export interface ExitOccupantsSpec {
+  /** The spaces to count, by id. A split room stands for its sub-rooms. Absent: every space standing in the active phase. */
+  readonly spaces?: readonly string[];
+}
+
+export interface ExitOccupantsRow {
+  readonly spaceId: string;
+  readonly label: string;
+  readonly use: string | null;
+  readonly areaFt2: number | null;
+  /** The factor read, or null when the use has none. \`verified\` is false until it is checked against a code library record. */
+  readonly factor: { readonly ft2PerPerson: number; readonly area: "gross" | "net"; readonly source: string; readonly verified: boolean } | null;
+  /** People for exits, rounded up. Null is unknown, never zero. */
+  readonly people: number | null;
+  /** The people ventilation is designed for (typed, or from the use's density), to compare. Never used in \`people\`. */
+  readonly ventilationPeople: number | null;
+  /** Why \`people\` is unknown, or null. */
+  readonly reason: string | null;
+}
+
+export interface ExitOccupantsReport {
+  readonly phaseId: string;
+  readonly status: "counted" | "unknown";
+  /** Every counted space's people, or null while any one is unknown. */
+  readonly people: number | null;
+  /** The people in the spaces that could be counted. Only part of the total when \`status\` is "unknown". */
+  readonly knownPeople: number;
+  readonly rows: readonly ExitOccupantsRow[];
+  /** What to look at beside the count, one sentence each. */
+  readonly notes: readonly string[];
+  readonly review: string;
+}
 export interface ExitWidthSpec {
   readonly criteria: {
     readonly source: string;

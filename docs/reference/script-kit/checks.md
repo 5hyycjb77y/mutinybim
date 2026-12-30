@@ -24,6 +24,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.dockLeveller`](#checksdockleveller): Check declared synthetic dock leveller deck/lip motion and simultaneous distinct seat reactions using the joint graph.
 - [`checks.routedTension`](#checksroutedtension): Check a cord through eyes or rollers, or an open belt, over declared motion.
 - [`checks.uses`](#checksuses): Whether things people use on placed parts can be opened all the way where they stand: a panel on hinges, a drawer or a rack that slides out.
+- [`checks.exitOccupants`](#checksexitoccupants): Count people for exits: each space's floor area over its use's stored occupant load factor (IBC 2021 Table 1004.5), rounded up per space.
 - [`checks.exitWidth`](#checksexitwidth): Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap.
 - [`checks.gutterCoverage`](#checksguttercoverage): Check gutter gaps on one saved roof eave before staging edits.
 - [`checks.openSpaceBoundaries`](#checksopenspaceboundaries): Ask whether two adjacent rooms or spaces share an intentional split.
@@ -914,6 +915,66 @@ export default defineScript({
     const [panel, filters] = await checks.uses(ctx, [{ part: unit, use: "panel" }, { part: unit, use: "filters", person: { at: { x: units.mm(68_300), y: units.mm(831_600) } } }]);
     ctx.report("Panel", { state: panel?.state ?? null, says: panel?.says ?? null, inTheWay: panel?.inTheWay.map((o) => o.obstacleId) ?? [] });
     ctx.report("Filters", { state: filters?.state ?? null, hasMm: filters?.hasMm ?? null, standsIn: [...filters?.person?.standsIn ?? []] });
+  },
+});
+```
+
+</details>
+
+## checks.exitOccupants
+
+Count people for exits: each space's floor area over its use's stored occupant load factor (IBC 2021 Table 1004.5), rounded up per space. Not the ventilation count, which can be lower and is returned beside it as `ventilationPeople`. A space with no use, factor or area has `people: null` and a `reason`, never 0. One unknown space leaves the total `people` null, with `knownPeople` for the rest. Name `spaces` to count the rooms an exit scenario covers, or leave it out for every space in the active phase. `factor` gives its source, whether it is verified, and gross or net. A gross factor belongs to a whole floor, so `notes` lists the spaces it was used on. Pass `people` as a scenario's `occupants` in `checks.exitWidth` and assign them to exits yourself. Needs reads.all. Makes no edits.
+
+```ts
+exitOccupants(ctx: ScriptContext, spec?: ExitOccupantsSpec): ExitOccupantsReport
+```
+
+Topics: people for exits, how many people for egress, occupant load, occupant load factor, egress occupants, exit occupants, gross and net area, table 1004.5, occupants for exit width
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Synthetic comparison only. Confirm the uses, factors and code edition, and supply your own exit criteria, for real work. */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Count people for exits in three synthetic rooms and compare the count with ventilation." });
+    const level = building.level(ctx, { name: "Exit count example", elevation: ft(0), buildingStory: false });
+    // Outside the building in the Showcase demo.
+    const room = (number: string, name: string, use: string, x: number, width: number, depth: number) => building.space(ctx, {
+      level, number, name, use,
+      outline: [[0, 0], [width, 0], [width, depth], [0, depth]].map(([dx = 0, dy = 0]) => ({ x: ft(800 + x + dx), y: ft(800 + dy) })),
+    });
+    const conference = room("X-101", "Conference", "conference_meeting", 0, 30, 30);
+    const dining = room("X-102", "Dining", "restaurant_dining", 30, 50, 30);
+    const corridor = room("X-103", "Corridor", "corridor", 80, 10, 30);
+
+    // The corridor's use has no factor, so its count and the total are unknown, never zero.
+    ctx.report("All three rooms", checks.exitOccupants(ctx, { spaces: [conference, dining, corridor] }));
+
+    // Name the rooms an exit scenario covers. A person decides who uses which exit.
+    const rooms = checks.exitOccupants(ctx, { spaces: [conference, dining] });
+    ctx.report("Conference and dining", rooms);
+    if (rooms.people !== null) {
+      const north = Math.ceil(rooms.people / 2);
+      const door = { kind: "level" as const, minimum: mm(815), clearWidth: { value: mm(900), verified: true, source: "Synthetic field log" } };
+      ctx.report("Exit widths", checks.exitWidth(ctx, {
+        criteria: {
+          source: "Synthetic worksheet", maxCreditShare: 0.5, maxRise: mm(175), minRun: mm(270),
+          qualifyingStairPerPerson: mm(7), otherStairPerPerson: mm(9), levelPerPerson: mm(5.5),
+        },
+        exits: [{ id: "North", ...door }, { id: "South", ...door }],
+        scenarios: [{ name: "Both rooms full", occupants: rooms.people, assigned: { North: north, South: rooms.people - north } }],
+      }));
+    }
+    ctx.label("Count people for exits in three rooms");
   },
 });
 ```
