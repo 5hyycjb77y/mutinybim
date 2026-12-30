@@ -1382,6 +1382,35 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect([pipe.start.x, pipe.start.y, pipe.end.x, pipe.end.y]).toEqual([1000, 1000, 11_000, 1000]);
   }, 120_000);
 
+  it("cad-survey-add-join-pipe adds an unconnected surveyed water pipe and joins it to the existing open end", async () => {
+    const result = await run("cad-survey-add-join-pipe");
+    const report = result.report?.find((r) => r.label === "Surveyed water pipe added and joined")?.value as {
+      existingPipe: string;
+      newPipe: string;
+      addedConnectedInitially: boolean;
+      invertsMm: [number, number];
+      outerDiameterMm: number;
+      planLengthMm: number;
+      joined: { from: { segmentId: string; end: string }; to: { segmentId: string; end: string }; gapMm: number; angleOffDeg: number; connected: boolean };
+    } | undefined;
+    if (!report) throw new Error("Expected the surveyed water pipe report");
+    expect(report.addedConnectedInitially).toBe(false);
+    expect(report.planLengthMm).toBe(12_000);
+    expect(report.joined.connected).toBe(true);
+    expect(report.joined.gapMm).toBe(0);
+    expect(report.joined.angleOffDeg).toBe(0);
+    const existing = result.model.elements[report.existingPipe];
+    const added = result.model.elements[report.newPipe];
+    if (existing?.kind !== "run_segment" || added?.kind !== "run_segment") throw new Error("pipes missing");
+    expect(added.size).toEqual(existing.size);
+    expect(added.systemId).toBe(existing.systemId);
+    expect(added.links.start).toEqual({ elementId: existing.id, port: "end" });
+    expect(existing.links.end).toEqual({ elementId: added.id, port: "start" });
+    expect(added.links.end).toBeUndefined();
+    expect(added.values?.["gravity.start_invert_mm"]).toBe(report.invertsMm[0]);
+    expect(added.values?.["gravity.end_invert_mm"]).toBe(report.invertsMm[1]);
+  }, 120_000);
+
   it("plan-picks creates its own crossing without replacing the Showcase review plan", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["plan-picks"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

@@ -16994,6 +16994,44 @@ export type CivilCadSurveyRegrade = {
   | { readonly state: "regrade"; readonly hold: "start" | "end"; readonly downstream: "start" | "end"; readonly keep: "downstream" | "upstream";
       readonly fallMm: number; readonly planLengthMm: number; readonly targetInvertsMm: readonly [number, number] }
 );
+/** Optional model-space offset applied to surveyed CAD pipe endpoints. Bare numbers are mm. */
+export interface CivilCadSurveyOffsetSpec { readonly x?: Measure | number; readonly y?: Measure | number; readonly z?: Measure | number }
+/** What civil.addCadSurveyPipe places: one new straight site pipe from a 3D CAD layer line, copying a named existing site pipe. */
+export interface CivilCadSurveyNewPipeSpec {
+  readonly underlay: string; readonly unit: CivilCadUtilityRevisionSpec["unit"]; readonly offset?: CivilCadSurveyOffsetSpec;
+  readonly layer: string; readonly z: CivilCadUtilityBinding["z"]; readonly templateSegment: string; readonly id?: string;
+}
+/** What civil.addCadSurveyPipe placed. Both ends are always left unconnected; start and end inverts are recorded. */
+export interface CivilCadSurveyNewPipe {
+  readonly state: "add"; readonly segmentId: string;
+  readonly underlay: { readonly underlayId: string; readonly name: string; readonly version: number };
+  readonly unit: CivilCadUtilityRevisionSpec["unit"]; readonly layer: string; readonly z: CivilCadUtilityBinding["z"];
+  readonly templateSegmentId: string; readonly offsetMm: { readonly xMm: number; readonly yMm: number; readonly zMm: number };
+  readonly template: {
+    readonly segmentId: string; readonly systemId: string; readonly systemKind: string; readonly systemName: string; readonly levelId: string;
+    readonly size: { readonly shape: "pipe"; readonly nominalMm: number; readonly material: string; readonly materialId?: string; readonly spec?: string };
+    readonly outerDiameterMm: number; readonly diameterBasis: "recorded_outer_diameter" | "pipe_table";
+  };
+  readonly startMm: { readonly x: number; readonly y: number; readonly z: number };
+  readonly endMm: { readonly x: number; readonly y: number; readonly z: number };
+  readonly invertsMm: readonly [number, number]; readonly planLengthMm: number; readonly slope: number;
+  readonly connected: false; readonly message: string;
+}
+/** One named open end of a straight site pipe for civil.joinCadSurveyPipe. */
+export interface CivilCadSurveyJoinEndSpec { readonly segment: string; readonly end: "start" | "end" }
+/** What civil.joinCadSurveyPipe joins: two named open ends that already meet, face each other, and match in service/system and size. */
+export interface CivilCadSurveyJoinSpec {
+  readonly from: CivilCadSurveyJoinEndSpec; readonly to: CivilCadSurveyJoinEndSpec; readonly tolerance?: Measure | number;
+}
+/** What civil.joinCadSurveyPipe joined via connect_runs. */
+export interface CivilCadSurveyJoin {
+  readonly state: "join";
+  readonly from: { readonly segmentId: string; readonly end: "start" | "end" };
+  readonly to: { readonly segmentId: string; readonly end: "start" | "end" };
+  readonly toleranceMm: number; readonly systemId: string; readonly systemKind: string; readonly systemName: string;
+  readonly size: { readonly shape: "pipe"; readonly nominalMm: number; readonly material: string; readonly materialId?: string; readonly spec?: string };
+  readonly gapMm: number; readonly angleOffDeg: number; readonly connected: true; readonly message: string;
+}
 
 type SiteRuleBasis = { readonly id: string; readonly basis: string };
 export type CivilSiteConstraint = SiteRuleBasis & (
