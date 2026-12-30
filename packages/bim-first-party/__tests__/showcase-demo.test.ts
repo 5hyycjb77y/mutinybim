@@ -3944,6 +3944,8 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("SITE UTILITY PIPE SCHEDULE");
         expect(plainSvg).toContain("SITE UTILITY APPURTENANCE SCHEDULE");
         expect(plainSvg).toContain("SITE UTILITIES DESIGN BASIS");
+        expect(plainSvg).toContain("COVER TO PROPOSED GRADE AT BOTH ENDS");
+        expect(plainSvg).toContain("/ BOTTOM");
         expect(plainSvg).toContain("FH-1");
         expect(plainSvg).toContain("PIV-1");
         expect(plainSvg).toContain("FDC-1");
