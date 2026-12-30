@@ -185,6 +185,7 @@ tagsSlopeArrow = annotation:tag_slope_arrow
 tagsStructuralStyles = annotation:tag_structural_styles
 typicalsMirror = typicals:mirror
 underlaysCad3d = underlays:cad_3d_placement
+underlaysVectorRecords = underlays:vector_records
 unknownMessageAck = ack:unknown_message
 validityReliance = validity:reliance
 valuesBasis = values:basis
@@ -414,6 +415,7 @@ submittals:divergence
 submittals:records
 typicals:mirror
 underlays:cad_3d_placement
+underlays:vector_records
 validity:reliance
 values:basis
 views:analysis_overlay
@@ -634,6 +636,7 @@ submittals:divergence
 submittals:records
 typicals:mirror
 underlays:cad_3d_placement
+underlays:vector_records
 validity:reliance
 values:basis
 views:analysis_overlay

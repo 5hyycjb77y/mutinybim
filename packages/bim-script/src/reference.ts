@@ -12071,6 +12071,8 @@ export interface UnderlayVectorData {
   readonly cadUnit?: CadUnit;
   readonly sourceVersion?: string;
   readonly externalDrawingCount?: number;
+  readonly droppedSegments?: number;
+  readonly droppedTexts?: number;
 }
 export interface ReloadCadSpec {
   readonly expectedDigest: string;
@@ -12151,6 +12153,12 @@ export interface UnderlaySummary {
   readonly hiddenLayers: readonly string[];
   readonly segmentCount: number;
   readonly textCount: number;
+  readonly truncated?: boolean;
+  readonly droppedSegments?: number;
+  readonly droppedTexts?: number;
+  readonly truncationNote?: string;
+  readonly vectorsMissing?: boolean;
+  readonly vectorsMissingReason?: string;
   readonly externalDrawingCount?: number;
 }
 export interface UnderlayAlignmentItem {
@@ -12411,6 +12419,9 @@ export interface UnderlayAlignmentReport {
   readonly shiftedCount: number;
   readonly unmatchedCount: number;
   readonly alignmentPct: number;
+  readonly truncated?: boolean;
+  readonly droppedSegments?: number;
+  readonly droppedTexts?: number;
   readonly items: readonly UnderlayAlignmentItem[];
   readonly summary: string;
 }
