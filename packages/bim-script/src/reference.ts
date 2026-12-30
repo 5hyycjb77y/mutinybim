@@ -19991,6 +19991,55 @@ export interface ProFormaReport {
   readonly assumptions: { readonly capRate: number; readonly vacancy: number; readonly softCostShare: number; readonly targetProfit: { readonly share: number; readonly of: "cost" | "value" } | null };
   readonly table: { readonly header: readonly string[]; readonly rows: readonly (readonly string[])[] };
 }
+export type CashFlowStatus = "complete" | "incomplete";
+export type SoftCostSpreadMode = "with_hard_cost" | "even_over_build";
+export type UnscheduledStageReason = "unstaged" | "missing_stage_record" | "missing_planned_dates";
+export interface CashFlowStageDateOverride { readonly start: string; readonly finish: string; }
+export interface CashFlowTimingInput {
+  readonly landMonth?: string; readonly softCostSpread?: SoftCostSpreadMode;
+  readonly leaseUpMonths: number; readonly holdMonthsAfterBuild?: number; readonly saleMonth?: string;
+  readonly sellingCostShare?: number; readonly exitCapRate?: number;
+  readonly stageDates?: Readonly<Record<string, CashFlowStageDateOverride>>;
+}
+export interface CashFlowInput extends Omit<ProFormaInput, "columns"> { readonly timing: CashFlowTimingInput; }
+export interface CashFlowMonthRow {
+  readonly index: number; readonly month: string;
+  readonly land: Money; readonly hardCost: Money; readonly softCost: Money;
+  readonly operatingIncome: Money; readonly saleProceeds: Money; readonly sellingCost: Money;
+  readonly netCashFlow: Money; readonly cumulativeCashFlow: Money;
+}
+export interface CashFlowStageSchedule {
+  readonly stageId: string; readonly stageName: string; readonly start: string; readonly finish: string;
+  readonly dateSource: "model" | "override"; readonly hardCost: Money; readonly monthCount: number;
+}
+export interface CashFlowUnscheduledStage {
+  readonly stageId: string; readonly stageName: string; readonly hardCost: Money;
+  readonly reason: UnscheduledStageReason; readonly message: string;
+}
+export interface CashFlowWarning {
+  readonly code: ProFormaWarning["code"] | "unscheduled_stage" | "no_selling_cost" | "no_scheduled_build" | "unused_stage_date";
+  readonly quantity?: "units" | "stalls"; readonly message: string; readonly ids?: readonly string[];
+}
+export interface CashFlowSummary {
+  readonly hardCost: Money; readonly softCost: Money; readonly land: Money; readonly totalCost: Money;
+  readonly totalIncome: Money; readonly grossSaleProceeds: Money; readonly sellingCost: Money; readonly netSaleProceeds: Money;
+  readonly totalProfit: Money; readonly equityMultiple: number | null; readonly peakCashNeeded: Money | null;
+  readonly monthlyIrr: number | null; readonly annualIrr: number | null; readonly irrReason: string | null;
+}
+export interface CashFlowReport {
+  readonly basis: { readonly modelId: string; readonly revision: number }; readonly currency: string; readonly status: CashFlowStatus;
+  readonly buildStartMonth: string | null; readonly buildEndMonth: string | null; readonly saleMonth: string | null;
+  readonly months: readonly CashFlowMonthRow[]; readonly stages: readonly CashFlowStageSchedule[];
+  readonly unscheduledStages: readonly CashFlowUnscheduledStage[]; readonly summary: CashFlowSummary;
+  readonly proForma: ProFormaReport; readonly warnings: readonly CashFlowWarning[];
+  readonly assumptions: {
+    readonly capRate: number; readonly exitCapRate: number; readonly vacancy: number; readonly softCostShare: number;
+    readonly softCostSpread: SoftCostSpreadMode; readonly landMonth: string | null; readonly leaseUpMonths: number;
+    readonly holdMonthsAfterBuild: number | null; readonly saleMonth: string | null; readonly sellingCostShare: number;
+    readonly targetProfit: { readonly share: number; readonly of: "cost" | "value" } | null;
+  };
+  readonly table: { readonly header: readonly string[]; readonly rows: readonly (readonly string[])[] };
+}
 export interface QuantityContributor {
   readonly elementId: string; readonly before: number; readonly after: number;
   readonly existsBefore: boolean; readonly existsAfter: boolean; readonly changedHostedIds: readonly string[];

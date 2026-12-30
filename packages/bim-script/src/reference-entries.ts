@@ -593,6 +593,14 @@ export default defineScript({
 `,
   },
   {
+    name: "cost.cashFlow",
+    summary: "Unlevered monthly development cash flow and annualized IRR worked from the model's construction stage planned dates and one party's private pro forma and timing assumptions (no loan). Takes the same assumptions as `cost.proForma` (without `columns`, since costs are grouped by construction stage) plus `timing`: `landMonth` (\"YYYY-MM\", required when land > 0), `softCostSpread` (\"with_hard_cost\" or \"even_over_build\"), `leaseUpMonths` (linear ramp after build ends), either `holdMonthsAfterBuild` or `saleMonth`, optional `sellingCostShare`, `exitCapRate`, and `stageDates` overrides for undated stages. Hard cost is spread evenly in whole cents across each stage's planned calendar months so monthly totals reconcile exactly to the pro forma's hard cost, soft cost and land. Returns contiguous monthly rows (`index`, `month`, `land`, `hardCost`, `softCost`, `operatingIncome`, `saleProceeds`, `sellingCost`, `netCashFlow`, `cumulativeCashFlow`), summary totals (`totalCost`, `totalIncome`, `netSaleProceeds`, `totalProfit`, `equityMultiple`, `peakCashNeeded`, `monthlyIrr`, `annualIrr`, `irrReason`), scheduled and `unscheduledStages`, underlying `proForma`, `warnings`, `assumptions` and a printable `table`. Stages with cost but no planned dates are explicitly named in `unscheduledStages` instead of guessed; a non-existent or multi-root IRR returns `null` with `summary.irrReason`. Nothing about money is stored in the model. Needs reads: { all: true }.",
+    signature: "cashFlow(ctx: ScriptContext, input: CashFlowInput): CashFlowReport",
+    topics: ["cash flow", "monthly cash flow", "irr", "internal rate of return", "unlevered irr", "development cash flow", "pro forma cash flow", "equity multiple", "peak cash needed", "lease up", "lease-up", "holding period", "sale month", "selling cost", "construction schedule", "construction stage", "planned dates", "development", "feasibility", "5d"],
+    searchPhrases: ["monthly cash flow", "development cash flow and irr", "unlevered irr", "pro forma monthly cash flow", "peak cash needed and equity multiple", "compare build duration irr"],
+    example: kitExampleSource("development-cash-flow"),
+  },
+  {
     name: "cost.price",
     summary: "Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns). Rates can target either `classification` codes OR native model selectors (`classId`, `groupKey`, `typeId`) with optional specificity filters (`sizeGroup`, `systemId`, `systemKind`, `stageId`, `typeId`). Reports `breakdownGaps` whenever a priced rate's breakdown does not sum to its `unitRate` within one minor unit (pricing still uses `unitRate`), and reports `coverage.status: \"unpriced\"` when measured takeoff groups exist but none match the book. Measured objects with no code in a system the book rates are named in `unpriced` (rooms and spaces are left out when the book has only code rates). An object with a cost code, or with a class the book rates, that the takeoff has no quantity for (a pipe fitting, or one whose measuring failed) is named in `unpriced` with `unmeasured` and its `elementIds`, so coverage is never complete without it. So is one that lacks just the measurement its rate uses (a wall with no height, rated by area) while others of its code or class are priced. Prices work, not what is already there: every phase after Existing at normal rates, and demolished elements at rates marked `work: \"demolition\"` (named in `noRate` when the book has none, never $0). Existing elements that stay are listed in `existing`, and `phaseId` prices one phase alone. Nothing is ever written to the model.",
     signature: "price(ctx: ScriptContext, sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedTakeoff",
@@ -10673,6 +10681,19 @@ const authoredRecipes = defineRecipes([
     uses: ["cost.proForma", "building.floor", "building.room", "schedule.addStage", "documents.sheet"],
     topics: ["pro forma", "development pro forma", "feasibility", "yield on cost", "residual land value", "noi", "cap rate", "mixed-use", "parking garage", "wrap", "liner", "phasing", "developer"],
     example: kitExampleSource("development-pro-forma"),
+  },
+  {
+    name: "Monthly development cash flow and IRR",
+    task: "cash flow",
+    summary: "Project monthly development outlays, lease-up NOI, exit sale proceeds, peak cash needed, equity multiple and unlevered annualized IRR from the model's construction stage planned dates and private script assumptions.",
+    steps: [
+      "Give each floor its use tag (building.floor occupancy, stored as struct.occupancy) and assign elements to construction stages with plannedStart and plannedFinish dates (schedule.addStage).",
+      "Call cost.cashFlow(ctx, { currency, uses, capRate, vacancy, opex, softCostShare, land, timing: { landMonth, leaseUpMonths, holdMonthsAfterBuild, sellingCostShare, stageDates? } }) with reads: { all: true }.",
+      "Inspect report.status and report.unscheduledStages (any stage with cost lacking planned dates is named rather than guessed), then read report.months and report.summary (totalCost, totalIncome, netSaleProceeds, totalProfit, peakCashNeeded, equityMultiple, annualIrr and irrReason). Nothing about money is written to the model.",
+    ],
+    uses: ["cost.cashFlow", "schedule.addStage", "building.floor"],
+    topics: ["cash flow", "monthly cash flow", "irr", "unlevered irr", "equity multiple", "peak cash needed", "lease up", "pro forma", "development", "construction stage", "planned dates"],
+    example: kitExampleSource("development-cash-flow"),
   },
   {
     name: "IFC export",
