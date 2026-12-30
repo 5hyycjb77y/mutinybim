@@ -364,7 +364,9 @@ function triangulateConstrained(
     const bi = Math.floor((coordAt(ys, i) - minY) / bandH);
     const bj = Math.floor((coordAt(ys, j) - minY) / bandH);
     if (bi !== bj) return bi - bj;
-    return bi % 2 === 0 ? coordAt(xs, i) - coordAt(xs, j) : coordAt(xs, j) - coordAt(xs, i);
+    // Equal eastings within a band must not let tile order choose the diagonal of a grid cell.
+    const along = bi % 2 === 0 ? coordAt(xs, i) - coordAt(xs, j) : coordAt(xs, j) - coordAt(xs, i);
+    return along || coordAt(ys, j) - coordAt(ys, i);
   });
 
   let walkHint = 0;
