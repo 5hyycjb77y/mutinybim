@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   addedInterest,
   branchAcceptsEdits,
@@ -5,6 +6,7 @@ import {
   elementCount,
   elementKindTable,
   elementValues,
+  inProcessModel,
   beamDepthScale,
   isListFilter,
   isServerOnlyCommand,
@@ -37,6 +39,7 @@ import {
   type Revision,
   timedWork,
   withInstallRecord,
+  withoutInternalNotesOnWire,
   writeModelSettings,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, modelStatePackSet, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
@@ -45,7 +48,7 @@ import { Budget } from "./budget";
 import { GuestRoom } from "./guests/room";
 import type { GuestLink, GuestOut } from "./guests/protocol";
 import { ASKS_FEATURE, AskBook, MEETINGS_FEATURE, MeetingRoom, type MeetingActor } from "./meetings";
-import { messageErrorReply, readClientMessage, type ClientMessage, type Presence, type ServerMessage, type SessionReport } from "./protocol";
+import { messageErrorReply, readClientMessage, type ClientMessage, type Presence, type ServerMessage, type SessionReport, type WelcomeMessage } from "./protocol";
 import { peerHas, peerProtocol, PROTOCOL_FEATURES, serverProtocol, type Protocol } from "./protocol-version";
 import { thisServerReads } from "./upgrade-policy";
 import { CellHoldBoard } from "./schedules/cell-holds";
@@ -79,6 +82,15 @@ export interface HubConnection {
   readonly filtersByField?: true;
   readonly id: string;
   send(data: string): void;
+  /**
+   * For a client in this process: takes a whole model as records instead of text. The hub applies the private-note
+   * rule for `privateNotes()` first, as `filterBeforeSplit` and `send` do for text, and the records can't be changed.
+   */
+  readonly inProcess?: {
+    /** May this connection read private notes? */
+    privateNotes(): boolean;
+    receive(welcome: WelcomeMessage): void;
+  };
   /** Optional file-backed host acknowledgement of this connection's precise committed revision. */
   readonly confirmSavedSnapshot?: (revision: number) => Promise<boolean>;
   /** Bytes written and not yet taken by the network, where the host's socket can say. */
@@ -122,6 +134,8 @@ const ROUND_TALK_AT_ONCE = 128 * 1024;
 const ROUND_TALK_PER_SECOND = 32 * 1024;
 const ROUND_TALK_EACH = 200;
 const JOIN_HISTORY = 50;
+/** A welcome this hub just wrote, read back for a client in this process. */
+const ownWelcome = z.custom<WelcomeMessage>((value) => typeof value === "object" && value !== null && "type" in value && value.type === "welcome");
 const MAX_WELCOME_READS = 4;
 /** A large whole copy that took this long to write is followed by a pause: requests waiting meanwhile are answered before the next one. */
 const LONG_COPY_MS = 40;
@@ -1356,6 +1370,21 @@ export class SyncHub {
       ...(principal?.canonicalActor ? { actor: principal.canonicalActor } : {}),
       ...visibleAccess(principal, this.peers.get(conn.id)),
       ...(branch ? { branch } : {}) } satisfies ServerMessage;
+    const { inProcess } = conn;
+    if (inProcess) {
+      const handed = timedWork("hand over a whole model", records, () => {
+        const includePrivateNotes = inProcess.privateNotes();
+        // Everything but the records is small: it takes the same round trip through text as on a socket.
+        const rest = JSON.stringify({ ...welcome, model: { ...model, elements: {}, connections: [], settings: writeModelSettings(model.settings) } });
+        const message = ownWelcome.parse(JSON.parse(withoutInternalNotesOnWire(rest, includePrivateNotes)));
+        return { ...message, model: { ...message.model, ...inProcessModel(model, includePrivateNotes) } };
+      });
+      const sent = performance.now();
+      inProcess.receive(handed);
+      this.welcomed(conn, { authorizeMs: headStarted - authorizeStarted, headMs: sliceStarted - headStarted, sliceMs: serializeStarted - sliceStarted, serializeMs: sent - serializeStarted, bytes: 0, elements: elementCount(model.elements) });
+      pauseAfterCopy(records, performance.now() - sliceStarted);
+      return;
+    }
     const written = this.writeModel(head, model, principal?.privateNotesHidden === true, records);
     const { type: _type, model: _model, ...own } = welcome;
     const ending = JSON.stringify(own);
@@ -1378,8 +1407,7 @@ export class SyncHub {
         conn.send(frame);
       }
     } else conn.send(data);
-    this.metrics.bytesOut += sentLength;
-    this.metrics.joins.push({
+    this.welcomed(conn, {
       authorizeMs: headStarted - authorizeStarted,
       headMs: sliceStarted - headStarted,
       sliceMs: serializeStarted - sliceStarted,
@@ -1388,6 +1416,11 @@ export class SyncHub {
       elements: elementCount(model.elements),
     });
     pauseAfterCopy(records, performance.now() - sliceStarted);
+  }
+
+  private welcomed(conn: HubConnection, join: JoinTiming): void {
+    this.metrics.bytesOut += join.bytes;
+    this.metrics.joins.push(join);
     this.releaseScheduleHeld(conn.id, conn);
     if (this.metrics.joins.length > JOIN_HISTORY) this.metrics.joins.splice(0, this.metrics.joins.length - JOIN_HISTORY);
   }

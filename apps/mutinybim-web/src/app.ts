@@ -3650,6 +3650,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     // A view or edit grant does not include internal notes. Apply the same
     // rule to a complete welcome before the hub slices it into opaque text.
     const readable = (data: string) => readableOnce(data, seesPrivateNotes());
+    const handOver = endpoint.welcome?.bind(endpoint);
     let conn: HubConnection = {
       id: randomUUID(),
       filterBeforeSplit: readable,
@@ -3658,6 +3659,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         if (entry?.active === false) return;
         endpoint.send(readable(data));
       },
+      ...(handOver ? { inProcess: { privateNotes: seesPrivateNotes, receive: (welcome) => { if (entry?.active !== false) handOver(welcome); } } } : {}),
       waitingBytes: () => endpoint.waitingBytes?.() ?? 0,
       yieldAfterWalkJoin: endpoint.yieldAfterWalkJoin,
     };
