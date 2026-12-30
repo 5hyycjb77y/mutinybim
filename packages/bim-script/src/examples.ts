@@ -1361,6 +1361,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["estimate", "bill of quantities", "arithmetic", "subtotal", "deduction", "cost"],
   },
   {
+    name: "rate-table-pricing",
+    title: "Price with a pasted table of unit rates",
+    builds: "Reads an invented CSV table of unit rates into a private price list with cost.sourceFromTable: every unit checked against its measure, LF, CY and EA read through the script's own spellings, a blank rate and an unknown unit listed by row, the table pinned by its digest. Then prices the model with it and lists the codes it has no rate for. Writes nothing.",
+    topics: ["cost", "unit rates", "price list", "rate table", "CSV", "spreadsheet", "import", "estimate", "price book"],
+  },
+  {
     name: "reconcile-check-report",
     title: "Reconcile an estimate and check its arithmetic",
     builds: "Reconciles the synthetic G-906 estimate with an approved budget using cost.reconcile with checkReport: each line's standing beside the estimate's arithmetic findings on its rows (a transposed quantity × rate, an unmarked negative line, a copied-in subtotal), and the budget's own check. Reports only.",
