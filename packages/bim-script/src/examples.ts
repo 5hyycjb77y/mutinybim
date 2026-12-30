@@ -754,6 +754,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sprinklered", "sprinkler evidence", "code notes", "Station 0", "specified", "fire protection"],
   },
   {
+    name: "exit-occupants",
+    title: "Count people for exits, not for ventilation",
+    builds: "Three synthetic rooms. A 900 ft² conference room is 60 people for exits and 45 for ventilation, 1,500 ft² of dining is 100, and a corridor with no factor is unknown. The count of the first two feeds an exit width check.",
+    topics: ["people for exits", "occupant load", "occupant load factor", "exit occupants", "egress", "gross and net area", "exit width"],
+  },
+  {
     name: "exit-width",
     title: "Station 0 exit width and conditional stair factors",
     builds: "Two stairs with a day and event occupant scenario. One stair has an unverified riser, so its credited width stays unknown.",

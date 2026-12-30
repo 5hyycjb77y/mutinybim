@@ -6709,6 +6709,13 @@ export default defineScript({
     topics: ["room assembly", "layer sets", "finish layers", "layer catalogue", "room provenance", "ceiling height", "floor slab", "structure above", "room materials", "source provenance", "room finish", "floor finish", "linked copy"],
   },
   {
+    name: "checks.exitOccupants",
+    summary: "Count people for exits: each space's floor area over its use's stored occupant load factor (IBC 2021 Table 1004.5), rounded up per space. Not the ventilation count, which can be lower and is returned beside it as `ventilationPeople`. A space with no use, factor or area has `people: null` and a `reason`, never 0. One unknown space leaves the total `people` null, with `knownPeople` for the rest. Name `spaces` to count the rooms an exit scenario covers, or leave it out for every space in the active phase. `factor` gives its source, whether it is verified, and gross or net. A gross factor belongs to a whole floor, so `notes` lists the spaces it was used on. Pass `people` as a scenario's `occupants` in `checks.exitWidth` and assign them to exits yourself. Needs reads.all. Makes no edits.",
+    signature: "exitOccupants(ctx: ScriptContext, spec?: ExitOccupantsSpec): ExitOccupantsReport",
+    example: kitExampleSource("exit-occupants"),
+    topics: ["people for exits", "how many people for egress", "occupant load", "occupant load factor", "egress occupants", "exit occupants", "gross and net area", "table 1004.5", "occupants for exit width"],
+  },
+  {
     name: "checks.exitWidth",
     summary: "Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap. Include architecture.stair in reads.kinds. Give each stair its native id and supply verified rise, run and clear width with sources. A verified width below the physical minimum gets zero credit. Otherwise missing evidence leaves credited width unknown. A proven shortfall still counts, including assignments above the permitted share. Factors are lengths per person. Supply the criteria source and maxCreditShare as a fraction of total demand.",
     signature: "exitWidth(ctx: ScriptContext, spec: ExitWidthSpec): ExitWidthReport",
