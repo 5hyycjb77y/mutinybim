@@ -20,7 +20,7 @@ import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
 import { clashDelta, type ClashDelta } from "./merge-clash-comparison";
 import { layerThicknessRule } from "@permitzip/bim-pack-architecture";
-import { clashComparisonKey, componentAssumedBody, DUPLICATE_PIPE_RULE, STRUCTURAL_PART_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, effectiveRuleParams, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, RULESETS, constructabilityOptionsProblem, constructabilityReview, type ConstructabilityCategory, type ConstructabilityOptions, type ConstructabilityReview, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity, type VerificationCoverageItem, type VerificationCoverageReport, type VerificationCoverageSummary, type VerificationPoint, type VerificationRuleCoverageCounts, type VerificationStatus } from "@permitzip/bim-lint";
+import { clashComparisonKey, componentAssumedBody, DUPLICATE_PIPE_RULE, STRUCTURAL_PART_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, ruleNoSolid, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, effectiveRuleParams, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, RULESETS, constructabilityOptionsProblem, constructabilityReview, type ConstructabilityCategory, type ConstructabilityOptions, type ConstructabilityReview, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity, type VerificationCoverageItem, type VerificationCoverageReport, type VerificationCoverageSummary, type VerificationPoint, type VerificationRuleCoverageCounts, type VerificationStatus } from "@permitzip/bim-lint";
 export type { VerificationCoverageItem, VerificationCoverageReport, VerificationCoverageSummary, VerificationPoint, VerificationRuleCoverageCounts, VerificationStatus };
 import {
   DEFAULT_SETTINGS,
@@ -1123,7 +1123,7 @@ function askedElements(model: ModelState, options: RawClashReportOptions, touche
   return (el) => (!ids || ids.has(el.id)) && (levelId === null || elementLevel(model.elements, el)?.id === levelId);
 }
 
-/** What the rules this check ran skipped, because the model doesn't say enough about it. A rule that couldn't run skipped everything, so it lists nothing here. */
+/** What the rules this check ran skipped, because the model doesn't say enough about it or it has no solid to measure. A rule that couldn't run skipped everything, so it lists nothing here. */
 function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touchedIds: readonly string[], unavailable: readonly RuleNotRun[]): ClashNotChecked[] {
   const allowed = allowedRules(options.types);
   const asked = askedElements(model, options, touchedIds);
@@ -1132,10 +1132,8 @@ function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touc
   return rulesFor([...activeLintRules(), ...reviews], effectiveLintConfig(model, config)).flatMap((rule) => {
     if ((allowed && !allowed.has(rule.id)) || (options.onlyRules && !options.onlyRules.includes(rule.id))) return [];
     if (unavailable.some((r) => r.rule === rule.id)) return [];
-    const skipped = ruleNotChecked(rule, model, asked);
-    if (!skipped) return [];
     const type = typeOfRule(rule);
-    return [{ ...(type ? { type } : {}), ...skipped }];
+    return [ruleNotChecked(rule, model, asked), ruleNoSolid(rule, model, asked)].flatMap((skipped) => skipped ? [{ ...(type ? { type } : {}), ...skipped }] : []);
   });
 }
 

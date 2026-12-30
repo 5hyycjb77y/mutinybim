@@ -18,6 +18,7 @@ export {
   elementTypeReadIssue,
   ruleInRuleset,
   ruleNotChecked,
+  ruleNoSolid,
   type RuleNotChecked,
   clashComparisonKey,
   findingId,
