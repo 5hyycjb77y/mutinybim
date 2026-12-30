@@ -17,6 +17,15 @@ describe("a storm the rainfall table doesn't cover", () => {
     expect(run.ok).toBe(false);
   });
 
+  it("defaults an omitted storm only and refuses malformed inputs before solving", () => {
+    expect(read({}).return_period_yr).toBe(10);
+    expect(read({ return_period_yr: 500 }).refused).toMatch(/return_period_yr/);
+    expect(read({ returnPeriodYr: "500" }).refused).toMatch(/returnPeriodYr/);
+    expect(read({ useIdf: "false" }).refused).toMatch(/useIdf/);
+    expect(read({ tailwaterElevFt: "3" }).refused).toMatch(/tailwaterElevFt/);
+    expect(read({ minFreeboardFt: NaN }).refused).toMatch(/minFreeboardFt/);
+  });
+
   it("still answers inside the table, with a table that covers it, and with a constant intensity", () => {
     expect(read({ returnPeriodYr: 100 })).toMatchObject({ return_period_yr: 100 });
     expect(solveStormHydraulics(model.elements, { returnPeriodYr: 75 }).pipeCapacity[0]?.intensityInPerHr).toBeGreaterThan(solveStormHydraulics(model.elements, { returnPeriodYr: 50 }).pipeCapacity[0]?.intensityInPerHr ?? Infinity);

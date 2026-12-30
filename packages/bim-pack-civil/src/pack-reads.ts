@@ -342,17 +342,22 @@ export const CIVIL_SITE_DIAGNOSTICS_READ: PackReadDef = {
   },
 };
 
+const stormHydraulicsInput = z.strictObject({
+  returnPeriodYr: z.number().positive().default(10),
+  useIdf: z.boolean().default(true),
+  tailwaterElevFt: z.number().optional(),
+  minFreeboardFt: z.number().optional(),
+});
+
 export const CIVIL_STORM_HYDRAULICS_READ: PackReadDef = {
   id: "civil.storm_hydraulics",
   label: "FHWA HEC-22 storm pipe capacity (Tc/IDF/CA) and HGL/EGL backwater results",
   run(model: ModelState, input: unknown) {
-    const opts = typeof input === "object" && input !== null ? (input as { returnPeriodYr?: unknown; useIdf?: unknown; tailwaterElevFt?: unknown; minFreeboardFt?: unknown }) : {};
-    const returnPeriodYr = typeof opts.returnPeriodYr === "number" && Number.isFinite(opts.returnPeriodYr) ? opts.returnPeriodYr : 10;
-    const useIdf = typeof opts.useIdf === "boolean" ? opts.useIdf : true;
+    const parsed = stormHydraulicsInput.safeParse(input ?? {});
+    if (!parsed.success) return badInput(parsed.error);
+    const { returnPeriodYr, useIdf, tailwaterElevFt, minFreeboardFt } = parsed.data;
     const uncovered = useIdf ? returnPeriodIssue(DEFAULT_IDF_CURVES, returnPeriodYr) : null;
     if (uncovered) return { refused: `${uncovered}. Give a return period it covers, or set useIdf to false to use the storm system's design intensity` };
-    const tailwaterElevFt = typeof opts.tailwaterElevFt === "number" && Number.isFinite(opts.tailwaterElevFt) ? opts.tailwaterElevFt : undefined;
-    const minFreeboardFt = typeof opts.minFreeboardFt === "number" && Number.isFinite(opts.minFreeboardFt) ? opts.minFreeboardFt : undefined;
     const solved = solveStormHydraulics(model.elements, {
       returnPeriodYr,
       useIdf,
