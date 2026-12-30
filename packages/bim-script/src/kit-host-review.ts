@@ -25,7 +25,8 @@ export interface HostReviewItem {
   readonly host: string;
   readonly status: HostReviewStatus;
   readonly reason:
-    | "host_gone" | "host_cannot_support" | "over_opening" | "off_slab"
+    /** `host_not_standing`: by its phases, the host is demolished before the part goes, or built after the part is. */
+    | "host_gone" | "host_not_standing" | "host_cannot_support" | "over_opening" | "off_slab"
     | "past_wall_end" | "above_wall_top" | "below_wall_base" | "in_wall_opening"
     | "off_host" | "sunk_into_host" | "partly_over_opening" | "linked_host" | null;
   /** How far off, mm, where the reason is a distance. */

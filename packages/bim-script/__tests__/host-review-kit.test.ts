@@ -100,6 +100,28 @@ describe("reviewHosts", () => {
     expect(row(edit(phased, { type: "set_element_phases", ids: ["pw"], phaseDemolished: "p2" }), "pw")).toMatchObject({ status: "sound" });
   });
 
+  it("finds a host that is demolished before its mount, or built after it", () => {
+    const phases = [{ type: "create_phase", phaseId: "p1", name: "Old wing" }, { type: "create_phase", phaseId: "p2", name: "Later work" }];
+    const m = [...phases, { type: "set_element_phases", ids: ["pw", "w", "ps", "s"], phaseCreated: "p1" }].reduce(edit, base());
+    const gone = { status: "detached", reason: "host_not_standing" };
+    const set = (from: ModelState, ids: string[], change: object) => edit(from, { type: "set_element_phases", ids, ...change });
+    expect(reviewHosts(m).map((r) => r.status)).toEqual(["sound", "sound"]);
+    expect(row(set(m, ["w"], { phaseDemolished: "p2" }), "pw")).toMatchObject({ ...gone, hostId: "w" });
+    expect(row(set(m, ["s"], { phaseDemolished: "p2" }), "ps")).toMatchObject({ ...gone, hostId: "s" });
+    expect(row(set(m, ["w"], { phaseCreated: "p2" }), "pw")).toMatchObject(gone);
+    // Both taken down together, the mount taken down first, or the mount added later: all fine.
+    expect(row(set(m, ["w", "pw"], { phaseDemolished: "p2" }), "pw")).toMatchObject({ status: "sound" });
+    expect(row(set(m, ["pw"], { phaseDemolished: "p2" }), "pw")).toMatchObject({ status: "sound" });
+    expect(row(set(m, ["pw"], { phaseCreated: "p2" }), "pw")).toMatchObject({ status: "sound" });
+  });
+
+  it("never calls a mount sound on a phase the model doesn't have", () => {
+    const m = base();
+    const w = m.elements.w;
+    if (!w) throw new Error("no wall");
+    expect(row({ ...m, elements: { ...m.elements, w: { ...w, phaseDemolished: "missing" } } }, "pw")).toMatchObject({ status: "detached", reason: "host_not_standing" });
+  });
+
   it("finds a slab cut back from under a part, lowered, opened or deleted", () => {
     const m = base();
     const to = (placement: object) => row(edit(m, { type: "set_element_placement", elementId: "s", placement }), "ps");

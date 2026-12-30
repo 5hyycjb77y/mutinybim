@@ -6,13 +6,13 @@
  */
 import { clipPolygonToConvex, signedPolygonArea } from "./drawing/polygon-clip";
 import { hostVoidsOf } from "./hosting/voids";
-import { organizationOf, phasesCoexist } from "./organization/model";
+import { isOrganized, organizationOf, phaseCoversOverlap, phasesCoexist } from "./organization/model";
 import { isOpeningAccessory, paramNamed, partFootprint } from "./parts";
 import { sampleWallProfileMm, wallBaseAtMm } from "./placement/wall-span";
 import { pointInOutline } from "./propose/perimeter";
 import { hostName, hostState, partBaseMm, SEATED_TOLERANCE_MM, standsOnRow, wallFaceFrame } from "./spatial";
 import { elementsOfKind, isLiveElement } from "./store";
-import type { ModelState, PartInstance, PartTypeElement, Wall } from "./types";
+import type { BimElement, ModelState, PartInstance, PartTypeElement, Wall } from "./types";
 
 export type HostReviewStatus =
   /** Its host is gone, or there is none of it where the part is. */
@@ -26,7 +26,8 @@ export type HostReviewStatus =
   | "sound";
 
 export type HostReviewReason =
-  | "host_gone" | "host_cannot_support" | "over_opening" | "off_slab"
+  /** `host_not_standing`: by its phases, the host is demolished before the part goes, or built after the part is. */
+  | "host_gone" | "host_not_standing" | "host_cannot_support" | "over_opening" | "off_slab"
   | "past_wall_end" | "above_wall_top" | "below_wall_base" | "in_wall_opening"
   | "off_host" | "sunk_into_host" | "partly_over_opening" | "linked_host";
 
@@ -108,10 +109,19 @@ function offSlab(model: ModelState, part: PartInstance): boolean {
   return Math.abs(signedPolygonArea(clipPolygonToConvex(outline, clip))) <= Math.max(1e-6, Math.abs(signed) * 1e-9);
 }
 
+/** True when the host stands for as long as the part does. A phase the model doesn't have can't show that. */
+function standsUnder(model: ModelState, part: PartInstance, host: BimElement): boolean {
+  if (!isOrganized(host)) return true;
+  const org = organizationOf(model);
+  const known = [host.phaseCreated, host.phaseDemolished, part.phaseCreated, part.phaseDemolished].every((id) => id === undefined || org.phaseIndex.has(id));
+  return known && phaseCoversOverlap(org, host, part);
+}
+
 function find(model: ModelState, part: PartInstance): Finding {
   if (part.host && "elementId" in part.host) {
     const host = model.elements[part.host.elementId];
     if (!isLiveElement(host)) return { status: "detached", reason: "host_gone" };
+    if (!standsUnder(model, part, host)) return { status: "detached", reason: "host_not_standing" };
   }
   const state = hostState(model, part);
   switch (state.status) {
