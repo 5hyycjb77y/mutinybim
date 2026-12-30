@@ -3939,6 +3939,39 @@ export default defineScript({
 });
 ```
 
+## Resolve diffuser jets from a documented discharge profile
+
+Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile. Refuse conflicting schedules, mismatched types and extrapolation. Review local axes before use.
+
+Run it: `npm run example -- diffuser-jets --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/diffuser-jets.ts`](../../packages/bim-script/examples/diffuser-jets.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+// Synthetic example. Replace the inputs with the project data before relying on the report.
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("m404-s-101")) {
+      ctx.report("Input", "Select a supply diffuser with a documented profile or use Showcase M-404.");
+      return;
+    }
+    ctx.report("Illustrative local jets only", thermal.diffuserJets(ctx, {
+      elementId: "m404-s-101", connectorId: "neck", typeId: "builtin:supply-diffuser-24@1",
+      manufacturer: "Synthetic", product: "Two-way example", source: "Fictitious teaching table A",
+      minM3s: 0.1, maxM3s: 0.4,
+      jets: [
+        { fraction: 0.5, effectiveAreaM2: 0.05, localDirection: [1,0,0] },
+        { fraction: 0.5, effectiveAreaM2: 0.05, localDirection: [-1,0,0] },
+      ],
+    }));
+  },
+});
+```
+
 ## Compare duct detours by cost and pressure drop
 
 Rank the existing service route planner’s clear duct detours by estimated installed cost or pressure loss at a stated airflow. Supply project rates and an equivalent length per bend. Keeps rejection reasons. To stage a choice, pass the search and chosen route to structural.useServiceRoute.

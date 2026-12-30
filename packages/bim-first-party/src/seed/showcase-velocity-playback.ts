@@ -9,6 +9,8 @@ export function velocityPlans(): Command[] {
     { type: "create_sheet", sheetId, number: "M-715", name: "VELOCITY PLAYBACK (SYNTHETIC)", discipline: "mechanical", group: "Mechanical", sortOrder: 715 },
     { type: "create_text_note", itemId: "note-room-mesh", ownerId: sheetId, at: { x: 58, y: 26 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Room mesh    room-mesh checks the analytical shell before building a box grid." }] }] },
+    { type: "create_text_note", itemId: "note-diffuser-jets", ownerId: sheetId, at: { x: 536, y: 26 }, width: 228, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Diffuser data    diffuser-jets checks a documented profile against live airflow." }] }] },
     { type: "create_text_note", itemId: "note-occupied-air-speed", ownerId: sheetId, at: { x: 297, y: 43 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Occupied seats    occupied-air-speed checks all frames on the lower velocity plan." }] }] },
     { type: "create_text_note", itemId: "note-room-boundaries", ownerId: sheetId, at: { x: 297, y: 26 }, width: 228, textSize: 2.8,
