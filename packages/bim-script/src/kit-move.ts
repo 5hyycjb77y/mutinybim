@@ -148,6 +148,28 @@ function moveSequence(request: MoveSequenceSpec): MoveSequence {
   return { kind: "sequence", steps };
 }
 
+/** What the engine is asked, copied once out of the script's own object. What isn't plain data becomes `refused`, a value the engine
+ * turns down, so the script can't mend it while the engine loads. */
+function kept<T>(value: T, refused: T): T {
+  try { return copyPlainData(value, () => { throw new ScriptBuildError("Give checks.move plain data."); }); } catch { return refused; }
+}
+
+/** Read before the first await: the engine loads lazily, and a script may reuse one object for its next question meanwhile. */
+function oneMove(spec: OfKind<MoveCheckSpec, SlideCheckSpec["kind"] | "turn" | "vehicle" | "joint-path">): StraightMove | TurnMove | VehicleMove | JointPathMove {
+  if (spec.kind === "joint-path") return jointPathMove(spec);
+  if (spec.kind === "vehicle") return vehicleMove(spec);
+  const field = Object.getOwnPropertyDescriptor(spec, "restsOn");
+  if ("restsOn" in spec && (!field?.enumerable || !Object.hasOwn(field, "value"))) {
+    throw new ScriptBuildError("Give restsOn as a list of support ids on the move itself.");
+  }
+  const restsOn = field?.value as readonly string[] | undefined;
+  const same = { partId: spec.partId, localAxis: kept(spec.localAxis, [NaN, NaN, NaN]), ...(restsOn !== undefined ? { restsOn: kept(restsOn, [""]) } : {}) };
+  if (spec.kind !== "turn") return { ...same, kind: spec.kind, fromMm: mm(spec.from), toMm: mm(spec.to) };
+  assertKnownOptions(spec, TURN_OPTIONS, "checks.move turn");
+  if (![spec.from, spec.to].every(v => v?.kind === "angle" && Number.isFinite(v.value))) throw new ScriptBuildError("Give finite from and to angles in checks.move turn.");
+  return { ...same, kind: "turn", localPivotMm: pivotMm(spec), fromDeg: measureIn(spec.from, "deg"), toDeg: measureIn(spec.to, "deg") };
+}
+
 type VehiclePair = readonly [VehicleCheckSpec, VehicleCheckSpec];
 const pairRequest = (spec: MoveCheckSpec | VehiclePair): spec is VehiclePair => Array.isArray(spec);
 
@@ -168,30 +190,17 @@ export async function move(ctx: ScriptContext, spec: VehicleCheckSpec): Promise<
 export async function move(ctx: ScriptContext, spec: MoveSequenceSpec): Promise<MoveSequenceAnswer>;
 export async function move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<MoveAnswer | TurnMoveAnswer | VehicleMoveAnswer | JointPathAnswer | MoveSequenceAnswer>;
 export async function move(ctx: ScriptContext, request: MoveCheckSpec | VehiclePair): Promise<MoveAnswer | TurnMoveAnswer | VehicleMoveAnswer | JointPathAnswer | MoveSequenceAnswer | [VehicleMoveAnswer, VehicleMoveAnswer]> {
-  const input = pairRequest(request) ? { drives: readDrivePair(request) } : request?.kind === "sequence" ? { sequence: moveSequence(request) } : { spec: request };
+  const input = pairRequest(request) ? { drives: readDrivePair(request) } : request?.kind === "sequence" ? { sequence: moveSequence(request) } : { one: oneMove(request) };
   const { checkJointPathMove, checkMoveSequence, checkStraightMove, checkTurnMove, checkVehicleMove, checkVehiclePair, linkedMoveBounds } = await import("@permitzip/bim-moves");
   return onCompleteWorking(ctx, "checks.move", model => {
     const links = onUneditedInput(ctx, "checks.move", (_, slice) =>
       linkedMoveBounds(slice?.linkedSources ?? [], slice?.moveLinkInventoryComplete));
     if (input.drives) return checkVehiclePair(model, input.drives, links);
     if (input.sequence) return checkMoveSequence(model, input.sequence, links);
-    const { spec } = input;
-    if (spec.kind === "joint-path") return checkJointPathMove(model, jointPathMove(spec), links);
-    if (spec.kind === "vehicle") return checkVehicleMove(model, vehicleMove(spec), links);
-    const { partId, localAxis } = spec;
-    const field = Object.getOwnPropertyDescriptor(spec, "restsOn");
-    if ("restsOn" in spec && (!field?.enumerable || !Object.hasOwn(field, "value"))) {
-      throw new ScriptBuildError("Give restsOn as a list of support ids on the move itself.");
-    }
-    const restsOn = field?.value as readonly string[] | undefined;
-    if (spec.kind !== "turn") return checkStraightMove(model, { partId, kind: spec.kind, localAxis,
-      fromMm: mm(spec.from), toMm: mm(spec.to),
-      ...(restsOn !== undefined ? { restsOn } : {}) }, links);
-    assertKnownOptions(spec, TURN_OPTIONS, "checks.move turn");
-    if (![spec.from, spec.to].every(v => v?.kind === "angle" && Number.isFinite(v.value))) throw new ScriptBuildError("Give finite from and to angles in checks.move turn.");
-    return checkTurnMove(model, { partId, kind: "turn", localAxis, localPivotMm: pivotMm(spec),
-      ...(restsOn !== undefined ? { restsOn } : {}),
-      fromDeg: measureIn(spec.from, "deg"), toDeg: measureIn(spec.to, "deg") }, links);
+    const { one } = input;
+    if (one.kind === "joint-path") return checkJointPathMove(model, one, links);
+    if (one.kind === "vehicle") return checkVehicleMove(model, one, links);
+    return one.kind === "turn" ? checkTurnMove(model, one, links) : checkStraightMove(model, one, links);
   });
 }
 
