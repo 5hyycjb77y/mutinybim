@@ -305,6 +305,7 @@ building.wallRecesses :: wallRecesses(ctx: ScriptContext, wall: string): WallRec
 building.wallSupport :: wallSupport(ctx: ScriptContext, wallId: string): SupportStatus
 building.wallType :: wallType(ctx: ScriptContext, spec: WallTypeSpec): string
 building.walls :: walls(ctx: ScriptContext, spec: ChainSpec): ChainHandle
+building.wetAreas :: wetAreas(ctx: ScriptContext, spec: WetAreasSpec): WetAreaReport
 building.window :: window(ctx: ScriptContext, spec: WindowSpec): string
 building.woodTruss :: woodTruss(ctx: ScriptContext, spec: WoodTrussSpec): WoodTrussInfo
 building.woodTrussData :: woodTrussData(ctx: ScriptContext, id: string): WoodTrussRecord
