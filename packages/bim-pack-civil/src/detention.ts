@@ -1076,8 +1076,43 @@ function swmmRainfallDepths(hydraulics: StormHydraulicsResult, options: SwmmInpO
   );
 }
 
-function swmmId(raw: string): string {
-  return raw.replace(/\s+/g, "_").slice(0, 31);
+/** The longest name this file gives an object. */
+const SWMM_NAME_LENGTH = 31;
+
+/**
+ * One name for each id in a SWMM object class. An id that already fits keeps its name. SWMM ignores case in names,
+ * so ids that differ only by case, by spaces or past the length limit get a number on the end.
+ */
+function swmmNames(ids: Iterable<string>): (id: string) => string {
+  const plain = (id: string): string => id.replace(/\s+/g, "_");
+  const names = new Map<string, string>();
+  const taken = new Set<string>();
+  const give = (id: string, name: string): boolean => {
+    if (taken.has(name.toLowerCase())) return false;
+    taken.add(name.toLowerCase());
+    names.set(id, name);
+    return true;
+  };
+  const all = [...new Set(ids)];
+  // Ids that fit as they are go first, so another id's shortened name can't take theirs.
+  for (const id of all) if (plain(id) === id && id.length <= SWMM_NAME_LENGTH) give(id, id);
+  for (const id of all) {
+    if (names.has(id) || give(id, plain(id).slice(0, SWMM_NAME_LENGTH))) continue;
+    for (let n = 2; ; n += 1) {
+      const end = `~${n}`;
+      if (give(id, plain(id).slice(0, SWMM_NAME_LENGTH - end.length) + end)) break;
+    }
+  }
+  return (id) => {
+    const name = names.get(id);
+    if (name === undefined) throw new RangeError(`[civil/detention] "${id}" isn't in the storm network, so the SWMM file has no name for it`);
+    return name;
+  };
+}
+
+/** Text for a comment, kept on its own line. */
+function swmmNote(text: string): string {
+  return `;;${text.replace(/\s+/g, " ")}`;
 }
 
 /**
@@ -1104,12 +1139,28 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
   const site = hydraulics.network.site;
   const structById = new Map(site.structures.map((s) => [s.id, s]));
   const pipeById = new Map(hydraulics.pipeCapacity.map((p) => [p.pipeId, p]));
+  const drained = site.catchments.flatMap((c) => (c.drainsTo ? [{ ...c, drainsTo: c.drainsTo }] : []));
+  // SWMM keeps separate lists of subcatchments, nodes and links, so a name only has to be unique in its own list.
+  const catchmentIds = drained.map((c) => c.id);
+  const nodeIds = [
+    ...hydraulics.structures.map((s) => s.id),
+    ...site.structures.map((s) => s.id),
+    ...drained.map((c) => c.drainsTo),
+    ...hydraulics.pipeCapacity.flatMap((p) => [p.from, p.to]),
+  ];
+  const linkIds = hydraulics.pipeCapacity.map((p) => p.pipeId);
+  const catchmentName = swmmNames(catchmentIds);
+  const nodeName = swmmNames(nodeIds);
+  const linkName = swmmNames(linkIds);
 
   const lines: string[] = [];
   lines.push("[TITLE]");
   lines.push(`;;Project Title/Notes`);
   lines.push(title);
   lines.push(`Design storm: ${to(storm.totalDepth, "in").toFixed(3)} in of rain in ${storm.durationMin} min, alternating ${storm.stepMin}-min blocks`);
+  for (const [word, ids, nameOf] of [["Subcatchment", catchmentIds, catchmentName], ["Node", nodeIds, nodeName], ["Link", linkIds, linkName]] as const) {
+    for (const id of new Set(ids)) if (nameOf(id) !== id) lines.push(swmmNote(`${word} ${nameOf(id)} is ${id} in the model`));
+  }
   lines.push("");
 
   lines.push("[OPTIONS]");
@@ -1139,8 +1190,8 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
 
   lines.push("[SUBCATCHMENTS]");
   lines.push(";;Name           Rain Gage        Outlet           Area     %Imperv  Width    %Slope   CurbLen");
-  for (const c of site.catchments) {
-    if (!c.drainsTo) continue;
+  for (const c of site.catchments) if (!c.drainsTo) lines.push(swmmNote(`Left out: ${c.name} (${c.id}) has no outlet, so its runoff isn't in this file`));
+  for (const c of drained) {
     const areaAc = to(c.area, "acre");
     const cVal = c.c ?? 0.5;
     // Approximate % imperviousness from rational C in [0.15, 0.95].
@@ -1148,25 +1199,23 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
     // Characteristic overland width ~ sqrt(area_ft2).
     const widthFt = Math.max(25, Math.sqrt(Math.max(1, areaAc * FT2_PER_ACRE)));
     lines.push(
-      `${swmmId(c.id).padEnd(16)} RG1              ${swmmId(c.drainsTo).padEnd(16)} ${areaAc.toFixed(4).padEnd(8)} ${pctImperv.toFixed(1).padEnd(8)} ${widthFt.toFixed(1).padEnd(8)} 1.5      0`,
+      `${catchmentName(c.id).padEnd(16)} RG1              ${nodeName(c.drainsTo).padEnd(16)} ${areaAc.toFixed(4).padEnd(8)} ${pctImperv.toFixed(1).padEnd(8)} ${widthFt.toFixed(1).padEnd(8)} 1.5      0`,
     );
   }
   lines.push("");
 
   lines.push("[SUBAREAS]");
   lines.push(";;Subcatchment   N-Imperv   N-Perv     S-Imperv   S-Perv     PctZero    RouteTo");
-  for (const c of site.catchments) {
-    if (!c.drainsTo) continue;
-    lines.push(`${swmmId(c.id).padEnd(16)} 0.015      0.24       0.05       0.15       25         OUTLET`);
+  for (const c of drained) {
+    lines.push(`${catchmentName(c.id).padEnd(16)} 0.015      0.24       0.05       0.15       25         OUTLET`);
   }
   lines.push("");
 
   lines.push("[INFILTRATION]");
   lines.push(";;Subcatchment   CurveNum   HydCon     DryTime");
-  for (const c of site.catchments) {
-    if (!c.drainsTo) continue;
+  for (const c of drained) {
     const cn = Math.round(65 + (c.c ?? 0.5) * 30);
-    lines.push(`${swmmId(c.id).padEnd(16)} ${String(cn).padEnd(10)} 0.5        7`);
+    lines.push(`${catchmentName(c.id).padEnd(16)} ${String(cn).padEnd(10)} 0.5        7`);
   }
   lines.push("");
 
@@ -1176,7 +1225,7 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
     if (s.classId === CIVIL_CLASS.outfall) continue;
     const inv = s.invertFt ?? 0;
     const maxDepth = s.rimFt !== null ? Math.max(1, s.rimFt - inv) : 6.0;
-    lines.push(`${swmmId(s.id).padEnd(16)} ${inv.toFixed(3).padEnd(10)} ${maxDepth.toFixed(3).padEnd(10)} 0          0          0`);
+    lines.push(`${nodeName(s.id).padEnd(16)} ${inv.toFixed(3).padEnd(10)} ${maxDepth.toFixed(3).padEnd(10)} 0          0          0`);
   }
   lines.push("");
 
@@ -1187,7 +1236,7 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
     const inv = s.invertFt ?? 0;
     const boundary =
       options.outfallStageFt !== undefined ? `FIXED      ${options.outfallStageFt.toFixed(3).padEnd(16)}` : `FREE                        `;
-    lines.push(`${swmmId(s.id).padEnd(16)} ${inv.toFixed(3).padEnd(10)} ${boundary} NO`);
+    lines.push(`${nodeName(s.id).padEnd(16)} ${inv.toFixed(3).padEnd(10)} ${boundary} NO`);
   }
   lines.push("");
 
@@ -1201,7 +1250,7 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
     const inOff = Math.max(0, p.invUpperFt - fromNodeInvFt);
     const outOff = Math.max(0, p.invLowerFt - toNodeInvFt);
     lines.push(
-      `${swmmId(p.pipeId).padEnd(16)} ${swmmId(p.from).padEnd(16)} ${swmmId(p.to).padEnd(16)} ${p.lengthFt.toFixed(2).padEnd(10)} ${p.manningN.toFixed(4).padEnd(10)} ${inOff.toFixed(3).padEnd(10)} ${outOff.toFixed(3).padEnd(10)} 0          0`,
+      `${linkName(p.pipeId).padEnd(16)} ${nodeName(p.from).padEnd(16)} ${nodeName(p.to).padEnd(16)} ${p.lengthFt.toFixed(2).padEnd(10)} ${p.manningN.toFixed(4).padEnd(10)} ${inOff.toFixed(3).padEnd(10)} ${outOff.toFixed(3).padEnd(10)} 0          0`,
     );
   }
   lines.push("");
@@ -1210,7 +1259,7 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
   lines.push(";;Link           Shape        Geom1            Geom2      Geom3      Geom4      Barrels");
   for (const p of hydraulics.pipeCapacity) {
     const diamFt = (pipeById.get(p.pipeId)?.diamIn ?? p.diamIn) / 12;
-    lines.push(`${swmmId(p.pipeId).padEnd(16)} CIRCULAR     ${diamFt.toFixed(4).padEnd(16)} 0          0          0          1`);
+    lines.push(`${linkName(p.pipeId).padEnd(16)} CIRCULAR     ${diamFt.toFixed(4).padEnd(16)} 0          0          0          1`);
   }
   lines.push("");
 
@@ -1233,7 +1282,7 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
   for (const s of site.structures) {
     const xFt = s.position.x / 304.8;
     const yFt = s.position.y / 304.8;
-    lines.push(`${swmmId(s.id).padEnd(16)} ${xFt.toFixed(2).padEnd(18)} ${yFt.toFixed(2)}`);
+    lines.push(`${nodeName(s.id).padEnd(16)} ${xFt.toFixed(2).padEnd(18)} ${yFt.toFixed(2)}`);
   }
   lines.push("");
 
