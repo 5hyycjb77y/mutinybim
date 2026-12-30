@@ -105,28 +105,10 @@ function assertVehicleOptions(spec: VehicleCheckSpec): void {
  * non-plain data, and never invokes a caller's iterator or map method. */
 function singleVehicleRequest(request: VehicleCheckSpec): VehicleCheckSpec {
   const invalid = (): never => { throw new ScriptBuildError("Give checks.move a vehicle drive as plain data with finite lengths."); };
-  const fields = Object.getOwnPropertyDescriptors(request);
-  const obstacles = fields.obstacles;
-  if (obstacles?.enumerable && Object.hasOwn(obstacles, "value")) {
-    if (obstacles.value === undefined) Reflect.deleteProperty(fields, "obstacles");
-    else if (Array.isArray(obstacles.value)) {
-      const original: readonly ObstacleSpec[] = obstacles.value;
-      const slots = Object.getOwnPropertyDescriptors(original as object);
-      // Take the descriptor of each obstacle once, preserving the array's own shape
-      // for copyPlainData to validate. Only a box's explicit undefined rotation is omission.
-      for (const key of Object.keys(slots)) {
-        if (key === "length") continue;
-        const slot = slots[key];
-        if (!slot?.enumerable || !Object.hasOwn(slot, "value") || !slot.value || typeof slot.value !== "object") continue;
-        const item = Object.getOwnPropertyDescriptors(slot.value as object);
-        if (item.kind?.value === "box" && item.rotDeg?.enumerable && Object.hasOwn(item.rotDeg, "value") && item.rotDeg.value === undefined) delete item.rotDeg;
-        slot.value = Object.create(Object.getPrototypeOf(slot.value), item);
-      }
-      obstacles.value = Object.defineProperties(Object.setPrototypeOf([], Object.getPrototypeOf(original)), slots);
-    }
-  }
-  const kept = Object.create(Object.getPrototypeOf(request), fields) as VehicleCheckSpec;
-  return copyPlainData(kept, invalid, undefined, "partId");
+  return copyPlainData(request, invalid, undefined, {
+    optional: ["partId", "obstacles"],
+    fields: { obstacles: { items: { when: ["kind", "box"], optional: ["rotDeg"] } } },
+  });
 }
 
 function vehicleMove(spec: VehicleCheckSpec): VehicleMove {
