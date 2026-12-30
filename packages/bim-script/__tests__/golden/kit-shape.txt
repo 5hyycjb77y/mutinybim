@@ -350,6 +350,7 @@ checks.disciplinesInUse :: disciplinesInUse(ctx: ScriptContext): DisciplinesInUs
 checks.dockLeveller :: dockLeveller(fixture: DockLevellerFixture, replay?: { receipt: unknown }): Promise<{ receipt: unknown; verdict: "met" | "short" | "not proven" | "rejected"; reason: string | null }>
 checks.doorClearance :: doorClearance(ctx: ScriptContext, spec?: DoorClearanceSpec): readonly Finding[]
 checks.drivenMotion :: drivenMotion(fixture: TierFixture, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TierCheck }>
+checks.exitOccupants :: exitOccupants(ctx: ScriptContext, spec?: ExitOccupantsSpec): ExitOccupantsReport
 checks.exitWidth :: exitWidth(ctx: ScriptContext, spec: ExitWidthSpec): ExitWidthReport
 checks.fallHazards :: fallHazards(ctx: ScriptContext, spec: FallHazardsSpec): FallHazardReport
 checks.feasibility :: feasibility(ctx: ScriptContext, spec: FeasibilitySpec): CrossTradeFeasibilityReport

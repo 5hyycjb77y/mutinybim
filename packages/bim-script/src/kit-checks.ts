@@ -5,6 +5,8 @@ import { compareOptions, type CompareOptionsSpec, type DesignOptionComparison } 
 import type { SprinkleredReport } from "@permitzip/bim-pack-architecture";
 export type { ExitMeasurement, ExitWidthSpec, ExitWidthRow, ExitWidthReport } from "@permitzip/bim-pack-architecture";
 import { evaluateExitWidth, type ExitWidthReport, type ExitWidthSpec } from "@permitzip/bim-pack-architecture";
+export type { ExitOccupantsReport, ExitOccupantsRow, ExitOccupantsSpec } from "@permitzip/bim-library";
+import { exitOccupantsOf, type ExitOccupantsReport, type ExitOccupantsSpec } from "@permitzip/bim-library";
 import {
   checkGutterCoverage, type GutterCoverage, type GutterCoverageSpec,
   checkOpenSpaceBoundaries, type OpenSpaceBoundariesSpec, type OpenSpaceBoundary, type OpenSpaceBoundariesResult,
@@ -1952,6 +1954,7 @@ const STAIR_CONTINUITY_OPTIONS = knownOptionKeys<StairContinuitySpec>({ toleranc
 const VERIFICATION_COVERAGE_OPTIONS = knownOptionKeys<VerificationCoverageSpec>({
   ruleset: true, types: true, scope: true, level: true, ids: true, tolerance: true, skipRules: true, onlyRules: true, ruleParams: true,
 });
+const EXIT_OCCUPANTS_OPTIONS = knownOptionKeys<ExitOccupantsSpec>({ spaces: true });
 
 /** Pass the coverage of this same engine run to the finding ledger. */
 export function runClashCheck(ctx: ScriptContext, spec: ClashCheckSpec, checked?: Set<string>): readonly Finding[] {
@@ -2096,6 +2099,18 @@ export const checks = {
   /** Attach the current sprinkler evidence tag to every dependent code note. */
   sprinklered(ctx: ScriptContext, notes: readonly string[] = []): SprinkleredReport {
     return readSprinklered(ctx, notes);
+  },
+  /** People for exits, by space, from each use's occupant load factor. Unknown, never zero, without one. Assigns nobody to an exit. */
+  exitOccupants(ctx: ScriptContext, spec: ExitOccupantsSpec = {}): ExitOccupantsReport {
+    assertKnownOptions(spec, EXIT_OCCUPANTS_OPTIONS, "checks.exitOccupants");
+    return onCompleteWorking(ctx, "checks.exitOccupants", (model) => {
+      try {
+        return exitOccupantsOf(model, spec);
+      } catch (error) {
+        if (error instanceof RangeError) throw new ScriptBuildError(`checks.exitOccupants: ${error.message}`);
+        throw error;
+      }
+    });
   },
   /** Check supplied measurements and occupant allocations. Native stair geometry is nominal only. */
   exitWidth(ctx: ScriptContext, spec: ExitWidthSpec): ExitWidthReport {
