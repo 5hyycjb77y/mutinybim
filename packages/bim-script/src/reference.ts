@@ -8315,7 +8315,7 @@ export interface RiserCollection {
   readonly takeoffIds: readonly string[]; readonly stubIds: readonly string[]; readonly connectedTakeoffIds: readonly string[];
   readonly position: { readonly x: number; readonly y: number } | null;
 }
-export interface MoveRiserSpec { readonly riser: string | RouteHandle; readonly to?: { readonly x: Measure; readonly y: Measure }; readonly by?: { readonly x: Measure; readonly y: Measure } }
+export interface MoveRiserSpec { readonly riser: string | RouteHandle; readonly to?: { readonly x: Measure; readonly y: Measure }; readonly by?: { readonly x: Measure; readonly y: Measure }; readonly also?: readonly (string | { readonly id: string })[] }
 export interface MovedRiser extends RiserCollection { readonly movedIds: readonly string[]; readonly delta: { readonly x: number; readonly y: number } }
 export interface ChangeHeightSpec {
   /** Include supports declared by routes.setSupport on named runs that move. Defaults to false. A stretching riser's supports stay in place. */
@@ -8334,7 +8334,7 @@ export interface HeightChangeSet {
   readonly stretchIds: readonly string[]; readonly unmovableIds: readonly string[];
 }
 export interface ChangedHeight extends HeightChangeSet { readonly by: number }
-export interface MoveStackSpec { readonly stack: string | RouteHandle; readonly to?: { readonly x: Measure; readonly y: Measure }; readonly by?: { readonly x: Measure; readonly y: Measure } }
+export interface MoveStackSpec { readonly stack: string | RouteHandle; readonly to?: { readonly x: Measure; readonly y: Measure }; readonly by?: { readonly x: Measure; readonly y: Measure }; readonly also?: readonly (string | { readonly id: string })[] }
 
 /** Where the conduit starts or ends: a free point, or a connector or open run end already in the model. */
 export type ConduitRouteEnd =
