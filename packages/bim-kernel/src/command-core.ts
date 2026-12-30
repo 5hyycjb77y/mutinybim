@@ -137,6 +137,28 @@ function placedAlong(el: BimElement, field: string): number | undefined {
   return typeof v === "number" ? v : undefined;
 }
 
+/** What a person chose for a building element by its class, type, place or size. Null: they left it, or cleared it. */
+function chosenFieldValue(el: BimElement, field: string): AuthoredValue | undefined {
+  switch (field) {
+    case "classId":
+      // A class the model recognized is nobody's choice.
+      return storedField(el, "classSource") === "recognised" ? null : asAuthored(storedField(el, field)) ?? null;
+    case "typeId":
+      return asAuthored(storedField(el, field)) ?? null;
+    case "placement":
+      return canonicalJson(storedField(el, field) ?? null);
+    case "thickness":
+      return el.kind === "wall" || el.kind === "slab" ? el.thickness : undefined;
+    case "height":
+      return el.kind === "wall" || el.kind === "column" || el.kind === "component" ? asAuthored(storedField(el, field)) ?? null : undefined;
+    case "depthMm":
+    case "depthMeasured":
+      return el.kind === "beam" ? el[field] ?? null : undefined;
+    default:
+      return undefined;
+  }
+}
+
 export function authoredFieldValue(el: BimElement, field: string): AuthoredValue | undefined {
   if (el.kind === "opening" && (field === "width" || field === "height")) return el[field];
   if (el.kind === "wall" && field.startsWith("cuts.")) return canonicalJson(storedCuts(el).find((cut) => cut.id === field.slice("cuts.".length)) ?? null);
@@ -236,7 +258,7 @@ export function authoredFieldValue(el: BimElement, field: string): AuthoredValue
       return el.kind === "load_point" ? loadPointFingerprint(el) : "";
     default:
       // A value an add-on-owned kind keeps, by the flat name old changesets stored it under or its parameter key.
-      return kindFieldValue(el, field) ?? documentFieldValue(el, field) ?? organizationFieldValue(el, field);
+      return kindFieldValue(el, field) ?? documentFieldValue(el, field) ?? organizationFieldValue(el, field) ?? chosenFieldValue(el, field);
   }
 }
 

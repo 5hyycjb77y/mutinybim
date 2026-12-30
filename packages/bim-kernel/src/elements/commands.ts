@@ -2,7 +2,7 @@ import { organizationOf, phasesCoexist } from "../organization/model";
 import { openEndValueRefusal } from "../connections/open-end-values";
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
-import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
+import { authoredFieldValue, finish, guard, refuse, sameValue, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { fineLengthText, lengthText, unitSystemOf } from "../display-units";
 import { roundVec } from "../geometry";
 import { activeClassRegistry } from "../registry";
@@ -1154,6 +1154,35 @@ function createElementType(reader: TrackedReader, working: Record<string, BimEle
   return finish(reader, working, [id], [], () => [], { summary: [`Made the type ${command.name}`] });
 }
 
+/** The fields a command sets on purpose, and those it may also change on the way (a type brings its thickness). */
+function fieldsChosenBy(command: ElementCommand): { readonly set: readonly string[]; readonly carried?: readonly string[] } {
+  switch (command.type) {
+    case "set_element_class":
+      return { set: ["classId"] };
+    case "set_element_type":
+      return { set: ["typeId"], carried: ["thickness", "depthMm", "width", "height"] };
+    case "set_element_thickness":
+      return { set: ["thickness"] };
+    case "set_element_placement":
+      return { set: ["placement"], carried: ["start", "end", "height"] };
+    case "set_beam_depth":
+      return { set: [...(command.depthMm === undefined ? [] : ["depthMm"]), ...(command.measured === undefined ? [] : ["depthMeasured"])] };
+    default:
+      return { set: [] };
+  }
+}
+
+/** What this command chose, as saved: a competing choice on the same field then conflicts instead of replacing it. */
+function choicesOf(command: ElementCommand, before: ModelState["elements"], after: ModelState["elements"], ids: readonly string[]): AuthoredWrite[] {
+  const { set, carried = [] } = fieldsChosenBy(command);
+  return ids.flatMap((id) => {
+    const was = before[id], now = after[id];
+    if (!was || !now) return [];
+    const changed = carried.filter((field) => !sameValue(authoredFieldValue(was, field), authoredFieldValue(now, field)));
+    return [...set, ...changed].map((field) => ({ elementId: now.id, field, value: authoredFieldValue(now, field) ?? null }));
+  });
+}
+
 export function executeElementCommand(model: ModelState, command: ElementCommand, context: ElementCommandContext = {}): ExecuteResult {
   return guard(() => {
     const reader = new TrackedReader(model);
@@ -1798,7 +1827,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         return withLockChange(touched, () => finish(reader, working, touched, [], () => [], { summary: [summary] }));
       }
     }
-    return finish(reader, working, touched, valueWrites, () => [], { summary: [summary] });
+    return finish(reader, working, touched, [...valueWrites, ...choicesOf(command, model.elements, working, ids)], () => [], { summary: [summary] });
   });
 }
 
