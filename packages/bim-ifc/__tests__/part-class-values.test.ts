@@ -63,3 +63,38 @@ it("a part whose type is missing keeps the values its class has, and names the r
   const named = out.warnings.filter((w) => w.includes("civil.") && w.includes("is not in the file")).length;
   expect(named + Object.keys(out.storm).length).toBeGreaterThanOrEqual(3);
 });
+
+it("reports prototype-like own keys and ignores inherited values", () => {
+  const values = Object.fromEntries(["constructor", "toString", "__proto__"].map(key => [key, "unmapped"]));
+  const model = changed({ values });
+  const part = model.elements.I1;
+  if (part?.kind !== "part") throw new Error("I1 is a part");
+  const own = Object.assign(Object.create({ "inherited.unknown": "no" }), Object.fromEntries(Object.entries(part.values).filter(([k]) => k !== "__proto__")));
+  Object.defineProperty(own, "__proto__", { value: "unmapped", enumerable: true });
+  const out = write({ ...model, elements: { ...model.elements, I1: { ...part, values: own } } });
+  for (const key of Object.keys(values)) expect(out.warnings.filter(w => w.startsWith(key + " is stored on "))).toHaveLength(1);
+  expect(out.warnings.join(" ")).not.toContain("inherited.unknown");
+  expect(Object.keys(out.storm)).toHaveLength(3);
+});
+
+it("counts every surviving part but samples only five IDs per unknown key", () => {
+  const model = changed({ values: { "acme.mystery": "unknown" } });
+  const part = model.elements.I1;
+  if (part?.kind !== "part") throw new Error("I1 is a part");
+  const copies = Object.fromEntries(Array.from({ length: 16 }, (_, i) => {
+    const id = "copy-" + i;
+    return [id, { ...part, id, mark: id }];
+  }));
+  const report = write({ ...model, elements: { ...model.elements, ...copies } });
+  expect(report.warnings.filter(w => w.startsWith("acme.mystery is stored on "))).toEqual([
+    expect.stringMatching(/^acme\.mystery is stored on 17 parts \((?:[^,]+, ){5}…\)/),
+  ]);
+});
+
+it("carries a flow rate in the project’s cubic metres per second", () => {
+  const out = write(changed({ box: true }));
+  const file = readStep(out.step);
+  expect(ofType(file, "IFCDERIVEDUNIT").map(u => u.args[1])).toContainEqual({ kind: "enum", value: "VOLUMETRICFLOWRATEUNIT" });
+  const property = out.storm.InletCapacity;
+  expect(property).toEqual({ kind: "typed", type: "IFCVOLUMETRICFLOWRATEMEASURE", value: { kind: "number", value: expect.closeTo(2.5 * 0.3048 ** 3, 10) } });
+});
