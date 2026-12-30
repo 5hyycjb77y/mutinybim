@@ -1877,6 +1877,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "drainage angles", "wye", "fewer bends", "takeoff angle", "branchOptions"],
   },
   {
+    name: "unequal-drain-sizes",
+    title: "Drains of different sizes",
+    builds: "A synthetic 1½ in. drain made 3 in. before a 3 in. drain joins it, and a 1½ in. drop that grows through a reducer into a 3 in. drain.",
+    topics: ["plumbing", "drain size", "reducer", "larger downstream", "704.2", "unequal drains"],
+  },
+  {
     name: "signed-drain-fall",
     title: "Signed drain fall",
     builds: "One drain with explicit upstream and downstream ends. Compare its fall with a design target and the target with a separate synthetic minimum.",
