@@ -4182,6 +4182,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["stair", "arrival", "slab", "opening", "junctions", "coordination"],
   },
   {
+    name: "stair-landing-continuity",
+    title: "Verify stair entry and exit landing continuity and verification coverage",
+    builds: "Binds both lower entry and upper exit slabs on a stair, measures continuous usable contact width and a 50 mm upper gap with 5 mm tolerance, restores the slab, exempts the lower entry as not_applicable, and reports structured verification coverage.",
+    topics: ["stair", "stair continuity", "landing continuity", "verification coverage", "entry slab", "arrival slab", "exempt", "not_applicable", "unknown", "junctions", "coordination"],
+  },
+  {
     name: "stair-given-sizes",
     title: "An existing stair at its measured sizes",
     builds: "Draws an unequal U-stair, 9 + 15 risers with 10 in. treads, 4'-0\" flights and landing and 8'-4\" between walls, exactly as measured. Reports the treads and landing that fall short of today's code instead of stretching them.",

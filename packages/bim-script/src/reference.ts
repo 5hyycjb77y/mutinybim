@@ -9671,6 +9671,13 @@ export interface InsulationFitResult {
   readonly reason?: string;
 }
 
+export interface StairLandingSpec {
+  readonly entrySlabId?: string | null;
+  readonly arrivalSlabId?: string | null;
+  readonly entryExempt?: boolean | string | null;
+  readonly arrivalExempt?: boolean | string | null;
+}
+
 export interface StairArrivalCheck {
   readonly status: "unbound" | "missing" | "unknown" | "invalid" | "valid";
   readonly stairId: string;
@@ -9682,6 +9689,95 @@ export interface StairArrivalCheck {
   readonly slabTopMm?: number;
   readonly uncoveredWidthMm?: number;
   readonly gapMm?: number;
+}
+
+export type StairEnd = "entry" | "exit";
+export type StairEndStatus = "pass" | "fail" | "unknown" | "not_applicable" | "unbound";
+export type StairEndCause = "missing" | "gap" | "usable_width" | "elevation" | "exempt" | "unbound" | "unresolved" | "unsupported";
+
+export interface StairEndResult {
+  readonly end: StairEnd;
+  readonly status: StairEndStatus;
+  readonly stairId: string;
+  readonly slabId?: string;
+  readonly reason?: string;
+  readonly cause?: StairEndCause;
+  readonly toleranceMm: number;
+  readonly point: { readonly x: number; readonly y: number };
+  readonly expectedElevationMm?: number;
+  readonly slabTopMm?: number;
+  readonly elevationDeltaMm?: number;
+  readonly flightWidthMm?: number;
+  readonly requiredWidthMm?: number;
+  readonly usableWidthMm?: number;
+  readonly uncoveredWidthMm?: number;
+  readonly gapMm?: number;
+}
+
+export interface StairContinuitySpec {
+  readonly tolerance?: Measure;
+  readonly minUsableWidth?: Measure;
+  readonly requireBothEnds?: boolean;
+}
+
+export type StairContinuityCheck =
+  | { readonly stairId: string; readonly status: StairEndStatus; readonly entry: StairEndResult; readonly exit: StairEndResult }
+  | { readonly stairId: string; readonly status: "unknown"; readonly reason: string };
+
+export type VerificationStatus = "pass" | "fail" | "unknown" | "not_applicable";
+
+export interface VerificationPoint {
+  readonly x: number;
+  readonly y: number;
+  readonly zMm?: number;
+}
+
+export interface VerificationCoverageItem {
+  readonly rule: string;
+  readonly elementId: string;
+  readonly targetId?: string;
+  readonly end: string;
+  readonly status: VerificationStatus;
+  readonly reason?: string;
+  readonly point?: VerificationPoint;
+  readonly measured?: Readonly<Record<string, number | string | boolean>>;
+  readonly requirement?: Readonly<Record<string, number | string | boolean>>;
+  readonly toleranceMm?: number;
+  readonly dependencyIds?: readonly string[];
+}
+
+export interface VerificationRuleCoverageCounts {
+  readonly total: number;
+  readonly pass: number;
+  readonly fail: number;
+  readonly unknown: number;
+  readonly not_applicable: number;
+}
+
+export interface VerificationCoverageSummary extends VerificationRuleCoverageCounts {
+  readonly complete: boolean;
+  readonly certified: boolean;
+}
+
+export interface VerificationCoverageReport {
+  readonly summary: VerificationCoverageSummary;
+  readonly by_rule: Readonly<Record<string, VerificationRuleCoverageCounts>>;
+  readonly items: readonly VerificationCoverageItem[];
+  readonly disabled_rules?: readonly string[];
+  readonly partial?: boolean;
+  readonly note?: string;
+}
+
+export interface VerificationCoverageSpec {
+  readonly ruleset?: "coordination" | "default" | "documents" | "issue" | "constructability";
+  readonly types?: readonly ClashType[];
+  readonly scope?: "touched" | "level" | "all";
+  readonly level?: string;
+  readonly ids?: readonly string[];
+  readonly tolerance?: Measure;
+  readonly skipRules?: readonly string[];
+  readonly onlyRules?: readonly string[];
+  readonly ruleParams?: Readonly<Record<string, Readonly<Record<string, number | string | boolean | readonly string[]>>>>;
 }
 export type RegisterCell = string | number | boolean | null | undefined;
 export type RegisterRow = Readonly<Record<string, RegisterCell>>;
@@ -11735,6 +11831,7 @@ export interface ClashReport {
   readonly not_run?: readonly { readonly rule: string; readonly title: string; readonly reason: string }[];
   /** Check types that could not run on part of the scope (walls with no named junction), so a 0 there is not a pass. */
   readonly not_checked?: readonly { readonly type?: string; readonly rule?: string; readonly count: number; readonly message: string; readonly elementIds: readonly string[] }[];
+  readonly verification_coverage?: VerificationCoverageReport;
   readonly findings?: readonly (CompactClashFinding | Finding)[];
 }
 export interface GroupedLintOptions {
