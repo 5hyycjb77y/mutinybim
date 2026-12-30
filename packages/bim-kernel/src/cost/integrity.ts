@@ -455,7 +455,24 @@ export interface PricingBaseline {
   readonly pricedTotal: Money;
   readonly systems: readonly string[];
   readonly elements: Readonly<Record<string, PricedElementSnapshot>>;
+  /** Work the price left out for want of a rate. Absent on older baselines: not recorded, not "none". */
+  readonly unpriced?: readonly UnpricedScope[];
   readonly baselineDigest: string;
+}
+
+/** Work in one code and stage that a price list left out, and how many elements it is. */
+export interface UnpricedScope {
+  readonly work?: "demolition";
+  readonly system: string | null;
+  readonly code: string;
+  readonly stageId: string | null;
+  readonly elementCount: number;
+}
+
+/** Work priced on one side only, so the two totals don't cover the same thing. */
+export interface PriceNotCompared extends Omit<UnpricedScope, "elementCount"> {
+  /** "not_recorded": it has no price now, and the baseline doesn't say whether it had one. */
+  readonly reason: "no_price_now" | "no_price_then" | "not_recorded";
 }
 
 export type PricingChangeKind = "added" | "modified" | "deleted" | "reclassified" | "restaged";
@@ -501,8 +518,47 @@ export interface PricingIntegrityAudit {
   readonly repriced?: {
     readonly previousTotal: Money;
     readonly currentTotal: Money;
-    readonly costDelta: Money;
+    /** Absent when `notCompared` names work priced on one side only. */
+    readonly costDelta?: Money;
+    readonly notCompared?: readonly PriceNotCompared[];
   };
+}
+
+const unpricedScopeKey = (s: { readonly work?: "demolition"; readonly system?: string | null; readonly code: string; readonly stageId?: string | null }): string =>
+  JSON.stringify([s.work ?? null, s.system ?? null, s.code, s.stageId ?? null]);
+
+/** The work a price left out, one row per code and stage. */
+function unpricedScopes(priced: PricedTakeoff): UnpricedScope[] {
+  const rows = new Map<string, UnpricedScope>();
+  const lines = [...priced.unpriced.map((u) => ({ ...u, code: u.code ?? u.groupLabel, stageId: u.stageId ?? null })), ...priced.noRate];
+  for (const line of lines) {
+    const key = unpricedScopeKey(line);
+    rows.set(key, {
+      ...(line.work ? { work: line.work } : {}),
+      system: line.system ?? null,
+      code: line.code,
+      stageId: line.stageId,
+      elementCount: (rows.get(key)?.elementCount ?? 0) + (line.elementCount ?? 0),
+    });
+  }
+  return [...rows].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, row]) => row);
+}
+
+/**
+ * Work with a price then and none now, or the other way round. A total that
+ * lost a rate is smaller without anything costing less, so no change is given.
+ */
+function pricesNotCompared(baseline: PricingBaseline, current: PricedTakeoff): PriceNotCompared[] {
+  const now = unpricedScopes(current);
+  const row = ({ elementCount: _count, ...scope }: UnpricedScope, reason: PriceNotCompared["reason"]): PriceNotCompared => ({ ...scope, reason });
+  if (!baseline.unpriced) return now.map((s) => row(s, "not_recorded"));
+  const then = new Map(baseline.unpriced.map((s) => [unpricedScopeKey(s), s]));
+  const missingNow = new Set(now.map(unpricedScopeKey));
+  const pricedNow = new Set(current.lines.map(unpricedScopeKey));
+  return [
+    ...now.filter((s) => s.elementCount > (then.get(unpricedScopeKey(s))?.elementCount ?? -1)).map((s) => row(s, "no_price_now")),
+    ...[...then].filter(([key]) => !missingNow.has(key) && pricedNow.has(key)).map(([, s]) => row(s, "no_price_then")),
+  ];
 }
 
 function elementSnapshot(model: ModelState, el: ReturnType<typeof elementValues>[number], systems: ReadonlySet<string>, phaseWorkOf: ReturnType<typeof phaseWorkReader>): PricedElementSnapshot | null {
@@ -554,6 +610,7 @@ export function capturePricingBaseline(model: ModelState, priced: PricedTakeoff)
     pricedTotal: priced.total,
     systems,
     elements,
+    unpriced: unpricedScopes(priced),
   };
   return { ...body, baselineDigest: payloadDigest(canonicalBytes(body)) };
 }
@@ -668,10 +725,13 @@ export function auditPricingIntegrity(
   if (options.reader) {
     const currentPriced = priceTakeoff(model, options.sourceId ?? baseline.sourceId, options.reader, { ...options, phaseId: baseline.phaseId });
     if (currentPriced.total.currency === baseline.pricedTotal.currency) {
+      const notCompared = pricesNotCompared(baseline, currentPriced);
       repriced = {
         previousTotal: baseline.pricedTotal,
         currentTotal: currentPriced.total,
-        costDelta: { minor: currentPriced.total.minor - baseline.pricedTotal.minor, currency: currentPriced.total.currency },
+        ...(notCompared.length > 0
+          ? { notCompared }
+          : { costDelta: { minor: currentPriced.total.minor - baseline.pricedTotal.minor, currency: currentPriced.total.currency } }),
       };
     }
   }

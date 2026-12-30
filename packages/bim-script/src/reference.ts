@@ -19695,6 +19695,8 @@ export interface PricingBaseline {
     /** Covers every other field. */
     readonly digest: string;
   }>>;
+  /** Work the price left out for want of a rate. Absent on older baselines. */
+  readonly unpriced?: readonly { readonly work?: "demolition"; readonly system: string | null; readonly code: string; readonly stageId: string | null; readonly elementCount: number }[];
   readonly baselineDigest: string;
 }
 export interface AuditPricingIntegrityOptions {
@@ -19720,7 +19722,12 @@ export interface PricingIntegrityAudit {
   readonly visualDiff: { readonly addedIds: readonly string[]; readonly modifiedIds: readonly string[]; readonly deletedIds: readonly string[]; };
   readonly findings: readonly PricingIntegrityFinding[];
   /** Only with a reader, and only when the price is in the baseline's currency. */
-  readonly repriced?: { readonly previousTotal: Money; readonly currentTotal: Money; readonly costDelta: Money };
+  readonly repriced?: {
+    readonly previousTotal: Money; readonly currentTotal: Money;
+    /** Absent when notCompared names work priced on one side only. */
+    readonly costDelta?: Money;
+    readonly notCompared?: readonly { readonly work?: "demolition"; readonly system: string | null; readonly code: string; readonly stageId: string | null; readonly reason: "no_price_now" | "no_price_then" | "not_recorded" }[];
+  };
 }
 export interface CompareCostSourcesOptions extends PriceTakeoffOptions {
   readonly referenceSourceId?: string;
