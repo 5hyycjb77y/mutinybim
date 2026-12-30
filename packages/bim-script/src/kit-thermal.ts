@@ -40,6 +40,7 @@ import {
   RETURN_AIR_PATH_PARAM,
   SPACE_GAIN_PARAM,
   SPACE_THERMAL_PARAM,
+  rankThermostats, type RankThermostatsSpec, type RankThermostatsResult,
   UNIT_AIR_ANALYSIS,
   unitOperatingModel,
   STAGED_UNIT_CHART_ID,
@@ -456,6 +457,8 @@ export interface EnergyPlusRunPeriodSpec {
   readonly endDay: number;
 }
 
+export type { RankThermostatsSpec, RankThermostatsResult };
+
 export interface RunEnergyPlusSpec {
   /** Optional human-readable label for the simulation run. */
   readonly label?: string;
@@ -529,6 +532,11 @@ export interface VentilationChartSpec {
 }
 
 const TRACER_PASSAGE_OPTIONS = new Set(tracerPassagesKeys);
+const rankThermostatsKeys = {
+  input: knownOptionKeys<RankThermostatsSpec>({ maxBiasK: true, cases: true, sites: true }),
+  cases: knownOptionKeys<RankThermostatsSpec["cases"][number]>({ id: true, runId: true, occupiedC: true, weight: true }),
+  sites: knownOptionKeys<RankThermostatsSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, readingsC: true }),
+};
 const TRACER_VOLUME_OPTIONS = new Set(tracerVolumeInputKeys);
 const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
@@ -1222,6 +1230,21 @@ export const thermal = {
       ...(spec.title !== undefined ? { title: spec.title } : {}),
       params: { unit: typeof spec.unit === "string" ? spec.unit : spec.unit.id, show: spec.show, ...(spec.designDay !== undefined ? { designDay: spec.designDay } : {}) },
     });
+  },
+
+  /** Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves. */
+  rankThermostats(spec: RankThermostatsSpec): RankThermostatsResult {
+    const label = "thermal.rankThermostats";
+    assertKnownOptions(spec, rankThermostatsKeys.input, label);
+    if (spec.cases?.length <= 32) for (const row of spec.cases) {
+      if (!row) continue;
+      assertKnownOptions(row, rankThermostatsKeys.cases, label + ".cases");
+    }
+    if (spec.sites?.length <= 128) for (const row of spec.sites) {
+      if (!row) continue;
+      assertKnownOptions(row, rankThermostatsKeys.sites, label + ".sites");
+    }
+    return rankThermostats(spec);
   },
 
   /**
