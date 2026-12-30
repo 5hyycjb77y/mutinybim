@@ -29,10 +29,12 @@ import {
   elementsOfKind,
   executeCommand,
   isEditBatchCommand,
+  isLiveElement,
   linkedDetailImpacts,
   missingInputsOf,
   modelSetupHostPacks,
   proposersFor,
+  settledRequest,
   recordsDescribing,
   readActiveCodeAdoptions,
   runProposer,
@@ -1173,7 +1175,24 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     proposers() {
       return withPackSet(input.packs, () => proposersFor(working)).map((p) => ({ id: p.id, label: p.label, hosts: p.hosts }));
     },
-    propose(proposerId, request) {
+    propose(proposerId, asked) {
+      const request = settledRequest(asked);
+      const proposer = withPackSet(input.packs, () => proposersFor(working).find((p) => p.id === proposerId));
+      // A room this run drew can still have the model's own walls, doors and outlets in it, so that is no exception.
+      const unread = (proposer?.modelKinds ?? []).filter((k) => !sliceHoldsAll(input.slice, k));
+      if (proposer && unread.length > 0) {
+        throw new ScriptReadError(input.slice.areaOnly
+          ? `${proposer.label} can't be proposed from one level or zone. Run again without that filter.`
+          : `${proposer.label} can't be proposed from part of the model. Add ${unread.map((k) => `"${k}"`).join(", ")} to reads.kinds and run the script again.`);
+      }
+      // One the script names but doesn't hold would drop out of the answer, and the rest would still pass.
+      const absent = request.roomIds.filter((id) => { const el = working.elements[id]; return !el || !isLiveElement(el); });
+      if (proposer && absent.length > 0) {
+        const named = `${absent.slice(0, 5).join(", ")}${absent.length > 5 ? ` and ${absent.length - 5} more` : ""}`;
+        throw new ScriptReadError(input.slice.complete || input.slice.reads.all
+          ? `${proposer.label} can't be proposed for ${named}: the model has no such element.`
+          : `${proposer.label} can't be proposed for ${named}: this script didn't read ${absent.length === 1 ? "it" : "them"}, or the model doesn't have ${absent.length === 1 ? "it" : "them"}. Add the id to reads.ids, or its kind to reads.kinds, and run the script again.`);
+      }
       const answer = withPackSet(input.packs, () => runProposer(working, proposerId, request));
       if ("refused" in answer) throw new ScriptRunError(answer.refused);
       return answer;
