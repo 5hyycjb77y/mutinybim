@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   asElementId,
+  canonicalJson,
   draftElements,
   finish,
   guard,
@@ -14,6 +15,7 @@ import {
   type StoredAddOnElement,
   type ElementId,
   type ElementKindItem,
+  type KindMoveObstacleFace,
   type ExecuteResult,
   type ModelState,
   type PackCommand,
@@ -937,6 +939,25 @@ function featureLinePlanGraphics(
   ];
 }
 
+/** What any saved element carries about itself, none of it a shape. */
+const RECORD_FIELDS: ReadonlySet<string> = new Set(["id", "kind", "version", "authoredRev", "partition", "groupId", "phaseCreated", "phaseDemolished", "sourceNotice", "classId", "levelId"]);
+const isLabel = (value: unknown): boolean => value === undefined || value === null || typeof value === "string" || typeof value === "number";
+/** Whether `line` holds everything stored on `el`, down to its points. Anything left over may be a size this app can't read. */
+function readsWhole(el: object, line: object): boolean {
+  const read = new Map<string, unknown>(Object.entries(line));
+  return Object.entries(el).every(([key, stored]: [string, unknown]) => !RECORD_FIELDS.has(key) ? canonicalJson(stored ?? null) === canonicalJson(read.get(key) ?? null) || (key === "closed" && stored === undefined)
+    : isLabel(stored) || ((key === "partition" || key === "authoredRev") && typeof stored === "object" && Object.values(stored ?? {}).every(isLabel)));
+}
+
+/** A truck path is drawn to study a drive: nothing stands there. Every other line may follow a fence, a curb or the ground, and stays in the way. */
+const featureLineMoveObstacle: KindMoveObstacleFace = (el) => {
+  const decoded = decodeFeatureLineRecord(el);
+  if (!decoded.ok || decoded.featureLine.role !== "swept_path") return null;
+  const classId = "classId" in el ? el.classId : undefined;
+  if ((classId !== undefined && classId !== FEATURE_LINE_KIND) || !readsWhole(el, decoded.featureLine)) return null;
+  return { mode: "reference", reason: "truck-path-is-a-drawn-study-line" };
+};
+
 /** Element kind registration row for `civil.feature_line`. */
 export const FEATURE_LINE_KIND_ROW: ElementKindItem = {
   kind: FEATURE_LINE_KIND,
@@ -990,6 +1011,7 @@ export const FEATURE_LINE_KIND_ROW: ElementKindItem = {
     return a && b ? { form: "segment", a, b, halfWidthMm: 250 } : null;
   },
   planGraphics: (el, ctx) => featureLinePlanGraphics(el, ctx.elements, ctx.discipline, ctx.lookingUp),
+  moveObstacle: featureLineMoveObstacle,
 };
 
 const featureLineVertexSchema = z
