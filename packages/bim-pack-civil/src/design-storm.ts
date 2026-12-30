@@ -107,6 +107,38 @@ function logDepthCurve(depths: readonly RainfallDepth[]): readonly LookupPoint[]
   return sorted.map((d) => ({ x: Math.log(d.durationMin), y: Math.log(d.depth) }));
 }
 
+/** Average intensity of the worst `durationMin`, in in/h. Null outside the durations given. */
+export type SiteRainfall = (durationMin: number) => number | null;
+
+/**
+ * Intensity by duration from the site's own rainfall depths for one return
+ * period. The depth is read between two durations, log-log as in
+ * {@link alternatingBlockStorm}, and divided by the time. Reading intensity on a
+ * straight line instead gives more rain in 45 minutes than fell in the hour.
+ */
+export function siteRainfall(depths: readonly RainfallDepth[]): SiteRainfall {
+  const curve = logDepthCurve(depths);
+  const known = depths
+    .map((d) => ({ x: d.durationMin, y: (to(d.depth, "in") * 60) / d.durationMin }))
+    .sort((a, b) => a.x - b.x);
+  known.forEach((p, i) => {
+    if (!(Number.isFinite(p.y) && p.y > 0)) fail(`the rainfall for ${p.x} minutes gives no usable intensity. Check its depth and its duration`);
+    const prev = known[i - 1];
+    if (prev && p.y > prev.y * (1 + 1e-9)) {
+      fail(
+        `the ${p.x}-minute depth is ${p.y.toFixed(2)} in/h, harder rain than the ${prev.y.toFixed(2)} in/h of the ${prev.x}-minute depth. ` +
+          "Average intensity can't rise with duration, so check both depths",
+      );
+    }
+  });
+  return (durationMin) => {
+    const own = known.find((p) => p.x === durationMin);
+    if (own) return own.y;
+    const hit = lookupTable1D(curve, Math.log(durationMin), { outOfRange: "null" });
+    return hit ? (to(fromCanonical("length", Math.exp(hit.value)), "in") * 60) / durationMin : null;
+  };
+}
+
 /** Alternating-block design storm whose blocks around the peak add up to the published depth for each duration. */
 export function alternatingBlockStorm(spec: DesignStormSpec): DesignStorm {
   const { durationMin } = spec;

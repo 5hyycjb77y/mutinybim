@@ -1,0 +1,123 @@
+/** @jest-environment node */
+import type { ModelState } from "@permitzip/bim-kernel";
+import { qty } from "@permitzip/bim-units";
+import { rainfallDepthsFromIdf, siteRainfall, type RainfallDepth } from "../src/design-storm";
+import { buildSwmmInp } from "../src/detention";
+import { pipeUndersizedFindings, solveStormHydraulics } from "../src/hec22";
+import { DEFAULT_IDF_CURVES, IDF_CURVES_CITATION } from "../src/hydrology";
+import { CIVIL_PARAM } from "../src/ids";
+import { CIVIL_STORM_HYDRAULICS_READ } from "../src/pack-reads";
+import { commit, syntheticSiteModel } from "./fixtures/synthetic-site";
+
+interface Answer {
+  readonly refused?: string;
+  readonly return_period_yr?: number;
+  readonly rainfall?: { readonly source: string; readonly note: string; readonly depths?: unknown };
+  readonly pipe_capacity?: readonly { readonly from: string; readonly incr_q_cfs: number; readonly intensity_in_per_hr: number }[];
+}
+
+const site = syntheticSiteModel("storm-site-rainfall");
+/** Exactly 1 acre at a runoff factor of 0.9, draining to I2 and nothing else to it. */
+const oneAcre = commit(commit(site, { type: "delete_elements", ids: ["C2"], policy: "cascade" }), { type: "set_element_values", elementIds: ["C3"], values: { [CIVIL_PARAM.runoffCoefficient]: 0.9 } });
+const read = (input: unknown, model: ModelState = oneAcre) => CIVIL_STORM_HYDRAULICS_READ.run(model, input) as Answer;
+const i2 = (answer: Answer) => answer.pipe_capacity?.find((p) => p.from === "I2");
+const inches = (rows: readonly (readonly [number, number])[]): RainfallDepth[] => rows.map(([durationMin, depth]) => ({ durationMin, depth: qty("length", depth, "in") }));
+
+/** 0.75 in in 5 minutes is 9.0 in/h. */
+const five = { durationMin: 5, depthIn: 0.75 };
+const hour = { durationMin: 60, depthIn: 3 };
+
+describe("a storm check with the site's own rainfall", () => {
+  it("uses the depths given, and says so", () => {
+    const stated = read({ returnPeriodYr: 25, depths: [hour, five] });
+    // Q = C·i·A × 43,560 / 43,200: 0.9 × 9.0 × 1 × 1.00833 = 8.1675 cfs.
+    expect(i2(stated)).toMatchObject({ intensity_in_per_hr: 9, incr_q_cfs: 8.168 });
+    expect(stated).toMatchObject({
+      return_period_yr: 25,
+      rainfall: { source: "site_depths", note: expect.stringMatching(/^The 25-year rainfall depths given/), depths: [{ duration_min: 60, depth_in: 3 }, { duration_min: 5, depth_in: 0.75 }] },
+    });
+  });
+
+  it("leaves the built-in table as it was, and says it is made up", () => {
+    const builtIn = read({});
+    // 6.10 in/h for 10 years and 5 minutes: 0.9 × 6.10 × 1 × 1.00833 = 5.536 cfs.
+    expect(i2(builtIn)).toMatchObject({ intensity_in_per_hr: 6.1, incr_q_cfs: 5.536 });
+    expect(builtIn.rainfall).toMatchObject({ source: "synthetic_table", note: expect.stringMatching(/built-in 10-year rainfall, which is made up/) });
+    expect(read({ useIdf: false }).rainfall).toMatchObject({ source: "design_intensity" });
+  });
+
+  it("refuses a duration that is missing, and never fills it in", () => {
+    expect(read({ returnPeriodYr: 25, depths: [five, { depthIn: 3 }] }).refused).toMatch(/depths\.1\.durationMin/);
+    expect(read({ returnPeriodYr: 25, depths: [five, { durationMin: "60", depthIn: 3 }] }).refused).toMatch(/depths\.1\.durationMin/);
+    // Water reaches the manhole after 5 minutes, and nothing was given for longer.
+    expect(read({ returnPeriodYr: 25, depths: [five] }).refused).toMatch(/^MH1 needs the rainfall for 5\.\d+ minutes, and the depths given cover 5 to 5\. Add the 25-year depth for a longer duration$/);
+    expect(read({ returnPeriodYr: 25, depths: [{ durationMin: 15, depthIn: 1.5 }, hour] }).refused).toMatch(/needs the rainfall for 5 minutes, and the depths given cover 15 to 60\. Add .* shorter duration/);
+  });
+
+  it("refuses depths it can't tell the storm of, or no storm could have", () => {
+    expect(read({ depths: [five, hour] }).refused).toMatch(/^returnPeriodYr: say which return period/);
+    expect(read({ returnPeriodYr: 25, useIdf: false, depths: [five, hour] }).refused).toMatch(/^useIdf/);
+    expect(read({ returnPeriodYr: 25, depths: [] }).refused).toMatch(/depths/);
+    expect(read({ returnPeriodYr: 25, depths: [five, { durationMin: 60, depthIn: 0.5 }] }).refused).toMatch(/^the 60-minute depth .* is less than the 5-minute depth/);
+    expect(read({ returnPeriodYr: 25, depths: [five, { ...five }] }).refused).toMatch(/two rainfall depths for 5 minutes/);
+    // 0.075 for 0.75: the 5-minute rain would be gentler than the hour's.
+    expect(read({ returnPeriodYr: 25, depths: [{ durationMin: 5, depthIn: 0.075 }, hour] }).refused).toMatch(/can't rise with duration/);
+    expect(read({ returnPeriodYr: 25, depths: [five, { durationMin: 60, depth: 3 }] }).refused).toMatch(/depth/);
+  });
+
+  it("takes a return period the built-in table doesn't cover", () => {
+    expect(read({ returnPeriodYr: 500 }).refused).toMatch(/covers 2 to 100 years/);
+    expect(read({ returnPeriodYr: 500, depths: [five, hour] }).return_period_yr).toBe(500);
+  });
+});
+
+describe("solveStormHydraulics with rainfall depths", () => {
+  it("reads a depth between two durations, never more rain than the longer one had", () => {
+    const rain = siteRainfall(inches([[5, 0.75], [60, 3]]));
+    // ln 45 is 88.42% of the way from ln 5 to ln 60, so the depth is 0.75 × 4^0.8842 = 2.555 in.
+    expect(((rain(45) ?? NaN) * 45) / 60).toBeCloseTo(2.555, 3);
+    expect([rain(5), rain(60), rain(4.99), rain(60.01)]).toEqual([expect.closeTo(9, 9), expect.closeTo(3, 9), null, null]);
+    for (const [short, long] of [[0.75, 3], [3, 3], [0.25, 3]] as const) {
+      const at = siteRainfall(inches([[5, short], [60, long]]));
+      let before = 0;
+      for (let min = 5; min <= 60; min++) {
+        const depth = ((at(min) ?? NaN) * min) / 60;
+        expect(depth).toBeGreaterThanOrEqual(before - 1e-9);
+        expect(depth).toBeLessThanOrEqual(long + 1e-9);
+        before = depth;
+      }
+    }
+  });
+
+  it("refuses a duration too short to give an intensity", () => {
+    expect(() => siteRainfall(inches([[Number.MIN_VALUE, 1]]))).toThrow(/no usable intensity/);
+  });
+
+  it("comes close to the built-in table's flows from the built-in table's depths, and never over them", () => {
+    const rainfallDepths = rainfallDepthsFromIdf(DEFAULT_IDF_CURVES, 25);
+    const flows = (options: Parameters<typeof solveStormHydraulics>[1]) => solveStormHydraulics(site.elements, options).pipeCapacity.map((p) => p.accumQ);
+    const table = flows({ returnPeriodYr: 25 });
+    // The table is read on straight lines between its durations, which gives a little more rain there.
+    flows({ returnPeriodYr: 25, rainfallDepths }).forEach((q, i) => {
+      expect(q).toBeLessThanOrEqual((table[i] ?? NaN) * (1 + 1e-9));
+      expect(q).toBeGreaterThan((table[i] ?? NaN) * 0.97);
+    });
+  });
+
+  it("won't take depths and another source of rain together", () => {
+    const rainfallDepths = inches([[5, 0.75], [60, 3]]);
+    expect(() => solveStormHydraulics(site.elements, { rainfallDepths })).toThrow(/need their return period/);
+    expect(() => solveStormHydraulics(site.elements, { returnPeriodYr: 25, rainfallDepths, useIdf: false })).toThrow(/not both/);
+    expect(() => solveStormHydraulics(site.elements, { returnPeriodYr: 25, rainfallDepths, idfCurves: DEFAULT_IDF_CURVES })).toThrow(/not both/);
+    expect(() => solveStormHydraulics(site.elements, { returnPeriodYr: NaN, rainfallDepths })).toThrow(/return period/);
+  });
+
+  it("carries the site's rain into the SWMM file, and doesn't cite the built-in table for it", () => {
+    const rainfallDepths = inches([[5, 2], [60, 6], [120, 8]]);
+    const solved = solveStormHydraulics(site.elements, { returnPeriodYr: 25, rainfallDepths });
+    expect(buildSwmmInp(solved)).toContain("Design storm: 8.000 in of rain in 120 min");
+    const cites = pipeUndersizedFindings(solved).flatMap((f) => f.cite);
+    expect(cites.length).toBeGreaterThan(0);
+    expect(cites).not.toContain(IDF_CURVES_CITATION);
+  });
+});
