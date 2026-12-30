@@ -381,6 +381,7 @@ import { showcaseWaterFeatures, showcaseWaterFeaturesSheet } from "./showcase-wa
 import { showcaseLandscape, showcaseLandscapeSheet } from "./showcase-landscape";
 import { showcaseCatalogMatch } from "./showcase-catalog-match";
 import { showcaseLayerPackages } from "./showcase-layer-packages";
+import { showcaseDetection, showcaseDetectionSheet } from "./showcase-detection";
 import { showcaseHostReview, showcaseHostReviewSheet } from "./showcase-host-review";
 import { showcaseFinishAssembly } from "./showcase-finish-assembly";
 import { RUN_INSULATION_SYSTEM, showcaseRunInsulationRuns, showcaseRunInsulationSheet } from "./showcase-run-insulation";
@@ -9727,6 +9728,9 @@ function buildShowcase(modelId: string): ModelState {
   // A-1150: ways out of the main building, named stop by stop.
   m = runCmds(m, showcaseEgressRoutes());
   m = runCmds(m, showcaseFinishAssembly(m));
+  // E-943: smoke and CO devices against a stated requirement.
+  m = runCmds(m, showcaseDetection(m));
+  m = runCmds(m, showcaseDetectionSheet(m));
   // A-1152: which catalog record each of those materials is.
   m = runCmds(m, showcaseCatalogMatch());
   // A-1154: does the design studio's furniture fit?
