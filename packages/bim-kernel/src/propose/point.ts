@@ -71,6 +71,11 @@ export interface ProposerDef {
   readonly label: string;
   /** What it hosts on, in words ("walls", "typed ceilings"). */
   readonly hosts: string;
+  /**
+   * The element kinds the answer is worked out from. A script that holds only
+   * some of them is refused: a door it wasn't given would read as no door.
+   */
+  readonly modelKinds?: readonly string[];
   propose(model: ModelState, request: ProposerRequest): ProposerAnswer | PackRefusal;
   /**
    * Optional (contract 1.5.0): the ghosts a plan click at `point` accepts, or
