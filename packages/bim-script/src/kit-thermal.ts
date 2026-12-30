@@ -201,6 +201,27 @@ const MAX_REPORTED_DESIGN_OUTDOOR_AIR = 100;
 
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
 
+const roomMeshOptions = knownOptionKeys<RoomMeshSpec>({
+  spaceId: true, maxCellM: true, maxCells: true,
+});
+
+export interface RoomMeshSpec {
+  readonly spaceId: string;
+  readonly maxCellM: number;
+  readonly maxCells: number;
+}
+export interface RoomMeshResult {
+  readonly refused?: string;
+  readonly mesh?: {
+    readonly spaceId: string;
+    readonly originM: readonly number[];
+    readonly dimensionsM: readonly number[];
+    readonly counts: readonly number[];
+    readonly cells: number;
+    readonly blockMeshDict: string;
+  };
+}
+
 export interface CompileEpJsonAnnualSpec {
   /** Built-in weather station ref, WMO id, ASHRAE climate zone (e.g. `"4A"`), or city name (defaults to site's climate zone or `"4A"`). */
   readonly weatherRef?: string;
@@ -685,6 +706,12 @@ export const thermal = {
       const report = compareScenarios(model, options.scenario ? [options.scenario] : []);
       return energyPerformance(report, report.scenarios[0], options.meterCsv);
     });
+  },
+
+  /** Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts. */
+  roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult {
+    assertKnownOptions(spec, roomMeshOptions, "thermal.roomMesh");
+    return ctx.read<RoomMeshResult>("mechanical.room-mesh", spec);
   },
 
   /**
