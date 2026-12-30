@@ -2042,7 +2042,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "service-runs",
     title: "Service runs",
-    builds: "Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.",
+    builds: "Read, clear or restore HP-1's feeder assignment. Declare below-grade PVC Schedule 40 on E-104 duct bank way R1C1 independently of any assignment.",
     fixture: "showcase",
     topics: ["feeder", "service link", "conduit", "raceway", "assign", "clear", "realizedBy"],
   },

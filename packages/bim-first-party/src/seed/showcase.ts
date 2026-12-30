@@ -7095,6 +7095,9 @@ function buildShowcase(modelId: string): ModelState {
       elevationMm: Math.round(8 * FT), points: [pt(FT, 4.2 * FT), pt(FT, 7.1 * FT)],
     },
     { type: "edit_service_link", linkId: "fdr-hp1", realizedBy: ["hp1-raceway-s1"] },
+    // E-104. Declare grade on the physical spans. Leave the PVC schedule open for the service-runs example.
+    { type: "set_element_values", elementIds: ["hp1-raceway-s1"], values: { "electrical.raceway_grade": "above" } },
+    { type: "set_element_values", elementIds: ["db-1-r1c1-s1", "db-1-r1c1-s2"], values: { "electrical.raceway_grade": "below" } },
     // E-104. Only this span bears on the channel. No ports or flow are added.
     {
       type: "place_part", partId: "hp1-saddle", typeId: "showcase-saddle-type", levelId: "L1", mark: "RS-1",

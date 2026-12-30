@@ -12595,7 +12595,7 @@ export type ConduitReview = {
   readonly adjustment: { readonly status: "unverified"; readonly reason: string };
 } | {
   readonly status: "within_limit" | "over_limit";
-  readonly conduitType: "emt" | "fmc";
+  readonly conduitType: "emt" | "fmc" | "pvc40" | "pvc80";
   /** Links using a complete feeder type set with explicit neutralCount: 0. */
   readonly phaseOnlyLinkIds: readonly string[];
   readonly conductors: number;
@@ -12628,6 +12628,12 @@ export interface BranchWireReview {
   /** Estimated voltage drop in percent, or null when unavailable. */
   readonly dropPct: number | null;
   readonly issues: readonly string[];
+}
+
+/** Segment-wide declarations. Omit a field to keep it, pass null to clear it. */
+export interface RacewayInstallation {
+  readonly grade?: "above" | "below" | null;
+  readonly pvcSchedule?: "40" | "80" | null;
 }
 
 /** Breaker minimum, table ground and the complete manual conductors for electrical.setBranchWire. */

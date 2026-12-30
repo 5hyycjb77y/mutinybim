@@ -37,6 +37,12 @@ export type { UtilityAmountInput, UtilityBoundarySpec, UtilityBoundaryReport, Ut
  * `electrical.photometrics_egress`) on the script's live working model.
  */
 
+/** Segment-wide declarations. Omit a field to keep it, pass null to clear it. */
+export interface RacewayInstallation {
+  readonly grade?: "above" | "below" | null;
+  readonly pvcSchedule?: "40" | "80" | null;
+}
+
 export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter" | "self_powered";
 export type LuminaireEmergencyRole = "luminaire" | "emergency_heads" | "exit_sign";
 export type PhotometricOverlayMode = "off" | "normal" | "egress" | "site";
@@ -617,7 +623,7 @@ export type ConduitReview = {
   readonly adjustment: { readonly status: "unverified"; readonly reason: string };
 } | {
   readonly status: "within_limit" | "over_limit";
-  readonly conduitType: "emt" | "fmc";
+  readonly conduitType: "emt" | "fmc" | "pvc40" | "pvc80";
   /** Links using a complete feeder type set with explicit neutralCount: 0. */
   readonly phaseOnlyLinkIds: readonly string[];
   readonly conductors: number;
@@ -700,6 +706,7 @@ const EXTRA_CONDUCTOR_KEYS = knownOptionKeys<ExtraConductor>({ segmentId: true, 
 const BRANCH_WIRE_SETTINGS_KEYS = knownOptionKeys<BranchWireSettings>({ copper: true, dropPct: true });
 const BRANCH_COPPER_KEYS = knownOptionKeys<BranchWireSettings["copper"]>({ 15: true, 20: true, 30: true });
 const BRANCH_WIRE_DECISION_KEYS = knownOptionKeys<BranchWireDecision>({ decidedBy: true, decidedAt: true, reasoning: true });
+const INSTALLATION_KEYS = knownOptionKeys<RacewayInstallation>({ grade: true, pvcSchedule: true });
 const BRANCH_WIRE_OPTIONS = knownOptionKeys<Parameters<typeof electrical.setBranchWire>[1]>({ linkId: true, phaseSize: true, necEdition: true });
 
 export const electrical = {
@@ -708,6 +715,27 @@ export const electrical = {
     assertKnownOptions(spec, spec.kind === "sweep" ? SWEEP_OPTIONS : BODY_OPTIONS, "electrical.racewayProduct");
     return ctx.read<PartTypeDefinition>("electrical.raceway_product", spec);
   },
+  /** Declare field conditions once for every feeder assigned to this segment. */
+  setRacewayInstallation(ctx: ScriptContext, segmentId: string, spec: RacewayInstallation): void {
+    assertKnownOptions(spec, INSTALLATION_KEYS, "electrical.setRacewayInstallation");
+    const run = ctx.model.get(segmentId);
+    if (run.kind !== "run_segment" || run.domain !== "conduit" || run.size.shape !== "conduit" ||
+        run.size.conduitType === "ser" || run.size.conduitType === "seu") {
+      throw new ScriptRunError(`Choose a conduit raceway segment instead of ${segmentId}.`);
+    }
+    const { grade, pvcSchedule } = spec;
+    if (grade === undefined && pvcSchedule === undefined) throw new ScriptRunError("Give a grade or PVC schedule, or null to clear it.");
+    if (grade != null && grade !== "above" && grade !== "below") throw new ScriptRunError('Use grade "above" or "below".');
+    if (pvcSchedule != null) {
+      if (run.size.conduitType !== "pvc") throw new ScriptRunError(`Only PVC conduit takes a PVC schedule. Check ${segmentId}.`);
+      if (pvcSchedule !== "40" && pvcSchedule !== "80") throw new ScriptRunError('Use PVC schedule "40" or "80".');
+    }
+    editElementValues(ctx, [segmentId], {
+      ...(grade !== undefined ? { "electrical.raceway_grade": grade } : {}),
+      ...(pvcSchedule !== undefined ? { "electrical.pvc_schedule": pvcSchedule } : {}),
+    });
+  },
+
   /** Read the project's starting wire sizes before circuiting. */
   branchWireSettings(ctx: ScriptContext): BranchWireSettings {
     return ctx.read<BranchWireSettings>("electrical.branch_wire_settings");

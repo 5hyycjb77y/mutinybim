@@ -5175,6 +5175,13 @@ export default defineScript({
     topics: ["branch wire defaults", "breaker wire size", "default wire size", "copper AWG", "spare breaker", "project wire settings"],
   },
   {
+    name: "electrical.setRacewayInstallation",
+    summary: "Declare above or below grade and PVC schedule on one conduit segment for every linked feeder. Omit a field to keep it, pass null to clear it. Split at grade changes. Does not determine burial depth, fill or route completeness.",
+    signature: "setRacewayInstallation(ctx: ScriptContext, segmentId: string, spec: RacewayInstallation): void",
+    example: kitExampleSource("service-runs"),
+    topics: ["raceway grade", "conduit grade", "below grade", "above grade", "PVC schedule", "schedule 40", "schedule 80", "underground conduit", "feeder raceway"],
+  },
+  {
     name: "electrical.setBranchWireSettings",
     summary: "Set project wire defaults by breaker and a voltage drop target above 0% and up to 10%. Use #14, #12, #10, #8 or #6 copper at or above each breaker minimum (14, 12, 10 respectively for 15, 20, 30 A). Include determination in reads.kinds. Record who chose them, when and why. Manual conductors stay in place. Check ampacity, terminals and installation conditions separately.",
     signature: "setBranchWireSettings(ctx: ScriptContext, settings: BranchWireSettings, decision: BranchWireDecision): void",
@@ -5204,7 +5211,7 @@ export default defineScript({
   },
   {
     name: "electrical.conduitReview",
-    summary: "Read electrical.conduit_fill for one assigned EMT or FMC segment. Flexible metal conduit (FMC) fill and nec.conduit_fill sizing support NEC 2023 only, 1/2 through 1-1/4 in. Check built-in areas before permit use. Chapter 9 fill counts all wires. Check adjustment separately for the NEC Table 310.15(C)(1) factor under simultaneous use. Multipole neutrals return conditional counts for review. Use complete reads of run_segment, service_link, service_catalog and determination. Needs one supported NEC record, ordinary runs over 24 inches and one complete set per link. For short EMT legs, the same assignments must continue through connected EMT bends with over 24 inches of straight tubing after cutbacks. No nipple exceptions, inferred assignments, ambient correction or final ampacity.",
+    summary: "Read electrical.conduit_fill for one assigned EMT, FMC or PVC segment. PVC requires Schedule 40 or 80 on the segment itself. Flexible metal conduit (FMC) fill and nec.conduit_fill sizing support NEC 2023 only, 1/2 through 1-1/4 in. Check built-in areas before permit use. Chapter 9 fill counts all wires. Check adjustment separately for the NEC Table 310.15(C)(1) factor under simultaneous use. Multipole neutrals return conditional counts for review. Use complete reads of run_segment, service_link, service_catalog and determination. Needs one supported NEC record, ordinary runs over 24 inches and one complete set per link. For short EMT legs, the same assignments must continue through connected EMT bends with over 24 inches of straight tubing after cutbacks. No nipple exceptions, inferred assignments, ambient correction or final ampacity.",
     signature: "conduitReview(ctx: ScriptContext, segmentId: string): ConduitReview",
     example: kitExampleSource("raceway-adjustment"),
     topics: ["conduit fill", "current carrying conductors", "CCC", "conduit derating", "shared raceway", "ampacity adjustment", "neutral duty", "phase only", "no neutral", "zero neutrals", "neutralCount", "phaseOnlyLinkIds", "short EMT", "nipple", "ordinaryScreen", "ordinary fill", "310.15(C)(1)", "EMT", "FMC", "FMC fill", "flexible metal conduit", "flexible conduit fill", "nec.conduit_fill", "electrical.conduit_fill"],
