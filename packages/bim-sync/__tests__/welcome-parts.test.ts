@@ -97,6 +97,32 @@ test("a filtered welcome small enough for one frame is sent whole", async () => 
   expect(client.confirmedModel()?.elements).toEqual({});
 });
 
+test("a filter that goes by field names is given the records in pieces, and reads again only those beside what it hides", async () => {
+  const { hub } = await served(large);
+  const [hidden] = Object.keys(large.elements);
+  const seen: string[] = [], reread: number[] = [];
+  const conn = {
+    id: "by-field",
+    filtersByField: true as const,
+    filterBeforeSplit: (raw: string) => {
+      if (!raw.includes(`"${hidden}"`)) return raw;
+      reread.push(raw.length);
+      return JSON.stringify(JSON.parse(raw), (field, value: unknown) => (field === hidden ? undefined : value));
+    },
+    send: (data: string) => { seen.push(data); client.receive(data); },
+  };
+  const client: SyncClient = new SyncClient({ send: data => void hub.handle(conn, data), close: () => undefined }, sam,
+    {}, 0, { modelId: large.modelId });
+  hub.join(conn);
+  client.opened();
+  await flush();
+  const { [hidden!]: _gone, ...rest } = large.elements;
+  expect(client.confirmedModel()?.elements).toEqual(rest);
+  const all = seen.reduce((sum, frame) => sum + frame.length, 0);
+  expect(reread.reduce((sum, length) => sum + length, 0)).toBeLessThan(all / 4);
+  client.closed();
+});
+
 test("an older client, and a small model, still get one whole message", async () => {
   const { hub } = await served(large);
   const frames: string[] = [];

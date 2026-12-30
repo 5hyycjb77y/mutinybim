@@ -3639,6 +3639,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     let conn: HubConnection = {
       id: randomUUID(),
       filterBeforeSplit: readable,
+      filtersByField: true,
       send(data: string) {
         if (entry?.active === false) return;
         endpoint.send(readable(data));

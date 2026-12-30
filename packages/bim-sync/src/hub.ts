@@ -71,6 +71,11 @@ import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaSe
 export interface HubConnection {
   /** Apply the host's visibility policy to a whole message before sending it in pieces. */
   readonly filterBeforeSplit?: (data: string) => string;
+  /**
+   * `filterBeforeSplit` goes by field names alone, at any depth, so it answers the same for a model given to it in pieces.
+   * One hidden field then costs reading again the few records beside it, not the whole model.
+   */
+  readonly filtersByField?: true;
   readonly id: string;
   send(data: string): void;
   /** Optional file-backed host acknowledgement of this connection's precise committed revision. */
@@ -117,6 +122,28 @@ const ROUND_TALK_PER_SECOND = 32 * 1024;
 const ROUND_TALK_EACH = 200;
 const JOIN_HISTORY = 50;
 const MAX_WELCOME_READS = 4;
+/** Records written, and filtered, as one piece of a welcome. */
+const RECORDS_PER_PIECE = 250;
+const ELEMENTS_HERE = `elements-${globalThis.crypto.randomUUID()}`;
+
+/** The message without its records, then the records in order, each piece JSON of its own. `joinPieces` makes the message of them. */
+export function writeInPieces(message: { readonly model: { readonly elements: ModelState["elements"] } }): string[] {
+  const { elements } = message.model;
+  const ids = Object.keys(elements);
+  const pieces = [JSON.stringify({ ...message, model: { ...message.model, elements: ELEMENTS_HERE } })];
+  for (let at = 0; at < ids.length; at += RECORDS_PER_PIECE) {
+    pieces.push(JSON.stringify(Object.fromEntries(ids.slice(at, at + RECORDS_PER_PIECE).map((id) => [id, elements[id]]))));
+  }
+  return pieces;
+}
+
+/** The text `JSON.stringify` gives for the whole message. */
+export function joinPieces([message = "", ...records]: readonly string[]): string {
+  const at = message.indexOf(`"${ELEMENTS_HERE}"`);
+  if (at < 0) return message;
+  const inside = records.filter((piece) => piece !== "{}").map((piece) => piece.slice(1, -1)).join(",");
+  return `${message.slice(0, at)}{${inside}}${message.slice(at + ELEMENTS_HERE.length + 2)}`;
+}
 /** After a fresh copy runs out of reads (or a read fails), it is tried again after this delay, doubling up to the cap. */
 const RECOVERY_RETRY_MS = 100;
 const RECOVERY_RETRY_MAX_MS = 5_000;
@@ -1277,12 +1304,11 @@ export class SyncHub {
       ...(principal?.canonicalActor ? { actor: principal.canonicalActor } : {}),
       ...visibleAccess(principal, this.peers.get(conn.id)),
       ...(branch ? { branch } : {}) } satisfies ServerMessage;
-    const serialized = timedWork("write a whole model", records, () => JSON.stringify({
-      ...welcome, model: { ...model, settings: writeModelSettings(model.settings) },
-    }));
+    const whole = { ...welcome, model: { ...model, settings: writeModelSettings(model.settings) } };
+    const written = timedWork("write a whole model", records, () => conn.filtersByField ? writeInPieces(whole) : [JSON.stringify(whole)]);
     // Filtering can shrink a multipart welcome to one ordinary message.
-    const canSplit = serialized.length > WELCOME_PART_CHARS && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.welcomeParts);
-    const data = canSplit && conn.filterBeforeSplit ? conn.filterBeforeSplit(serialized) : serialized;
+    const canSplit = written.reduce((sum, piece) => sum + piece.length, 0) > WELCOME_PART_CHARS && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.welcomeParts);
+    const data = joinPieces(canSplit && conn.filterBeforeSplit ? written.map(conn.filterBeforeSplit) : written);
     const sent = performance.now();
     let sentLength = data.length;
     if (canSplit && data.length > WELCOME_PART_CHARS) {
