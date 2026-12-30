@@ -17,7 +17,7 @@ import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
 import { clashDelta, type ClashDelta } from "./merge-clash-comparison";
 import { layerThicknessRule } from "@permitzip/bim-pack-architecture";
-import { clashComparisonKey, componentAssumedBody, DUPLICATE_PIPE_RULE, STRUCTURAL_PART_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, ruleNoSolid, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, RULESETS, constructabilityOptionsProblem, constructabilityReview, type ConstructabilityCategory, type ConstructabilityOptions, type ConstructabilityReview, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { clashComparisonKey, componentAssumedBody, drawnThrough, DUPLICATE_PIPE_RULE, STRUCTURAL_PART_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, ruleNoSolid, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, RULESETS, constructabilityOptionsProblem, constructabilityReview, type ConstructabilityCategory, type ConstructabilityOptions, type ConstructabilityReview, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleDef, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   MAX_REFERENCE_TRIANGLES,
@@ -1039,13 +1039,15 @@ function askedElements(model: ModelState, options: RawClashReportOptions, touche
 function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touchedIds: readonly string[], unavailable: readonly RuleNotRun[]): ClashNotChecked[] {
   const allowed = allowedRules(options.types);
   const asked = askedElements(model, options, touchedIds);
+  // A check of one duct, or of one level, finds what that meets elsewhere, so it also says which of those has no solid.
+  const throughAsked = drawnThrough(model, asked);
   const config = readLintConfig({ ruleset: options.ruleset ?? (options.onlyRules ? "issue" : "coordination"), ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
   const reviews = requestedReviews(allowed, options.onlyRules);
   return rulesFor([...activeLintRules(), ...reviews], effectiveLintConfig(model, config)).flatMap((rule) => {
     if ((allowed && !allowed.has(rule.id)) || (options.onlyRules && !options.onlyRules.includes(rule.id))) return [];
     if (unavailable.some((r) => r.rule === rule.id)) return [];
     const type = typeOfRule(rule);
-    return [ruleNotChecked(rule, model, asked), ruleNoSolid(rule, model, asked)].flatMap((skipped) => skipped ? [{ ...(type ? { type } : {}), ...skipped }] : []);
+    return [ruleNotChecked(rule, model, asked), ruleNoSolid(rule, model, (el) => asked(el) || throughAsked(el))].flatMap((skipped) => skipped ? [{ ...(type ? { type } : {}), ...skipped }] : []);
   });
 }
 

@@ -282,8 +282,8 @@ export function ruleNoSolid(rule: RuleDef, model: ModelState, within: (el: BimEl
   const byNoun = new Map<string, string[]>();
   for (const kind of noSolid.kinds) {
     for (const el of recordsOfKinds(model.elements, [kind])) {
-      const noun = within(el) ? noSolid.noun(model, el) : null;
-      if (noun === null) continue;
+      const noun = noSolid.noun(model, el);
+      if (noun === null || !within(el)) continue;
       const ids = byNoun.get(noun);
       if (ids) ids.push(el.id);
       else byNoun.set(noun, [el.id]);

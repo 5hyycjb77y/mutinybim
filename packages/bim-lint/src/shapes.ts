@@ -1,5 +1,10 @@
 import {
   activeClassRegistry,
+  elementValues,
+  sightBodyOf,
+  elementLevel,
+  componentPlanOutline,
+  componentBoxSpanMm,
   beamDimensions,
   beamVerticalDepthMm,
   beamSectionPieces,
@@ -1639,6 +1644,48 @@ export function withoutClashSolid(elements: Elements, el: BimElement): "stair" |
   const noun = el.kind === "architecture.stair" ? "stair" : el.kind === "component" && el.category === "casework" ? "cabinet" : null;
   if (noun === null || componentMissingClassBody(elements, el) !== null) return null;
   return elementShape(elements, el, levelLookupFor(elements)) === null ? noun : null;
+}
+
+/** A cabinet as the box it is drawn as, or null when its height isn't known. */
+function furnitureBox(elements: Elements, el: BimElement): Aabb | null {
+  const level = el.kind === "component" ? elementLevel(elements, el) : null;
+  const span = el.kind === "component" && level ? componentBoxSpanMm(el, level.elevationMm) : null;
+  if (el.kind !== "component" || !span) return null;
+  const plan = componentPlanOutline(el), xs = plan.map((p) => p.x), ys = plan.map((p) => p.y);
+  return { min: p3(Math.min(...xs), Math.min(...ys), span.bottomMm), max: p3(Math.max(...xs), Math.max(...ys), span.topMm) };
+}
+
+/** How deep a drawn body and a clash solid must share space to count as meeting: a wall or a slab a stair rests on doesn't. */
+const MEETS_MM = 25;
+
+/**
+ * Whether an element with no clash solid is drawn through the clash solid of any element `asked` accepts. By boxes (one
+ * for each tread of a stair), so it can say yes to a near miss: it picks what to name as not checked, never a clash.
+ */
+export function drawnThrough(model: ModelState, asked: (el: BimElement) => boolean): (el: BimElement) => boolean {
+  let solids: readonly Aabb[] | null = null;
+  const { elements } = model;
+  const solidsAsked = (): readonly Aabb[] => {
+    const lookup = levelLookupFor(elements);
+    return elementValues(elements).flatMap((el) => {
+      const box = asked(el) ? elementShape(elements, el, lookup, () => undefined)?.box : undefined;
+      return box ? [box] : [];
+    });
+  };
+  const deep = (a: Aabb, b: Aabb): boolean => (["x", "y", "z"] as const).every((k) => Math.min(a.max[k], b.max[k]) - Math.max(a.min[k], b.min[k]) > MEETS_MM);
+  return (el) => {
+    const body = sightBodyOf(model, el.id);
+    const whole = body ? { min: body.min, max: body.max } : furnitureBox(elements, el);
+    if (!whole) return false;
+    const near = (solids ??= solidsAsked()).filter((box) => deep(whole, box));
+    if (near.length === 0) return false;
+    if (!body || body.triangles.length > 0) return true;
+    return body.prisms.some(({ outline, bottomAt, topAt }) => {
+      const xs = outline.map((p) => p.x), ys = outline.map((p) => p.y);
+      const part: Aabb = { min: p3(Math.min(...xs), Math.min(...ys), Math.min(...outline.map(bottomAt))), max: p3(Math.max(...xs), Math.max(...ys), Math.max(...outline.map(topAt))) };
+      return near.some((box) => deep(part, box));
+    });
+  };
 }
 
 /** Plain-words assumed-dimension basis when a structural component's clash body used a default dimension; null otherwise. */
