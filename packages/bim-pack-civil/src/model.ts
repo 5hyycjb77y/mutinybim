@@ -119,7 +119,8 @@ function readStructure(part: PartInstance, classId: CivilClassId, problems: stri
   };
 }
 
-function coefficientOf(values: Readonly<Record<string, unknown>> | undefined, name: string, problems: string[]): { c: number | null; from: StormCatchment["cFrom"] } {
+/** A surface's runoff coefficient: the one typed on it, else its surface type's. */
+export function coefficientOf(values: Readonly<Record<string, unknown>> | undefined, name: string, problems: string[]): { c: number | null; from: StormCatchment["cFrom"] } {
   const typed = num(values, CIVIL_PARAM.runoffCoefficient);
   if (typed !== null) {
     const problem = runoffCoefficientProblem(typed);

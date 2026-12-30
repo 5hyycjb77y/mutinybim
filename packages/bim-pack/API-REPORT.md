@@ -522,6 +522,8 @@ Contract version: **1.47.0**
 - `type GravityOutfall`
 - `type GravityOutfallRow`
 - `growAabb`
+- `HANDOFF_AREA_UNSTATED`
+- `HANDOFF_TRIBUTARY_AREA`
 - `HARMON_PEAKING_MAX`
 - `HARMON_PEAKING_MIN`
 - `harmonPeakingFactor`
@@ -1068,6 +1070,7 @@ Contract version: **1.47.0**
 - `TYPICALS_MIRROR_FEATURE`
 - `unbindModelPacks`
 - `type UnsignedKeyLogCheckpoint`
+- `upstreamOfHandoffs`
 - `type Usable`
 - `USABLE_SOURCE_POINT`
 - `type UsableSourceRow`
