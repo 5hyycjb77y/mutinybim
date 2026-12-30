@@ -3,9 +3,9 @@ import { convert, money, unitCandidates, type UnitCode } from "@permitzip/bim-un
 import { canonicalBytes, payloadDigest } from "../authorship/canonical";
 import { constructionStageIdOf, qtoGroupOf } from "../qto/group";
 import { measureClassOf, measureElement } from "../qto/measure";
-import { takeoffTotals, type TakeoffTotal } from "../qto/takeoff";
+import { takeoffElementLines, takeoffTotals, type TakeoffTotal } from "../qto/takeoff";
 import type { CostBasisLevel, Money } from "../qto/types";
-import { elementValues } from "../store";
+import { elementValues, isLiveElement } from "../store";
 import type { ModelState } from "../types";
 import { phaseWorkReader } from "./phase-work";
 import { modelPackSet, withPackSet } from "../packs/scope";
@@ -455,7 +455,25 @@ export interface PricingBaseline {
   readonly pricedTotal: Money;
   readonly systems: readonly string[];
   readonly elements: Readonly<Record<string, PricedElementSnapshot>>;
+  /** Work the price left out for want of a rate. Absent on older baselines: not recorded, not "none". */
+  readonly unpriced?: readonly UnpricedScope[];
   readonly baselineDigest: string;
+}
+
+/** Work in one code and stage that a price list left out. */
+export interface UnpricedScope {
+  readonly work?: "demolition";
+  readonly system: string | null;
+  readonly code: string;
+  readonly stageId: string | null;
+  /** Covers which elements it is and how much each one measures. */
+  readonly digest: string;
+}
+
+/** Work the two totals don't both cover, so the difference between them isn't a change in cost. */
+export interface PriceNotCompared extends Omit<UnpricedScope, "digest"> {
+  /** "no_price_either": it has no price then or now, and the work itself has changed. */
+  readonly reason: "no_price_now" | "no_price_then" | "no_price_either";
 }
 
 export type PricingChangeKind = "added" | "modified" | "deleted" | "reclassified" | "restaged";
@@ -501,8 +519,72 @@ export interface PricingIntegrityAudit {
   readonly repriced?: {
     readonly previousTotal: Money;
     readonly currentTotal: Money;
-    readonly costDelta: Money;
+    /** Absent when `notCompared` or `notRecorded` says why it can't be given. */
+    readonly costDelta?: Money;
+    readonly notCompared?: readonly PriceNotCompared[];
+    /** The baseline is from before baselines recorded what their price left out. Capture a new one. */
+    readonly notRecorded?: true;
   };
+}
+
+const unpricedScopeKey = (s: { readonly work?: "demolition"; readonly system?: string | null; readonly code: string; readonly stageId?: string | null }): string =>
+  JSON.stringify([s.work ?? null, s.system ?? null, s.code, s.stageId ?? null]);
+
+/**
+ * The work a price left out, one row per code and stage. The digest is over the
+ * elements and their quantities, not a count: one wall in and one out is a change.
+ */
+function unpricedScopes(model: ModelState, priced: PricedTakeoff): UnpricedScope[] {
+  interface Scope { readonly row: Omit<UnpricedScope, "digest">; readonly ids: Set<string>; allNamed: boolean }
+  const scopes = new Map<string, Scope>();
+  const leftOut = [...priced.unpriced.map((u) => ({ ...u, code: u.code ?? u.groupLabel, stageId: u.stageId ?? null })), ...priced.noRate.map((n) => ({ ...n, elementIds: undefined }))];
+  for (const line of leftOut) {
+    const key = unpricedScopeKey(line);
+    let scope = scopes.get(key);
+    if (!scope) scopes.set(key, (scope = { row: { ...(line.work ? { work: line.work } : {}), system: line.system ?? null, code: line.code, stageId: line.stageId }, ids: new Set(), allNamed: true }));
+    if (line.elementIds) for (const id of line.elementIds) scope.ids.add(id);
+    else scope.allNamed = false;
+  }
+  if (scopes.size === 0) return [];
+
+  const systems = [undefined, ...new Set([...[...scopes.values()].map((s) => s.row.system), ...priced.lines.map((l) => l.system)].filter((s): s is string => s !== null && !NATIVE_SYSTEMS.has(s)))].sort();
+  const linesOf = (id: string) => systems.map((system) => takeoffElementLines(model.elements, id, system === undefined ? {} : { system }));
+  const takeoff = pricingTakeoff(model, priced.phaseId === undefined ? {} : { phaseId: priced.phaseId }).scope;
+  // A row that doesn't list its elements means every element with its code and stage.
+  if ([...scopes.values()].some((s) => !s.allNamed)) {
+    for (const el of elementValues(model.elements)) {
+      if (!isLiveElement(el)) continue;
+      for (const line of linesOf(el.id).flat()) {
+        const identity = line.group.classification ?? nativeLineIdentity({ ...line, elementCount: 1 });
+        for (const work of ["new", "demolition"] as const) {
+          const only = elementsOfWork(takeoff, work);
+          if (only && !only.has(el.id)) continue;
+          scopes.get(unpricedScopeKey({ ...(work === "demolition" ? { work } : {}), system: identity.system, code: identity.code, stageId: line.stageId }))?.ids.add(el.id);
+        }
+      }
+    }
+  }
+  const quantities = (id: string) => [id, linesOf(id).map((lines) => lines.map((l) => [l.key, Math.round(l.value * 1e6) / 1e6]))];
+  return [...scopes].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, { row, ids }]) => ({ ...row, digest: payloadDigest(canonicalBytes([...ids].sort().map(quantities))) }));
+}
+
+const NATIVE_SYSTEMS: ReadonlySet<string> = new Set(["class", "type", "kind", "native"]);
+
+/**
+ * Left-out work that isn't the same then and now. A total that lost a rate is
+ * smaller without anything costing less, so no change in cost is given.
+ */
+function pricesNotCompared(then: readonly UnpricedScope[], now: readonly UnpricedScope[]): PriceNotCompared[] {
+  const before = new Map(then.map((s) => [unpricedScopeKey(s), s]));
+  const after = new Map(now.map((s) => [unpricedScopeKey(s), s]));
+  const row = ({ digest: _digest, ...scope }: UnpricedScope, reason: PriceNotCompared["reason"]): PriceNotCompared => ({ ...scope, reason });
+  return [
+    ...now.flatMap((s) => {
+      const was = before.get(unpricedScopeKey(s));
+      return was?.digest === s.digest ? [] : [row(s, was ? "no_price_either" : "no_price_now")];
+    }),
+    ...then.filter((s) => !after.has(unpricedScopeKey(s))).map((s) => row(s, "no_price_then")),
+  ];
 }
 
 function elementSnapshot(model: ModelState, el: ReturnType<typeof elementValues>[number], systems: ReadonlySet<string>, phaseWorkOf: ReturnType<typeof phaseWorkReader>): PricedElementSnapshot | null {
@@ -554,6 +636,7 @@ export function capturePricingBaseline(model: ModelState, priced: PricedTakeoff)
     pricedTotal: priced.total,
     systems,
     elements,
+    unpriced: unpricedScopes(model, priced),
   };
   return { ...body, baselineDigest: payloadDigest(canonicalBytes(body)) };
 }
@@ -668,10 +751,15 @@ export function auditPricingIntegrity(
   if (options.reader) {
     const currentPriced = priceTakeoff(model, options.sourceId ?? baseline.sourceId, options.reader, { ...options, phaseId: baseline.phaseId });
     if (currentPriced.total.currency === baseline.pricedTotal.currency) {
+      const notCompared = baseline.unpriced ? pricesNotCompared(baseline.unpriced, unpricedScopes(model, currentPriced)) : [];
       repriced = {
         previousTotal: baseline.pricedTotal,
         currentTotal: currentPriced.total,
-        costDelta: { minor: currentPriced.total.minor - baseline.pricedTotal.minor, currency: currentPriced.total.currency },
+        ...(!baseline.unpriced
+          ? { notRecorded: true as const }
+          : notCompared.length > 0
+            ? { notCompared }
+            : { costDelta: { minor: currentPriced.total.minor - baseline.pricedTotal.minor, currency: currentPriced.total.currency } }),
       };
     }
   }
