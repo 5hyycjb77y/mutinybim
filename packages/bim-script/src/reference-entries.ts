@@ -9054,6 +9054,13 @@ export default defineScript({
     topics: ["rendering", "realistic", "photorealistic", "hdri", "exr", "csm", "shadow", "shadows", "cascaded shadows", "sky", "sun", "3d view", "camera", "perspective", "presentation", "atmosphere", "lighting", "exposure"],
   },
   {
+    name: "rendering.showcaseSnapshot",
+    summary: "Prepare the read-only walk for a showcase release from the whole working model. The scene JSON is private. Report only counts and omissions. This never publishes. After saving Main, the owner can add a same-revision PDF and publish or withdraw under Share, Manage releases.",
+    signature: "showcaseSnapshot(ctx: ScriptContext): { revision: number, startViewId: string | null, records: number, shapes: number, omitted: { kinds: Readonly<Record<string, number>>, fileParts: number, pictures: number, sounds: number, lamps: number }, sceneJson: string }",
+    example: layout(`    const { revision, records, shapes, startViewId, omitted } = rendering.showcaseSnapshot(ctx);\n    ctx.report("Private walk preview", { revision, records, shapes, startViewId, omitted });`, "{ all: true }"),
+    topics: ["showcase", "snapshot", "public walkthrough", "embed", "portfolio", "release", "guest-start", "publish", "drawings"],
+  },
+  {
     name: "rendering.walkthroughPreset",
     summary: "Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk. Set id to \"guest-start\" to choose the camera for new hosted guest links. Saving the view grants no access. For Walk together, give each person a separate saved view using opposite startOffset distances [east, north]. Check for obstacles. Each person opts into live avatars in Walk on the same branch. For a checkpoint game, course takes 2 to 32 labeled offsets from the room interior point, a radius (0.2–5 m, default 0.8) and an optional NPC guide (0.1–8 m/s, default 1.4). Check that straight segments are clear. Each player starts fresh on entering Walk. guide.avatar is a part type it wears (PartBuilder.avatar, or a built-in one). Optional walkProfile is the walker's body: probe bands above the floor (samples can miss thin obstacles), maxStep, ledge, radius, walk, sprint, crouch and ladder speeds, jumpSpeed and gravity as distances per second, and abilities (fly, sprint, jump, climb, changeSpeed), each on unless set to false. What it leaves out is a standing adult's. walkProfile.startBehind: true starts the walk seen from behind the walker, false from their eyes. Left out, it starts the way that person last chose. Either way they can switch with 2. walkProfile.wear sets the crew: who people look like when they chose no avatar, such as [\"people.construction-woman\", \"people.construction-man\", \"people.vest-man\"], which the host offers, or your own avatar part types. Each person keeps one of them, guests too, and a choice they made wins. Left out, it is the host's own, people in work clothes; [] is the plain person. On their own these two leave eye height to what each person wears; anything else in walkProfile fixes it. A `discipline` draws the other disciplines see-through, but whoever walks sees all of them solid. To keep some see-through in the walk too, ask for it: `documents.setView(ctx, view, { categoryOverrides: { duct: { halftone: true } } })`.",
     signature: "walkthroughPreset(ctx: ScriptContext, spec: RenderingWalkthroughPresetSpec): string",
@@ -10488,6 +10495,7 @@ const authoredRecipes = defineRecipes([
       "rendering.setSiteContext",
       "rendering.realisticView",
       "rendering.walkthroughPreset",
+      "rendering.showcaseSnapshot",
       "rendering.exportGlbSummary",
     ],
     topics: ["rendering", "realistic", "photorealistic", "pbr", "material", "materials", "layer set", "assembly", "carpet", "fabric finish", "hdri", "exr", "csm", "shadow", "shadows", "cascaded shadows", "walkthrough", "glb", "gltf", "draco", "ktx2", "visual asset", "library", "solar", "atmosphere", "site", "massing", "trees", "scatter"],

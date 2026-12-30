@@ -15317,6 +15317,29 @@ export default defineScript({
 });
 ```
 
+## Prepare a showcase release
+
+Reports the arrival view, geometry count and omissions for a private walk snapshot. Publishing remains a separate owner choice.
+
+Run it: `npm run example -- showcase-snapshot --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/showcase-snapshot.ts`](../../packages/bim-script/examples/showcase-snapshot.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run npm run example -- showcase-snapshot --showcase to inspect the private walk.
+import { defineScript, rendering } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Checked the private guest walk before preparing a release." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const { revision, startViewId, records, shapes, omitted } = rendering.showcaseSnapshot(ctx);
+    ctx.report("Private walk preview", { revision, startViewId, records, shapes, omitted });
+  },
+});
+```
+
 ## Look of a place: time of day, dark, fog, lamps, flashlight
 
 One room with four lamps and two walks: an afternoon, and after hours with nearly no daylight, fog, warm dim lamps that dip now and then, and a flashlight the walker switches with 1. Each setting is a number to change.
