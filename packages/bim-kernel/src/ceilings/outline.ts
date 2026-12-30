@@ -1,3 +1,4 @@
+import { areaRingsProblem } from "../placement/area-holes";
 import { cleanOutline, containsPoint, outlineFault, SAME_CORNER_MM, type OutlineFault } from "../spaces/space-geometry";
 import type { Vec2 } from "../types";
 
@@ -18,6 +19,14 @@ export interface CheckedOutline<Fault extends string = OutlineFault> {
 export function checkCeilingOutline(points: readonly Vec2[]): CheckedOutline {
   const outline = cleanOutline(points);
   return { outline, fault: outlineFault(outline) };
+}
+
+/**
+ * Why a ceiling's outline and holes can't be cut out of one another, in words, or null: a floor's rule, for all of them together.
+ * The checks on each one can't see an edge that leaves through a notch, or two holes that overlap.
+ */
+export function ceilingRingsProblem(outline: readonly Vec2[], holes: readonly (readonly Vec2[])[]): string | null {
+  return areaRingsProblem(outline, holes);
 }
 
 /** What is wrong with a hole: what is wrong with any outline, or that it reaches outside the ceiling. */
