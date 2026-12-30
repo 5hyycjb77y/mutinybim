@@ -116,7 +116,7 @@ const ChangeOrdersDialog = dynamic(() => import('./change-orders/ChangeOrdersDia
 const ProposeMergeDialog = dynamic(() => import('./merge/ProposeMergeDialog').then((m) => m.ProposeMergeDialog), { ssr: false })
 const CopiesDialog = dynamic(() => import('./copies/CopiesDialog').then((m) => m.CopiesDialog), { ssr: false })
 import { ConstructionPlaybackBar, firstPlannedDate } from './construction/ConstructionPlaybackBar'
-import { InstallStatusFilterBar } from './construction/InstallStatusFilterBar'
+import { InstallStatusFilterBar, installFilterTints } from './construction/InstallStatusFilterBar'
 const ConstructionStagesDialog = dynamic(() => import('./construction/ConstructionStagesDialog').then((m) => m.ConstructionStagesDialog), { ssr: false })
 // Round 10 S10 (`ui.first_chunk.kb`): opened on demand, so off the page's first download.
 const EquipmentListDialog = dynamic(() => import('./equipment-list/EquipmentListDialog').then((m) => m.EquipmentListDialog), { ssr: false })
@@ -246,7 +246,7 @@ import { isDetailShape, type DetailShape } from './ribbon/annotate-tab'
 import type { PrintChoice } from './views-sheets/ViewsSheetsDialogs'
 import { DrawingSetRequests } from './views-sheets/DrawingSetRequests'
 import { captureAssistantSelection, sameAssistantTarget } from './connect-agent/selection-context'
-import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, withPartVisual, type AssistantSelectionContext } from '@permitzip/bim-kernel'
+import { ASSISTANT_SELECTION_MAX, applyLibraryMaterialCommand, checkAssistantSelection, installStatusFilter, isPlannedDate, withPartVisual, type AssistantSelectionContext } from '@permitzip/bim-kernel'
 import type { PanelRequest } from './views-sheets/ViewsSheetsPanel'
 import { sheetCategoryCommandFields } from './views-sheets/sheet-category'
 import { besidePropertiesRight, propertiesSurfaceClass } from './layout/properties-cover'
@@ -1378,6 +1378,19 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     if (installFilter && !installFrame) setInstallFilter(null)
   }, [installFilter, installFrame])
   const setViewerTints = useCallback((tints: Parameters<ModelViewer3D['setElementTints']>[0]) => viewer?.setElementTints(tints), [viewer])
+  // When a saved view carries an installed-status filter and no ad-hoc overlay bar is active, colour the live 3D model from the theme.
+  const savedInstallStatusFilter = !showDrawing && !installFrame ? openView?.props?.installStatusFilter ?? null : null
+  const savedInstallStatusTints = useMemo(() => {
+    if (!savedInstallStatusFilter || !model || !isPlannedDate(savedInstallStatusFilter.on)) return null
+    const groups = installStatusFilter(model.elements, savedInstallStatusFilter.on).groups.filter(
+      (g) => savedInstallStatusFilter.display?.[g.status] !== 'hide',
+    )
+    return installFilterTints(groups, mutinyTheme.viewer)
+  }, [savedInstallStatusFilter, model, mutinyTheme.viewer])
+  useEffect(() => {
+    if (installFrame) return
+    setViewerTints(savedInstallStatusTints)
+  }, [installFrame, savedInstallStatusTints, setViewerTints])
   const displayContext = useMemo<DisplayContext>(() => {
     const base = openView ? displayContextOf(openView) : freeDisplay
     return frame ? { ...base, plannedDate: frame.date, followPlannedPhase: frame.followPhase } : base
@@ -4213,7 +4226,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       openInstallStatusFilter: () => {
         const live3d = !showDrawing && ((open.kind === 'model' && open.mode === '3d') || openView?.viewType === 'three_d')
         if (!live3d) openItem({ kind: 'model', mode: '3d' })
-        const on = frame?.date ?? new Date().toISOString().slice(0, 10)
+        const on = openView?.props?.installStatusFilter?.on ?? frame?.date ?? new Date().toISOString().slice(0, 10)
         setInstallFilter(installFrame ?? { scope: live3d ? scope : playbackScope('model:3d'), on })
       },
       openPricing: () => openItem({ kind: 'hub', section: 'pricing' }),
@@ -5193,8 +5206,17 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {installFrame && !showDrawing && (
             <ModelFromStore store={modelStore}>
-              {(shown) => shown && <InstallStatusFilterBar model={shown} on={installFrame.on} rightInset={besidePropertiesRight(propertiesOpen, propertiesWidth)}
-                onDate={(on) => setInstallFilter({ ...installFrame, on })} onTints={setViewerTints} onClose={() => setInstallFilter(null)} />}
+              {(shown) => shown && <InstallStatusFilterBar
+                model={shown}
+                on={installFrame.on}
+                rightInset={besidePropertiesRight(propertiesOpen, propertiesWidth)}
+                onDate={(on) => setInstallFilter({ ...installFrame, on })}
+                onTints={setViewerTints}
+                onClose={() => setInstallFilter(null)}
+                savedView={openView && (openView.viewType === 'floor_plan' || openView.viewType === 'ceiling_plan' || openView.viewType === 'section' || openView.viewType === 'elevation' || openView.viewType === 'three_d') ? { id: openView.id, name: openView.name, filter: openView.props?.installStatusFilter ?? null } : null}
+                canSaveToView={canEdit}
+                onSaveToView={openView ? (next) => { submitWithUndo({ type: 'set_view_properties', viewId: openView.id, props: { installStatusFilter: next } }, next ? `save installed-status filter on ${openView.name}` : `clear installed-status filter on ${openView.name}`) } : undefined}
+              />}
             </ModelFromStore>
           )}
           {pickingNorth && !showDrawing && (

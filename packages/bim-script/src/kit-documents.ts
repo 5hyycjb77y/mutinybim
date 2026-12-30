@@ -8,7 +8,7 @@ import { asBuiltDifferencesRead, feedbackLogScheduleRead, type AsBuiltDifference
 import type { DecisionReach } from "@permitzip/bim-kernel/findings";
 import type { ElementCoordinationTrace } from "@permitzip/bim-kernel";
 import { compareSubmittalRevisions, submittalCoverage, submittalLineReview, type SubmittalCoverage, type SubmittalCoverageScope, type SubmittalLineReview, type SubmittalLineReviewInput, type SubmittalRevisionCompareInput, type SubmittalRevisionComparison } from "@permitzip/bim-kernel";
-import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
+import { sheetCitationUpdates, isReadonlyArray, explainPlanVisibility, viewInstallStatusFilterProblem, type PlanVisibilityReport, type ViewInstallStatusFilter } from "@permitzip/bim-kernel";
 import {
   censusSpecReferences,
   changeSummary,
@@ -2127,6 +2127,12 @@ export interface ViewChanges {
    * step's own elements this way.
    */
   readonly hatchedElements?: readonly string[];
+  /**
+   * Saved installed-status filter on this view (#2291): filters elements by recorded status on `on` (YYYY-MM-DD)
+   * against the 4D plan across both 2D drawings and the live editor, and prints distinct monochrome status hatches
+   * on drawings unless `hatch: false`. Pass `null` to clear.
+   */
+  readonly installStatusFilter?: ViewInstallStatusFilter | null;
   /** Plans and sections: hide clearance outlines and labels with false. Checks still run. Default true. */
   readonly showClearanceOutlines?: boolean;
   /** Show text inside visible clearance zones. Default true. */
@@ -2179,7 +2185,7 @@ const VIEW_CHANGE_OPTIONS = knownOptionKeys<ViewChanges>({
   viewTemplate: true, discipline: true, scale: true, cutHeight: true, viewTop: true, viewTopRef: true, browserGroup: true, sortOrder: true,
   viewBottom: true, viewDepth: true, showFloorUnderlay: true, cutFill: true, embeddedBeyond: true, siteImagery: true, detailLevel: true, visualStyle: true, surfaceColors: true, showLineCodes: true,
   offsetStackedRuns: true, stackedRunSpacingMm: true, stackedRunCallout: true, showReferenceDisciplines: true, hideUnplacedMarks: true, showInDisciplines: true, symbolScale: true, hide: true,
-  hideElements: true, halftoneElements: true, hatchedElements: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
+  hideElements: true, halftoneElements: true, hatchedElements: true, installStatusFilter: true, showClearanceOutlines: true, showClearanceLabels: true, hideDeviceMarks: true, partMarkFilter: true, typeMarkFallback: true, hideDrafting: true, categoryOverrides: true, cropPolygon: true,
   diagramHints: true, locked: true, references: true,
 });
 
@@ -3791,6 +3797,8 @@ export interface ViewSettingsReport {
   readonly halftoneElementIds: readonly string[];
   /** Elements whose seen faces this view hatches by id (`setView`'s `hatchedElements`). */
   readonly hatchedElementIds: readonly string[];
+  /** Saved installed-status filter on this view (`setView`'s `installStatusFilter`), or null when none is set. */
+  readonly installStatusFilter: ViewInstallStatusFilter | null;
   readonly categoryOverrides: CategoryOverrides;
 }
 
@@ -5384,6 +5392,10 @@ export const documents = {
     if (typeof changes !== "object" || changes === null || Array.isArray(changes)) throw new ScriptRunError("documents.setView: give the changes as an object, e.g. { scale: 48 }.");
     assertKnownOptions(changes, VIEW_CHANGE_OPTIONS, "documents.setView");
     if (changes.level !== undefined && changes.level !== null) throw new ScriptRunError("documents.setView: use level: null to clear a section or elevation filter. Use markerLevelId to place its marker on one floor.");
+    if (changes.installStatusFilter !== undefined && changes.installStatusFilter !== null) {
+      const filterProblem = viewInstallStatusFilterProblem(changes.installStatusFilter);
+      if (filterProblem) throw new ScriptRunError(`documents.setView: ${filterProblem}`);
+    }
     const linked = changes.references === undefined ? undefined : viewReferencesPatch(ctx, viewId, changes.references);
     const categoryPatch = changes.categoryOverrides === undefined ? undefined : viewCategoryOverridesPatch(ctx, viewId, changes.categoryOverrides);
     const showInDisciplines = changes.showInDisciplines;
@@ -5446,6 +5458,7 @@ export const documents = {
         ...(changes.hideElements !== undefined ? { hiddenElementIds: [...changes.hideElements] } : {}),
         ...(changes.halftoneElements !== undefined ? { halftoneElementIds: [...changes.halftoneElements] } : {}),
         ...(changes.hatchedElements !== undefined ? { hatchedElementIds: [...changes.hatchedElements] } : {}),
+        ...(changes.installStatusFilter !== undefined ? { installStatusFilter: changes.installStatusFilter } : {}),
         ...(changes.showClearanceOutlines !== undefined ? { showClearanceOutlines: changes.showClearanceOutlines } : {}),
         ...(changes.showClearanceLabels !== undefined ? { showClearanceLabels: changes.showClearanceLabels } : {}),
         ...(changes.hideDeviceMarks !== undefined ? { hideDeviceMarks: changes.hideDeviceMarks } : {}),
@@ -5752,6 +5765,7 @@ export const documents = {
         hiddenElementIds: props.hiddenElementIds ?? [],
         halftoneElementIds: props.halftoneElementIds ?? [],
         hatchedElementIds: props.hatchedElementIds ?? [],
+        installStatusFilter: props.installStatusFilter ?? null,
         categoryOverrides: props.categoryOverrides ?? {},
       };
     });

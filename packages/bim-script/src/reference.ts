@@ -8788,6 +8788,8 @@ export interface ViewChanges {
   halftoneElements?: readonly string[];
   /** Replaces the element ids whose seen faces this view hatches (3D views, sections, elevations), so they read in black and white print; [] clears them. A hidden element stays hidden. */
   hatchedElements?: readonly string[];
+  /** Saved installed-status filter on this view (#2291): filters elements by recorded status on the date (YYYY-MM-DD) in both drawings and the live editor, and prints monochrome hatches by status unless hatch is false. Pass null to clear. */
+  installStatusFilter?: ViewInstallStatusFilter | null;
   showClearanceOutlines?: boolean;
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
@@ -13470,6 +13472,7 @@ export interface ViewSettingsReport {
   readonly detailLevel: DetailLevel | null; readonly visualStyle: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic" | null; readonly surfaceColors: "material" | "gray"; readonly cutFill: "solid" | "material"; readonly embeddedBeyond: boolean;
   readonly offsetStackedRuns: boolean; readonly stackedRunSpacingMm: number; readonly stackedRunCallout: boolean;
   readonly hiddenCategories: readonly ViewCategory[]; readonly hiddenElementIds: readonly string[]; readonly halftoneElementIds: readonly string[]; readonly hatchedElementIds: readonly string[];
+  readonly installStatusFilter: ViewInstallStatusFilter | null;
   readonly categoryOverrides: Readonly<Record<string, ViewCategoryOverride>>;
 }
 export interface StandardNoteSetSummary {
@@ -18445,6 +18448,15 @@ export type InstallFilterClass = "inspected" | "installed" | "late" | "not_start
 export interface InstallFilterGroup { readonly status: InstallFilterClass; readonly label: string; readonly elementIds: readonly string[] }
 /** schedule.installStatusFilter: the classes the editor colours the live model by on a day. Only staged or recorded elements are classed. problems: why each unreadable record can't be read. */
 export interface InstallStatusFilter { readonly on: string; readonly groups: readonly InstallFilterGroup[]; readonly classed: number; readonly problems: readonly { readonly elementId: string; readonly message: string }[] }
+/** How an installed-status class (or unclassed elements) shows in a view with a saved status filter. */
+export type InstallStatusViewMode = "show" | "halftone" | "hide";
+/** Saved installed-status filter on a view (documents.setView(..., { installStatusFilter })). */
+export interface ViewInstallStatusFilter {
+  readonly on: string;
+  readonly display?: Readonly<Partial<Record<InstallFilterClass, InstallStatusViewMode>>>;
+  readonly other?: InstallStatusViewMode;
+  readonly hatch?: boolean;
+}
 export interface CascadeShiftItem {
   readonly stageId: string; readonly name: string; readonly beforeStart: string; readonly beforeFinish: string;
   readonly afterStart: string; readonly afterFinish: string; readonly deltaDays: number; readonly reason: string;
@@ -20328,6 +20340,59 @@ export interface PricedTakeoffReportInput {
   readonly scope: { readonly projectId: string; readonly scopeId: string; readonly basis: string; readonly currency: string };
   readonly lineMap?: Readonly<Record<string, { readonly category: string; readonly line: string }>>;
   readonly objectIdsByTakeoffKey?: Readonly<Record<string, readonly string[]>>;
+}
+export interface EarnedValueOptions extends PriceTakeoffOptions {
+  readonly on: string;
+  readonly stages?: readonly string[];
+  readonly stageIds?: readonly string[];
+}
+export interface StageEarnedValue {
+  readonly stageId: string;
+  readonly name: string;
+  readonly kind: "task" | "milestone";
+  readonly plannedStart: string | null;
+  readonly plannedFinish: string | null;
+  readonly plannedState: "not-started" | "in-progress" | "complete" | "undated";
+  readonly plannedPercent: number | null;
+  readonly elementCount: number;
+  readonly installedCount: number;
+  readonly inspectedCount: number;
+  readonly bac: Money;
+  readonly pv: Money | null;
+  readonly ev: Money;
+  readonly sv: Money | null;
+  readonly spi: number | null;
+  readonly percentEarned: number | null;
+  readonly plannedLines: readonly Record<string, unknown>[];
+  readonly earnedLines: readonly Record<string, unknown>[];
+  readonly unpriced: readonly Record<string, unknown>[];
+  readonly noRate: readonly Record<string, unknown>[];
+  readonly coverage: PricingCoverage;
+}
+export interface EarnedValueTotals {
+  readonly elementCount: number;
+  readonly installedCount: number;
+  readonly inspectedCount: number;
+  readonly bac: Money;
+  readonly pv: Money | null;
+  readonly ev: Money;
+  readonly sv: Money | null;
+  readonly spi: number | null;
+  readonly percentEarned: number | null;
+  readonly coverage: PricingCoverage;
+  readonly undatedStages: readonly string[];
+}
+export interface EarnedValueReport {
+  readonly on: string;
+  readonly rateSnapshot?: string;
+  readonly phaseId?: string;
+  readonly source: PricedTakeoff["source"];
+  readonly stages: readonly StageEarnedValue[];
+  readonly totals: EarnedValueTotals;
+  readonly unpriced: readonly Record<string, unknown>[];
+  readonly noRate: readonly Record<string, unknown>[];
+  readonly unstagedInstalled: readonly string[];
+  readonly problems: readonly InstallProgressProblem[];
 }
 export interface PricingBaseline {
   /** The one phase it covers. Absent: the whole job. */
