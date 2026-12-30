@@ -1,3 +1,4 @@
+import { AEC_LIBRARY } from "@permitzip/bim-library";
 import { geometryAt } from "@permitzip/bim-kernel";
 import {
   BUILDING_FALLBACK_CLASS_ID,
@@ -151,7 +152,7 @@ import {
 import { activePackSet, withModelInForce } from "@permitzip/bim-kernel/packs";
 import { SYSTEM_SLOPE_BANDS } from "./system-slope-evidence";
 import { SYSTEM_PIPE_PLAN_HEADINGS } from "./system-heading-evidence";
-import { beamDepthIsSquare, beamDepthScale, beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, hasBeamEndCuts, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, rectangularBeamPrism, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
+import { beamDepthIsSquare, beamDepthScale, beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, elementValueSource, hasBeamEndCuts, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, rectangularBeamPrism, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
 import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, isUnitCode, toSI, unitAllowed, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
 import { exportRecordEvidenceIds, type ExportRecordEvidence, type ExportRecordEvidenceRow } from "@permitzip/bim-kernel/formats";
 import { GeometryWriter, linearPoint, type Section, type Vec3 } from "./geometry";
@@ -377,6 +378,28 @@ export interface IfcExportResult<Schema extends string = typeof IFC_SCHEMA> {
   readonly text: string;
   readonly bytes: Uint8Array;
   readonly report: IfcExportReport<Schema>;
+}
+
+/** The standard set other tools look for a fire rating in, by the class an element is written as. */
+const FIRE_RATING_SETS: Readonly<Record<string, string>> = { IfcWall: "Pset_WallCommon", IfcDoor: "Pset_DoorCommon" };
+
+/**
+ * An element's fire rating as the label IFC's `FireRating` holds, from the element, then its type: hours in the words
+ * the schedules print ("1.5-hour"), else the text typed on it, as typed. Text is never read as a number here.
+ */
+function fireRatingLabel(elements: ModelState["elements"], el: BimElement): string | null {
+  // A deleted type gives nothing, as in the compartment checks.
+  const liveType = "typeId" in el && typeof el.typeId === "string" && isLiveElement(elements[el.typeId]);
+  const valueOf = (key: string): ParamValue | undefined => {
+    const { value, from } = elementValueSource(elements, el, key);
+    return from === "instance" || liveType ? value : undefined;
+  };
+  const hours = valueOf("arch.fire_resistance");
+  if (typeof hours === "number" && Number.isFinite(hours) && hours > 0) {
+    return hours < 1 ? `${Number((hours * 60).toPrecision(15))}-minute` : `${hours}-hour`;
+  }
+  const typed = valueOf("arch.fire_rating");
+  return typeof typed === "string" && typed.trim() ? typed.trim() : null;
 }
 
 /** Records the exporter writes in their own way (spatial tree, groups, ports), and the note an import leaves, which it never writes or counts. */
@@ -1115,6 +1138,10 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       }
     }
   }
+  // The built-in library's own values (a wall's fire resistance, in hours) are not fields of a class registry.
+  for (const { key, storage, unit } of AEC_LIBRARY.fields ?? []) {
+    if (unit && storage?.kind === "values" && !parameterUnits.has(key)) parameterUnits.set(key, unit);
+  }
   const warnings: string[] = [];
   const missingProxyClasses = new Map<string, number>();
   /** Values stored on parts that nothing in the file holds, by key: the parts they are on. */
@@ -1436,6 +1463,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         parameterValues(bag, { ...values, [pocketKey]: activePocket(element) }, undefined, entity);
       } else if (values) parameterValues(bag, values, undefined, entity);
     }
+    const ratingSet = entity ? FIRE_RATING_SETS[entity] : undefined;
+    const rating = ratingSet && element ? fireRatingLabel(els, element) : null;
+    if (ratingSet && rating) bag.set(ratingSet, { kind: "text", name: "FireRating", value: rating });
     // A door's own host side overrides its swing direction and handing, and has no property of its own. Where they
     // would give the other side, the swing direction written says the side it is on, as its placement does.
     if (element?.kind === "opening" && element.openingType === "door" && doorSide(element) !== statedDoorSide(element)) {
