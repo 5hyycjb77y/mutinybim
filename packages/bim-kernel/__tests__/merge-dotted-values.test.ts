@@ -75,6 +75,22 @@ test("a name and a longer name that starts with it stay apart", () => {
   expect(landed(target, settled.writes)).toEqual({ acme: 2, "acme.sill": 3 });
 });
 
+describe("the first values on a wall", () => {
+  test("two different ones are both kept", () => {
+    const target = set(plain, { "acme.a": 1 }), source = set(plain, { "acme.b": 2 });
+    const merged = plan(plain, target, source);
+    expect(merged.conflicts).toEqual([]);
+    expect(landed(target, merged.writes)).toEqual({ "acme.a": 1, "acme.b": 2 });
+  });
+
+  test("the same one set two ways is still a conflict, and names it", () => {
+    const target = set(plain, { "acme.a": 1, x: 1 }), source = set(plain, { "acme.a": 2, y: 2 });
+    expect(plan(plain, target, source).conflicts.map(c => c.fields)).toEqual([[{ path: "values.acme.a", base: null, ours: 1, theirs: 2 }]]);
+    const settled = plan(plain, target, source, [{ elementId: wall, field: "values.acme.a", choose: "theirs" }]);
+    expect(landed(target, settled.writes)).toEqual({ "acme.a": 2, x: 1, y: 2 });
+  });
+});
+
 // A newer app may leave a field this one doesn't know. Its name can read the same as the path to a value.
 describe("a stored field named like the path to a value", () => {
   const path = "values.acme.sill";

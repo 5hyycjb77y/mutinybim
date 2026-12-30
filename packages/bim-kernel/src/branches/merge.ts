@@ -255,6 +255,11 @@ function mergeObjectThreeWay(
       out[key] = mergeObjectThreeWay(bv ?? {}, ov, tv, at, conflicts, false, undefined, true, reviewReverts);
       continue;
     }
+    // The first values on a record: with none before, each name still merges on its own.
+    if (key === "values" && bv === undefined && isPlainRecord(ov) && isPlainRecord(tv)) {
+      out[key] = mergeObjectThreeWay({}, ov, tv, at, conflicts, false, undefined, false, reviewReverts);
+      continue;
+    }
     // Both sides changed this key differently — recurse into nested plain maps (`values`, `props`, `fields`)
     if (isPlainRecord(bv) && isPlainRecord(ov) && isPlainRecord(tv) && (key === "values" || key === "props" || key === "fields" || key === "typeValues")) {
       out[key] = mergeObjectThreeWay(bv, ov, tv, at, conflicts, false, undefined, false, reviewReverts);
