@@ -12705,6 +12705,14 @@ export interface LoadScenarioSpec {
   /** Where the assumptions come from. */
   readonly basis: string;
 }
+/** Per-phase circuit totals for one declared scenario (excludes unassigned starting load). */
+export interface LoadScenarioPhaseTotalResult {
+  readonly phase: "A" | "B" | "C";
+  readonly connectedVa: number;
+  readonly simultaneousVa: number;
+  /** Equivalent amps from the VA allocated to this phase, excluding unassigned starting load. Not a conductor current or rating. */
+  readonly simultaneousA: number;
+}
 /** One scenario's totals: null totals and the reasons when it is unresolved. */
 export interface LoadScenarioRowResult {
   readonly name: string; readonly basis: string;
@@ -12713,6 +12721,8 @@ export interface LoadScenarioRowResult {
   readonly simultaneousVa: number | null;
   /** Equivalent line current at the panel's voltage: not a phase current or a rating. */
   readonly simultaneousA: number | null;
+  /** Per-phase totals from each named circuit's panel phase assignments at coincidence (excludes unassigned inrushVa); null when unresolved. */
+  readonly perPhase: readonly LoadScenarioPhaseTotalResult[] | null;
   readonly unresolved: readonly string[];
 }
 /** electrical.loadScenarios: totals of declared assumptions, not a code demand calculation. */
@@ -12726,6 +12736,13 @@ export interface LoadScenariosResult {
   readonly reviewedModel: { readonly id: string; readonly revision: number };
 }
 export interface PlaceLoadScenariosOptions { readonly id?: string; readonly title?: string; readonly textSize?: Measure }
+export interface RecordLoadScenarioDraftOptions {
+  readonly decidedBy: string;
+  readonly determinationId?: string;
+  readonly publicNote?: string;
+  readonly privateNote?: string;
+  readonly confidence?: "high" | "medium" | "low";
+}
 /** Chapter 9 fill is separate from the current-carrying screen. Neither verifies final ampacity. */
 /** One currency. Per-metre material rates include no waste. Labor is on installed length. */
 export interface RacewayCostSpec {
