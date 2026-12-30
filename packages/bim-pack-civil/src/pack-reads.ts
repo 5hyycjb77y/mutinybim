@@ -1,4 +1,4 @@
-import { qty, to } from "@permitzip/bim-units";
+import { fromCanonical, qty, to } from "@permitzip/bim-units";
 import { z } from "zod";
 import {
   evaluateCrossingClearances,
@@ -13,6 +13,7 @@ import { readSavedBucketCuts } from "./bucket-replay";
 import { readBucketHaul } from "./bucket-receipts";
 import { inletOverloadFindings, slopeFindings } from "./checks";
 import { unitSystemOf } from "@permitzip/bim-kernel";
+import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import { CIVIL_STORM_SERVICE } from "./ids";
 import { readFeatureLines, resolveFeatureLinePoints } from "./feature-lines";
 import { generateGradingAnnotations } from "./grading-annotations";
@@ -21,6 +22,8 @@ import { evaluateGradingDiagnostics } from "./grading-checks";
 import { solveStormHydraulics } from "./hec22";
 import { exportLandXmlPipeNetworks } from "./landxml-networks";
 import { solveStormNetwork, stormOptionsIn } from "./network";
+import { ROOF_LEADER_KINDS } from "./roof-leaders";
+import { rationalRunoff } from "./runoff";
 import { GRADING_SURFACE_KIND, gradingSurfaceStats, readGradingSurfaces } from "./surfaces";
 import { analyzeSiteUtilities, requiredCoverMm, resolveGradingSurfaceEvaluator, segmentCenterFromInvertsMm, segmentEndInvertsMm, segmentOuterDiamMm } from "./utility-checks";
 import { CIVIL_UTILITY_GROUND_PROFILE_READ } from "./utility-ground-profile";
@@ -98,8 +101,10 @@ function collectUpstream(startId: string, upstream: ReadonlyMap<string, readonly
 export const CIVIL_STORM_NETWORK_READ: PackReadDef = {
   id: "civil.storm_network",
   label: "Civil storm network (follow the water: structures, catchments, pipes, runoff & findings)",
-  run(model: ModelState, input: unknown) {
+  run(model: ModelState, input: unknown, scope?: PackReadScope) {
     const solved = solveStormNetwork(model.elements, stormOptionsIn(unitSystemOf(model)));
+    if (solved.roofLeaders.length > 0 && scope && !ROOF_LEADER_KINDS.every((k) => scope.holdsAll(k)))
+      return { refused: `A roof is piped into this network, so read what it drains through too: add ${ROOF_LEADER_KINDS.join(", ")} to reads.kinds.` };
     const findings = [...inletOverloadFindings(solved), ...slopeFindings(solved)];
     const structureNames = new Map(solved.site.structures.map((s) => [s.id, s.name] as const));
     const focusId = readOptionalId(input);
@@ -122,6 +127,7 @@ export const CIVIL_STORM_NETWORK_READ: PackReadDef = {
         invert_ft: s.invert === null ? null : round(to(s.invert, "ft"), 2),
         inlet_capacity_cfs: s.capacity === null ? null : round(to(s.capacity, "cfs"), 2),
         surface_runoff_cfs: surfaceCfs === undefined ? null : round(to(surfaceCfs, "cfs"), 3),
+        roof_runoff_cfs: solved.roofLeaders.some((r) => r.drainsTo === s.id && (r.area === null || r.c === null)) ? null : round(to(fromCanonical("flow_liquid", solved.piped.get(s.id) ?? 0), "cfs"), 3),
         total_runoff_cfs: totalCfs === undefined ? null : round(to(totalCfs, "cfs"), 3),
         downstreamId: next ?? null,
         downstreamName: next ? (structureNames.get(next) ?? next) : null,
@@ -142,6 +148,18 @@ export const CIVIL_STORM_NETWORK_READ: PackReadDef = {
         runoff_cfs: q === undefined ? null : round(to(q, "cfs"), 3),
       };
     });
+
+    const roofLeaders = solved.roofLeaders.map((r) => ({
+      id: r.id,
+      name: r.name,
+      area_ft2: r.area === null ? null : round(to(r.area, "ft2"), 1),
+      c: r.c,
+      cFrom: r.cFrom,
+      drainsToId: r.drainsTo,
+      drainIds: r.drainIds,
+      alsoDrawnAs: r.alsoDrawnAs,
+      runoff_cfs: r.area === null || r.c === null || solved.intensity === null ? null : round(to(rationalRunoff(r.c, solved.intensity, r.area), "cfs"), 3),
+    }));
 
     const pipes = solved.pipes.map((p) => {
       const rawPipe = solved.site.pipes.find((sp) => sp.id === (solved.runs.segmentOf.get(p.id) ?? p.id));
@@ -188,6 +206,7 @@ export const CIVIL_STORM_NETWORK_READ: PackReadDef = {
       outfallIds: solved.outfalls,
       structures,
       catchments,
+      roofLeaders,
       pipes,
       findings: findings.map((f) => ({ rule: f.rule, severity: f.severity, elementIds: f.elementIds, message: f.message })),
       problems: solved.problems,

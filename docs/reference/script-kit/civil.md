@@ -28,6 +28,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.designStorm`](#civildesignstorm): Builds a design storm hyetograph by alternating blocks from rainfall depths by duration, so every shorter duration inside it holds its published depth (`civil.design_storm`).
 - [`civil.detentionRouting`](#civildetentionrouting): Computes USDA NRCS TR-55 Curve Number runoff, unit hydrograph, and Modified Puls detention pond or underground chamber routing (`civil.detention_routing`).
 - [`civil.stormNetwork`](#civilstormnetwork): Reads per-pipe upstream and downstream inverts (mm), sump and orifice dimensions, chamber storage, storm runoff, Manning full-flow pipe capacity and upstream/downstream structure trace (`civil.storm_network`).
+- [`civil.joinRoofLeader`](#civiljoinroofleader): Joins a roof leader, by its last pipe, to the site structure or storm pipe that takes its water, so the roof isn't drawn again as a catchment.
 - [`civil.siteDiagnostics`](#civilsitediagnostics): Reads storm pipe cover depths against grading surfaces and 3D utility crossing clearances (`civil.site_diagnostics`).
 - [`civil.utilityGroundProfile`](#civilutilitygroundprofile): Samples one grading surface above 1 to 16 straight pipes (`civil.utility_ground_profile`): at even stations, at most `spacing` apart with both ends included, it gives ground (null where the surface has no face), crown, invert and cover, plus how many stations had ground.
 - [`civil.reviewCadUtilityRevision`](#civilreviewcadutilityrevision): Compares saved straight site pipes with a revised CAD utility survey (`civil.cad_utility_revision`).
@@ -777,6 +778,39 @@ export default defineScript({
   run(ctx) {
     const net = civil.stormNetwork(ctx);
     ctx.report("Storm network", net);
+  },
+});
+```
+
+</details>
+
+## civil.joinRoofLeader
+
+Joins a roof leader, by its last pipe, to the site structure or storm pipe that takes its water, so the roof isn't drawn again as a catchment. The area entered on the roof drains above it (`roof_area_sqft`) crosses, not a flow, and `civil.stormNetwork` and `civil.stormHydraulics` add its runoff at the site's own storm. `runoffCoefficient` defaults to 0.95, the figure for a roof. `area` states the whole roof for a leader whose drains aren't drawn. A drain with no area entered, or only its library type's starting figure, leaves the runoff below unknown (null). An overflow drain adds nothing, a leader joined twice counts once, and a roof also drawn as a catchment is named in `problems`.
+
+```ts
+joinRoofLeader(ctx: ScriptContext, spec: { leader: string; to: string; area?: Measure; runoffCoefficient?: number }): void
+```
+
+Topics: civil, roof leader, roof drain, roof area, storm, site storm, building to site, handoff, catchment, downspout
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const { ft, mm } = units;
+    const level = building.level(ctx, { name: "Roof leader datum", elevation: ft(0), buildingStory: false });
+    civil.layoutStorm(ctx, { name: "Roof leader", level, idPrefix: "rl", structures: [{ name: "MH1", kind: "manhole", x: ft(520), y: ft(0), width: mm(1200), rim: ft(8) }, { name: "OF1", kind: "outfall", x: ft(620), y: ft(0), width: mm(1200), rim: ft(7) }], pipes: [{ name: "P1", from: "MH1", to: "OF1", diameter: mm(300), startInvert: ft(3), endInvert: ft(2) }] });
+    const drain = equipment.place(ctx, { level, type: "builtin:plumbing-roof-drain@1", at: { x: ft(500), y: ft(0) }, height: ft(20), mark: "RD-9", values: { roof_area_sqft: 4300 } });
+    const pipe = routes.along(ctx, { level, domain: "pipe", size: routes.pipe(units.in(4), "pvc"), system: { id: "roof-9", kind: "storm", name: "Roof storm" }, from: drain.connector("out"), height: ft(16), points: [{ x: ft(500), y: ft(0), height: ft(16) }, { x: ft(500), y: ft(0), height: ft(4) }] });
+    ctx.edit({ type: "set_element_values", elementIds: ["rl-sys-roof-leader"], values: { "civil.design_intensity": 4 } });
+    civil.joinRoofLeader(ctx, { leader: pipe.segment(1), to: "rl-st-roof-leader-mh1" });
+    ctx.report("Storm network", civil.stormNetwork(ctx));
   },
 });
 ```

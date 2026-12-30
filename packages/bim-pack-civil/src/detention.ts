@@ -1102,6 +1102,7 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
   const endDate = new Date(Date.UTC(2026, 0, 1 + Math.floor(endMin / 1440)));
   const endDateText = `${String(endDate.getUTCMonth() + 1).padStart(2, "0")}/${String(endDate.getUTCDate()).padStart(2, "0")}/${endDate.getUTCFullYear()}`;
   const site = hydraulics.network.site;
+  const inflows = [...site.catchments, ...hydraulics.network.roofLeaders];
   const structById = new Map(site.structures.map((s) => [s.id, s]));
   const pipeById = new Map(hydraulics.pipeCapacity.map((p) => [p.pipeId, p]));
 
@@ -1110,6 +1111,7 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
   lines.push(`;;Project Title/Notes`);
   lines.push(title);
   lines.push(`Design storm: ${to(storm.totalDepth, "in").toFixed(3)} in of rain in ${storm.durationMin} min, alternating ${storm.stepMin}-min blocks`);
+  for (const r of hydraulics.network.roofLeaders) if (r.area === null) lines.push(`;;Left out: roof leader ${swmmId(r.id)} has no area stated`);
   lines.push("");
 
   lines.push("[OPTIONS]");
@@ -1139,8 +1141,8 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
 
   lines.push("[SUBCATCHMENTS]");
   lines.push(";;Name           Rain Gage        Outlet           Area     %Imperv  Width    %Slope   CurbLen");
-  for (const c of site.catchments) {
-    if (!c.drainsTo) continue;
+  for (const c of inflows) {
+    if (!c.drainsTo || c.area === null) continue;
     const areaAc = to(c.area, "acre");
     const cVal = c.c ?? 0.5;
     // Approximate % imperviousness from rational C in [0.15, 0.95].
@@ -1155,16 +1157,16 @@ export function buildSwmmInp(hydraulics: StormHydraulicsResult, options: SwmmInp
 
   lines.push("[SUBAREAS]");
   lines.push(";;Subcatchment   N-Imperv   N-Perv     S-Imperv   S-Perv     PctZero    RouteTo");
-  for (const c of site.catchments) {
-    if (!c.drainsTo) continue;
+  for (const c of inflows) {
+    if (!c.drainsTo || c.area === null) continue;
     lines.push(`${swmmId(c.id).padEnd(16)} 0.015      0.24       0.05       0.15       25         OUTLET`);
   }
   lines.push("");
 
   lines.push("[INFILTRATION]");
   lines.push(";;Subcatchment   CurveNum   HydCon     DryTime");
-  for (const c of site.catchments) {
-    if (!c.drainsTo) continue;
+  for (const c of inflows) {
+    if (!c.drainsTo || c.area === null) continue;
     const cn = Math.round(65 + (c.c ?? 0.5) * 30);
     lines.push(`${swmmId(c.id).padEnd(16)} ${String(cn).padEnd(10)} 0.5        7`);
   }

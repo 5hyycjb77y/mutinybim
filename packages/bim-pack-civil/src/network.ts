@@ -5,6 +5,7 @@ import { gravityNetworkOf, walkGravity, type GravityEdgeResult, type GravityMode
 import { CIVIL_CLASS, CIVIL_PARAM, CIVIL_RUNOFF, CIVIL_STORM_ADAPTER, CIVIL_STORM_SERVICE } from "./ids";
 import { manningFullFlow, manningNFor } from "./manning";
 import { readCivilSite, type CivilSite } from "./model";
+import { readRoofLeaders, type StormRoofLeader } from "./roof-leaders";
 import { rationalRunoff } from "./runoff";
 
 /**
@@ -52,6 +53,12 @@ export interface StormGraph {
   /** Runoff from the catchments that drain straight to a structure, m³/s. */
   readonly surface: ReadonlyMap<string, number>;
   readonly drainsTo: ReadonlyMap<string, string>;
+  /** Building roofs piped in. Their water doesn't cross an inlet's grate, so `surface` leaves it out. */
+  readonly roofLeaders: readonly StormRoofLeader[];
+  /** Runoff from the roofs piped straight to a node, m³/s. */
+  readonly piped: ReadonlyMap<string, number>;
+  /** Nodes with a roof of unknown area at or above them: their totals are unknown. */
+  readonly unknownFrom: ReadonlySet<string>;
   readonly problems: readonly string[];
 }
 
@@ -147,15 +154,26 @@ function buildGraph(elements: Elements, opts: StormOptions): StormGraph {
     drainsTo.set(c.id, c.drainsTo);
     surface.set(c.drainsTo, (surface.get(c.drainsTo) ?? 0) + q);
   }
-  return { site, intensity, minSlope, outfalls, runs, downstream, upstream, catchmentRunoff, surface, drainsTo, problems: [...new Set(problems)] };
+  // Water handed to a pipe enters at its upper end, so that pipe carries it.
+  const upperEnd = new Map(runs.network.edges.map((e) => [runs.segmentOf.get(e.id) ?? e.id, e.from]));
+  const nodeOf = (id: string): string | null => [id, upperEnd.get(id)].find((n) => n !== undefined && downstream.has(n)) ?? null;
+  const roofLeaders = site.structures.length > 0 ? readRoofLeaders(elements, site, nodeOf, problems) : [];
+  const piped = new Map<string, number>();
+  const unknownFrom = new Set<string>();
+  for (const { area, c, drainsTo: at } of roofLeaders) {
+    if (at === null) continue;
+    if (area === null || c === null) for (let n: string | null | undefined = at; n; n = downstream.get(n)) unknownFrom.add(n);
+    else if (intensity !== null) piped.set(at, (piped.get(at) ?? 0) + rationalRunoff(c, intensity, area));
+  }
+  return { site, intensity, minSlope, outfalls, runs, downstream, upstream, catchmentRunoff, surface, drainsTo, roofLeaders, piped, unknownFrom, problems: [...new Set(problems)] };
 }
 
-/** The graph as the kernel's network face: roots are outfalls, children what drains into a node, own its surface runoff (m³/s under `civil.runoff`). */
+/** The graph as the kernel's network face: roots are outfalls, children what drains into a node, own its surface and piped roof runoff (m³/s under `civil.runoff`). */
 export function stormNetworkAdapter(graph: StormGraph): NetworkAdapter<string, NetworkQuantities> {
   return {
     roots: () => graph.outfalls,
     children: (n) => graph.upstream.get(n) ?? [],
-    ownQuantities: (n) => ({ [CIVIL_RUNOFF]: graph.surface.get(n) ?? 0 }),
+    ownQuantities: (n) => ({ [CIVIL_RUNOFF]: (graph.surface.get(n) ?? 0) + (graph.piped.get(n) ?? 0) }),
   };
 }
 
@@ -194,7 +212,7 @@ export interface StormPipeResult {
 export interface StormNetworkResult extends StormGraph {
   /** Runoff from the catchments that drain straight to a structure. */
   readonly surfaceRunoff: ReadonlyMap<string, Quantity<"flow_liquid">>;
-  /** A structure's surface runoff plus everything upstream of it (kernel `networkTotals`). */
+  /** A structure's surface and piped roof runoff plus everything upstream of it (kernel `networkTotals`). Absent below a roof of unknown area. */
   readonly totalRunoff: ReadonlyMap<string, Quantity<"flow_liquid">>;
   readonly pipes: readonly StormPipeResult[];
   readonly gravity: GravityNetwork;
@@ -231,11 +249,11 @@ export class StormIncrementalTotals {
 /** Read the model's storm elements, carry runoff down to the outfalls, and check every pipe's fall and capacity. */
 export function solveStormNetwork(elements: Elements, opts: StormOptions = NO_OPTIONS): StormNetworkResult {
   const graph = stormGraph(elements, opts);
-  const { site, upstream, surface } = graph;
+  const { site, upstream, surface, piped, unknownFrom } = graph;
   const problems = [...graph.problems];
-  const numeric: NetworkAdapter<string> = { roots: () => graph.outfalls, children: (n) => upstream.get(n) ?? [], ownQuantities: (n) => surface.get(n) ?? 0 };
+  const numeric: NetworkAdapter<string> = { roots: () => graph.outfalls, children: (n) => upstream.get(n) ?? [], ownQuantities: (n) => (surface.get(n) ?? 0) + (piped.get(n) ?? 0) };
   const totals = graph.intensity === null ? new Map<string, number>() : networkTotals(numeric, sumMonoid);
-  const totalRunoff = new Map([...totals].map(([id, v]) => [id, fromCanonical("flow_liquid", v)]));
+  const totalRunoff = new Map([...totals].filter(([id]) => !unknownFrom.has(id)).map(([id, v]) => [id, fromCanonical("flow_liquid", v)]));
   const surfaceRunoff = new Map([...surface].map(([id, v]) => [id, fromCanonical("flow_liquid", v)]));
 
   const pipeById = new Map(site.pipes.map((p) => [p.id, p]));

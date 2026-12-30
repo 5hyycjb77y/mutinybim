@@ -1,4 +1,4 @@
-import { isReadonlyArray, optionPieces, type Command, type PackCommand, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { HANDOFF_TRIBUTARY_AREA, HANDOFF_FROM_SYSTEM_KEY, HANDOFF_QUANTITY_PREFIX, HANDOFF_TARGET_ID_KEY, HANDOFF_TO_SYSTEM_KEY, isReadonlyArray, optionPieces, type Command, type PackCommand, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { compareMassing, massingCompareReadInput, massingFitReadInput, readMassingFit, type CompareMassingSpec, type MassingComparison, type MassingFit, type MassingFitSpec } from "./kit-massing";
 import { type RunResult } from "@permitzip/bim-calc";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
@@ -213,6 +213,18 @@ const SWEPT_PATH_OPTIONS = knownOptionKeys<CivilSweptPathSpec>({
   vehicle: true, featureLineId: true, centerlineFt: true, clearanceBufferFt: true, terrain: true, stepFt: true,
 });
 const SITE_DIAGNOSTICS_OPTIONS = knownOptionKeys<CivilSiteDiagnosticsSpec>({ surfaceId: true, minCoverFt: true, minVerticalClearanceIn: true, minHorizontalClearanceFt: true });
+export interface CivilRoofLeaderSpec {
+  /** The leader's last pipe, in the building's storm system. */
+  readonly leader: string;
+  /** The site structure, or storm pipe, it runs into. */
+  readonly to: string;
+  /** The roof's plan area, for a leader whose roof drains aren't drawn. Drains that state their areas win. */
+  readonly area?: Measure;
+  /** Share of the rain that runs off, 0 to 1. Absent: the civil add-on's figure for a roof, 0.95. */
+  readonly runoffCoefficient?: number;
+}
+const ROOF_LEADER_OPTIONS = knownOptionKeys<CivilRoofLeaderSpec>({ leader: true, to: true, area: true, runoffCoefficient: true });
+
 const SITE_UTILITIES_OPTIONS = knownOptionKeys<CivilSiteUtilitiesSpec>({ surfaceId: true, waterCover: true, sewerCover: true, stormCover: true, dryCover: true, minHorizontalSep: true, minVerticalSep: true });
 const PLANT_SPREAD_OPTIONS = knownOptionKeys<CivilPlantSpreadSpec>({ plantIds: true, parcelIds: true });
 const PLANT_OPTIONS = knownOptionKeys<CivilPlantSpec>({ ...SITE_PLACEMENT_KEYS, species: true, trunkHeight: true, frondLength: true, plantHeight: true, length: true, width: true });
@@ -2086,6 +2098,36 @@ export const civil = {
         ...(spec.dtMin !== undefined ? { dt_min: spec.dtMin } : {}),
         basin: spec.basin,
         outlets: spec.outlets,
+      },
+    });
+  },
+
+  /**
+   * Joins a roof leader, by its last pipe, to the site structure or storm pipe that takes its water. The area entered on the roof drains above it then counts in the site's storm, so the
+   * roof isn't drawn again as a catchment. `area` states the roof's area where its drains aren't drawn.
+   */
+  joinRoofLeader(ctx: ScriptContext, spec: CivilRoofLeaderSpec): void {
+    assertKnownOptions(spec, ROOF_LEADER_OPTIONS, "civil.joinRoofLeader");
+    const { leader, to, area, runoffCoefficient } = spec;
+    if (runoffCoefficient !== undefined && !(runoffCoefficient >= 0 && runoffCoefficient <= 1)) throw new ScriptRunError(`civil.joinRoofLeader: runoffCoefficient is between 0 and 1, not ${runoffCoefficient}.`);
+    const missing = onWorking(ctx, "civil.joinRoofLeader", ({ elements }) => {
+      const pipe = elements[leader];
+      const system = pipe?.kind === "run_segment" ? elements[pipe.systemId] : undefined;
+      if (system?.kind !== "mep_system" || system.systemKind !== "storm") return `${leader} isn't a pipe of a building's storm system in what the script reads. Name the leader's last pipe`;
+      return elements[to] ? null : `there is no ${to} in what the script reads. Name the site structure or storm pipe the leader runs into`;
+    });
+    if (missing) throw new ScriptRunError(`civil.joinRoofLeader: ${missing}.`);
+    const m2 = area === undefined ? undefined : measureIn(area, "m2");
+    if (m2 !== undefined && !(Number.isFinite(m2) && m2 > 0)) throw new ScriptRunError("civil.joinRoofLeader: area is the roof's plan area, more than zero.");
+    ctx.edit({
+      type: "set_element_values",
+      elementIds: [leader],
+      values: {
+        [HANDOFF_TARGET_ID_KEY]: to,
+        [HANDOFF_FROM_SYSTEM_KEY]: "storm",
+        [HANDOFF_TO_SYSTEM_KEY]: "civil.storm",
+        ...(m2 !== undefined ? { [`${HANDOFF_QUANTITY_PREFIX}${HANDOFF_TRIBUTARY_AREA}`]: m2 } : {}),
+        ...(runoffCoefficient !== undefined ? { "civil.runoff_coefficient": runoffCoefficient } : {}),
       },
     });
   },

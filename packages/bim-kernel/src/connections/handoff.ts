@@ -1,8 +1,12 @@
 import { quantityRecord } from "./quantity-record";
+import { activePackSet } from "../packs/scope";
 import { elementsOfKind } from "../store";
 import type { RunFitting, RunSegment } from "../routing/types";
-import type { BimElement, PartInstance } from "../types";
+import type { BimElement, ModelState, PartInstance } from "../types";
 import type { NetworkQuantities } from "./adapter";
+import { NETWORK_ADAPTER_POINT } from "./adapter-point";
+import { quantityRecordMonoid, scaleQuantities } from "./model";
+import { networkTotals } from "./network";
 import type { ServiceLink } from "./types";
 
 /**
@@ -28,6 +32,12 @@ export const HANDOFF_SYSTEM_KEY = "handoff.system_kind";
 
 /** Optional neutral `values` key prefix (`handoff.quantity.<name>`) for static quantities carried on a boundary element. */
 export const HANDOFF_QUANTITY_PREFIX = "handoff.quantity.";
+
+/** The plan area whose rain crosses at a handoff, m². The area crosses, not a flow: each side has its own design storm. */
+export const HANDOFF_TRIBUTARY_AREA = "tributary_area_m2";
+
+/** How many inlets above a handoff state no area. With any, the area above isn't known. */
+export const HANDOFF_AREA_UNSTATED = "tributary_area_unstated";
 
 export interface ServiceHandoff {
   /** The `service_link` id, or a deterministic synthetic id (`handoff:<from>-><to>`) for `values["handoff.target_id"]` links. */
@@ -234,6 +244,43 @@ export function resolveServiceHandoffs(elements: Elements, opts: ServiceHandoffO
   }
 
   return handoffs;
+}
+
+export interface HandoffUpstream {
+  /** What reaches each handoff's source, for `transferQuantitiesAcrossHandoffs`. */
+  readonly totals: ReadonlyMap<string, NetworkQuantities>;
+  /** The elements that add `quantity` above each source. */
+  readonly from: ReadonlyMap<string, readonly string[]>;
+}
+
+/**
+ * Total `quantity` at each handoff's source, from every network in force that
+ * adds it up (`NetworkAggregation.quantities`), so neither trade reads the
+ * other's. What leaves at one handoff doesn't reach the next one down.
+ */
+export function upstreamOfHandoffs(model: ModelState, handoffs: readonly ServiceHandoff[], quantity: string): HandoffUpstream {
+  const totals = new Map<string, NetworkQuantities>();
+  const from = new Map<string, readonly string[]>();
+  const sources = new Set(handoffs.map((h) => h.fromElementId));
+  for (const { aggregation } of sources.size > 0 ? activePackSet().items(NETWORK_ADAPTER_POINT) : []) {
+    if (!aggregation?.quantities.includes(quantity)) continue;
+    for (const serviceId of new Set(handoffs.map((h) => h.fromSystemKind))) {
+      const network = aggregation.network(model, { serviceId });
+      if (!network) continue;
+      const children = (n: string) => network.children(n).filter((c) => !sources.has(c));
+      const factor = network.edgeFactor?.bind(network);
+      const across = network.across?.bind(network);
+      const walk = { roots: () => [...sources], children, ownQuantities: (n: string) => network.ownQuantities(n), ...(factor ? { edgeFactor: factor } : {}), ...(across ? { across } : {}) };
+      const reached = networkTotals(walk, quantityRecordMonoid, scaleQuantities);
+      for (const source of sources) {
+        totals.set(source, quantityRecordMonoid.add(totals.get(source) ?? {}, reached.get(source) ?? {}));
+        const above = new Set([source]);
+        for (const n of above) for (const c of children(n)) above.add(c);
+        from.set(source, [...(from.get(source) ?? []), ...[...above].filter((n) => (network.ownQuantities(n)?.[quantity] ?? 0) > 0)]);
+      }
+    }
+  }
+  return { totals, from };
 }
 
 type UpstreamTotals = ReadonlyMap<string, NetworkQuantities> | Readonly<Record<string, NetworkQuantities>>;

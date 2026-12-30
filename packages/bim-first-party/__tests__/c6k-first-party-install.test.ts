@@ -45,7 +45,7 @@ describe("c6k first-party add-ons are the base of every set", () => {
     const order = [SPATIAL_FIELD_PROVIDER, ELECTRICAL_FIELD_PROVIDER, ARCHITECTURE_FIELD_PROVIDER, STRUCTURAL_FIELD_PROVIDER, CIVIL_FIELD_PROVIDER, PLUMBING_FIELD_PROVIDER, ANCHOR_FIELD_PROVIDER, GAS_FIELD_PROVIDER, MASONRY_LINTEL_FIELD_PROVIDER, CFS_DECK_FIELD_PROVIDER, MECHANICAL_FIELD_PROVIDER, SERVES_PROVIDER, PLACEMENT_FIELD_PROVIDER, ASSET_FIELD_PROVIDER, LOADS_FIELD_PROVIDER, SHEET_FIELD_PROVIDER, CODE_REFERENCE_FIELDS, qtoFieldProvider(), VENTILATION_FIELD_PROVIDER, CLEARANCE_FIELD_PROVIDER, CONTROL_POINT_FIELD_PROVIDER, SEQUENCE_FIELD_PROVIDER];
     for (const where of [activePackSet(), set]) {
       withPackSet(where, () => {
-        expect(activePackSet().items(NETWORK_ADAPTER_POINT).map((i) => i.id)).toEqual(["electrical", "plumbing", "mechanical", "struct.load_path", "civil.storm_network"]);
+        expect(activePackSet().items(NETWORK_ADAPTER_POINT).map((i) => i.id)).toEqual(["electrical", "plumbing", "plumbing_gas.roof_area", "mechanical", "struct.load_path", "civil.storm_network"]);
         expect(fieldProviders()).toEqual(order);
         expect(tradeAdapter("electrical")).not.toBeNull();
         expect(derivedZoneRule("dedicated")?.label).toBe("Dedicated equipment space");
