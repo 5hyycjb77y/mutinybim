@@ -1,5 +1,5 @@
 import { canonicalJson, copyPlainData, isReadonlyArray, isSafetyZoneSubjectCategory, isSafetyZoneTrigger, sha384Digest, type SafetyZoneSubject, type SafetyZoneTrigger } from "@permitzip/bim-kernel";
-import type { FlexPaveInput as NativeFlexPaveInput, FlexBox, FlexPaveCheck, ArticulatedYardInput, ArticulatedYardReceipt, HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, MoveSequence, MoveSequenceAnswer, MoveStep, SafetyZoneCheckAnswer, SafetyZoneCheckRequest, SafetyZoneMotion, SafetyZoneWhen, StraightMove, TierCheck, TierFixture, TimedVehicleDeclaration, TimedVehicleAnswer, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer, ScissorLiftInput, MomentBalanceInput, VehicleSteerInput as NativeSteering, VehicleSteerWitnessCheck } from "@permitzip/bim-moves";
+import type { FlexPaveInput as NativeFlexPaveInput, FlexBox, FlexPaveCheck, ArticulatedYardInput, ArticulatedYardReceipt, HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, MoveSequence, MoveSequenceAnswer, MoveStep, SafetyZoneCheckAnswer, SafetyZoneCheckRequest, SafetyZoneMotion, SafetyZoneWhen, StraightMove, TimedMove, TogetherAnswer, TogetherMove, TierCheck, TierFixture, TimedVehicleDeclaration, TimedVehicleAnswer, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer, ScissorLiftInput, MomentBalanceInput, VehicleSteerInput as NativeSteering, VehicleSteerWitnessCheck } from "@permitzip/bim-moves";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { refuseExtraUnit } from "./length-option";
@@ -36,7 +36,11 @@ export type JointPathCheckSpec = Omit<JointPathMove, "frames"> & { frames: reado
 export type MoveStepSpec = (Omit<SlideCheckSpec, "kind" | "from" | "to"> & { kind: "slide"; by: Measure }) | (Omit<TurnCheckSpec, "from" | "to"> & { by: Measure });
 /** Moves of any parts, one after another. */
 export interface MoveSequenceSpec { kind: "sequence"; steps: readonly MoveStepSpec[] }
-export type MoveCheckSpec = SlideCheckSpec | TurnCheckSpec | VehicleCheckSpec | JointPathCheckSpec | MoveSequenceSpec;
+/** One part and its own timetable. `travel` is a length or an angle from where the part stands, and starts at 0. */
+export type TimedMoveSpec = (Omit<SlideCheckSpec, "from" | "to"> | Omit<TurnCheckSpec, "from" | "to">) & { moments: readonly { at: Measure; travel: Measure }[] };
+/** Several parts moving at once, on one clock. */
+export interface MoveTogetherSpec { kind: "together"; movers: readonly TimedMoveSpec[] }
+export type MoveCheckSpec = SlideCheckSpec | TurnCheckSpec | VehicleCheckSpec | JointPathCheckSpec | MoveSequenceSpec | MoveTogetherSpec;
 
 const PATH_OPTIONS = knownOptionKeys<JointPathCheckSpec>({ partId: true, kind: true, frames: true, maxPoses: true });
 function jointPathMove(spec: JointPathCheckSpec): JointPathMove {
@@ -183,6 +187,34 @@ function oneMove(spec: OfKind<MoveCheckSpec, SlideCheckSpec["kind"] | "turn" | "
   return { ...same, kind: "turn", localPivotMm: pivotMm(spec), fromDeg: measureIn(spec.from, "deg"), toDeg: measureIn(spec.to, "deg") };
 }
 
+const TOGETHER_OPTIONS = knownOptionKeys<MoveTogetherSpec>({ kind: true, movers: true });
+const MOMENT_OPTIONS = knownOptionKeys<TimedMoveSpec["moments"][number]>({ at: true, travel: true });
+const MOVER_OPTIONS = new Map<string, ReadonlySet<string>>([
+  ["slide", knownOptionKeys<OfKind<TimedMoveSpec, "slide">>({ partId: true, kind: true, localAxis: true, moments: true, restsOn: true })],
+  ["turn", knownOptionKeys<OfKind<TimedMoveSpec, "turn">>({ partId: true, kind: true, localAxis: true, localPivot: true, moments: true, restsOn: true })],
+]);
+
+/** Copied before the first await, like a sequence. */
+function moveTogether(request: MoveTogetherSpec): TogetherMove {
+  const spec = copyPlainData(request, () => { throw new ScriptBuildError("Give checks.move parts moving together as plain data with finite times, lengths and angles. Leave out restsOn or localPivot instead of passing undefined."); });
+  assertKnownOptions(spec, TOGETHER_OPTIONS, "checks.move together");
+  if (!isReadonlyArray(spec.movers) || spec.movers.length < 1 || spec.movers.length > 32) throw new ScriptBuildError("Give checks.move 1 to 32 movers to move together.");
+  const movers = spec.movers.map((mover): TimedMove => {
+    assertKnownKind(mover, MOVER_OPTIONS, "checks.move mover");
+    const { partId, localAxis, restsOn } = mover, unit = mover.kind === "turn" ? "angle" : "length";
+    if (!isReadonlyArray(mover.moments) || mover.moments.length < 1 || mover.moments.length > 256) throw new ScriptBuildError("Give each checks.move mover 1 to 256 moments, as { at, travel }.");
+    const moments = mover.moments.map((moment) => {
+      assertKnownOptions(moment, MOMENT_OPTIONS, "checks.move moment");
+      if (moment.at?.kind !== "time") throw new ScriptBuildError('Give `at` as a time such as units.of("time", 2, "s") in a checks.move moment.');
+      if (moment.travel?.kind !== unit) throw new ScriptBuildError(`Give \`travel\` as ${unit === "angle" ? "an angle" : "a length"} in a checks.move ${mover.kind}. It counts from where the part stands in the model.`);
+      return { atS: measureIn(moment.at, "s"), travel: unit === "angle" ? measureIn(moment.travel, "deg") : mm(moment.travel) };
+    });
+    const same = { partId, localAxis, moments, ...(restsOn === undefined ? {} : { restsOn }) };
+    return mover.kind === "turn" ? { ...same, kind: "turn", localPivotMm: pivotMm(mover) } : { ...same, kind: "slide" };
+  });
+  return { kind: "together", movers };
+}
+
 type VehiclePair = readonly [VehicleCheckSpec, VehicleCheckSpec];
 const pairRequest = (spec: MoveCheckSpec | VehiclePair): spec is VehiclePair => Array.isArray(spec);
 
@@ -201,15 +233,17 @@ export async function move(ctx: ScriptContext, spec: TurnCheckSpec): Promise<Tur
 export async function move(ctx: ScriptContext, spec: JointPathCheckSpec): Promise<JointPathAnswer>;
 export async function move(ctx: ScriptContext, spec: VehicleCheckSpec): Promise<VehicleMoveAnswer>;
 export async function move(ctx: ScriptContext, spec: MoveSequenceSpec): Promise<MoveSequenceAnswer>;
-export async function move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<MoveAnswer | TurnMoveAnswer | VehicleMoveAnswer | JointPathAnswer | MoveSequenceAnswer>;
-export async function move(ctx: ScriptContext, request: MoveCheckSpec | VehiclePair): Promise<MoveAnswer | TurnMoveAnswer | VehicleMoveAnswer | JointPathAnswer | MoveSequenceAnswer | [VehicleMoveAnswer, VehicleMoveAnswer]> {
-  const input = pairRequest(request) ? { drives: readDrivePair(request) } : request?.kind === "sequence" ? { sequence: moveSequence(request) } : { one: oneMove(request) };
-  const { checkJointPathMove, checkMoveSequence, checkStraightMove, checkTurnMove, checkVehicleMove, checkVehiclePair, linkedMoveBounds } = await import("@permitzip/bim-moves");
+export async function move(ctx: ScriptContext, spec: MoveTogetherSpec): Promise<TogetherAnswer>;
+export async function move(ctx: ScriptContext, spec: MoveCheckSpec): Promise<MoveAnswer | TurnMoveAnswer | VehicleMoveAnswer | JointPathAnswer | MoveSequenceAnswer | TogetherAnswer>;
+export async function move(ctx: ScriptContext, request: MoveCheckSpec | VehiclePair): Promise<MoveAnswer | TurnMoveAnswer | VehicleMoveAnswer | JointPathAnswer | MoveSequenceAnswer | TogetherAnswer | [VehicleMoveAnswer, VehicleMoveAnswer]> {
+  const input = pairRequest(request) ? { drives: readDrivePair(request) } : request?.kind === "sequence" ? { sequence: moveSequence(request) } : request?.kind === "together" ? { together: moveTogether(request) } : { one: oneMove(request) };
+  const { checkJointPathMove, checkMoveSequence, checkStraightMove, checkTogether, checkTurnMove, checkVehicleMove, checkVehiclePair, linkedMoveBounds } = await import("@permitzip/bim-moves");
   return onCompleteWorking(ctx, "checks.move", model => {
     const links = onUneditedInput(ctx, "checks.move", (_, slice) =>
       linkedMoveBounds(slice?.linkedSources ?? [], slice?.moveLinkInventoryComplete));
     if (input.drives) return checkVehiclePair(model, input.drives, links);
     if (input.sequence) return checkMoveSequence(model, input.sequence, links);
+    if (input.together) return checkTogether(model, input.together, links);
     const { one } = input;
     if (one.kind === "joint-path") return checkJointPathMove(model, one, links);
     if (one.kind === "vehicle") return checkVehicleMove(model, one, links);
