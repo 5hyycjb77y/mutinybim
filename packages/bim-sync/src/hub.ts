@@ -146,15 +146,24 @@ const PAUSE_TURNS = 5;
 const PAUSE_TURN_MS = 5;
 /** Set during that pause. One for the process: all its models share one thread. */
 let pausing: Promise<void> | null = null;
-async function pauseTurns(): Promise<void> {
-  for (let turn = 0; turn < PAUSE_TURNS; turn++) await new Promise<void>((resolve) => setTimeout(resolve, PAUSE_TURN_MS));
+async function pauseTurns(slow: boolean): Promise<void> {
+  if (slow) {
+    for (let turn = 0; turn < PAUSE_TURNS; turn++) await new Promise<void>((resolve) => setTimeout(resolve, PAUSE_TURN_MS));
+  } else {
+    // A cached copy can be quick by itself. Yield once between large welcomes
+    // so a burst of cache hits cannot monopolize the event loop.
+    await new Promise<void>((resolve) => {
+      if (typeof setImmediate === "function") setImmediate(resolve);
+      else setTimeout(resolve, 0);
+    });
+  }
   pausing = null;
 }
 function pauseAfterCopy(records: number, tookMs: number): void {
-  if (records < LARGE_COPY_RECORDS || tookMs < LONG_COPY_MS) return;
-  // A copy is only written when no pause is on.
-  pausing = pauseTurns();
+  if (records < LARGE_COPY_RECORDS) return;
+  pausing = pauseTurns(tookMs >= LONG_COPY_MS);
 }
+
 /** Records written, and filtered, as one piece of a welcome. */
 const RECORDS_PER_PIECE = 250;
 const ELEMENTS_HERE = `elements-${globalThis.crypto.randomUUID()}`;
