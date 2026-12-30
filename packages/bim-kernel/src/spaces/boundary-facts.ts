@@ -170,8 +170,15 @@ export function sideBeyondEdge(elements: Elements, space: Space, levelId: Elemen
   return first && sides.every((side) => side !== null) ? first : { kind: "outside" };
 }
 
+/** An opening met along an edge: how far its centre is from where the edge starts, and whether the edge runs the host's way (which face it is on). */
+interface MetOpening {
+  readonly opening: BoundaryOpening;
+  readonly fromStartMm: number;
+  readonly forward: boolean;
+}
+
 /** The voids hosted in `host` whose centre lies along this edge's stretch of it. */
-function openingsAlong(elements: Elements, host: BimElement, a: Vec2, b: Vec2, sideAt: (alongMm: number) => BoundarySide): BoundaryOpening[] {
+function openingsAlong(elements: Elements, host: BimElement, a: Vec2, b: Vec2, sideAt: (alongMm: number) => BoundarySide): MetOpening[] {
   const line = hostLineOf(host, elements);
   if (!line) return [];
   const len = Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y);
@@ -190,8 +197,23 @@ function openingsAlong(elements: Elements, host: BimElement, a: Vec2, b: Vec2, s
     const type = "openingType" in el && typeof el.openingType === "string" ? el.openingType : null;
     const label = type ? `${type.charAt(0).toUpperCase()}${type.slice(1)}` : (hostVoidRow(el.kind)?.label ?? el.kind.replace(/_/g, " "));
     const typeId = typeIdOf(el);
-    return [{ elementId: el.id, label, ...(typeId ? { typeId } : {}), areaM2: voidAreaM2(v), role: v.role, otherSide: sideAt(Math.abs(centre - along(a))) }];
+    const fromStartMm = Math.abs(centre - along(a));
+    return [{ opening: { elementId: el.id, label, ...(typeId ? { typeId } : {}), areaM2: voidAreaM2(v), role: v.role, otherSide: sideAt(fromStartMm) }, fromStartMm, forward: along(b) > along(a) }];
   });
+}
+
+/**
+ * Each edge's openings, with one whose centre is exactly where two edges of the same face meet kept on the edge that
+ * starts there, so it is counted once. One the space meets on both faces of its wall stays on both.
+ */
+function eachOnce(edges: readonly (readonly MetOpening[])[]): BoundaryOpening[][] {
+  const face = (m: MetOpening): string => `${m.forward ? "+" : "-"}${m.opening.elementId}`;
+  const keeper = new Map<string, MetOpening>();
+  for (const m of edges.flat()) {
+    const kept = keeper.get(face(m));
+    if (!kept || m.fromStartMm < kept.fromStartMm) keeper.set(face(m), m);
+  }
+  return edges.map((met) => met.filter((m) => keeper.get(face(m)) === m).map((m) => m.opening));
 }
 
 function ratingsOf(elements: Elements, el: BimElement): Record<string, number> {
@@ -208,7 +230,8 @@ export function boundaryFactsIn(elements: Elements, space: Space): BoundaryFact[
   if (space.bounds.kind !== "bounded") return [];
   const { levelId, boundary } = space.bounds;
   const parsedOverrides = parseEdgeBoundaryOverrides(space);
-  return boundary.flatMap((ref, edgeIdx) => {
+  const met: MetOpening[][] = [];
+  const facts = boundary.flatMap((ref, edgeIdx) => {
     const el = elements[ref.elementId];
     if (!el) return [];
     const typeId = typeIdOf(el);
@@ -233,6 +256,7 @@ export function boundaryFactsIn(elements: Elements, space: Space): BoundaryFact[
       } else if (resolved.adjacency.kind === "surface") otherSide = { kind: "space", spaceId: resolved.adjacency.adjacentSpaceId };
       else otherSide = { kind: "outside" };
     }
+    met.push(virtual ? [] : openingsAlong(elements, el, ref.start, ref.end, (s) => (override ? otherSide : sideBeyondEdge(elements, space, levelId, ref.start, ref.end, s))));
     return [
       {
         elementId: el.id,
@@ -241,13 +265,14 @@ export function boundaryFactsIn(elements: Elements, space: Space): BoundaryFact[
         lengthMm: Math.hypot(ref.end.x - ref.start.x, ref.end.y - ref.start.y),
         heightMm: space.ceilingHeightMm ?? numberField(el, "height") ?? 0,
         otherSide,
-        openings: virtual ? [] : openingsAlong(elements, el, ref.start, ref.end, (s) => (override ? otherSide : sideBeyondEdge(elements, space, levelId, ref.start, ref.end, s))),
         virtual,
         ...(override ? { boundaryOverride: override } : {}),
         ratings: virtual ? {} : ratingsOf(elements, el),
       },
     ];
   });
+  const openings = eachOnce(met);
+  return facts.map((fact, i) => ({ ...fact, openings: openings[i] ?? [] }));
 }
 
 /** Every record the facts read: the bounding elements, their types and what they host. A change to any re-reads them. */

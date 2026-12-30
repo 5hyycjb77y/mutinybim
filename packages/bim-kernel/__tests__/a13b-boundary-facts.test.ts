@@ -98,6 +98,25 @@ describe("a13b boundary facts", () => {
     expect(b("door_count")).toBe(1);
   });
 
+  it("counts a door once when two edges of one face meet at its centre", () => {
+    const m = twoRooms();
+    const space = m.head.elements["s-a"];
+    if (space?.kind !== "space" || space.bounds.kind !== "bounded") throw new Error("s-a is bounded");
+    const { boundary } = space.bounds;
+    const i = boundary.findIndex((b) => b.elementId === "W-mid"), edge = boundary[i];
+    if (!edge) throw new Error("s-a meets W-mid");
+    const at = { x: edge.start.x, y: 2000 };
+    const split = [...boundary.slice(0, i), { ...edge, end: at }, { ...edge, start: at }, ...boundary.slice(i + 1)];
+    // Whichever edge the outline starts with.
+    for (const edges of [split, [...split.slice(i + 1), ...split.slice(0, i + 1)]]) {
+      const elements = { ...m.head.elements, "s-a": { ...space, bounds: { ...space.bounds, boundary: edges } } } as typeof m.head.elements;
+      const facts = spaceBoundaryFacts({ ...m.head, elements }, asElementId("s-a"));
+      if (isPackRefusal(facts)) throw new Error(facts.refused);
+      expect(facts.flatMap((f) => f.openings.map((o) => o.elementId)).sort()).toEqual(["D-1", "WIN-1"]);
+      expect(measuredValue(elements, "s-a", "qto.boundary.door_count")).toBe(1);
+    }
+  });
+
   it("a requirement reads the window area like any other input", () => {
     const m = twoRooms();
     const r = requirementsAt(m.head, { kind: "space", id: "s-a" as ElementId }).find((x) => x.key === "zz.glazing");
