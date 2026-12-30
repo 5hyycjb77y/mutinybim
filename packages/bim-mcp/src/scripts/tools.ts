@@ -4289,8 +4289,13 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           analysisNote = "This host does not configure external simulation workers; queued analyses will be skipped after apply.";
         }
         let cachedPreviewModel: ModelState | undefined;
+        const hasStagedEdits = (got.output.kind === "edits" && got.output.steps > 0) || (got.output.kind === "part_types" && got.output.types.length > 0);
         const previewModel = (): ModelState => {
           if (cachedPreviewModel) return cachedPreviewModel;
+          if (got.output.kind === "edits" && "after" in got.change) {
+            cachedPreviewModel = got.change.after;
+            return cachedPreviewModel;
+          }
           // Replay from `run.head` (the exact validated snapshot) under `run.slice.features`
           // so transient rendered previews match the reports/checks.
           const featureSet = new Set(run.slice.features);
@@ -4317,7 +4322,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           }));
           return cachedPreviewModel;
         };
-        if (renderRequests.length > 0 && args.model_id) {
+        const renderModelId = args.model_id ?? landedModelId;
+        if (renderRequests.length > 0 && renderModelId) {
           if (helpers.renderImages) {
             try {
               // Modeled parts in 3D views and on sheets draw from their solids, as the exports below do: checked() loaded the engine.
@@ -4339,7 +4345,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                   }
                 }
               }
-              renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: args.model_id }, rendered, renderRequests, {
+              renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: renderModelId }, rendered, renderRequests, {
                 ...(linkedSources?.length ? { linkedSources } : {}),
                 ...(pinnedSheet ? { pinnedSheet } : {}),
                 signal: extra.signal,
@@ -4483,6 +4489,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                     target_id: im.targetId,
                     target_name: im.targetName,
                     revision: im.revision,
+                    ...(hasStagedEdits ? { staged_preview: true } : {}),
                     width_px: im.widthPx,
                     height_px: im.heightPx,
                     dpi: im.dpi,
