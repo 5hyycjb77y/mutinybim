@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A flat roof comes in with the outline the file draws: its notches stay notches, and an opening its pieces leave
+ * stays an opening. Pieces that don't make one outline stay linked with the reason.
+ *
+ * Fails on the code before it: every flat roof took the convex outline round all its pieces, so an L came in with its
+ * notch filled, and two pieces with a gap between them came in as one roof over the gap.
+ */
+import { asRoof } from "@permitzip/bim-pack-architecture";
+import { signedPolygonArea } from "@permitzip/bim-kernel";
+import { importIfc } from "../src";
+import { IfcText, hostModel } from "./i9-fixtures";
+
+type Ring = readonly (readonly [number, number])[];
+interface Piece { readonly ring: Ring; readonly from?: number; readonly thick?: number; readonly lean?: readonly [number, number, number] }
+
+const rect = (x0: number, y0: number, x1: number, y1: number): Ring => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+const SQUARE = rect(0, 0, 8000, 8000);
+const L: Ring = [[0, 0], [8000, 0], [8000, 3000], [3000, 3000], [3000, 8000], [0, 8000]];
+const U: Ring = [[0, 0], [9000, 0], [9000, 6000], [6000, 6000], [6000, 2000], [3000, 2000], [3000, 6000], [0, 6000]];
+
+/** One IfcRoof made of `pieces`, and what it came in as. */
+function brought(pieces: readonly Piece[], turn: readonly [number, number, number] | null = null) {
+  const t = IfcText.start();
+  t.storey("Level 1", 0);
+  const solids = pieces.map(({ ring, from = 0, thick = 200, lean }) => t.extrude(t.polygon(ring), thick, t.axis3([0, 0, from], [0, 0, 1], turn ?? [1, 0, 0]), lean ? [...lean] : undefined));
+  t.product("Level 1", "IFCROOF", "Roof", [0, 0, 3000], t.body(solids), ".FLAT_ROOF.");
+  const got = importIfc(t.text(), { model: hostModel(), referenceId: "ref", sourceKey: "sw", sourceId: "v1", label: "Other tool", disciplines: ["architecture"] });
+  return {
+    roofs: got.records.flatMap((r) => asRoof(r) ?? []),
+    linked: got.report.classes.flatMap((c) => c.linked.map((l) => l.reason)),
+    notes: got.report.notes,
+  };
+}
+
+/** A ring's corners, whichever it starts at and whichever way it runs. */
+const corners = (ring: readonly { readonly x: number; readonly y: number }[]) => ring.map(({ x, y }) => `${x},${y}`).sort();
+const asDrawn = (ring: Ring) => ring.map(([x, y]) => `${x},${y}`).sort();
+
+/** The one roof it came in as, with nothing left linked. */
+function oneRoof(pieces: readonly Piece[], turn?: readonly [number, number, number]) {
+  const { roofs, linked } = brought(pieces, turn);
+  expect(linked).toEqual([]);
+  expect(roofs).toHaveLength(1);
+  return roofs[0]!;
+}
+
+describe("a flat roof's outline from IFC", () => {
+  it.each([["L", L], ["U", U]] as const)("keeps the notch of a roof in one piece: %s", (_name, ring) => {
+    const roof = oneRoof([{ ring }]);
+    expect(corners(roof.outline)).toEqual(asDrawn(ring));
+    expect(roof.holes).toBeUndefined();
+    expect(roof).toMatchObject({ thicknessMm: 200, baseOffsetMm: 3000 });
+  });
+
+  it("keeps it whichever way round the file draws it, and turned on plan", () => {
+    expect(corners(oneRoof([{ ring: [...L].reverse() }]).outline)).toEqual(asDrawn(L));
+    const turned = oneRoof([{ ring: L }], [0.8, 0.6, 0]);
+    expect(turned.outline).toHaveLength(6);
+    expect(Math.abs(signedPolygonArea(turned.outline))).toBeCloseTo(39e6, -4);
+  });
+
+  it("joins pieces that share edges into the outline they make", () => {
+    // The second piece meets part of the first one's long edge.
+    expect(corners(oneRoof([{ ring: rect(0, 0, 8000, 3000) }, { ring: rect(0, 3000, 3000, 8000) }]).outline)).toEqual(asDrawn(L));
+    // Turned on plan, their corners no longer round to the same straight line.
+    expect(oneRoof([{ ring: rect(0, 0, 8000, 3000) }, { ring: rect(0, 3000, 3000, 8000) }], [0.8, 0.6, 0]).outline).toHaveLength(6);
+    // A seam finer than a roof is stored to (0.1 mm) is no gap.
+    expect(corners(oneRoof([{ ring: rect(0, 0, 8000, 3000) }, { ring: rect(0, 3000.04, 3000, 8000) }]).outline)).toEqual(asDrawn(L));
+  });
+
+  it("keeps the opening its pieces leave", () => {
+    const roof = oneRoof([{ ring: rect(0, 0, 8000, 3000) }, { ring: rect(0, 5000, 8000, 8000) }, { ring: rect(0, 3000, 3000, 5000) }, { ring: rect(5000, 3000, 8000, 5000) }]);
+    expect(corners(roof.outline)).toEqual(asDrawn(SQUARE));
+    expect((roof.holes ?? []).map(corners)).toEqual([asDrawn(rect(3000, 3000, 5000, 5000))]);
+  });
+
+  it("reads layers of one outline as one roof, as thick as all of them", () => {
+    const roof = oneRoof([{ ring: L, from: 150, thick: 50 }, { ring: L, thick: 150 }]);
+    expect(corners(roof.outline)).toEqual(asDrawn(L));
+    expect(roof).toMatchObject({ thicknessMm: 200, baseOffsetMm: 3000 });
+  });
+
+  it.each<[string, readonly Piece[]]>([
+    ["a gap between them", [{ ring: rect(0, 0, 3000, 8000) }, { ring: rect(5000, 0, 8000, 8000) }]],
+    ["only a corner shared", [{ ring: rect(0, 0, 4000, 4000) }, { ring: rect(4000, 4000, 8000, 8000) }]],
+    ["the same piece twice", [{ ring: L }, { ring: L }]],
+    ["one over part of the other", [{ ring: rect(0, 0, 5000, 8000) }, { ring: rect(3000, 2000, 8000, 6000) }]],
+    ["two thicknesses", [{ ring: rect(0, 0, 4000, 8000) }, { ring: rect(4000, 0, 8000, 8000), thick: 300 }]],
+    ["two heights", [{ ring: rect(0, 0, 4000, 8000) }, { ring: rect(4000, 0, 8000, 8000), from: 500 }]],
+    ["a layer smaller than the one under it", [{ ring: SQUARE }, { ring: L, from: 200 }]],
+    ["an air gap between layers", [{ ring: L }, { ring: L, from: 600 }]],
+  ])("leaves pieces linked with the reason when they aren't one roof: %s", (_name, pieces) => {
+    const { roofs, linked } = brought(pieces);
+    expect(roofs).toEqual([]);
+    expect(linked).toEqual([expect.stringContaining("don't join into one outline of one thickness")]);
+  });
+
+  it("leaves an outline that crosses itself linked", () => {
+    const { roofs, linked } = brought([{ ring: [[0, 0], [8000, 8000], [8000, 0], [0, 8000]] }]);
+    expect(roofs).toEqual([]);
+    expect(linked).toEqual([expect.stringContaining("crosses or touches itself")]);
+  });
+
+  it("leaves a notched roof whose edges lean linked, and still brings in a plain one", () => {
+    const lean = [0.2, 0, 1] as const;
+    const notched = brought([{ ring: L, lean }]);
+    expect(notched.roofs).toEqual([]);
+    expect(notched.linked).toEqual([expect.stringContaining("lean")]);
+    expect(oneRoof([{ ring: SQUARE, lean }]).outline).toHaveLength(4);
+  });
+
+  it.each<[string, readonly Piece[]]>([
+    ["whole", [{ ring: SQUARE }]],
+    ["in two halves", [{ ring: rect(0, 0, 4000, 8000) }, { ring: rect(4000, 0, 8000, 8000) }]],
+  ])("still brings in a plain roof: %s", (_name, pieces) => {
+    const roof = oneRoof(pieces);
+    expect(corners(roof.outline)).toEqual(asDrawn(SQUARE));
+    expect(roof.holes).toBeUndefined();
+    expect(roof).toMatchObject({ thicknessMm: 200, baseOffsetMm: 3000 });
+  });
+
+  it("doesn't claim openings for a roof in two halves", () => {
+    expect(brought([{ ring: rect(0, 0, 4000, 8000) }, { ring: rect(4000, 0, 8000, 8000) }]).notes).toEqual([]);
+  });
+});
