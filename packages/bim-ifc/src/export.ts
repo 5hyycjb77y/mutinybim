@@ -150,7 +150,7 @@ import {
 import { activePackSet, withModelInForce } from "@permitzip/bim-kernel/packs";
 import { SYSTEM_SLOPE_BANDS } from "./system-slope-evidence";
 import { SYSTEM_PIPE_PLAN_HEADINGS } from "./system-heading-evidence";
-import { beamDepthIsSquare, beamDepthScale, beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, hasBeamEndCuts, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, rectangularBeamPrism, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
+import { beamDepthIsSquare, beamDepthScale, beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, columnSectionOf, drawnSectionAreaMm2, elementTypeOf, elementTypeValue, hasBeamEndCuts, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, rectangularBeamPrism, sectionOutlineBox } from "@permitzip/bim-kernel/elements";
 import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, isUnitCode, toSI, unitAllowed, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
 import { exportRecordEvidenceIds, type ExportRecordEvidence, type ExportRecordEvidenceRow } from "@permitzip/bim-kernel/formats";
 import { GeometryWriter, linearPoint, type Section, type Vec3 } from "./geometry";
@@ -1071,8 +1071,7 @@ function squareInFrame(p: readonly { readonly x: number; readonly y: number }[])
 function recordCatalogue(bag: PropertyBag, profile: NonNullable<ReturnType<typeof catalogueSectionOf>>): void {
   bag.set("MutinyBIM_Placement", { kind: "text", name: "SectionSource", value: profile.stated ? "Stated" : "Catalogue" });
   if (profile.areaMm2 !== undefined) bag.set("MutinyBIM_Placement", { kind: "number", name: profile.stated ? "StatedSectionArea" : "CatalogueSectionArea", value: profile.areaMm2 / 1e6, unit: "m2" });
-  const voidArea = (profile.holes ?? []).reduce((sum, hole) => sum + sectionProperties(hole).areaMm2, 0);
-  bag.set("MutinyBIM_Placement", { kind: "number", name: "DrawnSectionArea", value: (sectionProperties(profile.outline).areaMm2 - voidArea) / 1e6, unit: "m2" });
+  bag.set("MutinyBIM_Placement", { kind: "number", name: "DrawnSectionArea", value: drawnSectionAreaMm2(profile) / 1e6, unit: "m2" });
 }
 
 /** Build and check the same graph as a whole-model download. Skip only formatting
@@ -2269,7 +2268,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const rotation = el.placement?.kind === "point" && el.placement.rotationDeg ? el.placement.rotationDeg : 0;
       const placement = geo.placement(frame, geo.turned({ x: el.position.x, y: el.position.y, z: span.baseZMm - floorMm }, rotation));
       // In the column's own turned frame. An instance outline takes precedence over the nominal profile.
-      const catalogue = el.sectionOutline ? null : catalogueSectionOf(el, els);
+      const { profile: catalogue, unresolvedName } = columnSectionOf(el, els);
       const own = memberSectionOutline(el) ?? catalogue?.outline;
       const hole = own && memberSectionHoleOutline(el);
       if (catalogue) recordCatalogue(bag, catalogue);
@@ -2282,9 +2281,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
               ? geo.blocks(columnLocalBlocks(el, span.heightMm))
               : geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: 0 }, { x: el.size.x / 2, y: el.size.y / 2, z: span.heightMm })
             : null;
-      const section = elementTypeValue(els, el, "struct.section");
-      if (body && !own && typeof section === "string" && section.trim() && (el.material === "steel" || hasSectionCatalogue(el))) {
-        approximate(el.id, "placeholder_body", `${el.id}: its section ${section.trim()} has no shape in the model's catalogues, so the column is written as a solid block of its overall size. Check the section name, or give the column its own outline`);
+      if (body && unresolvedName) {
+        bag.set("MutinyBIM_Placement", { kind: "text", name: "SectionSource", value: "Placeholder" });
+        approximate(el.id, "placeholder_body", `${el.id}: its section ${unresolvedName} has no unique profile in the model's catalogues. The solid block shows overall size only. Check the section name, or give the column its own outline`);
       }
       const mark = stringField(el, "mark") ?? (typeof el.values?.mark === "string" && el.values.mark.trim() ? el.values.mark.trim() : null);
       const name = mark ?? catalogue?.name ?? (typeof el.values?.["struct.section"] === "string" ? el.values["struct.section"] : null) ?? el.material;

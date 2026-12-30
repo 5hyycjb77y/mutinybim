@@ -73,6 +73,27 @@ export function catalogueSectionOf(el: Beam | Column, elements: Readonly<Record<
   return found;
 }
 
+/** Net area of the drawn section. A published nominal area may include fillets the outline omits. */
+export function drawnSectionAreaMm2(profile: CatalogueProfile): number {
+  const voidArea = (profile.holes ?? []).reduce((sum, hole) => sum + sectionProperties(hole).areaMm2, 0);
+  return sectionProperties(profile.outline).areaMm2 - voidArea;
+}
+
+/** Distinguish a real rectangular column from a named profile with only an
+ * envelope. A member's own outline and a unique active profile both win.
+ * Plain steel columns may carry the catalogue field without its class. */
+export function columnSectionOf(el: Column, elements: Readonly<Record<string, BimElement>>) {
+  const profile = el.sectionOutline ? null : catalogueSectionOf(el, elements);
+  if (!profile && !el.sectionOutline) {
+    for (const row of memberCatalogues()) {
+      if (row.kind !== "column" || (row.classId !== el.classId && el.material !== "steel")) continue;
+      const name = catalogueName(el, elements, row.field);
+      if (name) return { profile: null, unresolvedName: name };
+    }
+  }
+  return { profile, unresolvedName: null };
+}
+
 /**
  * A plain or unclassed member can take its catalogue weight from a value, its
  * type or a beam label. Check the same sources on every write. A free label
