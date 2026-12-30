@@ -3029,6 +3029,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["geotechnical", "bearing capacity", "general bearing capacity", "vesic", "meyerhof", "hansen", "water table", "consolidation settlement", "primary consolidation", "layered clay", "terzaghi", "immediate settlement", "elastic settlement", "steinbrenner", "shallow foundation", "footing settlement", "soil", "ctx.calc"],
   },
   {
+    name: "modeled-shear-wall",
+    title: "Modeled shear wall check (from modeled walls and openings)",
+    builds: "Models a two-wall shear line with a hosted door and window, runs struct.shear_wall_from_model via ctx.calc both by wall_ids and by level + axis line to subtract openings into solid full-height piers, distribute line shear proportionally, check aspect ratios h/L, overturning, sourced dead load and uplift, hold-down tension and unit shear utilization (or 'not checked' without capacity), and places a live calculation block on a new sheet.",
+    topics: ["structural calc", "shear wall", "modeled shear wall", "shear_wall_from_model", "struct.shear_wall_from_model", "wall openings", "solid piers", "unit shear", "overturning", "hold-down", "hold down tension", "aspect ratio", "lateral load", "calc block", "ctx.calc"],
+  },
+  {
     name: "load-calculation-report",
     title: "Load calculation report on a sheet",
     fixture: "showcase",

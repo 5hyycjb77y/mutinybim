@@ -3412,6 +3412,62 @@ export default defineScript({
     ]);
   }, 120_000);
 
+  it("modeled-shear-wall extracts modeled walls and openings, checks unit shear and hold-down tension, and places a live block", async () => {
+    const result = await run("modeled-shear-wall");
+    expect(result.report).toEqual([
+      {
+        label: "Single modeled wall with openings (SW-A1)",
+        value: {
+          openings: "2",
+          segments: "3",
+          counted_segments: "2",
+          effective_shear_length: "13 ft",
+          unit_shear: "1000 plf",
+          // 5 ft pier controls: 50 kip-ft / (5 - 2 x 0.5) ft - (0.6 x 200 - 100) x 5 / 2000 kip.
+          max_hold_down_tension: "12.45 kip",
+          utilization: "0.8333",
+          reference_cases: 5,
+        },
+      },
+      {
+        label: "Full shear line by level + axis (SW-A1 + SW-A2)",
+        value: {
+          walls: "2",
+          counted_segments: "3",
+          effective_shear_length: "25 ft",
+          unit_shear: "1000 plf",
+          max_overturning_moment: "120 kip.ft",
+          utilization: "0.8",
+        },
+      },
+      {
+        label: "Omitted capacity (SW-A2)",
+        value: {
+          unit_shear: "500 plf",
+          utilization: "not checked",
+          warnings: [
+            expect.stringMatching(/^Not checked: aspect_ratio_limit/),
+            expect.stringMatching(/^Not checked: uplift_plf/),
+            expect.stringMatching(/^Full segment length assumed/),
+            expect.stringMatching(/^Not checked: unit_shear_capacity_plf/),
+          ],
+        },
+      },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-792");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({
+      template: "struct.shear_wall_from_model",
+      options: { line_shear_kip: 25, unit_shear_capacity_plf: 1250, uplift_plf: 100, dead_load_factor: 0.6, hold_down_offset_in: 6 },
+    });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("1,000");
+    expect(svg).toContain("SUBTRACTED HOSTED OPENINGS");
+    expect(svg).toContain("CHORD FORCES");
+    expect(svg).toContain("12.45");
+  }, 120_000);
+
   it("inverse trig part formulas resolve both atan2 quadrants and known values on the model", async () => {
     const result = await run("inverse-trig-part-formulas");
     expect(result.report).toEqual([{
