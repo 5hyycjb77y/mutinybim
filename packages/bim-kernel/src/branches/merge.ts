@@ -1206,18 +1206,19 @@ export function resolveMergeConflicts(
     }
 
     if (baseEl && ours && theirs && conflict.fields && conflict.fields.length > 0) {
+      // Use the same schema representation and derived-total exclusions as
+      // the preview. A legacy field may be a named value in the preview.
+      const sameSchema = schemaVersionOf(baseEl) === schemaVersionOf(ours) && schemaVersionOf(ours) === schemaVersionOf(theirs);
+      const baseRec = storedFields(sameSchema ? baseEl : (normalizeSchemaForMerge(baseEl) ?? baseEl));
+      const oursRec = storedFields(sameSchema ? ours : (normalizeSchemaForMerge(ours) ?? ours));
+      const theirsRec = storedFields(sameSchema ? theirs : (normalizeSchemaForMerge(theirs) ?? theirs));
+      const derivedKeys = derivedTotalKeysOf(ours);
+      const graphFields = collectGraphCouplingConflictFields(baseRec, oursRec, theirsRec);
       const found: FoundConflict[] = [];
-      let merged = mergeObjectThreeWay(
-        storedFields(baseEl),
-        storedFields(ours),
-        storedFields(theirs),
-        [],
-        found,
-        true,
-      );
+      let merged = mergeObjectThreeWay(baseRec, oursRec, theirsRec, [], found, true, derivedKeys);
       // A field only one side changed is a conflict too when the merge reviews what was put back.
       const reviewed: FoundConflict[] = [];
-      if (conflict.fields.some((fc) => !found.some(({ field }) => field.path === fc.path))) mergeObjectThreeWay(storedFields(baseEl), storedFields(ours), storedFields(theirs), [], reviewed, true, undefined, false, true);
+      if (conflict.fields.some((fc) => !found.some(({ field }) => field.path === fc.path))) mergeObjectThreeWay(baseRec, oursRec, theirsRec, [], reviewed, true, derivedKeys, false, true);
       const unresolvedFields: MergeFieldConflict[] = [];
       for (const fc of conflict.fields) {
         const match = resList.find((r) => r.field === fc.path);
@@ -1225,10 +1226,19 @@ export function resolveMergeConflicts(
           unresolvedFields.push(fc);
           continue;
         }
-        // Not found by either walk: a graph field, which is the record's own.
-        const keys: readonly string[] = [...found, ...reviewed].find(({ field }) => field.path === fc.path)?.keys ?? [fc.path];
-        const held = (el: BimElement) => keys.reduce<unknown>(ownValue, storedFields(el));
-        merged = setFieldAt(merged, keys, match.choose === "ours" ? held(ours) : match.choose === "theirs" ? held(theirs) : match.value);
+        // Only a known graph field has a literal top-level key. Otherwise
+        // refuse an unrecognized choice instead of guessing from its label.
+        const sameField = (field: MergeFieldConflict) => field.path === fc.path && sameValue(field.base, fc.base) && sameValue(field.ours, fc.ours) && sameValue(field.theirs, fc.theirs);
+        const normal = found.filter(({ field }) => sameField(field));
+        const revert = reviewed.filter(({ field }) => sameField(field));
+        const matches = normal.length ? normal : revert;
+        const keys = graphFields.some(sameField) ? [fc.path] : matches.length === 1 ? matches[0]?.keys : undefined;
+        if (!keys) {
+          unresolvedFields.push(fc);
+          continue;
+        }
+        const held = (rec: StoredFields) => keys.reduce<unknown>(ownValue, rec);
+        merged = setFieldAt(merged, keys, match.choose === "ours" ? held(oursRec) : match.choose === "theirs" ? held(theirsRec) : match.value);
       }
       if (unresolvedFields.length === 0) {
         if (resList.some(r => r.choose === "custom")) {

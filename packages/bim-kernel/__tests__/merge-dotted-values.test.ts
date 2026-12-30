@@ -6,6 +6,10 @@ import {
   type ElementAt, type MergeResolution, type ModelState,
 } from "../src";
 
+import { executeCommand, recomputeDerived, KINDS_ADDON_OWNED_FEATURE } from "../src";
+import { AIRFLOW_KEY, airflowOf } from "@permitzip/bim-pack-mechanical";
+import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
+
 const wall = asElementId("wall");
 const at = (model: ModelState): ElementAt => id => model.elements[id] ?? null;
 
@@ -136,4 +140,38 @@ describe("a stored field named like the path to a value", () => {
     const whole = plan(base, into, from, [{ elementId: wall, choose: "theirs" }]);
     expect([whole.conflicts, whole.writes[0]?.record]).toEqual([[], from.elements[wall]]);
   });
+});
+
+test.each([
+  [true, {choose:"theirs"} as const, 800],
+  [true, {choose:"ours"} as const, 1000],
+  [true, {choose:"custom",value:850} as const, 850],
+  [false, {choose:"theirs"} as const, 800],
+  [false, {choose:"ours"} as const, 1000],
+  [false, {choose:"custom",value:850} as const, 850],
+])("a fresh mixed-schema terminal choice (target upgraded: %s, %j)", (targetUpgraded, choice, expected) => {
+  const id = asElementId("sd-1");
+  const old = (f: string) => f !== KINDS_ADDON_OWNED_FEATURE;
+  const edit = (model: ModelState, cfm: number, policy: (f: string) => boolean): ModelState => {
+    const r = withUpgradePolicy(policy, () => executeCommand(model, {type:"set_terminal_cfm", terminalId:id, cfm}));
+    if (!r.ok) throw new Error(r.error.message);
+    return r.model;
+  };
+  const base = edit(recomputeDerived(createDemoModel("dot-mixed-choice")).model, 900, old);
+  const target = edit(base, 1000, targetUpgraded ? () => true : old);
+  const source = edit(base, 800, targetUpgraded ? old : () => true);
+  expect(base.elements[id]).toMatchObject({cfm:900});
+  expect(target.elements[id]).toMatchObject(targetUpgraded ? {schemaVersion:2, values:{[AIRFLOW_KEY]:1000}} : {cfm:1000});
+  expect(source.elements[id]).toMatchObject(targetUpgraded ? {cfm:800} : {schemaVersion:2, values:{[AIRFLOW_KEY]:800}});
+  const input = {base:at(base), target:at(target), source:at(source), changedOnTarget:[id], changedOnSource:[id]};
+  const field = `values.${AIRFLOW_KEY}`;
+  const preview = planBranchMergeInto({...input,resolutions:[]});
+  expect(preview.conflicts.map(c=>c.fields)).toEqual([[{path:field,base:900,ours:1000,theirs:800}]]);
+  const settled = planBranchMergeInto({...input,resolutions:[{elementId:id,field,...choice}]});
+  expect(settled.conflicts).toEqual([]);
+  expect(settled.resolutions[0]?.outcome).toBe("applied");
+  const result = withUpgradePolicy(()=>true,()=>landMergePart(target,settled.writes));
+  if (!result.ok) throw new Error(result.error.message);
+  expect(validateModel(result.model)).toEqual([]);
+  expect(airflowOf(result.model.elements[id]!)).toBe(expected);
 });
