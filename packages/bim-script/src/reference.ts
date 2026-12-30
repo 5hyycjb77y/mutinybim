@@ -11472,7 +11472,7 @@ export interface ClearanceEvidence {
   readonly clearance: Measure | null;
   /** measured: on the solids, the most the real gap can be. broad_phase_only: between boxes or envelopes, the least it can be. */
   readonly gap?: Measure;
-  /** measured: the least the real gap can be; equal to gap when both bodies are exact. */
+  /** measured: the least the real gap can be; equal to gap when both bodies are exact, but less where the check takes the wall at a recess as a little thicker than it is. */
   readonly least?: Measure;
   /** measured: how deep the solids overlap, when they do. */
   readonly overlap?: Measure;
