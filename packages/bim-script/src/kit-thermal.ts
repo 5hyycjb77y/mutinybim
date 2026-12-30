@@ -106,6 +106,7 @@ import {
   type SavedVentilation,
   type StagedUnitChartShows,
   type StagedUnitRunOptions,
+  planSensorCoverage, type PlanSensorCoverageSpec, type PlanSensorCoverageResult,
   type UnitOperatingModel,
   type VentilationChartShows,
   type VentilationRunOptions,
@@ -543,6 +544,13 @@ const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
 const CFD_MESH_CHECK_OPTIONS = knownOptionKeys<CheckCfdMeshesSpec>({ limits: true, runs: true });
 const OCCUPIED_AIR_SPEED_OPTIONS = knownOptionKeys<OccupiedAirSpeedSpec>({ viewId: true, runId: true, cells: true, limitMps: true });
+const planSensorCoverageKeys = {
+  input: knownOptionKeys<PlanSensorCoverageSpec>({
+    maxPpmError: true, maxRhPointError: true, runIds: true, targets: true, sites: true,
+  }),
+  targets: knownOptionKeys<PlanSensorCoverageSpec["targets"][number]>({ id: true, samples: true }),
+  sites: knownOptionKeys<PlanSensorCoverageSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, samples: true }),
+};
 const rankReturnSitesKeys = {
   input: knownOptionKeys<RankReturnSitesSpec>({ caseIds: true, maxImbalanceFraction: true, minimumEffectiveness: true, sites: true }),
   sites: knownOptionKeys<RankReturnSitesSpec["sites"][number]>({ id: true, xyzMm: true, blockers: true, cases: true }),
@@ -605,6 +613,8 @@ export interface ApplyScenarioResult {
   readonly label: string;
   readonly appliedSteps: number;
 }
+
+export type { PlanSensorCoverageSpec, PlanSensorCoverageResult };
 
 export interface UpsertScheduleResult {
   readonly key: string;
@@ -1459,6 +1469,21 @@ export const thermal = {
       label: overlay.scenario.label,
       appliedSteps,
     };
+  },
+
+  /** Find the smallest set of surveyed dual-sensor sites representing every occupied point in every case within explicit CO₂ and RH tolerances. Report coverage gaps without placing devices. */
+  planSensorCoverage(spec: PlanSensorCoverageSpec): PlanSensorCoverageResult {
+    const label = "thermal.planSensorCoverage";
+    assertKnownOptions(spec, planSensorCoverageKeys.input, label);
+    if (spec.targets?.length <= 128) for (const row of spec.targets) {
+      if (!row) continue;
+      assertKnownOptions(row, planSensorCoverageKeys.targets, label + ".targets");
+    }
+    if (spec.sites?.length <= 12) for (const row of spec.sites) {
+      if (!row) continue;
+      assertKnownOptions(row, planSensorCoverageKeys.sites, label + ".sites");
+    }
+    return planSensorCoverage(spec);
   },
 
   /**

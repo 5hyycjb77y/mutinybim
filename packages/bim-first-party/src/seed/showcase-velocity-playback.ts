@@ -26,6 +26,8 @@ export function velocityPlans(): Command[] {
     })),
     { type: "create_text_note", itemId: "note-return-sites", ownerId: sheetId, at: { x: 297, y: 60 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Return options    return-sites compares tracer removal across grille locations." }] }] },
+    { type: "create_text_note", itemId: "note-sensor-coverage", ownerId: sheetId, at: { x: 536, y: 60 }, width: 228, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Sensor layout    sensor-coverage finds sites within both CO2 and humidity limits." }] }] },
   ];
 }
 
