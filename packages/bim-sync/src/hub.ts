@@ -48,7 +48,8 @@ import { Budget } from "./budget";
 import { GuestRoom } from "./guests/room";
 import type { GuestLink, GuestOut } from "./guests/protocol";
 import { ASKS_FEATURE, AskBook, MEETINGS_FEATURE, MeetingRoom, type MeetingActor } from "./meetings";
-import { messageErrorReply, readClientMessage, type ClientMessage, type Presence, type ServerMessage, type SessionReport, type WelcomeMessage } from "./protocol";
+import { CAMERA_POSE_FLUSH_MS, messageErrorReply, readClientMessage, type ClientMessage, type Presence, type ServerMessage, type SessionReport, type WelcomeMessage } from "./protocol";
+import { isCameraPresenceExpired } from "./camera-presence";
 import { peerHas, peerProtocol, PROTOCOL_FEATURES, serverProtocol, type Protocol } from "./protocol-version";
 import { thisServerReads } from "./upgrade-policy";
 import { CellHoldBoard } from "./schedules/cell-holds";
@@ -330,6 +331,11 @@ export class SyncHub {
   /** How much each walking person may still say about a round, in characters. */
   private readonly roundTalk = new Map<string, Budget>();
   private readonly presence = new Map<string, Presence>();
+  /** Latest-wins 3D camera poses awaiting the next 10 Hz flush tick, keyed by connection id. */
+  private readonly pendingCamera = new Map<string, Presence>();
+  /** Epoch ms when each connection's current 3D camera pose arrived (for 30 s ghost expiry). */
+  private readonly cameraUpdatedAt = new Map<string, number>();
+  private cameraFlushTimer: ReturnType<typeof setTimeout> | null = null;
   /** Loaded areas per connection; absent means the whole model. */
   private readonly interests = new Map<string, Interest>();
   private dropNext = 0;
@@ -621,6 +627,7 @@ export class SyncHub {
     this.releaseHolds(connectionId);
     this.meeting.gone(connectionId, "access");
     this.principals.delete(connectionId);
+    this.clearPendingCamera(connectionId);
     this.sendTo(conn, { type: "denied", reason });
   }
 
@@ -648,6 +655,7 @@ export class SyncHub {
     this.stopWalking(conn.id);
     this.pointing.delete(conn.id);
     this.presence.delete(conn.id);
+    this.clearPendingCamera(conn.id);
     this.interests.delete(conn.id);
     this.peers.delete(conn.id);
     this.held.delete(conn.id);
@@ -748,6 +756,44 @@ export class SyncHub {
     if (!this.rounds.hold(round, id, now, guest ? 0 : 1)) return false;
     if (!guest) this.memberRounds.add(round);
     return true;
+  }
+
+  /** Flush queued 3D camera poses now instead of waiting for the 10 Hz tick (also used by tests). */
+  flushCameraPoses(): void {
+    if (this.cameraFlushTimer) {
+      clearTimeout(this.cameraFlushTimer);
+      this.cameraFlushTimer = null;
+    }
+    if (this.pendingCamera.size === 0) return;
+    const batch = [...this.pendingCamera.entries()];
+    this.pendingCamera.clear();
+    const readers = new Set<string>();
+    for (const id of this.connections.keys()) {
+      if (this.principals.has(id) && peerHas(this.peers.get(id), PROTOCOL_FEATURES.cameraPose)) readers.add(id);
+    }
+    if (readers.size === 0) return;
+    for (const [id, presence] of batch) {
+      if (!this.principals.has(id)) continue;
+      this.broadcast({ type: "presence", presence, connectionId: id }, id, readers);
+    }
+  }
+
+  private clearPendingCamera(connectionId: string): void {
+    this.pendingCamera.delete(connectionId);
+    this.cameraUpdatedAt.delete(connectionId);
+    if (this.pendingCamera.size === 0 && this.cameraFlushTimer) {
+      clearTimeout(this.cameraFlushTimer);
+      this.cameraFlushTimer = null;
+    }
+  }
+
+  private scheduleCameraFlush(): void {
+    if (this.cameraFlushTimer) return;
+    this.cameraFlushTimer = setTimeout(() => {
+      this.cameraFlushTimer = null;
+      this.flushCameraPoses();
+    }, CAMERA_POSE_FLUSH_MS);
+    if (typeof this.cameraFlushTimer === "object" && "unref" in this.cameraFlushTimer) this.cameraFlushTimer.unref();
   }
 
   /** Evaluate schedule commits received so far now instead of on the next tick (tests). */
@@ -962,7 +1008,22 @@ export class SyncHub {
         if (msg.interest) this.interests.set(conn.id, msg.interest);
         else this.interests.delete(conn.id);
         await this.sendWelcome(conn, authorizeStarted, { join: true });
-        for (const [id, p] of this.presence) this.sendTo(conn, { type: "presence", presence: p, connectionId: id });
+        const welcomeNow = Date.now();
+        const readsCamera = peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.cameraPose);
+        for (const [id, p] of [...this.presence.entries()]) {
+          if (p.activity.kind === "camera") {
+            const updatedAt = this.cameraUpdatedAt.get(id) ?? 0;
+            if (isCameraPresenceExpired(updatedAt, p.activity.ttlMs, welcomeNow)) {
+              this.presence.delete(id);
+              this.clearPendingCamera(id);
+              continue;
+            }
+            const shown: Presence = readsCamera ? p : { actor: p.actor, activity: { kind: "idle" } };
+            this.sendTo(conn, { type: "presence", presence: shown, connectionId: id });
+            continue;
+          }
+          this.sendTo(conn, { type: "presence", presence: p, connectionId: id });
+        }
         for (const hold of this.holds.current(Date.now())) if (hold.connectionId !== conn.id) this.sendTo(conn, hold);
         if (this.meeting.people() > 0 && peerHas(this.peers.get(conn.id), MEETINGS_FEATURE) && this.meetsAs(conn.id)) this.sendTo(conn, this.meeting.status());
         return;
@@ -1144,7 +1205,18 @@ export class SyncHub {
           }
         }
         const turn = this.walk(conn.id, presence);
-        if (presence.activity.kind === "idle" && presence.activity.walk) return turn;
+        if (presence.activity.kind === "idle" && presence.activity.walk) {
+          this.clearPendingCamera(conn.id);
+          return turn;
+        }
+        if (presence.activity.kind === "camera") {
+          this.presence.set(conn.id, presence);
+          this.cameraUpdatedAt.set(conn.id, Date.now());
+          this.pendingCamera.set(conn.id, presence);
+          this.scheduleCameraFlush();
+          return;
+        }
+        this.clearPendingCamera(conn.id);
         this.presence.set(conn.id, presence);
         this.broadcast({ type: "presence", presence, connectionId: conn.id }, conn.id);
         return;
