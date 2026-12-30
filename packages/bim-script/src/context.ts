@@ -1173,6 +1173,15 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       return withPackSet(input.packs, () => proposersFor(working)).map((p) => ({ id: p.id, label: p.label, hosts: p.hosts }));
     },
     propose(proposerId, request) {
+      const proposer = withPackSet(input.packs, () => proposersFor(working).find((p) => p.id === proposerId));
+      // What this run drew itself is all here. What it was given may have more around it in the model.
+      const given = request.roomIds.some((id) => Object.hasOwn(initialModel.elements, id));
+      const unread = given ? (proposer?.modelKinds ?? []).filter((k) => !sliceHoldsAll(input.slice, k)) : [];
+      if (proposer && unread.length > 0) {
+        throw new ScriptReadError(input.slice.areaOnly
+          ? `${proposer.label} can't be proposed from one level or zone. Run again without that filter.`
+          : `${proposer.label} can't be proposed from part of the model. Add ${unread.map((k) => `"${k}"`).join(", ")} to reads.kinds and run the script again.`);
+      }
       const answer = withPackSet(input.packs, () => runProposer(working, proposerId, request));
       if ("refused" in answer) throw new ScriptRunError(answer.refused);
       return answer;

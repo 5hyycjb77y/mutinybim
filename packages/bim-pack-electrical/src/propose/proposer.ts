@@ -69,6 +69,7 @@ export const RECEPTACLE_PROPOSER: ProposerDef = {
   id: RECEPTACLE_PROPOSER_ID,
   label: "Receptacles",
   hosts: "walls and countertops",
+  modelKinds: ["wall", "opening", "component", "part", "part_type"],
   propose(model: ModelState, request: ProposerRequest): ProposerAnswer | { readonly refused: string } {
     const req = receptacleRequestFor(model, request);
     if (typeof req === "string") return { refused: req };
