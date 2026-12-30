@@ -44,6 +44,7 @@ import {
   rankThermostats, type RankThermostatsSpec, type RankThermostatsResult,
   UNIT_AIR_ANALYSIS,
   unitOperatingModel,
+  rankSupplyLayouts, type RankSupplyLayoutsSpec, type RankSupplyLayoutsResult,
   STAGED_UNIT_CHART_ID,
   RunInputRefusal,
   UNIT_VENTILATION_CHART_ID,
@@ -522,6 +523,8 @@ export interface RunEnergyPlusSpec {
   readonly writeback?: boolean;
 }
 
+export type { RankSupplyLayoutsSpec, RankSupplyLayoutsResult };
+
 /** What `placeVentilationChart` draws. */
 export interface VentilationChartSpec {
   readonly unit: string | { readonly id: string };
@@ -546,6 +549,17 @@ const rankThermostatsKeys = {
 const TRACER_VOLUME_OPTIONS = new Set(tracerVolumeInputKeys);
 const TRACER_SLICE_OPTIONS = new Set(tracerSliceInputKeys);
 const VELOCITY_SLICE_OPTIONS = new Set(velocitySliceInputKeys);
+const rankSupplyLayoutsKeys = {
+  input: knownOptionKeys<RankSupplyLayoutsSpec>({ maxSpeedMps: true, toleranceK: true, probes: true, layouts: true }),
+  probes: knownOptionKeys<RankSupplyLayoutsSpec["probes"][number]>({ id: true, caseId: true, targetC: true }),
+  layouts: knownOptionKeys<RankSupplyLayoutsSpec["layouts"][number]>({
+    id: true, blockers: true, diffusers: true, observations: true,
+  }),
+  diffusers: knownOptionKeys<RankSupplyLayoutsSpec["layouts"][number]["diffusers"][number]>({ id: true, xyzMm: true }),
+  observations: knownOptionKeys<RankSupplyLayoutsSpec["layouts"][number]["observations"][string]>({
+    runId: true, speedMps: true, operativeC: true,
+  }),
+};
 const DESIGN_DAY_IMPORT_OPTIONS = new Set(designDayImportKeys);
 const CFD_MESH_CHECK_OPTIONS = knownOptionKeys<CheckCfdMeshesSpec>({ limits: true, runs: true });
 const OCCUPIED_AIR_SPEED_OPTIONS = knownOptionKeys<OccupiedAirSpeedSpec>({ viewId: true, runId: true, cells: true, limitMps: true });
@@ -1331,6 +1345,29 @@ export const thermal = {
       }
     });
     ctx.edit(cmd);
+  },
+
+  /** Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases. Reject blocked layouts and missing or excessive values. No terminal moves. */
+  rankSupplyLayouts(spec: RankSupplyLayoutsSpec): RankSupplyLayoutsResult {
+    const label = "thermal.rankSupplyLayouts";
+    assertKnownOptions(spec, rankSupplyLayoutsKeys.input, label);
+    if (spec.probes?.length <= 512) for (const row of spec.probes) {
+      if (!row) continue;
+      assertKnownOptions(row, rankSupplyLayoutsKeys.probes, label + ".probes");
+    }
+    if (spec.layouts?.length <= 64) for (const row of spec.layouts) {
+      if (!row) continue;
+      assertKnownOptions(row, rankSupplyLayoutsKeys.layouts, label + ".layouts");
+      if (row.diffusers?.length <= 128) for (const diffuser of row.diffusers) {
+        if (diffuser) assertKnownOptions(diffuser, rankSupplyLayoutsKeys.diffusers, label + ".diffusers");
+      }
+      if (spec.probes?.length <= 512) for (const probe of spec.probes) {
+        if (!probe || !row.observations || !Object.hasOwn(row.observations, probe.id)) continue;
+        const observation = row.observations[probe.id];
+        if (observation) assertKnownOptions(observation, rankSupplyLayoutsKeys.observations, label + ".observations");
+      }
+    }
+    return rankSupplyLayouts(spec);
   },
 
   /**

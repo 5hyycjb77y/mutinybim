@@ -19,6 +19,8 @@ export function velocityPlans(): Command[] {
       paragraphs: [{ runs: [{ text: "EnergyPlus inputs    room-boundaries uses matching node and surface timesteps." }] }] },
     { type: "create_text_note", itemId: "note-cfd-mesh-check", ownerId: sheetId, at: { x: 58, y: 43 }, width: 228, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Numerical checks    cfd-mesh-check compares mass balance, residuals and probe speeds." }] }] },
+    { type: "create_text_note", itemId: "note-supply-layouts", ownerId: sheetId, at: { x: 58, y: 60 }, width: 228, textSize: 2.8,
+      paragraphs: [{ runs: [{ text: "Supply options    supply-layouts checks air speeds and temperatures at each seat." }] }] },
     ...plans.map((viewId, i): Command => ({
       type: "create_view", viewId, viewType: "floor_plan", name: i ? "Reception upper samples" : "Reception lower samples",
       props: { level: "Level 1", scale: 24, discipline: "architecture", showReferenceDisciplines: [], hiddenCategories: ["grids", "run_labels", "part_marks", "opening_tags", "space_labels"] },
