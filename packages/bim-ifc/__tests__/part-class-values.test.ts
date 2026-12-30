@@ -1,0 +1,52 @@
+/**
+ * @jest-environment node
+ *
+ * A part's class fields reach the file whatever shape the part has, and a value the file can't hold is named in the report.
+ */
+import type { ModelState } from "@permitzip/bim-kernel";
+import { withPackSet } from "@permitzip/bim-kernel/packs";
+import { syntheticSiteModel, CIVIL_SET } from "../../bim-pack-civil/__tests__/fixtures/synthetic-site";
+import { exportIfc, readStep } from "../src";
+import { ofType, ref, refs, text } from "./a13a-ifc-support";
+
+const site = syntheticSiteModel("part-class-values");
+const PROJECT = { id: "9d2c4b1a-7e6f-4a5b-9c8d-1e2f3a4b5c6d", name: "Synthetic" };
+
+/** The same model with inlet I1's type drawn as a box, and more values stored on I1. */
+function changed({ box = false, values = {} }: { box?: boolean; values?: Record<string, number | string> }): ModelState {
+  const inlet = site.elements.I1;
+  if (inlet?.kind !== "part") throw new Error("I1 is a part");
+  const type = site.elements[inlet.typeId];
+  if (type?.kind !== "part_type") throw new Error("I1 has a type");
+  const boxed = { ...type, definition: { ...type.definition, geometry: [{ kind: "box" as const, center: [0, 0, 500] as const, size: [600, 600, 1000] as const }] } };
+  return { ...site, elements: { ...site.elements, ...(box ? { [type.id]: boxed } : {}), I1: { ...inlet, values: { ...inlet.values, ...values } } } } as ModelState;
+}
+
+function write(model: ModelState) {
+  return withPackSet(CIVIL_SET, () => {
+    const { text: step, report } = exportIfc({ model, project: PROJECT, timeStamp: "2026-12-30T00:00:00" });
+    const file = readStep(step);
+    const id = [...file.entities.values()].find((e) => text(e, 0) === report.globalIds.I1)?.id ?? -1;
+    const storm: Record<string, unknown> = {};
+    for (const rel of ofType(file, "IFCRELDEFINESBYPROPERTIES").filter((r) => refs(r, 4).includes(id))) {
+      const set = file.entities.get(ref(rel, 5));
+      if (!set || text(set, 2) !== "MutinyBIM_StormStructure") continue;
+      for (const p of refs(set, 4).map((n) => file.entities.get(n))) storm[text(p, 0) ?? ""] = p?.args[2];
+    }
+    return { storm, step, warnings: report.warnings };
+  });
+}
+
+it("a box-shaped inlet keeps the capacity and elevations a round one does", () => {
+  const round = write(changed({}));
+  expect(Object.keys(round.storm).sort()).toEqual(["InletCapacity", "InvertElevation", "RimElevation"]);
+  const box = write(changed({ box: true }));
+  expect(box.storm).toEqual(round.storm);
+  expect([...round.warnings, ...box.warnings].filter((w) => w.includes("civil."))).toEqual([]);
+});
+
+it.each([{ box: false }, { box: true }])("a value no add-on registers is named in the report, not written (box: $box)", ({ box }) => {
+  const out = write(changed({ box, values: { "acme.mystery": "zz-not-in-file" } }));
+  expect(out.step).not.toContain("zz-not-in-file");
+  expect(out.warnings.filter((w) => w.includes("acme.mystery"))).toEqual([expect.stringContaining("I1")]);
+});
