@@ -34,7 +34,7 @@ export type { UtilityAmountInput, UtilityBoundarySpec, UtilityBoundaryReport, Ut
  * `electrical.photometrics_egress`) on the script's live working model.
  */
 
-export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter";
+export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter" | "self_powered";
 export type LuminaireEmergencyRole = "luminaire" | "emergency_heads" | "exit_sign";
 export type PhotometricOverlayMode = "off" | "normal" | "egress" | "site";
 
