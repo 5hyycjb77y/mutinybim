@@ -93,3 +93,28 @@ it("does not share a vehicle conversion's mapped arrays with the caller", async 
   expect([expected.state, short.state]).toEqual(["blocked", "clear"]);
   expect(answer).toEqual(expected);
 });
+
+it("does not lose a colliding obstacle to a stateful iterator", async () => {
+  const result = await inRoom(async (ctx) => {
+    const spec = { kind: "vehicle" as const, levelId: "L1",
+      start: { x: mm(0), y: mm(3000), headingDeg: 0 },
+      segments: [{ kind: "straight" as const, length: mm(2000) }],
+      vehicle: { wheelbase: mm(500), maxSteerDeg: 40, pieces: [{ id: "body", x: [mm(-100), mm(100)] as const, y: [mm(-100), mm(100)] as const, z: [mm(10), mm(900)] as const }] },
+      obstacles: [{ kind: "post" as const, id: "road-post", at: { x: mm(1000), y: mm(3000) }, radius: mm(100), z: [mm(0), mm(1000)] as const }] };
+    let reads = 0;
+    const obstacleList = new Proxy(spec.obstacles, { get(target, key, receiver) {
+      if (key === Symbol.iterator) return ++reads === 1 ? target[Symbol.iterator].bind(target) : [][Symbol.iterator].bind([]);
+      return Reflect.get(target, key, receiver);
+    } });
+    const answer = await checks.move(ctx, { ...spec, obstacles: obstacleList });
+    const ordinary = await checks.move(ctx, spec);
+    expect(reads).toBe(0);
+    const hidden = Object.defineProperty([...spec.obstacles], Symbol.iterator, { value: function* () {} });
+    await expect(checks.move(ctx, { ...spec, obstacles: hidden })).rejects.toThrow(/plain data/);
+    const accessor = Object.defineProperty([...spec.obstacles], "0", { enumerable: true, get() { throw new Error("must not read an accessor"); } });
+    await expect(checks.move(ctx, { ...spec, obstacles: accessor })).rejects.toThrow(/plain data/);
+    expect((await checks.move(ctx, { ...spec, partId: undefined, obstacles: undefined })).state).toBe("clear");
+    return [answer, ordinary];
+  });
+  expect(result.map(a => a.state)).toEqual(["blocked", "blocked"]);
+});

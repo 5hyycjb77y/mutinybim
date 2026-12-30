@@ -98,6 +98,36 @@ function assertVehicleOptions(spec: VehicleCheckSpec): void {
   }
 }
 
+/** Keep a single vehicle request before validating or converting any of its arrays.
+ * Preserve the existing explicit-undefined spelling of the three optional fields.
+ * The shared descriptor copier rejects holes, accessors, extra array properties and
+ * non-plain data, and never invokes a caller's iterator or map method. */
+function singleVehicleRequest(request: VehicleCheckSpec): VehicleCheckSpec {
+  const invalid = (): never => { throw new ScriptBuildError("Give checks.move a vehicle drive as plain data with finite lengths."); };
+  const fields = Object.getOwnPropertyDescriptors(request);
+  const obstacles = fields.obstacles;
+  if (obstacles?.enumerable && Object.hasOwn(obstacles, "value")) {
+    if (obstacles.value === undefined) Reflect.deleteProperty(fields, "obstacles");
+    else if (Array.isArray(obstacles.value)) {
+      const original: readonly ObstacleSpec[] = obstacles.value;
+      const slots = Object.getOwnPropertyDescriptors(original as object);
+      // Take the descriptor of each obstacle once, preserving the array's own shape
+      // for copyPlainData to validate. Only a box's explicit undefined rotation is omission.
+      for (const key of Object.keys(slots)) {
+        if (key === "length") continue;
+        const slot = slots[key];
+        if (!slot?.enumerable || !Object.hasOwn(slot, "value") || !slot.value || typeof slot.value !== "object") continue;
+        const item = Object.getOwnPropertyDescriptors(slot.value as object);
+        if (item.kind?.value === "box" && item.rotDeg?.enumerable && Object.hasOwn(item.rotDeg, "value") && item.rotDeg.value === undefined) delete item.rotDeg;
+        slot.value = Object.create(Object.getPrototypeOf(slot.value), item);
+      }
+      obstacles.value = Object.defineProperties(Object.setPrototypeOf([], Object.getPrototypeOf(original)), slots);
+    }
+  }
+  const kept = Object.create(Object.getPrototypeOf(request), fields) as VehicleCheckSpec;
+  return copyPlainData(kept, invalid, undefined, "partId");
+}
+
 function vehicleMove(spec: VehicleCheckSpec): VehicleMove {
   assertVehicleOptions(spec);
   const { vehicle, levelId, partId, start, segments, obstacles = [] } = spec;
@@ -157,7 +187,7 @@ function kept<T>(value: T, refused: T): T {
 /** Read before the first await: the engine loads lazily, and a script may reuse one object for its next question meanwhile. */
 function oneMove(spec: OfKind<MoveCheckSpec, SlideCheckSpec["kind"] | "turn" | "vehicle" | "joint-path">): StraightMove | TurnMove | VehicleMove | JointPathMove {
   if (spec.kind === "joint-path") return jointPathMove(spec);
-  if (spec.kind === "vehicle") return vehicleMove(spec);
+  if (spec.kind === "vehicle") return vehicleMove(singleVehicleRequest(spec));
   const field = Object.getOwnPropertyDescriptor(spec, "restsOn");
   if ("restsOn" in spec && (!field?.enumerable || !Object.hasOwn(field, "value"))) {
     throw new ScriptBuildError("Give restsOn as a list of support ids on the move itself.");
