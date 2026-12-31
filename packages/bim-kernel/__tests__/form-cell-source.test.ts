@@ -18,7 +18,7 @@ function row(change: Partial<FormScheduleDef> = {}): FormScheduleDef {
     kind: def.kind,
     evaluate: (m, d) => formScheduleSupport.listForm(m, d, rows([["a"], ["b"], ["c"]])),
     sourceOf: (_m, _d, [id = ""], field) => ({ printed: text(id, field), basis: "Typed value", value: field === "flow" ? values[id]!.flow : values[id]!.item,
-      unit: field === "flow" ? "gpm" : null, records: [{ id, role: "Item" }], path: [], snapshot: "sha512:test" }),
+      unit: field === "flow" ? "gpm" : null, records: [{ id, role: "Item" }], paths: [], snapshot: "sha512:test" }),
     ...change,
   };
 }
@@ -41,7 +41,7 @@ it.each<[string, FormScheduleDef, readonly string[], string | null, RegExp]>([
   ["a column the form lacks", row(), ["a"], "pressure", /one stored field/],
   ["a row that left the form", row(), ["z"], "flow", /no longer/],
   ["two rows of one identity", row({ evaluate: (m, d) => formScheduleSupport.listForm(m, d, rows([["a"], ["a"]])) }), ["a"], "flow", /More than one row/],
-  ["a source that prints otherwise", row({ sourceOf: () => ({ printed: "1.24", basis: "", value: 1.24, unit: "gpm", records: [], path: [], snapshot: "sha512:test" }) }), ["a"], "flow", /can't be matched/],
+  ["a source that prints otherwise", row({ sourceOf: () => ({ printed: "1.24", basis: "", value: 1.24, unit: "gpm", records: [], paths: [], snapshot: "sha512:test" }) }), ["a"], "flow", /can't be matched/],
   ["a field the pack doesn't know", row({ sourceOf: () => null }), ["a"], "flow", /can't be matched/],
   ["a pack that refuses", row({ sourceOf: () => { throw Error("STALE pack"); } }), ["a"], "flow", /STALE pack/],
   ["a form with a problem", row({ evaluate: (_m, d) => formScheduleSupport.empty(d, "", "No system") }), ["a"], "flow", /No system/],

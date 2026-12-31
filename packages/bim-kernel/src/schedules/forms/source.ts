@@ -5,6 +5,12 @@ import { evaluateFormSchedule, formScheduleRow } from "./evaluate";
 import { templateColumnKeys } from "./support";
 import type { FormScheduleDefinition } from "./types";
 
+/** The way from the supply end to one record, in order. */
+export interface FormCellPath {
+  readonly to: string;
+  readonly steps: readonly { readonly id: string; readonly label: string }[];
+}
+
 /** Where one cell of a form schedule comes from, as the pack that evaluates the form says (`FormScheduleDef.sourceOf`). */
 export interface FormCellSource {
   /** The cell's text as the form prints it. One that differs from the cell is never shown as its source. */
@@ -15,12 +21,14 @@ export interface FormCellSource {
   readonly value: number | string;
   /** Null for a word or a name. */
   readonly unit: UnitCode | null;
+  /** `value` in the cell's own unit, still not rounded, when the cell prints another unit. */
+  readonly shown?: { readonly value: number; readonly unit: UnitCode };
   /** Who or what an entered value is cited to. */
   readonly cite?: string;
   /** The stored records it is read from, and what each one is here. */
   readonly records: readonly { readonly id: string; readonly role: string }[];
-  /** The way from the supply end to this row, in order. Empty when the form has none. */
-  readonly path: readonly { readonly id: string; readonly label: string }[];
+  /** The ways the value rests on. They need not end at the cell's row: a value for the whole form can be set elsewhere. Empty when it rests on none, or on no one path. */
+  readonly paths: readonly FormCellPath[];
   /** Digest of the whole model snapshot it was read from. */
   readonly snapshot: string;
 }

@@ -14,16 +14,16 @@ function study(kind = 'fp_balanced_study') {
   return apply(tee, { type: 'create_view', viewId: 'view', viewType: 'schedule', name: 'Live form', props: { formSchedule } })
 }
 
-function formOf(model: ModelState): { view: ViewElement; form: FormScheduleDefinition } {
-  const view = model.elements.view
+function formOf(model: ModelState, id = 'view'): { view: ViewElement; form: FormScheduleDefinition } {
+  const view = model.elements[id]
   if (view?.kind !== 'view' || !view.props?.formSchedule) throw Error('Missing schedule')
   return { view, form: view.props.formSchedule }
 }
 
 const show = jest.fn()
-function editor(model: ModelState) {
+function editor(model: ModelState, id?: string) {
   return <TooltipProvider>
-    <FormScheduleViewer model={model} {...formOf(model)} submit={jest.fn()} editBlocked={null} onShowInModel={show} />
+    <FormScheduleViewer model={model} {...formOf(model, id)} submit={jest.fn()} editBlocked={null} onShowInModel={show} />
   </TooltipProvider>
 }
 
@@ -46,7 +46,7 @@ it('shows the exact value, basis, records and path of a clicked outlet value', (
   expect(panel()).toHaveTextContent(`${exact(model, 1, 'flow')} gpm`)
   expect(panel()).toHaveTextContent('QA-2-type')
   expect(panel()).toHaveTextContent(/sha512:/)
-  expect(within(panel()).getAllByRole('listitem').length).toBeGreaterThan(2)
+  expect(within(panel()).getByRole('heading', { name: 'Path from the entry to QA-2' })).toBeInTheDocument()
   fireEvent.click(within(panel()).getByRole('button', { name: /Show fp-s2 in the model/ }))
   expect(show).toHaveBeenLastCalledWith(['fp-s2'])
   fireEvent.click(within(panel()).getByRole('button', { name: /Close/ }))
@@ -67,7 +67,8 @@ it('follows the model in metric while keeping the solved number', () => {
   fireEvent.click(cell(0, /^Flow gpm/))
   ui.rerender(editor(si))
   expect(panel()).toHaveTextContent('Flow L/s')
-  expect(panel()).toHaveTextContent(`${exact(si, 0, 'flow')} gpm`)
+  expect(panel()).toHaveTextContent(/Before rounding: [\d.]+ L\/s/)
+  expect(panel()).toHaveTextContent(`Before conversion: ${exact(si, 0, 'flow')} gpm`)
   expect(exact(si, 0, 'flow')).toBe(exact(us, 0, 'flow'))
 })
 
@@ -82,4 +83,58 @@ it('drops the traced value when the live form refuses, and on a partial copy', (
   expect(panel()).not.toHaveTextContent(value)
   ui.rerender(editor(model))
   expect(panel()).toHaveTextContent(value)
+})
+
+it('names every outlet behind the total, and says there is no one path', () => {
+  render(editor(study()))
+  fireEvent.click(cell(0, /^Total gpm/))
+  expect(panel()).toHaveTextContent('QA-1-type')
+  expect(panel()).toHaveTextContent('QA-2-type')
+  expect(panel()).toHaveTextContent(/No single path/)
+})
+
+it('moves focus to the source, says what it is, and gives focus back on close', () => {
+  const model = study()
+  const ui = render(editor(model))
+  const flow = cell(1, /^Flow gpm/)
+  flow.focus()
+  fireEvent.click(flow)
+  const heading = within(panel()).getByRole('heading', { name: /^Flow gpm/ })
+  expect(heading).toHaveFocus()
+  expect(heading).toHaveAccessibleDescription(/^[\d.]+ .*square root/)
+  expect(flow).toHaveAttribute('aria-controls', panel().id)
+
+  // A later edit reads the source again. It doesn't pull focus back.
+  const close = within(panel()).getByRole('button', { name: /Close/ })
+  close.focus()
+  ui.rerender(editor({ ...model, revision: asRevision(model.revision + 1) }))
+  expect(close).toHaveFocus()
+  fireEvent.click(close)
+  expect(screen.queryByTestId('form-cell-source')).toBeNull()
+  expect(cell(1, /^Flow gpm/)).toHaveFocus()
+
+  fireEvent.click(cell(0, /^Entry psi/))
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  expect(screen.queryByTestId('form-cell-source')).toBeNull()
+  expect(cell(0, /^Entry psi/)).toHaveFocus()
+})
+
+it('gives focus to the row filter when the row that was open is filtered out', () => {
+  render(editor(study()))
+  fireEvent.click(cell(1, /^Flow gpm/))
+  fireEvent.change(screen.getByTestId('form-schedule-filter'), { target: { value: 'QA-1' } })
+  fireEvent.click(within(panel()).getByRole('button', { name: /Close/ }))
+  expect(screen.getByTestId('form-schedule-filter')).toHaveFocus()
+})
+
+it('forgets the picked value when another schedule opens', () => {
+  const kind = 'fp_loss_detail'
+  const model = apply(study(), { type: 'create_view', viewId: 'losses', viewType: 'schedule', name: 'Losses', props: { formSchedule: { kind, elementId: 's', template: builtinFormTemplate(kind) } } })
+  const ui = render(editor(model))
+  fireEvent.click(cell(0, /^Flow gpm/))
+  expect(panel()).toBeInTheDocument()
+  ui.rerender(editor(model, 'losses'))
+  expect(screen.queryByTestId('form-cell-source')).toBeNull()
+  ui.rerender(editor(model))
+  expect(screen.queryByTestId('form-cell-source')).toBeNull()
 })

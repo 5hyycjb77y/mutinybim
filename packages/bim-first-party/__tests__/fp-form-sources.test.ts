@@ -4,6 +4,7 @@ import { FP_BALANCED, FP_LOSSES } from "../src/fp-balanced";
 import { fpTeeCommand } from "../src/fp-tee";
 import { readTree } from "../src/fp-schedule";
 import { applyCommand as apply, fixture, run } from "./fp-fixture";
+import { wetMain } from "./fp-route-fixture";
 
 function definition(form: FormScheduleDef) {
   if (!form.template) throw Error("Missing native template");
@@ -56,8 +57,92 @@ test("an outlet's value keeps the solver's number and unit, and the way from the
   const chain: string[] = [];
   for (let i = head.section; i >= 0; i = audit.sections[i]!.parent) chain.unshift(audit.sections[i]!.runId);
   expect(chain.length).toBeGreaterThan(1);
-  expect(at.path.map(p => p.id)).toEqual(chain);
+  expect(at.paths).toEqual([{ to: head.id, steps: chain.map(id => expect.objectContaining({ id })) }]);
   expect(at.records.map(r => r.id)).toEqual(expect.arrayContaining(["s", "QA-2", head.typeId, "v", "tee-b-f1"]));
+});
+
+/** H0 at the end of the main governs. H1 and H2 don't. */
+const uneven = () => wetMain(0, 9000, [{ at: 3000, side: 2000 }, { at: 6000, side: 2000 }]);
+const rowOf = (m: ModelState, head: string) => evaluateFormSchedule(m, definition(FP_BALANCED)).grid.rowIds.find(ids => ids[0] === head)!;
+const ids = (from: readonly { id: string }[]) => from.map(r => r.id);
+/** The same model with one outlet type asking for another minimum. */
+function withMinimum(m: ModelState, typeId: string, psi: number): ModelState {
+  const type = m.elements[typeId];
+  if (type?.kind !== "part_type" || typeof type.definition.typeValues.fp_min_psi !== "number") throw Error("Missing rated type " + typeId);
+  const definition = { ...type.definition, typeValues: { ...type.definition.typeValues, fp_min_psi: psi } };
+  return { ...m, elements: { ...m.elements, [typeId]: { ...type, definition } } };
+}
+
+test.each(["H0", "H1", "H2"])("the entry pressure in row %s traces to the outlet that sets it, and its path", head => {
+  const m = uneven();
+  expect(readTree(m, "s").audit.criticalPaths.map(p => p.headId)).toEqual(["H0"]);
+  const entry = source(m, FP_BALANCED, rowOf(m, head), "entry");
+  expect(ids(entry.records).slice(0, 3)).toEqual(["s", "H0", "H0-type"]);
+  expect(ids(entry.records)).not.toEqual(expect.arrayContaining([expect.stringMatching(/^H[12]/)]));
+  expect(entry.records[1]!.role).toMatch(/sets the entry pressure/);
+  expect(entry.paths.map(p => [p.to, ids(p.steps)])).toEqual([["H0", ["main-s1", "main-s1", "main-s1"]]]);
+  expect(entry.basis).toMatch(/H0/);
+});
+
+test("only the minimum of an outlet type the entry pressure names can move it", () => {
+  const m = uneven(), row = rowOf(m, "H1");
+  const entry = source(m, FP_BALANCED, row, "entry"), named = ids(entry.records);
+  const types = ["H0-type", "H1-type", "H2-type"];
+  expect(types.filter(t => named.includes(t))).toEqual(["H0-type"]);
+  for (const type of types) {
+    const moved = source(withMinimum(m, type, 7.3), FP_BALANCED, row, "entry").value;
+    if (named.includes(type)) expect(moved).toBeGreaterThan(Number(entry.value) + 0.1);
+    else expect(moved).toBeCloseTo(Number(entry.value), 9);
+  }
+});
+
+test("tied outlets are all named, each with its own path", () => {
+  const m = wetMain(0, 6000, [{ at: 3000, side: 3000 }]);
+  const entry = source(m, FP_BALANCED, rowOf(m, "H1"), "entry");
+  expect(ids(entry.records)).toEqual(expect.arrayContaining(["H0", "H0-type", "H1", "H1-type"]));
+  expect(entry.paths.map(p => [p.to, ids(p.steps)])).toEqual([["H0", ["main-s1", "main-s1"]], ["H1", ["main-s1", "arm1-s1"]]]);
+  expect(entry.basis).toMatch(/H0 and H1 set it/);
+});
+
+test.each(["H0", "H1"])("the total flow in row %s traces to every outlet it adds, and to no one path", head => {
+  const m = uneven(), { audit } = readTree(m, "s");
+  const total = source(m, FP_BALANCED, rowOf(m, head), "total");
+  expect(ids(total.records)).toEqual(expect.arrayContaining(["H0", "H0-type", "H1", "H1-type", "H2", "H2-type"]));
+  expect(total.paths).toEqual([]);
+  expect(total.basis).toMatch(/all 3 outlet flows/i);
+  expect(audit.outlets.reduce((sum, h) => sum + h.flowGpm, 0)).toBeCloseTo(Number(total.value), 6);
+});
+
+test("a solved value of another outlet names its own path, and what sets the pressure behind it", () => {
+  const m = uneven();
+  for (const field of ["flow", "pressure", "margin", "loss"]) {
+    const at = source(m, FP_BALANCED, rowOf(m, "H1"), field);
+    expect(at.paths.map(p => [p.to, ids(p.steps)])).toEqual([["H1", ["main-s1", "arm1-s1"]]]);
+    expect(at.records.find(r => r.id === "H0")?.role).toMatch(/sets the entry pressure/);
+    expect(ids(at.records)).toEqual(expect.arrayContaining(["s", "H1", "H1-type", "H0-type"]));
+  }
+});
+
+test("a stored value names only the records that hold it", () => {
+  const m = uneven(), row = rowOf(m, "H1");
+  expect(source(m, FP_BALANCED, row, "head")).toMatchObject({ paths: [], records: [{ id: "H1" }] });
+  const minimum = source(m, FP_BALANCED, row, "minimum");
+  expect([ids(minimum.records), minimum.paths]).toEqual([["H1", "H1-type"], []]);
+  const s = study(), factor = source(s, FP_LOSSES, ["v", "fp-s1"], "factor");
+  expect([ids(factor.records), factor.paths]).toEqual([["v"], []]);
+});
+
+test("a metric cell gives the unrounded number in its own unit, and the solved one", () => {
+  const us = study(), si = metric(us);
+  const { grid } = evaluateFormSchedule(si, definition(FP_BALANCED));
+  const flow = source(si, FP_BALANCED, grid.rowIds[0]!, "flow");
+  expect(flow.unit).toBe("gpm");
+  expect(flow.shown?.unit).toBe("L/s");
+  expect(flow.shown?.value.toFixed(3)).toBe(flow.printed);
+  expect(source(si, FP_BALANCED, grid.rowIds[0]!, "entry").shown?.unit).toBe("kPa");
+  expect(source(us, FP_BALANCED, grid.rowIds[0]!, "flow").shown).toBeUndefined();
+  expect(source(si, FP_LOSSES, ["v", "fp-s1"], "bore").shown?.unit).toBe("mm");
+  expect(source(si, FP_LOSSES, ["v", "fp-s1"], "factor").shown).toBeUndefined();
 });
 
 test("a fitting's loss names its coefficient's source and its reference pipe", () => {
@@ -66,6 +151,7 @@ test("a fitting's loss names its coefficient's source and its reference pipe", (
   const valve = audit.fittings![0]!, tee = audit.teeLosses!.find(t => t.role === "branch")!;
   expect(source(m, FP_LOSSES, ["v", "fp-s1"], "loss")).toMatchObject({ value: valve.psi, unit: "psi", cite: "Synthetic V1" });
   const branch = source(m, FP_LOSSES, [tee.id, tee.runId, tee.markerId], "factor");
+  expect(source(m, FP_LOSSES, ["v", "fp-s1"], "loss").paths).toMatchObject([{ to: "fp-s1" }]);
   expect(branch).toMatchObject({ value: 1.25, unit: "1", cite: "Synthetic T1" });
   expect(branch.records.map(r => r.id)).toEqual(expect.arrayContaining([tee.id, tee.markerId, tee.runId]));
 });
