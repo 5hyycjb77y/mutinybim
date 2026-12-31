@@ -120,7 +120,7 @@ export const FABRIC_SAIL_LINES = defineChartSource({
     const el = model.elements[block];
     const calc = el?.kind === "drawing_item" ? el.block?.calc : undefined;
     if (calc?.template !== FABRIC_SHEET.sailToGround) return { refused: "The sail calculation this drawing reads isn't there. Pick another one.", reads };
-    const g = solveSailBlock(model, calc.options);
+    const g = solveSailBlock(model, calc.options, reads.ids);
     if ("refused" in g) return { refused: g.refused, reads };
     const u = sailUnits(model);
     const rows = rowsOf(g, draw, (kN) => `${u.force(kN).toFixed(2)} ${u.forceUnit}`);

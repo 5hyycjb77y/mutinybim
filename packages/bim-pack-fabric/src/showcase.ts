@@ -15,7 +15,7 @@ import { cableNetSheetOptions } from "./sheet";
 import type { CableNetInput } from "./solver";
 
 export interface FabricShowcaseOptions {
-  /** The host model level checked for validity. The Showcase sheet itself does not add model geometry. */
+  /** The host level for the modeled sail supports. */
   readonly levelId: string;
   /** Prefix for created sheet and block ids. Default `"fabric"`. */
   readonly idPrefix?: string;
@@ -173,7 +173,7 @@ export function fabricShowcaseCommands(options: FabricShowcaseOptions): readonly
         },
       ],
     },
-    ...sailShowcaseCommands(prefix),
+    ...sailShowcaseCommands(prefix, options.levelId),
   ];
 }
 

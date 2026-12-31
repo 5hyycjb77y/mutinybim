@@ -1,5 +1,5 @@
 /** Showcase sheet `FAB-002`: one sail drawn in plan and elevation, with the forces it puts into the ground. */
-import { sailSheetOptions } from "./ground-sheet";
+import { modeledSail } from "./supports";
 import { FABRIC_CHART_SOURCE, FABRIC_CHART_SPACE, FABRIC_SHEET } from "./ids";
 import { FABRIC_SHOWCASE_SAIL } from "./sail-case";
 
@@ -17,8 +17,9 @@ export const FABRIC_SAIL_IDS = idsFor("fabric");
 
 type Command = Readonly<Record<string, unknown>>;
 
-export function sailShowcaseCommands(prefix = "fabric"): readonly Command[] {
+export function sailShowcaseCommands(prefix = "fabric", levelId = "L1"): readonly Command[] {
   const ids = idsFor(prefix);
+  const { commands, options } = modeledSail(FABRIC_SHOWCASE_SAIL, prefix, levelId);
   const note = (suffix: string, x: number, y: number, width: number, textSize: number, ...paragraphs: readonly (readonly { readonly text: string; readonly bold?: boolean }[])[]): Command => ({
     type: "create_text_note",
     itemId: `${prefix}-fab002-${suffix}`,
@@ -61,6 +62,7 @@ export function sailShowcaseCommands(prefix = "fabric"): readonly Command[] {
     ];
   };
   return [
+    ...commands,
     {
       type: "create_sheet",
       sheetId: ids.sheetId,
@@ -72,7 +74,7 @@ export function sailShowcaseCommands(prefix = "fabric"): readonly Command[] {
     },
     note("title", 32, 30, 732, 5.5, [{ text: "ONE SAIL, DOWN TO THE GROUND", bold: true }]),
     note("subtitle", 32, 44, 732, 3.1, [
-      { text: "Made-up sail. The drawings and the table are worked out from one case each time they are drawn: move a corner or a stay in the table's case and the lines move with it. Each prints its load case and a mark made from the inputs, so a drawing from another case shows. Heavy lines are masts, dashed lines are stays, thin lines are the cable net, circles are the mast tops, squares are where the forces land." },
+      { text: "Example sail. Move a mast or stay in the model to update the lines and forces. The 120 mm masts and 16 mm stays show assumed diameters only. Check the same case mark on each drawing and table. Heavy lines are masts, dashed lines are stays, thin lines are the cable net, circles are the mast tops, squares are where the forces land." },
     ]),
     {
       type: "add_field_block",
@@ -83,7 +85,7 @@ export function sailShowcaseCommands(prefix = "fabric"): readonly Command[] {
       block: {
         template: "Sail to ground",
         title: "WHAT REACHES THE GROUND",
-        calc: { template: FABRIC_SHEET.sailToGround, options: sailSheetOptions(FABRIC_SHOWCASE_SAIL) },
+        calc: { template: FABRIC_SHEET.sailToGround, options },
         graphics: { maxWidthMm: 358, textSizeMm: 2.3, cellPaddingMm: 1.8 },
       },
     },

@@ -3,6 +3,7 @@
  * Every number comes from running `fabric.sail_to_ground` on the case the block
  * holds. A case it refuses prints the reason and no numbers.
  */
+import { materializeSail } from "./supports";
 import { unitSystemOf, type ModelState } from "@permitzip/bim-kernel";
 import { optionPieces, readOptionPieces, type CalcSheetInput, type CalcSheetSpec, type CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { activePackSet, CALC_POINT } from "@permitzip/bim-pack/runtime";
@@ -17,7 +18,7 @@ export function sailSheetOptions(input: SailToGroundInput): CableNetSheetOptions
 }
 
 /** The sail a block holds, solved now by the registered calc, or why not. */
-export function solveSailBlock(model: ModelState, options: Readonly<Record<string, unknown>> | undefined): SailToGround | { readonly refused: string } {
+export function solveSailBlock(model: ModelState, options: Readonly<Record<string, unknown>> | undefined, reads: string[] = []): SailToGround | { readonly refused: string } {
   const text = readOptionPieces(options ?? {}, "sail");
   if (text === null) return { refused: "This block holds no sail (option sail0)." };
   if (typeof text !== "string") return { refused: `${text.refused}.` };
@@ -29,7 +30,9 @@ export function solveSailBlock(model: ModelState, options: Readonly<Record<strin
   }
   const calc = activePackSet().items(CALC_POINT).find((c) => c.info.id === FABRIC_CALC.sailToGround);
   if (!calc) return { refused: `Add-on calc ${FABRIC_CALC.sailToGround} is not loaded in this model.` };
-  const res = calc.execute(raw, { code: null, criteria: FALLBACK_CALC_CRITERIA, model });
+  const resolved = materializeSail(model, raw, reads);
+  if ("refused" in resolved) return resolved;
+  const res = calc.execute(resolved.input, { code: null, criteria: FALLBACK_CALC_CRITERIA, model });
   return res.ok ? (res.output.detail as SailToGround) : { refused: `Refused: ${res.reason}` };
 }
 

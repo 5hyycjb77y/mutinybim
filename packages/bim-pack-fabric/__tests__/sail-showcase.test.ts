@@ -4,6 +4,7 @@
  * FAB-002: one sail drawn and tabulated from one case. Edit the case and the
  * lines move with the numbers; break it and neither shows an old answer.
  */
+import { exportIfc } from "@permitzip/bim-ifc";
 import { createAddOnPreviewModel } from "@permitzip/bim-first-party/add-on-preview";
 import { showcaseInUnits } from "@permitzip/bim-first-party/seed";
 import { buildSheetSceneFor, evaluateChart, executeCommand, sceneToSvg, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
@@ -42,6 +43,41 @@ const moveStay = (to: readonly [number, number, number]): SailToGroundInput => (
 });
 
 describe("FAB-002", () => {
+  it("reads the six model records for the drawings, refuses a detached stay and recalculates when its foot moves", () => {
+    const elementId = "fabric-fab002-M1-stay-1";
+    const record = seeded.elements[elementId];
+    if (!record || !("levelId" in record) || !record.levelId) throw new Error("no stay on a level");
+    const move = (headX: number): ModelState => {
+      const placement = { kind: "line", levelId: record.levelId,
+        start: { x: -19000, y: -19800 }, end: { x: headX, y: -21000 },
+        startOffsetMm: 0, endOffsetMm: 0, lateral: "center", vertical: "bottom" };
+      const r = withPackSet(packs, () => withUpgradePolicy(() => true, () => executeCommand(seeded, { type: "set_element_placement", elementId, placement })));
+      if (!r.ok) throw new Error(JSON.stringify(r));
+      return r.model;
+    };
+    const moved = move(-21000);
+    const mark = solve(moveStay([5, 4.2, 0])).case_mark;
+    expect(printed(moved).split(mark)).toHaveLength(4);
+    for (const view of [FABRIC_SAIL_IDS.planViewId, FABRIC_SAIL_IDS.elevationViewId]) {
+      const plan = chartOf(moved, view);
+      expect(plan.reads.ids).toEqual(expect.arrayContaining(["fabric-fab002-M1", "fabric-fab002-M2", elementId, "fabric-fab002-M1-stay-2", "fabric-fab002-M2-stay-1", "fabric-fab002-M2-stay-2"]));
+      const broken = chartOf(move(-21001), view);
+      expect("refused" in broken && broken.refused).toMatch(/must meet/);
+      const elements = { ...moved.elements };
+      delete elements[elementId];
+      const gone = chartOf({ ...moved, elements }, view);
+      expect("refused" in gone && gone.refused).toMatch(/must meet/);
+    }
+  });
+
+  it("exports each mast and stay as a swept solid", () => {
+    const model = { ...seeded, elements: Object.fromEntries(Object.entries(seeded.elements).filter(([id, el]) => el.kind === "level" || id.startsWith("fabric-fab002-M"))) };
+    const file = withPackSet(packs, () => exportIfc({ model, project: { id: "fabric", name: "Sail" }, timeStamp: "2026-12-11T10:00:00Z" }));
+    expect(file.text.match(/=\s*IFCMEMBER\(/gi)).toHaveLength(6);
+    expect(file.text.match(/=\s*IFCSWEPTDISKSOLID\(/gi)).toHaveLength(6);
+  });
+
+
   it.each(["metric", "imperial"] as const)("prints the sail and its forces in %s units, clear of each other", (units) => {
     const model = showcaseInUnits(seeded, units);
     const scene = sceneOf(model);

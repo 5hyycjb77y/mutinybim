@@ -1,5 +1,6 @@
+import { SUPPORT_CLASSES, SUPPORT_KINDS } from "./supports";
 import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
-import { CALC_POINT, CHART_SOURCE_POINT, CHART_SPACE_POINT, PACK_READ_POINT, contribute, definePack, type Pack } from "@permitzip/bim-pack/runtime";
+import { CLASS_POINT, ELEMENT_KIND_POINT, CALC_POINT, CHART_SOURCE_POINT, CHART_SPACE_POINT, PACK_READ_POINT, contribute, definePack, type Pack } from "@permitzip/bim-pack/runtime";
 import { FABRIC_FORCE_DENSITY_CALC } from "./calcs";
 import { FABRIC_SAIL_TO_GROUND_CALC } from "./ground-calc";
 import { FABRIC_MANIFEST } from "./ids";
@@ -19,6 +20,8 @@ export const FABRIC_CALCS = [FABRIC_FORCE_DENSITY_CALC, FABRIC_SAIL_TO_GROUND_CA
  * material stretch, or cutting patterns.
  */
 export const FABRIC_PACK: Pack = definePack(FABRIC_MANIFEST, [
+  contribute(CLASS_POINT, SUPPORT_CLASSES),
+  contribute(ELEMENT_KIND_POINT, SUPPORT_KINDS),
   contribute(CALC_POINT, FABRIC_CALCS),
   contribute(CALC_SHEET_POINT, [FABRIC_CABLE_NET_SHEET, FABRIC_SAIL_TO_GROUND_SHEET]),
   contribute(CHART_SOURCE_POINT, [FABRIC_SAIL_LINES]),
