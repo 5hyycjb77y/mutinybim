@@ -19895,7 +19895,7 @@ export interface SunHoursResult {
   /** What was counted from round the building with its source, and what couldn't be. Only when context was given. */
   readonly context?: SunContext;
 }
-/** FF&E values for a furniture type. Every field is optional; give at least one. Sizes are the vendor's, kept apart from the modelled box. */
+/** FF&E values for a furniture type or placed library part. Every field is optional; give at least one. Sizes are the vendor's, kept apart from the modelled box. */
 export interface FfeValuesSpec {
   readonly tag?: string;
   readonly vendor?: string;
@@ -19911,10 +19911,12 @@ export interface FfeValuesSpec {
   readonly sourceRevision?: string;
 }
 export interface FfeScheduleSpec {
-  /** Only pieces standing in these rooms, by space id or number. Absent: every piece of furniture. */
+  /** Only pieces standing in these rooms, by space id or number. Absent: every FF&E piece (furniture and placed FF&E library parts). */
   readonly rooms?: readonly string[];
   /** The revision each source is at now, as you know it. An item quoting an older one reads "stale"; a source you leave out reads "not_checked". */
   readonly current?: readonly { readonly source: string; readonly revision: string }[];
+  /** Flag items whose sourced lead time exceeds this duration, like units.of("time", 8, "wk"). Missing or unsourced lead times are never flagged. */
+  readonly longLeadOver?: Measure;
 }
 /** rows sorted by tag (untagged last). missing: how many rows have no value for each field; a blank is counted, never filled. */
 export interface FfeScheduleResult {
@@ -19924,8 +19926,57 @@ export interface FfeScheduleResult {
   readonly missing: Readonly<Record<FfeField, number>>;
   /** Tags more than one item carries. */
   readonly sharedTags: readonly { readonly tag: string; readonly items: number }[];
-  /** How many rows lack each procurement value, and how many quote a source that is no longer current. */
-  readonly procurement: { readonly missing: Readonly<Record<FfeProcurementField, number>>; readonly stale: number };
+  /** How many rows lack each procurement value, how many quote a stale source, and how many exceed \`longLeadOver\`. */
+  readonly procurement: {
+    readonly missing: Readonly<Record<FfeProcurementField, number>>;
+    readonly stale: number;
+    readonly longLead: number;
+    readonly longLeadOver: Measure | null;
+  };
+}
+export interface FfeFinishLegendSpec {
+  /** Only FF&E standing in these rooms, by space id or number. Absent: every FF&E piece. */
+  readonly rooms?: readonly string[];
+}
+export interface FfeFinishLegendEntryResult {
+  readonly finish: string;
+  readonly vendors: readonly string[];
+  readonly tags: readonly string[];
+  readonly itemCodes: readonly string[];
+  readonly fabrics: readonly string[];
+  readonly rooms: readonly { readonly room: string; readonly number: string | null; readonly name: string | null; readonly quantity: number; readonly basis: "inferred" }[];
+  readonly inNoRoom: number;
+  readonly quantity: number;
+  readonly itemCount: number;
+  readonly ids: readonly string[];
+}
+export interface FfeFinishLegendMissingItem {
+  readonly tag: string | null;
+  readonly name: string;
+  readonly quantity: number;
+  readonly ids: readonly string[];
+}
+export type FfeFinishLegendWarningKind = "missing_finish" | "finish_case_differs";
+export interface FfeFinishLegendWarningResult {
+  readonly kind: FfeFinishLegendWarningKind;
+  readonly ids: readonly string[];
+  readonly message: string;
+}
+export interface FfeFinishLegendResult {
+  readonly entries: readonly FfeFinishLegendEntryResult[];
+  readonly totalQuantity: number;
+  readonly finishedQuantity: number;
+  readonly missingFinishQuantity: number;
+  readonly missingFinishItems: readonly FfeFinishLegendMissingItem[];
+  readonly warnings: readonly FfeFinishLegendWarningResult[];
+}
+export interface FfeScheduleViewSpec {
+  readonly name?: string;
+  readonly id?: string;
+  readonly rooms?: readonly string[];
+  readonly procurement?: boolean;
+  /** Add a LONG LEAD column flagging items whose sourced lead time exceeds this duration, like units.of("time", 8, "wk"). Also shows procurement columns. */
+  readonly longLeadOver?: Measure;
 }
 
 export type SpaceAdjacencyRelation =
@@ -24043,13 +24094,17 @@ export interface FirestopComparison {
 /** \`within\`: inside every limit typed. \`outside\`: past at least one. \`not_known\`: past none, and at least one couldn't be read. \`no_listing\`: no listing given has that name. */
 export type FirestopMatch = "within" | "outside" | "not_known" | "no_listing";
 export type FirestopLimit = "hours" | "host_kind" | "host_thickness" | "run_kind" | "material" | "size" | "insulation" | "space" | "way";
+/** Where a scheduled FF&E item comes from: a native furniture component or a placed library part. */
+export type FfeSourceKind = "furniture" | "library_part";
 /** The fields a row counts when blank. */
 export type FfeField = "tag" | "vendor" | "itemCode" | "finish" | "fabric" | "vendorSize";
 export type FfeProcurementField = "leadTime" | "source" | "sourceRevision";
 export interface FfeScheduleRow {
   readonly tag: string | null;
-  /** The element type's name, else the piece's own type name. */
+  /** The element type's name, else the piece's own type name (or library part family/type name). */
   readonly name: string;
+  /** Native furniture component or placed library part. */
+  readonly sourceKind: FfeSourceKind;
   readonly typeId: string | null;
   readonly vendor: string | null;
   readonly itemCode: string | null;
@@ -24057,8 +24112,8 @@ export interface FfeScheduleRow {
   readonly fabric: string | null;
   /** As the vendor states it. Each is null when not given. */
   readonly vendorSize: { readonly width: Measure | null; readonly depth: Measure | null; readonly height: Measure | null };
-  /** The modelled box as placed. The vendor's size never changes it. */
-  readonly modelledSize: { readonly width: Measure; readonly depth: Measure; readonly height: Measure | null };
+  /** The modelled box as placed. The vendor's size never changes it. Null only for a library part whose bounds can't be resolved. */
+  readonly modelledSize: { readonly width: Measure; readonly depth: Measure; readonly height: Measure | null } | null;
   readonly quantity: number;
   readonly ids: readonly string[];
   /** The rooms they stand in, worked out from where each stands (basis "inferred"). */
@@ -24073,6 +24128,7 @@ export interface FfeScheduleRow {
     readonly source: string | null;
     readonly sourceRevision: string | null;
     readonly sourceStatus: FfeSourceStatus;
+    readonly longLead: boolean;
     readonly missing: readonly FfeProcurementField[];
   };
 }
