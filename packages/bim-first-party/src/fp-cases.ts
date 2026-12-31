@@ -26,6 +26,11 @@ export function caseDelta(before: Solved, after: Solved) {
   };
 }
 
+/** Live parts of a type anywhere in the model. Changing the type changes all of them. */
+export const partsOfType = (model: ModelState, typeId: string) =>
+  elementsOfKind(model.elements, "part").filter(p => isLiveElement(p) && p.typeId === typeId).length;
+
+/** OUT_OF_RANGE: the step was too small for the solver to measure, or the change per psi too large for a number. */
 export type Withheld = "NO_MINIMUM_CHANGED" | "SHARED_TYPE" | "SEVERAL_CHANGES" | "BASELINE_REFUSED" | "OUT_OF_RANGE";
 
 /**
@@ -40,18 +45,20 @@ export function caseSensitivity(model: ModelState, before: Solved, after: Solved
   const head = raised[0], from = head && old.get(head.id);
   if (!head || !from) return withhold("NO_MINIMUM_CHANGED");
   if (raised.some(h => h.typeId !== head.typeId)) return withhold("SEVERAL_CHANGES");
-  const users = elementsOfKind(model.elements, "part").filter(p => isLiveElement(p) && p.typeId === head.typeId);
-  if (users.length !== 1) return withhold("SHARED_TYPE");
+  if (partsOfType(model, head.typeId) !== 1) return withhold("SHARED_TYPE");
   const delta = caseDelta(before, after);
-  const span = head.minimumPsi - from.minimumPsi;
+  // Adding 0 turns the -0 of an unchanged answer over a lowered minimum into 0.
+  const perPsi = (change: number) => change / (head.minimumPsi - from.minimumPsi) + 0;
   const sensitivity = {
     headId: head.id, typeId: head.typeId, fromPsi: from.minimumPsi, toPsi: head.minimumPsi,
-    entryPsiPerPsi: delta.entryPsi / span,
-    gpmPerPsi: delta.totalGpm / span,
-    marginPsiPerPsi: delta.marginPsi === null ? null : delta.marginPsi / span,
+    entryPsiPerPsi: perPsi(delta.entryPsi),
+    gpmPerPsi: perPsi(delta.totalGpm),
+    marginPsiPerPsi: delta.marginPsi === null ? null : perPsi(delta.marginPsi),
   };
-  // The governing sprinkler always moves the answer. Zero there means the step was too small to measure.
-  const lost = governing(after).includes(head.id) && (!delta.entryPsi || !delta.totalGpm);
+  // A sprinkler that only comes level with the governing one, or drops below a tie, changes nothing: 0 is the answer.
+  // One that governed alone, or that governed and still does, always moves it: 0 there is a step too small to measure.
+  const led = governing(before), leads = led.includes(head.id);
+  const lost = leads && (led.length === 1 || governing(after).includes(head.id)) && (!delta.entryPsi || !delta.totalGpm);
   if (lost || ![sensitivity.entryPsiPerPsi, sensitivity.gpmPerPsi, sensitivity.marginPsiPerPsi ?? 0].every(Number.isFinite))
     return withhold("OUT_OF_RANGE");
   return { sensitivity, withheld: null };
@@ -65,6 +72,13 @@ export type WetCaseRow =
       readonly sensitivity: ReturnType<typeof caseSensitivity>["sensitivity"]; readonly withheld: Withheld | null };
 
 const AS_MODELED = "As modeled";
+
+/** A row's number in place of a label that can't be shown, and never a label another row has. */
+function numbered(row: number, taken: ReadonlySet<string>) {
+  let label = "Case " + row;
+  for (let n = 2; taken.has(label.toUpperCase()); n++) label = "Case " + row + " (" + n + ")";
+  return label;
+}
 
 /**
  * One wet system as modeled, then again on an unsaved copy for each case. A
@@ -83,13 +97,14 @@ export function compareWetCases(model: ModelState, systemId: string, cases: read
   };
   let baseline: Report | undefined;
   const labels = new Set([AS_MODELED.toUpperCase()]);
+  const shown = new Set([...labels, ...cases.map(c => c.label.toUpperCase())]);
   const rows = [
     attempt(AS_MODELED, () => {
       baseline = studyAt(model, systemId, snapshotDigest);
       return { label: AS_MODELED, report: baseline, delta: null, sensitivity: null, withheld: null };
     }),
     ...cases.map(({ label, minimums }, index) => /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(label) ?
-      { label: "Case " + (index + 1), refused: "INVALID_LABEL Use one line of plain text" } :
+      { label: numbered(index + 1, shown), refused: "INVALID_LABEL Use one line of plain text" } :
       attempt(label, () => {
         if (labels.has(label.toUpperCase())) throw Error("DUPLICATE_CASE Use a different label for each case");
         labels.add(label.toUpperCase());

@@ -17476,6 +17476,7 @@ export type WetCaseRow = { readonly label: string; readonly refused: string } | 
     readonly headId: string; readonly typeId: string; readonly fromPsi: number; readonly toPsi: number;
     readonly entryPsiPerPsi: number; readonly gpmPerPsi: number; readonly marginPsiPerPsi: number | null;
   } | null;
+  /** Why there is no change per psi. OUT_OF_RANGE: the step was too small to measure, or the change per psi too large for a number. */
   readonly withheld: "NO_MINIMUM_CHANGED" | "SHARED_TYPE" | "SEVERAL_CHANGES" | "BASELINE_REFUSED" | "OUT_OF_RANGE" | null;
 };
 

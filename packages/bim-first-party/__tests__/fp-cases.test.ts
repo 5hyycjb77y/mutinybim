@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { asRevision, builtinFormTemplate, canonicalJson, contentDigestOfSync, evaluateFormSchedule, readModelSnapshot, utf8Bytes, type ModelState } from "@permitzip/bim-kernel";
+import { asRevision, builtinFormTemplate, canonicalJson, contentDigestOfSync, elementsOfKind, evaluateFormSchedule, readModelSnapshot, utf8Bytes, type ModelState } from "@permitzip/bim-kernel";
 import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE as whole } from "@permitzip/bim-kernel/packs";
 import { FIRST_PARTY_ADDONS } from "../src/index";
 import type { compareWetCases } from "../src/fp-cases";
@@ -24,6 +24,29 @@ function sharedType(m: ModelState): ModelState {
   if (head?.kind !== "part" || !type) throw Error("Missing fixture head");
   const { ["QA-2-type"]: _unused, ...elements } = m.elements;
   return { ...m, elements: { ...elements, "QA-2": { ...head, typeId: type.id, rotationDeg: 90 } } } as ModelState;
+}
+
+/** A main with equal 3 m ways to A and B, and a shorter way to C ahead of them. Each has its own type. */
+function equalBranches(minimums: { A: number; B: number; C?: number }): ModelState {
+  let m = fixture(0);
+  const edit = (command: unknown) => { m = apply(m, command); };
+  const pipe = { type: "route_run", levelId: "deck", domain: "pipe", elevationMm: 9000, system: { id: "even", kind: "fire_protection_wet", name: "Even" },
+    size: { shape: "pipe", nominalMm: 25.4, material: "black_steel", spec: "sch40" } };
+  edit({ ...pipe, idPrefix: "a", points: [{ x: 0, y: 20000 }, { x: 8000, y: 20000 }] });
+  for (const [idPrefix, x, length] of [["b", 5000, 3000], ["c", 2000, 1000]] as const)
+    if (idPrefix === "b" || minimums.C !== undefined)
+      edit({ ...pipe, idPrefix, points: [{ x, y: 20000 }, { x, y: 20000 + length }], from: { kind: "run_branch", segmentId: "a-s1" } });
+  edit({ type: "set_system_design", systemId: "even", design: { pipe: { hazenC: 120, frictionMethod: "hazen_williams" } } });
+  for (const [id, minimumPsi] of Object.entries(minimums)) {
+    const run = m.elements[id.toLowerCase() + "-s1"], model = m.elements[id === "A" ? "QA-1-type" : "QA-2-type"];
+    if (run?.kind !== "run_segment" || model?.kind !== "part_type") throw Error("Missing way to " + id);
+    const { x, y, z } = run.end, { definition } = model;
+    edit({ type: "place_part", partId: id, typeId: id + "-type", levelId: "deck", mark: id, position: { x, y }, offsetMm: z,
+      partType: { ...definition, typeName: id, typeValues: { ...definition.typeValues, fp_min_psi: minimumPsi } } });
+    edit({ type: "connect_runs", a: { elementId: run.id, port: "end" }, b: { elementId: id, port: "inlet" } });
+  }
+  for (const tee of elementsOfKind(m.elements, "run_fitting").filter(f => f.systemId === "even")) edit(fpTeeCommand(m, tee.id, 0.5, 0.5, "Synthetic T1"));
+  return apply(m, fpSupplyCommand(m, "even", { staticPsi: 80, residualPsi: 40, residualGpm: 100, source: "Synthetic A" }));
 }
 
 type Result = ReturnType<typeof compareWetCases>;
@@ -171,8 +194,55 @@ test("the solver's last digits are no change, and a step of a ten-millionth of a
   expect(lost).toMatchObject({ delta: { entryPsi: 0, totalGpm: 0 }, sensitivity: null, withheld: "OUT_OF_RANGE" });
 });
 
+const still = { delta: { entryPsi: 0, totalGpm: 0, availablePsi: 0, marginPsi: 0 }, withheld: null,
+  sensitivity: { entryPsiPerPsi: 0, gpmPerPsi: 0, marginPsiPerPsi: 0 } };
+const changed = { withheld: null, sensitivity: { entryPsiPerPsi: expect.any(Number) } };
+
+/** Try one minimum on the equal-branch tree and name what governs after it. */
+function tried(m: ModelState, id: "A" | "B" | "C", minimumPsi: number) {
+  const row = solved(rowsOf(m, [raise(minimumPsi, "Tried", id + "-type")], { systemId: "even" })[1]);
+  return { row, governs: row.report.audit.criticalPaths.map(p => p.headId).sort().join() };
+}
+
+test("a sprinkler that only comes level with the governing one changes nothing", () => {
+  // Equal ways: one more psi at A brings it to B's 8.
+  const level = tried(equalBranches({ A: 7, B: 8 }), "A", 8);
+  expect(level).toMatchObject({ governs: "A,B", row: { ...still, delta: { ...still.delta, governingChanged: true } } });
+
+  const pair = equalBranches({ A: 8, B: 8 });
+  expect(tried(pair, "A", 7)).toMatchObject({ governs: "B", row: still });
+  const above = tried(pair, "A", 9);
+  expect(above).toMatchObject({ governs: "A", row: changed });
+  expect(above.row.sensitivity!.entryPsiPerPsi).toBeGreaterThan(0.5);
+  // It governed before and still does, so a zero here is a step too small to measure.
+  expect(tried(pair, "A", 8 + 1e-12)).toMatchObject({ governs: "A,B", row: { sensitivity: null, withheld: "OUT_OF_RANGE" } });
+  // B governs alone, so lowering it onto the tie does move the answer.
+  expect(tried(equalBranches({ A: 7, B: 8 }), "B", 7)).toMatchObject({ governs: "A,B", row: changed });
+});
+
+test("three sprinklers that tie follow the same rule", () => {
+  const slack = equalBranches({ A: 8, B: 8, C: 5 });
+  const reached = solved(rowsOf(slack, [raise(6, "Near", "C-type")], { systemId: "even" })[0]).report.audit.outlets.find(h => h.id === "C")!.outletPsi;
+  expect(reached).toBeGreaterThan(8);
+  expect(tried(slack, "C", reached)).toMatchObject({ governs: "A,B,C", row: still });
+  expect(tried(equalBranches({ A: 7, B: 8, C: reached }), "A", 8)).toMatchObject({ governs: "A,B,C", row: still });
+
+  const all = equalBranches({ A: 8, B: 8, C: reached });
+  for (const [id, psi] of [["A", 8], ["B", 8], ["C", reached]] as const) {
+    expect(tried(all, id, psi - 1)).toMatchObject({ governs: "A,B,C".replace(id, "").replace(",,", ",").replace(/^,|,$/g, ""), row: still });
+    expect(tried(all, id, psi + 1)).toMatchObject({ governs: id, row: changed });
+    expect(tried(all, id, psi + 1e-12)).toMatchObject({ governs: "A,B,C", row: { sensitivity: null, withheld: "OUT_OF_RANGE" } });
+  }
+});
+
+test("a replaced label is not one that another row has", () => {
+  const rows = rowsOf(supplied(), [raise(9, "case 2"), raise(9, "a\nb"), raise(9, "Case 2 (2)"), raise(9, "c\nd"), raise(9, "Case 4")]);
+  expect(new Set(rows.map(r => r.label.toUpperCase())).size).toBe(rows.length);
+  expect(rows.map(r => "refused" in r ? r.refused.split(" ")[0] : r.label)).toEqual(["As modeled", "case 2", "INVALID_LABEL", "Case 2 (2)", "INVALID_LABEL", "Case 4"]);
+});
+
 const kind = "fire_protection.minimum_cases";
-const form = (m: ModelState) => evaluateFormSchedule(m, { kind, elementId: "s", template: builtinFormTemplate(kind) });
+const form = (m: ModelState, elementId = "s") => evaluateFormSchedule(m, { kind, elementId, template: builtinFormTemplate(kind) });
 
 test("the live form prints the solved cases and says which rows are one sprinkler's", () => {
   const model = supplied();
@@ -194,4 +264,17 @@ test("the live form prints the solved cases and says which rows are one sprinkle
   const metric = form(apply(model, { type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" }));
   expect(metric.grid.headings).toEqual(expect.arrayContaining(["Entry kPa", "Change kPa", "Change L/s", "Supply margin kPa"]));
   expect(form({ ...model, revision: asRevision(model.revision + 1) }).notes.join(" ")).toContain("rev " + (model.revision + 1));
+});
+
+test("the form says NO only for a type that is on more than one sprinkler", () => {
+  const even = form(equalBranches({ A: 7, B: 8 }), "even");
+  expect(even.problem).toBeNull();
+  expect(even.grid.rows.map(r => [r[0], r[1], r[4], r[6], r[9]])).toEqual([
+    ["AS MODELED", "2", "-", "-", "-"], ["A-type", "1", "0.000", "0.000", "YES"], ["B-type", "1", expect.stringMatching(/^1\./), expect.any(String), "YES"],
+  ]);
+  expect(even.grid.rows[1]?.[8]).toBe("A, B");
+  // One of the type here and one on no pipe at all are still two.
+  const base = supplied();
+  const spare = { ...base, elements: { ...base.elements, spare: { ...base.elements["QA-2"], id: "spare", links: {} } } } as unknown as ModelState;
+  expect(form(spare).grid.rows.map(r => r.slice(0, 2).concat(r.at(-1)!))).toEqual([["AS MODELED", "2", "-"], ["QA-1-type", "1", "YES"], ["QA-2-type", "1", "NO"]]);
 });

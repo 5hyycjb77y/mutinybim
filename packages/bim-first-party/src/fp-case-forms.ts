@@ -3,7 +3,7 @@ import { formScheduleSupport as forms, type FormScheduleDef, type ModelState } f
 import type { PackReadDef } from "@permitzip/bim-kernel/packs";
 import { z } from "zod";
 import { liveBalance, printed, requireColumns, verifyIds, wetSubjects } from "./fp-balanced";
-import { caseDelta, caseSensitivity, compareWetCases, withMinimums } from "./fp-cases";
+import { caseDelta, compareWetCases, partsOfType, withMinimums } from "./fp-cases";
 import { formUnits } from "./fp-form-units";
 import { complete, readTree, snapshotDigestSchema, snapshotRequest } from "./fp-schedule";
 
@@ -20,7 +20,7 @@ const request = z.strictObject({
 
 export const FP_COMPARE_CASES = {
   id: "fire_protection.compare_cases",
-  label: "Compare a wet sprinkler tree with up to " + MAX_CASES + " unsaved cases. Pass systemId and cases of { label, minimums: [{ typeId, minimumPsi }] }, and optionally the snapshotDigest of an earlier answer to refuse a model that has changed. The first row is the model as it is. Each row has its own full study and digest, and the change from the first. A case that can't be built or solved is a refused row. An available pressure or margin that is unknown in either stays null. Change per psi is given only when one sprinkler's own type moved and nothing else did; otherwise withheld says why. Saves nothing. No compliance assessment.",
+  label: "Compare a wet sprinkler tree with up to " + MAX_CASES + " unsaved cases. Pass systemId and cases of { label, minimums: [{ typeId, minimumPsi }] }, and optionally the snapshotDigest of an earlier answer to refuse a model that has changed. The first row is the model as it is. Each row has its own full study and digest, and the change from the first. A case that can't be built or solved is a refused row. An available pressure or margin that is unknown in either stays null. Change per psi is given only when one sprinkler's own type moved and nothing else did; otherwise withheld says why. OUT_OF_RANGE means the step was too small to measure, or the change per psi too large for a number. Saves nothing. No compliance assessment.",
   run(model, input, scope) {
     if (!complete(model, scope)) return { refused: "INCOMPLETE_SCOPE Complete FP scope required" };
     try {
@@ -49,8 +49,7 @@ function raisedCases(model: ModelState, systemId: string, before: ReturnType<typ
   if (types.size > MAX_TYPES) throw Error("More than " + MAX_TYPES + " sprinkler types. Choose cases with plumbing.compareWetCases");
   return [...types].map(([typeId, { minimumPsi, outlets }]) => {
     const solved = readTree(withMinimums(model, systemId, [{ typeId, minimumPsi: minimumPsi + STEP_PSI }]), systemId);
-    return { typeId, outlets, minimumPsi: minimumPsi + STEP_PSI, solved, delta: caseDelta(before, solved),
-      ...caseSensitivity(model, before, solved) };
+    return { typeId, outlets, minimumPsi: minimumPsi + STEP_PSI, solved, delta: caseDelta(before, solved), single: partsOfType(model, typeId) === 1 };
   });
 }
 
@@ -90,7 +89,7 @@ export const FP_MINIMUM_CASES: FormScheduleDef = {
         ...cases.map(c => row([c.typeId, ...c.outlets], {
           case: c.typeId, outlets: String(c.outlets.length), minimum: printed(u.p(c.minimumPsi), 2),
           entry_change: printed(u.p(c.delta.entryPsi), 3), total_change: printed(u.q(c.delta.totalGpm), 3),
-          single: c.sensitivity ? "YES" : "NO", ...answers(c.solved) })),
+          single: c.single ? "YES" : "NO", ...answers(c.solved) })),
       ];
       const paper = u.columns(def, FP_MINIMUM_CASES);
       const notes = [...paper.template.notes,
