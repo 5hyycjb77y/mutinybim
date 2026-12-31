@@ -336,8 +336,9 @@ describe("water standing at a scupper", () => {
 
   it("is unknown when the roof leaves too little of the opening clear, or the wall is no higher than the roof", () => {
     const one = { id: "s", mark: "S", sizedBy: "s", plain: true, widthMm: 12 * IN, heightMm: 6 * IN, sillMm: 0, roofMm: 0, wallTopMm: 1000 };
-    const stand = (more: Partial<typeof one>, lowMm = 0) => standingWater({ gpm: 200, rainfallInPerHr: 4, scuppers: [{ ...one, ...more }], overflowDrains: 0, lowMm, parapetMm: null });
-    expect(stand({ heightMm: 100, roofMm: 80 }, 80)).toMatchObject({ depth: null, load: null, unknown: expect.stringMatching(/4 in\. \(100 mm\) is left clear/) });
+    const stand = (more: Partial<typeof one>, lowMm = 0, units: "imperial" | "metric" = "imperial") => standingWater({ gpm: 200, rainfallInPerHr: 4, scuppers: [{ ...one, ...more }], overflowDrains: 0, lowMm, parapetMm: null, units });
+    expect(stand({ heightMm: 100, roofMm: 80 }, 80)).toMatchObject({ depth: null, load: null, unknown: expect.stringMatching(/less than 4 in\. is left clear/) });
+    expect(stand({ heightMm: 100, roofMm: 80 }, 80, "metric").unknown).toMatch(/less than 100 mm is left clear/);
     expect(stand({ heightMm: 180, roofMm: 80 }, 80).depth).not.toBeNull();
     for (const wallTopMm of [-10, 0]) expect(stand({ wallTopMm })).toMatchObject({ depth: null, load: null, heldBy: null, unknown: expect.stringMatching(/holds no water/) });
   });
@@ -391,6 +392,13 @@ describe("the lowest place water goes over the parapet", () => {
     if (wall?.kind !== "wall") throw new Error("expected a wall");
     return { ...wall, bodyProfile: tops.map(([atMm, up]) => ({ atMm, baseMm: 0, topMm: TOP + up })) };
   };
+  it("holds no water where the wall's base is above the roof", () => {
+    const raised = (from: number, to: number) => ({ ...parapet([[0, 900], [20000, 900]]), bodyProfile: [{ atMm: 0, baseMm: TOP + from, topMm: TOP + 900 }, { atMm: 20000, baseMm: TOP + to, topMm: TOP + 900 }] });
+    expect(lowestRimMm(raised(200, 200), 0, ring, () => TOP)).toBeCloseTo(TOP);
+    // Open under one end only.
+    expect(lowestRimMm(raised(-200, 200), 0, ring, () => TOP)).toBeCloseTo(TOP);
+    expect(lowestRimMm(raised(0, 0), 0, ring, () => TOP)).toBeCloseTo(TOP + 900);
+  });
   it("is where a falling roof and a rising wall cross, between the corners", () => {
     // Roof 300 to 100, wall 100 to 300: the higher of them is least halfway, at 200.
     expect(lowestRimMm(parapet([[0, 100], [20000, 300]]), 0, ring, (at) => TOP + 300 - at.x / 100)).toBeCloseTo(TOP + 200, 6);
