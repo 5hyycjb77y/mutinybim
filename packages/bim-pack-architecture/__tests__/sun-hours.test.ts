@@ -52,6 +52,36 @@ describe("sunHours", () => {
     expect(out.places[0]?.periods).toHaveLength(1);
   });
 
+  // An 8 m deep roof, 100 m long, its eaves 3 m up and rising 2 in 1, under a noon sun near 26.6° on 21 December.
+  const roof = (form: string): object => ({ type: "create_element", kind: "architecture.roof", elementId: "R", levelId: "G", placement: { kind: "area", outline: [{ x: -50_000, y: 0 }, { x: 50_000, y: 0 }, { x: 50_000, y: 8000 }, { x: -50_000, y: 8000 }] }, values: { "architecture.roof_form": form, "architecture.slope_rise": 2, "architecture.slope_direction_deg": 90, "architecture.base_offset_mm": 3000 } });
+  const winterNoon = { date: "2027-12-21", from: "12:00", to: "12:10" };
+
+  it.each([
+    // The ridge is 11.1 m up at y = 4 m, so its shadow ends near 26 m. Flat at half height it would end near 22 m.
+    ["gable", 24_000, 27_500],
+    ["hip", 24_000, 27_500],
+    // The high edge is 19.1 m up at y = 8 m, so its shadow ends near 46 m. Flat at half height it would end near 30 m.
+    ["shed", 42_000, 48_500],
+  ])("shades with a %s roof's own slopes, and says so", (form, inShade, inSun) => {
+    const out = read(model(SITE, roof(form)), { ...winterNoon, places: [at("in the shadow", 0, inShade), at("past it", 0, inSun)] });
+    expect(out.places.map((p) => p.hours > 0)).toEqual([false, true]);
+    expect(out.notCounted).toContain("Roofs shade with their own slopes. A roof whose shape can't be read casts no shade.");
+    expect(out.notCounted.join(" ")).not.toMatch(/taken as flat|Left out/);
+  });
+
+  it("names a roof it leaves out because its shape can't be read", () => {
+    const m = model(SITE, roof("gable"));
+    const lost = { ...m, elements: { ...m.elements, R: { ...m.elements.R, levelId: "gone" } } } as unknown as ModelState;
+    const options = { ...winterNoon, places: [at("in the shadow", 0, 24_000)] };
+    const out = read(lost, options);
+    expect(out.places[0]?.hours).toBeGreaterThan(0);
+    expect(out.notCounted).toContain("Left out, its shape can't be read: roof R.");
+    const bare = { ...m, elements: { ...m.elements, R: { ...m.elements.R, outline: [] }, R2: { ...m.elements.R, id: "R2", levelId: "gone" } } } as unknown as ModelState;
+    expect(read(bare, options).notCounted.at(-1)).toBe("Left out, their shapes can't be read: roofs R, R2.");
+    // With shade from round the building asked for, too.
+    expect(read(lost, { ...options, context: {} }).notCounted).toContain("Left out, its shape can't be read: roof R.");
+  });
+
   it("turns with true north", () => {
     const noon = { date: "2027-03-21", from: "12:00", to: "12:10", places: [at("north", 0, 1000), at("south", 0, -1000)] };
     expect(read(model(SITE), noon).places.map((p) => p.hours > 0)).toEqual([false, true]);

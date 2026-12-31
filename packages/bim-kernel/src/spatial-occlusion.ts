@@ -129,6 +129,8 @@ export interface SpatialOcclusionIndex {
   readonly walls: readonly SpatialWallOccluder[];
   readonly columns: readonly SpatialColumnOccluder[];
   readonly slabs: readonly SpatialSlabOccluder[];
+  /** Roofs left out, whole or in part, because their shape can't be read. */
+  readonly unreadRoofs: readonly string[];
   /**
    * Compute cumulative visible transmittance in `[0, 1]` along segment `A -> B`
    * across slabs/ceilings/roofs, walls (respecting opening cutouts and glazing
@@ -898,6 +900,7 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
 
   // 4. Floor slabs, ceilings, and roofs (flat and sloped, with openings & glazing transmittance)
   const slabs: SpatialSlabOccluder[] = [];
+  const unreadRoofs = new Set<string>();
   const roofHolesReader = new RoofHoles(model as ModelState);
 
   function elementSurfaceTransmittance(el: BimElement): number {
@@ -1015,12 +1018,18 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
 
     if (isRegisteredRoof && faceRow) {
       const footprint = faceRow.footprint(el, elements);
-      if (!footprint || footprint.length < 3) continue;
+      if (!footprint || footprint.length < 3) {
+        unreadRoofs.add(el.id);
+        continue;
+      }
       const facets = faceRow.planarFacets?.(el, elements, true) ?? [footprint];
       for (const facet of facets) {
         if (facet.length < 3) continue;
         const fitted = fitSurfacePlane(facet, (p) => faceRow.faceAt(el, elements, p));
-        if (!fitted) continue;
+        if (!fitted) {
+          unreadRoofs.add(el.id);
+          continue;
+        }
         let minX = Infinity;
         let maxX = -Infinity;
         let minY = Infinity;
@@ -1076,7 +1085,10 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
       baseOffsetMm?: number;
       slope?: { directionDeg: number; rise: number };
     };
-    if (!isReadonlyArray(raw.outline) || raw.outline.length < 3) continue;
+    if (!isReadonlyArray(raw.outline) || raw.outline.length < 3) {
+      unreadRoofs.add(el.id);
+      continue;
+    }
     const baseZ = (raw.levelId ? levels.get(raw.levelId) : undefined) ?? resolveElementBaseZ(el, levels, sortedLevels);
     const zBase = baseZ + (typeof raw.baseOffsetMm === "number" ? raw.baseOffsetMm : 0);
     const thick = typeof raw.thicknessMm === "number" && raw.thicknessMm > 10 ? raw.thicknessMm : 200;
@@ -1481,6 +1493,7 @@ function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): Spatia
     walls,
     columns,
     slabs,
+    unreadRoofs: [...unreadRoofs].sort(),
     rayTransmittance,
     isOccluded,
     isPointInsideColumn,
