@@ -216,6 +216,51 @@ describe("Phase 3 (#318) Exterior Site Photometrics (Electrical Pack)", () => {
     }
   });
 
+  describe("a pole that doesn't start exactly at its base", () => {
+    const original = exteriorLightingModel(80, 30);
+    const pole = original.elements["t-ext-pole"];
+    if (pole?.kind !== "part_type") throw new Error("Missing test pole");
+    const { definition } = pole;
+    type Solid = (typeof definition.geometry)[number];
+    const shaft = (from: number, to: number): Solid => ({ kind: "cylinder", axis: "z", center: [0, 0, (from + to) / 2], radius: 80, height: to - from });
+    const box = (from: number, to: number): Solid => ({ kind: "box", center: [0, 0, (from + to) / 2], size: [450, 230, to - from] });
+    const lit = (geometry: typeof definition.geometry, offsetMm: number) => {
+      const result = evaluateExteriorSitePhotometrics(runCmds(original, [
+        { type: "delete_elements", ids: ["lp-1"], policy: "disconnect" },
+        { type: "save_part_types", types: [{ typeId: "pole", definition: { ...definition, geometry } }] },
+        { type: "place_part", partId: "light", typeId: "pole", levelId: "L1", position: pt(80, 30), offsetMm, mark: "A1",
+          values: { "electrical.rated_lumens": 14000, "electrical.photometric_profile": "site_area_pole_type3_led" } },
+      ]));
+      return { heightFt: result.luminaires[0]?.mountingHeightFt, maxFc: result.overallMaxFc, grid: result.gridPoints };
+    };
+    // Its bottom works out to 5.6e-17 mm.
+    const base: Solid = { kind: "box", center: [0, 0, 0.1 + 0.2], size: [450, 230, 0.6] };
+    // A marker centered on the light: its insertion is the light.
+    const head = lit([box(-5, 5)], 6000);
+
+    test.each([
+      ["from its base", [shaft(0, 6000)]],
+      ["over a 25 mm grout gap", [shaft(25, 6000)]],
+      ["as a head with no shaft", [box(5900, 6000)]],
+      // A body that reaches further above its insertion than below it stands there, so the buried length isn't height.
+      ["as one shaft buried 600 mm", [shaft(-600, 6000)]],
+      ["from a base a rounding error off zero", [base, shaft(0.6, 6000)]],
+      ["from that base, over anchors deeper than the pole is tall", [base, shaft(0.6, 6000), shaft(-6500, 10)]],
+    ])("modeled %s, it is lit from its head", (_, geometry) => {
+      expect(head.heightFt).toBe(19.7);
+      expect(head.maxFc).toBeGreaterThan(0);
+      expect(lit(geometry, 0)).toEqual(head);
+    });
+
+    test.each([
+      ["a shaft drawn down from the head", [shaft(-6000, 0)]],
+      ["a marker centered on the light", [box(-150, 150)]],
+      ["a centered marker with a rounding error", [box(-150, 150 + 1e-9)]],
+    ])("%s is already at the light", (_, geometry) => {
+      expect(lit(geometry, 6000)).toEqual(head);
+    });
+  });
+
   test("below-grade anchors do not move the light source to the base of a bollard", () => {
     const original = exteriorLightingModel(80, 30);
     const pole = original.elements["t-ext-pole"];
