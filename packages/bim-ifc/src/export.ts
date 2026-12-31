@@ -1,3 +1,4 @@
+import { ratingKindRow } from "@permitzip/bim-kernel/rated-routes";
 import { AEC_LIBRARY } from "@permitzip/bim-library";
 import { geometryAt } from "@permitzip/bim-kernel";
 import {
@@ -103,7 +104,6 @@ import {
   resolveGeometry,
   type ResolvedPrimitive,
   riserWidthAxis,
-  segmentLength3,
   segmentWidthAxis,
   serviceRoutingRules,
   siteMapConversion,
@@ -152,7 +152,7 @@ import {
 import { activePackSet, withModelInForce } from "@permitzip/bim-kernel/packs";
 import { SYSTEM_SLOPE_BANDS } from "./system-slope-evidence";
 import { SYSTEM_PIPE_PLAN_HEADINGS } from "./system-heading-evidence";
-import { beamDepthIsSquare, beamDepthScale, beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, elementValueSource, hasBeamEndCuts, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, rectangularBeamPrism, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
+import { beamDepthIsSquare, beamDepthScale, beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, hasBeamEndCuts, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, rectangularBeamPrism, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
 import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, isUnitCode, toSI, unitAllowed, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
 import { exportRecordEvidenceIds, type ExportRecordEvidence, type ExportRecordEvidenceRow } from "@permitzip/bim-kernel/formats";
 import { GeometryWriter, linearPoint, type Section, type Vec3 } from "./geometry";
@@ -172,6 +172,7 @@ import { PROXY, primaryClass, refinedComponentCategory, resolveIfcClass, type Re
 import { putFittingMake } from "./fitting-params";
 import { putParameterKey } from "./parameter-keys";
 import { baseQuantities } from "./base-quantities";
+import { isRunLengthSet, runLengthQuantity } from "./run-length";
 import { CONNECTOR_KIND, CONNECTOR_SET, ParameterHomes, PropertyBag, RATED_VOLTAGES, UNMAPPED_PARAMETER_SET, baselinePartParameter, baselineParameterHomes, isHomedPartParameter, keptSetWithoutSizes, keptValuesLeftOut, registryParameterHomes, writeSets, type ParameterHome, type PropertyInput } from "./properties";
 import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, glassLabel, glassLayerCount, glazingEntity, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "./glazing-pset";
 import { handoverPartParameter, handoverPropertyFor, writeInstanceHandoverPsets, writeTypeHandoverPsets } from "./warranty-pset";
@@ -386,25 +387,6 @@ export interface IfcExportResult<Schema extends string = typeof IFC_SCHEMA> {
 
 /** The standard set other tools look for a fire rating in, by the class an element is written as. */
 const FIRE_RATING_SETS: Readonly<Record<string, string>> = { IfcWall: "Pset_WallCommon", IfcDoor: "Pset_DoorCommon" };
-
-/**
- * An element's fire rating as the label IFC's `FireRating` holds, from the element, then its type: hours in the words
- * the schedules print ("1.5-hour"), else the text typed on it, as typed. Text is never read as a number here.
- */
-function fireRatingLabel(elements: ModelState["elements"], el: BimElement): string | null {
-  // A deleted type gives nothing, as in the compartment checks.
-  const liveType = "typeId" in el && typeof el.typeId === "string" && isLiveElement(elements[el.typeId]);
-  const valueOf = (key: string): ParamValue | undefined => {
-    const { value, from } = elementValueSource(elements, el, key);
-    return from === "instance" || liveType ? value : undefined;
-  };
-  const hours = valueOf("arch.fire_resistance");
-  if (typeof hours === "number" && Number.isFinite(hours) && hours > 0) {
-    return hours < 1 ? `${Number((hours * 60).toPrecision(15))}-minute` : `${hours}-hour`;
-  }
-  const typed = valueOf("arch.fire_rating");
-  return typeof typed === "string" && typed.trim() ? typed.trim() : null;
-}
 
 /** Records the exporter writes in their own way (spatial tree, groups, ports), and the note an import leaves, which it never writes or counts. */
 const STRUCTURE_KINDS = new Set(["organization", "site", "level", "space", "room", "zone", "mep_system", "service_link", "load_point", "ifc_import"]);
@@ -1139,6 +1121,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   }
   const parameterRegistry = withPackParameters(registry);
   const homes = new ParameterHomes([...(opts.parameterHomes ?? []), ...registryParameterHomes(parameterRegistry), ...baselineParameterHomes()]);
+  const ratingLabel = ratingKindRow("fire_resistance")?.sourceLabel;
   const parameterUnits = new Map<string, string>();
   // Build the active class lookup once alongside its units. A part then visits only its stored keys.
   const partPsetKeys = new Map<string, ReadonlySet<string>>();
@@ -1479,7 +1462,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       } else if (values) parameterValues(bag, values, undefined, entity);
     }
     const ratingSet = entity ? FIRE_RATING_SETS[entity] : undefined;
-    const rating = ratingSet && element ? fireRatingLabel(els, element) : null;
+    const rating = ratingSet && element ? ratingLabel?.(element, els) : null;
     if (ratingSet && rating) bag.set(ratingSet, { kind: "text", name: "FireRating", value: rating });
     // A door's own host side overrides its swing direction and handing, and has no property of its own. Where they
     // would give the other side, the swing direction written says the side it is on, as its placement does.
@@ -1495,6 +1478,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     // The IFC4 architecture profile has no area or volume quantities.
     const current = element && kept.length > 0 && schema !== IFC4_ARCHITECTURE_SCHEMA && keptQuantitiesHold(element, els);
     if (element && entity && schema !== IFC4_ARCHITECTURE_SCHEMA) baseQuantities(bag, els, element, entity, current ? kept : [], warn);
+    if (element?.kind === "run_segment" && entity && schema !== IFC4_ARCHITECTURE_SCHEMA) {
+      runLengthQuantity(bag, { ...element, ...segmentEnds.get(element.id) }, entity, current ? kept : []);
+    }
     if (element && kept.length > 0 && schema === IFC4_ARCHITECTURE_SCHEMA) keptSetsOutOfProfile += kept.length;
     else if (element && kept.length > 0) {
       const warning = keptFlowWarning(element);
@@ -1503,14 +1489,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       for (const set of kept) {
         if (current) bag.keep(set);
         else if (set.kind === "quantities") {
-          // Use the swept straight length, excluding a measured collar. Recompute its standard
-          // Length after a join or edit. The chord of a flex run is not its length.
-          if (element.kind === "run_segment" && !element.flex &&
-              (entity === "IfcDuctSegment" || entity === "IfcPipeSegment") &&
-              set.name === `Qto_${entity.slice(3)}BaseQuantities` && set.properties.some((p) => p.name === "Length")) {
-            bag.quantity(set.name, { kind: "number", name: "Length", value: segmentLength3(measuredRunPiece(els, element)), unit: "mm" });
-            if (set.properties.length === 1) continue;
-          }
+          // A run's standard length is written anew above (`runLengthQuantity`), so a set of that alone isn't left out.
+          if (element.kind === "run_segment" && isRunLengthSet(set, entity)) continue;
           staleQuantitySets += 1;
         } else {
           const left = keptSetWithoutSizes(set, sizes);
