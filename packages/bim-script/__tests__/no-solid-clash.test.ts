@@ -2,6 +2,7 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, asRevision, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { onWorking } from "../src/working";
 import { serverProtocol } from "@permitzip/bim-sync";
 import { building, checks, defineScript, routes, runScript, sliceModel, units, type ClashCheckSpec, type ClashReport, type ScriptContext } from "../src";
 
@@ -10,14 +11,14 @@ const xy = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
 const level = (id: string, name: string, elevationMm: number) => ({ id, kind: "level", name, elevationMm, authoredRev: {}, version: 1 }) as unknown as BimElement;
 
 /** Draw in a two-level model, then report what `read` gives for it. */
-async function reading<T>(draw: (ctx: ScriptContext) => void, read: (ctx: ScriptContext) => T): Promise<T> {
+async function reading<T>(draw: (ctx: ScriptContext) => void, read: (ctx: ScriptContext) => T, initial?: ModelState): Promise<T> {
   installFirstPartyAddOns();
   const model: ModelState = {
     modelId: "no-solid", revision: asRevision(1), connections: [], settings: DEFAULT_SETTINGS,
     elements: { L1: level("L1", "Level 1", 0), L2: level("L2", "Level 2", 3000) },
   };
   const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) { draw(ctx); ctx.report("read", read(ctx)); } });
-  const result = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "no-solid" });
+  const result = await runScript(script, { slice: sliceModel(initial ?? model, script.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "no-solid" });
   if (result.kind !== "edits") throw new Error(JSON.stringify(result));
   return result.report?.find((r) => r.label === "read")?.value as T;
 }
@@ -88,4 +89,34 @@ it("leaves the feasibility verdict and a deleted stair alone", async () => {
   expect(verdict).toBe("pass");
   const gone = await reportOf((ctx) => { stair(ctx); ctx.edit({ type: "delete_elements", ids: ["stair"], policy: "cascade" }); });
   expect(gone.not_checked).toBeUndefined();
+});
+
+it("names pre-existing obstacles when only the ducts have changed", async () => {
+  let initial: ModelState | undefined;
+  await reading((ctx) => {
+    stair(ctx);
+    cabinet(ctx);
+    cabinet(ctx, "distant", 30000);
+    cabinet(ctx, "upstairs", 8000, "L2");
+  }, (ctx) => {
+    initial = onWorking(ctx, "capture test model", (model) => model);
+    return true;
+  });
+  if (!initial) throw new Error("Missing starting model");
+  const reports = await reading((ctx) => {
+    duct(ctx, "through-stair", 2000, 1150);
+    duct(ctx, "through-cabinet", 8000, 450);
+  }, (ctx) => ({
+    touched: checks.clashReport(ctx, { scope: "touched", types: ["hard"] }),
+    involving: checks.clashReport(ctx, { ids: ["through-cabinet-s1"], involving: true, types: ["hard"] }),
+    other: checks.clashReport(ctx, { ids: ["missing"], types: ["hard"] }),
+    disabled: checks.clashReport(ctx, { scope: "touched", skipRules: ["clash-hard"] }),
+  }), initial);
+  expect(pairs(reports.touched)).toEqual([]);
+  expect(reports.touched.not_checked).toEqual([
+    expect.objectContaining({ rule: "clash-hard", count: 2, elementIds: ["stair", "cabinet"] }),
+  ]);
+  expect(reports.involving.not_checked?.map((r) => r.elementIds)).toEqual([["cabinet"]]);
+  expect(reports.other.not_checked).toBeUndefined();
+  expect(reports.disabled.not_checked).toBeUndefined();
 });
