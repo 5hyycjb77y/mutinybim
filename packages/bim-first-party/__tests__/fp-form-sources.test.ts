@@ -84,15 +84,23 @@ test.each(["H0", "H1", "H2"])("the entry pressure in row %s traces to the outlet
   expect(entry.basis).toMatch(/H0/);
 });
 
-test("only the minimum of an outlet type the entry pressure names can move it", () => {
+test("only the minimum of a named outlet type moves the entry pressure, until another outlet governs", () => {
   const m = uneven(), row = rowOf(m, "H1");
-  const entry = source(m, FP_BALANCED, row, "entry"), named = ids(entry.records);
-  const types = ["H0-type", "H1-type", "H2-type"];
-  expect(types.filter(t => named.includes(t))).toEqual(["H0-type"]);
-  for (const type of types) {
-    const moved = source(withMinimum(m, type, 7.3), FP_BALANCED, row, "entry").value;
-    if (named.includes(type)) expect(moved).toBeGreaterThan(Number(entry.value) + 0.1);
-    else expect(moved).toBeCloseTo(Number(entry.value), 9);
+  const entry = source(m, FP_BALANCED, row, "entry"), was = Number(entry.value);
+  for (const h of readTree(m, "s").audit.outlets) {
+    const named = ids(entry.records).includes(h.typeId);
+    expect(named).toBe(h.id === "H0");
+    // Another outlet can ask for more, up to its margin, before it is the one that sets the entry pressure.
+    const within = source(withMinimum(m, h.typeId, h.minimumPsi + (named ? 0.3 : h.marginPsi / 2)), FP_BALANCED, row, "entry");
+    if (named) expect(within.value).toBeGreaterThan(was + 0.1);
+    else expect(within.value).toBeCloseTo(was, 9);
+    expect(within.paths.map(p => p.to)).toEqual(["H0"]);
+    if (named) continue;
+    const past = source(withMinimum(m, h.typeId, h.minimumPsi + h.marginPsi + 0.3), FP_BALANCED, row, "entry");
+    expect(past.value).toBeGreaterThan(was + 0.1);
+    expect(past.paths.map(p => p.to)).toEqual([h.id]);
+    expect(ids(past.records)).toEqual(expect.arrayContaining([h.id, h.typeId]));
+    expect(ids(past.records)).not.toContain("H0");
   }
 });
 
