@@ -961,6 +961,13 @@ export class IndexState {
       this.dropBody(id);
       return;
     }
+    const { min, max } = shape.box;
+    if (![min.x, min.y, min.z, max.x, max.y, max.z].every(Number.isFinite)) {
+      // The grid finds no box without a place, so every rule would pass it by without a word.
+      this.unread.set(id, new Error("Its position or size isn't a number."));
+      this.dropBody(id);
+      return;
+    }
     let slot = this.slotOf.get(id);
     if (slot === undefined) {
       slot = this.free.pop() ?? this.keyOf.length;
