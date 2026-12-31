@@ -169,7 +169,10 @@ export type RcBeamParsed = z.output<typeof rcBeamInputSchema>;
 export type RcBeamSectionBehavior = "rectangular" | "rectangular_in_flange" | "t_beam";
 export type RcBeamDuctilityClass = "tension_controlled" | "transition" | "compression_controlled";
 export type RcBeamAsMinStatus = "PASS" | "RELIEVED_9_6_1_3" | "FAIL";
-/** NOT_PROVEN: Av,min is missing and only a Table 9.6.3.1 exception these inputs can't show would excuse it. */
+/**
+ * NOT_PROVEN: Av,min is not provided, and either only a Table 9.6.3.1 exception these inputs can't show would
+ * excuse it, or Vu is under the trigger but above φVc, so strength counts on stirrups under the minimum area.
+ */
 export type RcBeamMinShearSteelStatus = "PASS" | "NOT_REQUIRED" | "NOT_PROVEN" | "FAIL";
 export type RcBeamStatus = "PASS" | "FAIL" | "INCOMPLETE";
 
@@ -616,7 +619,9 @@ export function rcBeam(i: RcBeamParsed): RcBeamResult {
   // §9.6.3.1: the Table 9.6.3.1 cases need Av,min only above φVc; every other beam needs it above the trigger.
   const minShearTriggerKip = (PHI_SHEAR * lambda * rootFcShearPsi * bw * d) / 1000;
   let minShearSteelStatus: RcBeamMinShearSteelStatus;
-  if (i.vu_kip <= minShearTriggerKip + 1e-9) minShearSteelStatus = "NOT_REQUIRED";
+  // A deep, lightly reinforced beam can have φVc below the trigger. Its strength then counts on whatever stirrups it has.
+  const countsOnStirrups = hasStirrups && i.vu_kip > phiVcKip + 1e-9;
+  if (i.vu_kip <= minShearTriggerKip + 1e-9) minShearSteelStatus = countsOnStirrups && !hasMinShearReinf ? "NOT_PROVEN" : "NOT_REQUIRED";
   else if (hasMinShearReinf) minShearSteelStatus = "PASS";
   else if (i.vu_kip > phiVcKip + 1e-9) minShearSteelStatus = "FAIL";
   else minShearSteelStatus = h <= SHALLOW_BEAM_H_IN ? "NOT_REQUIRED" : "NOT_PROVEN";
@@ -949,7 +954,13 @@ export function runRcBeam(i: RcBeamParsed): Output {
   if (r.minShearSteelStatus === "FAIL") {
     issues.push({
       severity: "error",
-      message: `Minimum stirrups FAIL (ACI 318-19 §9.6.3.1): Vu = ${roundTo(r.vuKip, 2)} kip is above φVc = ${roundTo(r.phiVcKip, 2)} kip, so every beam needs at least Av,min, and ${stirrupsProvided}.`,
+      message: `Minimum stirrups FAIL (ACI 318-19 §9.6.3.1): Vu = ${roundTo(r.vuKip, 2)} kip is above both φ·λ·√f'c·bw·d = ${roundTo(r.minShearTriggerKip, 2)} kip and φVc = ${roundTo(r.phiVcKip, 2)} kip, so it needs at least Av,min, and ${stirrupsProvided}.`,
+      cite: [CITE_SHEAR_MIN_TRIGGER, CITE_AV_MIN],
+    });
+  } else if (r.minShearSteelStatus === "NOT_PROVEN" && r.vuKip <= r.minShearTriggerKip + 1e-9) {
+    issues.push({
+      severity: "warning",
+      message: `Minimum stirrups not proven (ACI 318-19 §9.6.3.1): this beam's shear strength counts on stirrups that are below the minimum area. Vu = ${roundTo(r.vuKip, 2)} kip is more than the concrete carries alone (φVc = ${roundTo(r.phiVcKip, 2)} kip), and ${stirrupsProvided}. Vu is not above φ·λ·√f'c·bw·d = ${roundTo(r.minShearTriggerKip, 2)} kip, where §9.6.3.1 starts to ask for Av,min, so this check doesn't fail. Provide Av,min to settle it.`,
       cite: [CITE_SHEAR_MIN_TRIGGER, CITE_AV_MIN],
     });
   } else if (r.minShearSteelStatus === "NOT_PROVEN") {
@@ -1005,7 +1016,7 @@ export const RC_BEAM_CALC = defineCalc({
   domain: "struct",
   title: "ACI 318-19 RC beam flexure, one-way shear & reinforcement limits",
   summary:
-    "Reinforced concrete rectangular and flanged T-beam flexure (Whitney stress block / strain compatibility, Table 21.2.2 φ, §9.3.3.1 ductility, §9.6.1.2 As,min with §9.6.1.3 4/3 relief) and one-way shear (Table 22.5.5.1 Vc with λs size effect when Av < Av,min, Vs with fyt up to 60,000 psi, §9.6.3.1 minimum stirrups, §22.5.1.2 Vs,max, Table 9.7.6.2.2 smax). INCOMPLETE means minimum stirrups are missing and the inputs can't show that ACI excuses the beam.",
+    "Reinforced concrete rectangular and flanged T-beam flexure (Whitney stress block / strain compatibility, Table 21.2.2 φ, §9.3.3.1 ductility, §9.6.1.2 As,min with §9.6.1.3 4/3 relief) and one-way shear (Table 22.5.5.1 Vc with λs size effect when Av < Av,min, Vs with fyt up to 60,000 psi, §9.6.3.1 minimum stirrups, §22.5.1.2 Vs,max, Table 9.7.6.2.2 smax). INCOMPLETE means minimum stirrups are missing or too few, and either the inputs can't show that ACI excuses the beam or its shear strength counts on those stirrups.",
   codeFamily: null,
   needsModel: false,
   input: rcBeamInputSchema,

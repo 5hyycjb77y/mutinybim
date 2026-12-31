@@ -305,6 +305,34 @@ describe("struct.rc_beam ACI 318-19 one-way shear & stirrup limits", () => {
       expect(minimum({ ...shallow, h_in: 10.1 })).toMatchObject({ status: "INCOMPLETE", min: "NOT_PROVEN" });
     });
 
+    // 24 x 60, d 57, lightly reinforced: the trigger is 64.89 kip, but φVc is only 34.68 kip. Two #3 legs at 24 in give 0.22 in² against Av,min 0.48.
+    const deep: RcBeamInput = { ...bare, bw_in: 24, h_in: 60, d_in: 57, as_in2: 2.5, mu_kip_ft: 300, vu_kip: 50, stirrups: { legs: 2, bar_size: "#3", spacing_in: 24 } };
+
+    it("withholds the pass below the trigger when strength counts on stirrups under the minimum area", () => {
+      const d = parseAndRun(deep).detail;
+      expect(d.phiVcKip).toBeCloseTo(34.68, 1);
+      expect(d.minShearTriggerKip).toBeCloseTo(64.89, 1);
+      expect(d.shearOk).toBe(true);
+      const r = minimum(deep);
+      expect(r).toMatchObject({ status: "INCOMPLETE", min: "NOT_PROVEN", failed: [], severities: ["warning"] });
+      expect(r.said).toContain("shear strength counts on stirrups that are below the minimum area");
+      expect(r.said).not.toContain("is above φ·λ·√f'c·bw·d");
+    });
+
+    it("still passes that beam when the concrete is enough alone, or the stirrups reach the minimum", () => {
+      expect(minimum({ ...deep, vu_kip: 34 })).toMatchObject({ status: "PASS", min: "NOT_REQUIRED", severities: [] });
+      expect(minimum({ ...deep, vu_kip: 34, stirrups: undefined })).toMatchObject({ status: "PASS", min: "NOT_REQUIRED", severities: [] });
+      expect(minimum({ ...deep, stirrups: { legs: 2, bar_size: "#3", spacing_in: 11 } })).toMatchObject({ status: "PASS", failed: [] });
+      // With no stirrups at all, strength itself fails.
+      expect(minimum({ ...deep, stirrups: undefined })).toMatchObject({ status: "FAIL", failed: ["shear_strength"] });
+    });
+
+    it("says why the minimum applies above φVc without claiming it for every beam", () => {
+      const r = minimum({ ...bare, vu_kip: 20 });
+      expect(r.said).not.toContain("every beam");
+      expect(r.said).toContain("above both");
+    });
+
     it("prints not proven on the sheet, never all checks satisfied", () => {
       const sheet = (input: RcBeamInput) => {
         const flat = rcBeamSheetOptions(input);
@@ -318,6 +346,13 @@ describe("struct.rc_beam ACI 318-19 one-way shear & stirrup limits", () => {
       expect(open.min?.at(-1)).toBe("NOT PROVEN");
       expect(open.governing?.slice(-2)).toEqual(["Minimum stirrups are missing (9.6.3.1)", "NOT PROVEN"]);
       expect(open.result).toContain("NOT PROVEN");
+      // Stirrups that are there but too few are not called missing.
+      const few = sheet({ ...bare, bw_in: 30, as_in2: 6, vu_kip: 35, stirrups: { legs: 2, bar_size: "#3", spacing_in: 10 } });
+      expect(few.governing?.slice(-2)).toEqual(["Stirrups are below the minimum area (9.6.3.1)", "NOT PROVEN"]);
+      const counted = sheet(deep);
+      expect(counted.governing?.slice(-2)).toEqual(["Stirrups are below the minimum area (9.6.3.1)", "NOT PROVEN"]);
+      expect(counted.min?.[2]).toBe("Counted on above phi Vc = 34.68 kip; Av,min = 0.480 in2");
+      expect(counted.min?.at(-1)).toBe("NOT PROVEN");
       expect(sheet({ ...bare, vu_kip: 20 }).min?.at(-1)).toBe("FAIL");
       const good = sheet(BASE_INPUT);
       expect(good.min?.at(-1)).toBe("PASS");

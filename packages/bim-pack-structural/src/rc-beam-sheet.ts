@@ -238,7 +238,7 @@ export function rcBeamSheetSpec(request: CalcSheetBuildRequest): CalcSheetSpec |
     [
       "Min stirrups (9.6.3.1)",
       `Vu = ${fmt(r.vuKip, 2)} kip; ${r.avMinIn2 !== null ? `Av = ${fmt(r.avIn2, 3)} in2` : "no stirrups"}`,
-      `Needed above ${fmt(r.minShearTriggerKip, 2)} kip${r.avMinIn2 !== null ? `; Av,min = ${fmt(r.avMinIn2, 3)} in2` : ""}`,
+      `${r.minShearSteelStatus === "NOT_PROVEN" && r.vuKip <= r.minShearTriggerKip + 1e-9 ? `Counted on above phi Vc = ${fmt(r.phiVcKip, 2)} kip` : `Needed above ${fmt(r.minShearTriggerKip, 2)} kip`}${r.avMinIn2 !== null ? `; Av,min = ${fmt(r.avMinIn2, 3)} in2` : ""}`,
       r.avMinIn2 !== null ? fmt(r.avMinIn2 / r.avIn2, 3) : "n/a",
       r.minShearSteelStatus === "NOT_REQUIRED" ? "n/a" : r.minShearSteelStatus.replace(/_/g, " "),
     ],
@@ -264,7 +264,7 @@ export function rcBeamSheetSpec(request: CalcSheetBuildRequest): CalcSheetSpec |
       text(mark ?? "RC Beam"),
       text(sectionLabel),
       `Flexure ${fmt(r.flexureUtilization, 3)}, Shear ${fmt(r.shearUtilization, 3)}`,
-      r.status === "PASS" ? "All checks satisfied" : r.status === "INCOMPLETE" ? "Minimum stirrups are missing (9.6.3.1)" : text(`Failed: ${r.failedChecks.join(", ")}`),
+      r.status === "PASS" ? "All checks satisfied" : r.status === "INCOMPLETE" ? r.hasStirrups ? "Stirrups are below the minimum area (9.6.3.1)" : "Minimum stirrups are missing (9.6.3.1)" : text(`Failed: ${r.failedChecks.join(", ")}`),
       statusWords,
     ],
   ];
