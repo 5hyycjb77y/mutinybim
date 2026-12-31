@@ -25,3 +25,7 @@ Prints the force on every mast foot, stay anchor and held corner, then moves one
 Zero external downloads, works by touch and mouse, all geometry in **metres** and forces in **kN**:
 - [`sail-math.js`](sail-math.js): pure cable-net sail maths (`solveCableNet`, `checkEquilibrium`, `checkPlanarity`, `buildFourCornerSailNet`, `solveFourCornerSail`, `planeZForFourthCorner`) with zero DOM/canvas dependencies, exported as UMD (`globalThis.MutinyFabricSail` / `module.exports`) for direct reuse.
 - [`sail-toy.html`](sail-toy.html): a single self-contained HTML file with `sail-math.js` embedded verbatim inside `<script id="sail-math">` (verified identical to standalone `sail-math.js` by `__tests__/sail-math.test.ts`), plus drawing and mouse/multi-touch controls. Open it directly anywhere with no server and no sibling files required.
+
+The offline sail page embeds the shared MutinyBIM theme, buttons and inputs so it can open without a server.
+To refresh the marked regions after changing the controls or theme, run
+`npx tsx packages/bim-pack-fabric/examples/render-toy.ts` from the repository root.

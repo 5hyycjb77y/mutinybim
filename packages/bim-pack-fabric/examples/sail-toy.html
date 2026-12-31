@@ -1,25 +1,27 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-mutiny-scheme="system">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>MutinyBIM · Tensile Cable-Net Sail Toy (Metres &amp; kN)</title>
+<!-- ui:theme --><style>:root{--mutiny-surface:#FBFBFB;--mutiny-canvas:#F2F3F4;--mutiny-panel:#F2F3F4;--mutiny-text:#182126;--mutiny-muted:#626C73;--mutiny-subtle:#E9ECEE;--mutiny-field:#FFFFFF;--mutiny-border:#DDE1E4;--mutiny-control-border:#7D858B;--mutiny-accent:#D7E620;--mutiny-accent-foreground:#182126;--mutiny-accent-subtle:#F2F6D4;--mutiny-selection:#5C6B00;--mutiny-warning:#B7790E;--mutiny-danger:#B8402C;--mutiny-danger-foreground:#FFFFFF;--mutiny-focus-ring:#182126;--mutiny-paper:#FFFFFF;--mutiny-paper-text:#182126;--mutiny-paper-muted:#626C73;--mutiny-viewer-background:#F2F3F4;--mutiny-viewer-plan-background:#FFFFFF;--mutiny-viewer-selection:#D7E620;--mutiny-viewer-selection-outline:#5C6B00;--mutiny-viewer-hover:#2F5FBF;--mutiny-viewer-provisional:#E3A33A;--mutiny-viewer-edges:#182126;--mutiny-viewer-grid:#DDE1E4;--mutiny-viewer-axis-x:#C8402F;--mutiny-viewer-axis-y:#3E8A3A;--mutiny-viewer-axis-z:#2F5FBF;--mutiny-viewer-status-inspected:#2F5FBF;--mutiny-viewer-status-installed:#3E8A3A;--mutiny-viewer-status-late:#B8402C;--mutiny-viewer-status-not-started:#9AA3AA;--mutiny-viewer-status-unreadable:#B7790E;--mutiny-font-heading:'Roboto Slab', 'Zilla Slab', Rockwell, 'Courier New', Georgia, serif;--mutiny-font-body:ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;--mutiny-font-mono:ui-monospace, SFMono-Regular, Menlo, monospace;--mutiny-heading-weight:800;--mutiny-radius:0.375rem;color-scheme:light;}
+:root[data-mutiny-scheme="dark"]{--mutiny-surface:#161815;--mutiny-canvas:#1C1E1B;--mutiny-panel:#22251F;--mutiny-text:#FBF6EA;--mutiny-muted:#B5B1A4;--mutiny-subtle:#2E3129;--mutiny-field:#22251F;--mutiny-border:#40443A;--mutiny-control-border:#7E7C73;--mutiny-accent:#D7E620;--mutiny-accent-foreground:#1C1E1B;--mutiny-accent-subtle:#353B1B;--mutiny-selection:#819500;--mutiny-warning:#E3A33A;--mutiny-danger:#E8705A;--mutiny-danger-foreground:#1C1E1B;--mutiny-focus-ring:#D7E620;--mutiny-paper:#F3E9D2;--mutiny-paper-text:#1C1E1B;--mutiny-paper-muted:#625F54;--mutiny-viewer-background:#1C1E1B;--mutiny-viewer-plan-background:#22251F;--mutiny-viewer-selection:#D7E620;--mutiny-viewer-selection-outline:#D7E620;--mutiny-viewer-hover:#7AA5F5;--mutiny-viewer-provisional:#E3A33A;--mutiny-viewer-edges:#E8E2D2;--mutiny-viewer-grid:#40443A;--mutiny-viewer-axis-x:#E8705A;--mutiny-viewer-axis-y:#7BC46F;--mutiny-viewer-axis-z:#7AA5F5;--mutiny-viewer-status-inspected:#7AA5F5;--mutiny-viewer-status-installed:#7BC46F;--mutiny-viewer-status-late:#E8705A;--mutiny-viewer-status-not-started:#6E7468;--mutiny-viewer-status-unreadable:#E3A33A;--mutiny-font-heading:'Roboto Slab', 'Zilla Slab', Rockwell, 'Courier New', Georgia, serif;--mutiny-font-body:ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;--mutiny-font-mono:ui-monospace, SFMono-Regular, Menlo, monospace;--mutiny-heading-weight:800;--mutiny-radius:0.375rem;color-scheme:dark;}
+@media (prefers-color-scheme: dark){:root[data-mutiny-scheme="system"]{--mutiny-surface:#161815;--mutiny-canvas:#1C1E1B;--mutiny-panel:#22251F;--mutiny-text:#FBF6EA;--mutiny-muted:#B5B1A4;--mutiny-subtle:#2E3129;--mutiny-field:#22251F;--mutiny-border:#40443A;--mutiny-control-border:#7E7C73;--mutiny-accent:#D7E620;--mutiny-accent-foreground:#1C1E1B;--mutiny-accent-subtle:#353B1B;--mutiny-selection:#819500;--mutiny-warning:#E3A33A;--mutiny-danger:#E8705A;--mutiny-danger-foreground:#1C1E1B;--mutiny-focus-ring:#D7E620;--mutiny-paper:#F3E9D2;--mutiny-paper-text:#1C1E1B;--mutiny-paper-muted:#625F54;--mutiny-viewer-background:#1C1E1B;--mutiny-viewer-plan-background:#22251F;--mutiny-viewer-selection:#D7E620;--mutiny-viewer-selection-outline:#D7E620;--mutiny-viewer-hover:#7AA5F5;--mutiny-viewer-provisional:#E3A33A;--mutiny-viewer-edges:#E8E2D2;--mutiny-viewer-grid:#40443A;--mutiny-viewer-axis-x:#E8705A;--mutiny-viewer-axis-y:#7BC46F;--mutiny-viewer-axis-z:#7AA5F5;--mutiny-viewer-status-inspected:#7AA5F5;--mutiny-viewer-status-installed:#7BC46F;--mutiny-viewer-status-late:#E8705A;--mutiny-viewer-status-not-started:#6E7468;--mutiny-viewer-status-unreadable:#E3A33A;--mutiny-font-heading:'Roboto Slab', 'Zilla Slab', Rockwell, 'Courier New', Georgia, serif;--mutiny-font-body:ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;--mutiny-font-mono:ui-monospace, SFMono-Regular, Menlo, monospace;--mutiny-heading-weight:800;--mutiny-radius:0.375rem;color-scheme:dark;}}</style><!-- /ui -->
 <style>
   :root {
-    --bg: #080c14;
-    --panel: rgba(13, 19, 31, 0.9);
-    --panel-solid: #0e1523;
-    --border: rgba(148, 178, 218, 0.16);
-    --text: #e7eef9;
-    --muted: #8ea1be;
-    --accent: #38bdf8;
-    --hot: #f59e0b;
-    --flat: #fb7185;
-    --ok: #34d399;
-    --mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --bg: var(--mutiny-canvas);
+    --panel: var(--mutiny-surface);
+    --border: var(--mutiny-control-border);
+    --text: var(--mutiny-text);
+    --muted: var(--mutiny-muted);
+    --accent: var(--mutiny-selection);
+    --hot: var(--mutiny-warning);
+    --flat: var(--mutiny-danger);
+    --ok: var(--mutiny-selection);
+    --mono: var(--mutiny-font-mono);
+    --sans: var(--mutiny-font-body);
+    --panel-solid: var(--mutiny-panel);
   }
-
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body {
     height: 100%;
@@ -136,7 +138,7 @@
   }
   .drag-toggle button.active {
     background: rgba(56, 189, 248, 0.24);
-    color: #fff;
+    color: var(--text);
   }
 
   .status-pill {
@@ -164,8 +166,8 @@
   }
   .status-pill.is-flat {
     border-color: rgba(251, 113, 133, 0.78);
-    background: rgba(68, 14, 28, 0.94);
-    color: #ffe4e6;
+    background: var(--flat);
+    color: var(--mutiny-danger-foreground);
     box-shadow: 0 0 28px rgba(251, 113, 133, 0.34);
   }
   .status-pill.is-flat .led {
@@ -174,8 +176,8 @@
   }
   .status-pill.is-error {
     border-color: rgba(245, 158, 11, 0.75);
-    background: rgba(66, 32, 6, 0.94);
-    color: #fef3c7;
+    background: var(--panel);
+    color: var(--text);
   }
   .status-pill.is-error .led {
     background: var(--hot);
@@ -296,7 +298,7 @@
   }
   .seg button.active {
     background: rgba(56, 189, 248, 0.22);
-    color: #fff;
+    color: var(--text);
   }
 
   .slider-row {
@@ -360,7 +362,7 @@
     font-family: var(--mono);
     font-size: 13px;
     font-weight: 700;
-    color: #fff;
+    color: var(--text);
   }
   .anchor-vec {
     font-family: var(--mono);
@@ -443,6 +445,13 @@
     .scope-note { display: none; }
     .brand .sub { display: none; }
   }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--mutiny-focus-ring); outline-offset: 2px; }
+  button.active { box-shadow: inset 0 0 0 2px var(--mutiny-selection); }
+  @media (prefers-color-scheme: light) {
+    .seg, .bar-track { background: var(--mutiny-subtle); }
+    .seg button.active, #dragAxisToggle button.active { background: var(--mutiny-accent-subtle); }
+    .card, button.btn { background: var(--mutiny-field); }
+  }
 </style>
 </head>
 <body>
@@ -458,8 +467,8 @@
 
       <div class="hud-right">
         <div class="drag-toggle" id="dragAxisToggle" role="group" aria-label="Anchor drag axis">
-          <button data-axis="z" class="active">Drag Z</button>
-          <button data-axis="xy">Drag XY</button>
+          <!-- ui:z --><button data-slot="button" data-variant="outline" data-size="sm" class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-(--mutiny-radius) border font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border-(--mutiny-control-border) bg-(--mutiny-panel) text-(--mutiny-text) hover:bg-(--mutiny-subtle) h-7 px-2.5 text-[0.8rem] [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-3.5 active" type="button" data-axis="z" aria-pressed="true">Drag Z</button><!-- /ui -->
+          <!-- ui:xy --><button data-slot="button" data-variant="outline" data-size="sm" class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-(--mutiny-radius) border font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border-(--mutiny-control-border) bg-(--mutiny-panel) text-(--mutiny-text) hover:bg-(--mutiny-subtle) h-7 px-2.5 text-[0.8rem] [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-3.5" type="button" data-axis="xy" aria-pressed="false">Drag XY</button><!-- /ui -->
         </div>
         <div id="statusPill" class="status-pill">
           <span class="led"></span>
@@ -485,24 +494,24 @@
         <span id="meshStats" style="font-family:var(--mono);font-weight:500;">49 nodes · 84 cables</span>
       </div>
       <div class="seg" id="modeSeg">
-        <button data-mode="grid" class="active">6×6 Hypar Net</button>
-        <button data-mode="spokes">4-Spoke Surrogate</button>
+        <!-- ui:grid --><button data-slot="button" data-variant="outline" data-size="sm" class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-(--mutiny-radius) border font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border-(--mutiny-control-border) bg-(--mutiny-panel) text-(--mutiny-text) hover:bg-(--mutiny-subtle) h-7 px-2.5 text-[0.8rem] [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-3.5 active" type="button" data-mode="grid" aria-pressed="true">6×6 Hypar Net</button><!-- /ui -->
+        <!-- ui:spokes --><button data-slot="button" data-variant="outline" data-size="sm" class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-(--mutiny-radius) border font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border-(--mutiny-control-border) bg-(--mutiny-panel) text-(--mutiny-text) hover:bg-(--mutiny-subtle) h-7 px-2.5 text-[0.8rem] [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-3.5" type="button" data-mode="spokes" aria-pressed="false">4-Spoke Surrogate</button><!-- /ui -->
       </div>
     </div>
 
     <div class="card">
       <div class="section-title"><span>Presets (metres)</span></div>
       <div class="preset-grid">
-        <button class="btn" data-preset="saddle">Saddle (±1 m)</button>
-        <button class="btn" data-preset="high">Deep Hypar (±2 m)</button>
-        <button class="btn warn" data-preset="flat_level">Flatten (Level)</button>
-        <button class="btn warn" data-preset="flat_tilted">Flatten (Tilted)</button>
-        <button class="btn" data-preset="uneven">Uneven q (A4 ×3)</button>
-        <button class="btn" data-preset="raised">Raised +7 m</button>
+        <!-- ui:saddle --><button data-slot="button" data-variant="outline" data-size="sm" class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-(--mutiny-radius) border font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border-(--mutiny-control-border) bg-(--mutiny-panel) text-(--mutiny-text) hover:bg-(--mutiny-subtle) h-7 px-2.5 text-[0.8rem] [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-3.5 btn" type="button" data-preset="saddle">Saddle (±1 m)</button><!-- /ui -->
+        <!-- ui:high --><button data-slot="button" data-variant="outline" data-size="sm" class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-(--mutiny-radius) border font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border-(--mutiny-control-border) bg-(--mutiny-panel) text-(--mutiny-text) hover:bg-(--mutiny-subtle) h-7 px-2.5 text-[0.8rem] [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-3.5 btn" type="button" data-preset="high">Deep Hypar (±2 m)</button><!-- /ui -->
+        <!-- ui:flat_level --><button data-slot="button" data-variant="outline" data-size="sm" class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-(--mutiny-radius) border font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border-(--mutiny-control-border) bg-(--mutiny-panel) text-(--mutiny-text) hover:bg-(--mutiny-subtle) h-7 px-2.5 text-[0.8rem] [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-3.5 btn warn" type="button" data-preset="flat_level">Flatten (Level)</button><!-- /ui -->
+        <!-- ui:flat_tilted --><button data-slot="button" data-variant="outline" data-size="sm" class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-(--mutiny-radius) border font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border-(--mutiny-control-border) bg-(--mutiny-panel) text-(--mutiny-text) hover:bg-(--mutiny-subtle) h-7 px-2.5 text-[0.8rem] [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-3.5 btn warn" type="button" data-preset="flat_tilted">Flatten (Tilted)</button><!-- /ui -->
+        <!-- ui:uneven --><button data-slot="button" data-variant="outline" data-size="sm" class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-(--mutiny-radius) border font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border-(--mutiny-control-border) bg-(--mutiny-panel) text-(--mutiny-text) hover:bg-(--mutiny-subtle) h-7 px-2.5 text-[0.8rem] [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-3.5 btn" type="button" data-preset="uneven">Uneven q (A4 ×3)</button><!-- /ui -->
+        <!-- ui:raised --><button data-slot="button" data-variant="outline" data-size="sm" class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-(--mutiny-radius) border font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border-(--mutiny-control-border) bg-(--mutiny-panel) text-(--mutiny-text) hover:bg-(--mutiny-subtle) h-7 px-2.5 text-[0.8rem] [&amp;_svg:not([class*=&#x27;size-&#x27;])]:size-3.5 btn" type="button" data-preset="raised">Raised +7 m</button><!-- /ui -->
       </div>
       <label class="toggle-row">
         <span>Snap corner to plane (±0.035 m)</span>
-        <input type="checkbox" id="snapPlane" checked />
+        <!-- ui:snapPlane --><input data-slot="input" type="checkbox" class="w-full min-w-0 rounded-(--mutiny-radius) border border-(--mutiny-control-border) bg-(--mutiny-field) px-2.5 text-sm text-(--mutiny-text) outline-none transition-colors placeholder:text-(--mutiny-muted) focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-(--mutiny-danger) h-9" id="snapPlane" checked=""/><!-- /ui -->
       </label>
     </div>
 
@@ -513,21 +522,21 @@
           <span>Interior q<sub>int</sub></span>
           <span class="val" id="qIntVal">2.0 kN/m</span>
         </div>
-        <input type="range" id="qInt" min="0.5" max="8" step="0.1" value="2.0" />
+        <!-- ui:qInt --><input data-slot="input" type="range" class="w-full min-w-0 rounded-(--mutiny-radius) border border-(--mutiny-control-border) bg-(--mutiny-field) px-2.5 text-sm text-(--mutiny-text) outline-none transition-colors placeholder:text-(--mutiny-muted) focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-(--mutiny-danger) h-9" id="qInt" aria-label="Interior force density in kN/m" min="0.5" max="8" step="0.1" value="2"/><!-- /ui -->
       </div>
       <div class="slider-row" id="qEdgeRow">
         <div class="slider-head">
           <span>Edge cable q<sub>edge</sub></span>
           <span class="val" id="qEdgeVal">6.0 kN/m</span>
         </div>
-        <input type="range" id="qEdge" min="1.0" max="16" step="0.2" value="6.0" />
+        <!-- ui:qEdge --><input data-slot="input" type="range" class="w-full min-w-0 rounded-(--mutiny-radius) border border-(--mutiny-control-border) bg-(--mutiny-field) px-2.5 text-sm text-(--mutiny-text) outline-none transition-colors placeholder:text-(--mutiny-muted) focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-(--mutiny-danger) h-9" id="qEdge" aria-label="Edge force density in kN/m" min="1" max="16" step="0.2" value="6"/><!-- /ui -->
       </div>
       <div class="slider-row">
         <div class="slider-head">
           <span>Center load P<sub>z</sub></span>
           <span class="val" id="loadZVal">0.0 kN</span>
         </div>
-        <input type="range" id="loadZ" min="-8" max="8" step="0.2" value="0" />
+        <!-- ui:loadZ --><input data-slot="input" type="range" class="w-full min-w-0 rounded-(--mutiny-radius) border border-(--mutiny-control-border) bg-(--mutiny-field) px-2.5 text-sm text-(--mutiny-text) outline-none transition-colors placeholder:text-(--mutiny-muted) focus-visible:ring-2 focus-visible:ring-(--mutiny-focus-ring) focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-(--mutiny-danger) h-9" id="loadZ" aria-label="Center load in kN" min="-8" max="8" step="0.2" value="0"/><!-- /ui -->
       </div>
     </div>
 
@@ -1549,6 +1558,7 @@
   }
 
   const ANCHOR_IDS = Sail.FOUR_CORNER_IDS;
+  const token = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue("--mutiny-" + name).trim() || fallback;
   const ANCHOR_COLORS = { A1: "#38bdf8", A2: "#a78bfa", A3: "#34d399", A4: "#f59e0b" };
   const SNAP_PLANE_TOL_M = 0.035;
 
@@ -1873,7 +1883,7 @@
       }
       ctx.beginPath();
       ctx.arc(p.x, p.y, active ? 8 : 6.5, 0, Math.PI * 2);
-      ctx.fillStyle = "#0b1120";
+      ctx.fillStyle = token("canvas", "#0b1120");
       ctx.fill();
       ctx.lineWidth = 2.6;
       ctx.strokeStyle = color;
@@ -1883,7 +1893,7 @@
       const tag = `${id} z=${state.anchors_m[id][2].toFixed(2)}m`;
       const tw = ctx.measureText(tag).width;
       const tx = p.x + 12, ty = p.y - 12;
-      ctx.fillStyle = "rgba(8, 12, 20, 0.86)";
+      ctx.fillStyle = token("surface", "#0b1120");
       ctx.strokeStyle = active ? color : "rgba(148, 178, 218, 0.28)";
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -1891,7 +1901,7 @@
       else ctx.rect(tx - 5, ty - 9, tw + 10, 18);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = "#f1f5f9";
+      ctx.fillStyle = token("text", "#f1f5f9");
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(tag, tx, ty);
@@ -2067,11 +2077,14 @@
       <div class="bar-track"><div class="bar-fill" id="bar-${id}" style="width:50%"></div></div>
       <div class="z-control">
         <label for="z-${id}">Z</label>
-        <input type="range" id="z-${id}" min="-3" max="10" step="0.01" value="${state.anchors_m[id][2]}" />
+        <span data-anchor-control></span>
         <span id="zval-${id}">${state.anchors_m[id][2].toFixed(2)} m</span>
       </div>
     `;
-    const slider = card.querySelector(`#z-${id}`);
+    const slider = document.getElementById("qInt").cloneNode(false);
+    Object.assign(slider, { id: "z-" + id, min: "-3", max: "10", step: "0.01", value: state.anchors_m[id][2] });
+    slider.setAttribute("aria-label", "Height of " + id + " in metres");
+    card.querySelector("[data-anchor-control]").replaceWith(slider);
     slider.addEventListener("input", () => {
       let val = parseFloat(slider.value);
       if (state.snapPlane) {
@@ -2167,14 +2180,14 @@
     const btn = e.target.closest("button[data-axis]");
     if (!btn) return;
     state.dragAxis = btn.dataset.axis;
-    for (const b of document.querySelectorAll("#dragAxisToggle button")) b.classList.toggle("active", b === btn);
+    for (const b of document.querySelectorAll("#dragAxisToggle button")) { b.classList.toggle("active", b === btn); b.setAttribute("aria-pressed", String(b === btn)); }
   });
 
   document.getElementById("modeSeg").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-mode]");
     if (!btn) return;
     state.mode = btn.dataset.mode;
-    for (const b of document.querySelectorAll("#modeSeg button")) b.classList.toggle("active", b === btn);
+    for (const b of document.querySelectorAll("#modeSeg button")) { b.classList.toggle("active", b === btn); b.setAttribute("aria-pressed", String(b === btn)); }
     solveAndRender();
   });
 
@@ -2222,6 +2235,7 @@
     });
   });
 
+  window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener("change", solveAndRender);
   resize();
   solveAndRender();
 })();
