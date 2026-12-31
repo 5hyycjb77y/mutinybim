@@ -1,18 +1,18 @@
 /** @jest-environment node */
-import { builtinFormTemplate, canonicalJson, contentDigestOfSync, evaluateFormSchedule, readModelSnapshot, utf8Bytes, validateModel, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, builtinFormTemplate, canonicalJson, contentDigestOfSync, evaluateFormSchedule, readModelSnapshot, utf8Bytes, validateModel, type ModelState } from "@permitzip/bim-kernel";
 import { WHOLE_MODEL_READ_SCOPE as whole } from "@permitzip/bim-kernel/packs";
 import { reviewWetSystems } from "../src/fp-systems";
 import { fpSupplyCommand } from "../src/fp-supply";
 import { applyCommand as apply, fixture, pin, run } from "./fp-fixture";
 
 /** The fixture's tree with a second system on the same level that shares no pipe with it. */
-function twoSystems(): ModelState {
+function twoSystems(second = "auxiliary"): ModelState {
   let m = fixture(16000);
   const edit = (command: unknown) => { m = apply(m, command); };
   edit({ type: "route_run", idPrefix: "aux", levelId: "deck", domain: "pipe", elevationMm: 15000,
-    system: { id: "auxiliary", kind: "fire_protection_wet", name: "Independent" },
+    system: { id: second, kind: "fire_protection_wet", name: "Independent" },
     size: { shape: "pipe", nominalMm: 25.4, material: "black_steel", spec: "sch40" }, points: [{ x: 0, y: 10000 }, { x: 5000, y: 10000 }] });
-  edit({ type: "set_system_design", systemId: "auxiliary", design: { pipe: { hazenC: 120, frictionMethod: "hazen_williams" } } });
+  edit({ type: "set_system_design", systemId: second, design: { pipe: { hazenC: 120, frictionMethod: "hazen_williams" } } });
   edit({ type: "place_part", partId: "aux-head", typeId: "QA-1-type", levelId: "deck", mark: "aux-head", position: { x: 5000, y: 10000 }, offsetMm: 15000 });
   edit({ type: "connect_runs", a: { elementId: "aux-s1", port: "end" }, b: { elementId: "aux-head", port: "inlet" } });
   return m;
@@ -155,4 +155,23 @@ test("the live form lists every wet system, solved or refused, from one digest",
   expect(form({ ...m, partialRead: true }).problem).toContain("INCOMPLETE_SCOPE");
   const metric = form(apply(m, { type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" }));
   expect(metric.grid.headings).toEqual(expect.arrayContaining(["Entry kPa", "Flow L/s", "Supply margin kPa"]));
+});
+
+test("a system whose ID can't be printed gets its own refused row and leaves the others", () => {
+  const solved = form(twoSystems()).grid.rows[1]!;
+  expect(solved).toEqual(expect.arrayContaining(["s", "Solved"]));
+  const refused = (label: string) => [label, "-", "-", "-", "-", "-", expect.stringMatching(/^SYSTEM_ID .*plumbing\.wetSystems/)];
+  for (const [id, at] of [["Zone 2", 0], ["\u00e9tage-2", 1], ["two\nlines", 1], ["zone\u200b", 1]] as const) {
+    const m = twoSystems(id), shown = form(m);
+    expect(shown.problem).toBeNull();
+    expect(shown.grid.rows[at]).toEqual(refused("Row " + (at + 1)));
+    expect(shown.grid.rows[1 - at]).toEqual(solved);
+    // The row still selects its system, and the read still solves it.
+    expect(shown.grid.rowIds[at]).toEqual([id]);
+    expect(review(m, { systemIds: [id] }).rows[0]?.report?.entryPsi).toBeGreaterThan(0);
+  }
+  // Drawings print capitals, so these two would read alike. Neither row can say which it is.
+  const m = twoSystems("Aux"), named = m.elements["Aux"]!;
+  const alike = form({ ...m, elements: { ...m.elements, aux: { ...named, id: asElementId("aux") } } });
+  expect(alike.grid.rows).toEqual([refused("Row 1"), refused("Row 2"), solved]);
 });

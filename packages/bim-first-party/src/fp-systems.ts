@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { formScheduleSupport as forms, type FormScheduleDef, type ModelState } from "@permitzip/bim-kernel";
+import { drawingCaps, formScheduleSupport as forms, type FormScheduleDef, type ModelState } from "@permitzip/bim-kernel";
 import { activePackSet, type PackReadDef } from "@permitzip/bim-kernel/packs";
 import { z } from "zod";
 import { printed, requireColumns, verifyIds, wetSubjects } from "./fp-balanced";
@@ -62,10 +62,19 @@ function solveSystems(model: ModelState) {
   return { snapshotDigest, rows: studyEach(model, systemIds, snapshotDigest) };
 }
 
+/** IDs a drawing can print, and tell apart from every other one in the list. */
+function printableIds(ids: readonly string[]): ReadonlySet<string> {
+  const drawn = new Map<string, number>();
+  for (const id of ids) drawn.set(drawingCaps(id), (drawn.get(drawingCaps(id)) ?? 0) + 1);
+  return new Set(ids.filter(id => /^[\x21-\x7e]+$/.test(id) && drawn.get(drawingCaps(id)) === 1));
+}
+
 /** One printed row. A system whose own answer can't be printed becomes a refused row, not a blank sheet. */
-function systemLine({ systemId, report, refused }: ReturnType<typeof studyEach>[number], u: ReturnType<typeof formUnits>): Record<string, string> {
-  const blank = (reason: string) => ({ system: systemId, outlets: "-", governs: "-", entry: "-", flow: "-", margin: "-",
+function systemLine({ systemId, report, refused }: ReturnType<typeof studyEach>[number], row: number, printable: boolean, u: ReturnType<typeof formUnits>): Record<string, string> {
+  // A printable ID has no space, so a row number can't be taken for one.
+  const blank = (reason: string) => ({ system: printable ? systemId : "Row " + row, outlets: "-", governs: "-", entry: "-", flow: "-", margin: "-",
     result: /^[\x20-\x7e]+$/.test(reason) ? reason : "REFUSED. Read plumbing.wetSystems for the reason." });
+  if (!printable) return blank("SYSTEM_ID Use a distinct, printable ASCII ID. plumbing.wetSystems still answers.");
   if (!report) return blank(refused);
   try {
     verifyIds(report.audit.outlets.map(h => h.id));
@@ -101,9 +110,9 @@ export const FP_SYSTEMS_FORM: FormScheduleDef = {
       requireColumns(def, FP_SYSTEMS_FORM.template?.body.columns.map(c => c.value) ?? []);
       const paper = u.columns(def, FP_SYSTEMS_FORM);
       const { snapshotDigest, rows } = liveSystems(model);
-      verifyIds(rows.map(r => r.systemId));
-      const lines = rows.map(row => {
-        const values = systemLine(row, u);
+      const printable = printableIds(rows.map(r => r.systemId));
+      const lines = rows.map((row, index) => {
+        const values = systemLine(row, index + 1, printable.has(row.systemId), u);
         return { ids: [row.systemId], value: (path: string) => values[path] ?? "" };
       });
       const notes = [...paper.template.notes,
