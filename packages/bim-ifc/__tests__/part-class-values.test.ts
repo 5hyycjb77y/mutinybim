@@ -3,7 +3,7 @@
  *
  * A part's class fields reach the file whatever shape the part has, and a value the file can't hold is named in the report.
  */
-import type { ModelState } from "@permitzip/bim-kernel";
+import { asElementId, type ModelState } from "@permitzip/bim-kernel";
 import { withPackSet } from "@permitzip/bim-kernel/packs";
 import { syntheticSiteModel, CIVIL_SET } from "../../bim-pack-civil/__tests__/fixtures/synthetic-site";
 import { exportIfc, readStep } from "../src";
@@ -82,7 +82,7 @@ it("counts every surviving part but samples only five IDs per unknown key", () =
   const part = model.elements.I1;
   if (part?.kind !== "part") throw new Error("I1 is a part");
   const copies = Object.fromEntries(Array.from({ length: 16 }, (_, i) => {
-    const id = "copy-" + i;
+    const id = asElementId("copy-" + i);
     return [id, { ...part, id, mark: id }];
   }));
   const report = write({ ...model, elements: { ...model.elements, ...copies } });

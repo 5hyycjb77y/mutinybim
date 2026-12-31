@@ -2074,7 +2074,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         typeObjectSources.set(t.ref.ref, type.id);
       } else if (planned) warn(`${el.id}: its part type ${el.typeId} is not in the model`);
       // The class has its own instance fields beside the part type's parameters, whatever shape the part has, or none.
-      const classValues: Record<string, ParamValue> = Object.create(null);
+      const classValues = Object.create(null) as Record<string, ParamValue>;
       const registeredKeys = cls.classId ? partPsetKeys.get(cls.classId) : undefined;
       for (const key of Object.keys(el.values)) {
         const value = el.values[key];
