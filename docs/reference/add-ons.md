@@ -71,8 +71,8 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Agent tools | 3 |
 | Block tables | 1 |
 | Built-in part types | 137 |
-| Calculation sheets | 11 |
-| Calculations | 17 |
+| Calculation sheets | 12 |
+| Calculations | 18 |
 | Catalog record types | 2 |
 | Commands | 4 |
 | Connection fields | 2 |
@@ -124,8 +124,8 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Add-on library rows | 7 |
 | Block tables | 7 |
 | Built-in part types | 44 |
-| Calculation sheets | 7 |
-| Calculations | 26 |
+| Calculation sheets | 8 |
+| Calculations | 27 |
 | Catalog record types | 3 |
 | Chart coordinate spaces | 1 |
 | Chart data sources | 5 |
@@ -305,7 +305,7 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Materials | 38 |
 | Measure rules | 7 |
 | Network adapters | 1 |
-| Pack reads | 38 |
+| Pack reads | 39 |
 | Parameter sets | 11 |
 | Pipe materials | 7 |
 | Plan graphics by class | 3 |
