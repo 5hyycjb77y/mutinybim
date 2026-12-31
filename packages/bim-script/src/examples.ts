@@ -2594,6 +2594,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.reviewCadastralParcels", "cadastral", "parcels", "lot consolidation", "survey file", "geojson", "featurecollection", "C-140"],
   },
   {
+    name: "terrain-benchmarks",
+    title: "Compare terrain with surveyed benchmarks",
+    builds: "Makes a synthetic site and a sloping terrain, then compares them with building.compareBenchmarksWithTerrain: one benchmark is 4.2 m under the terrain, one agrees and one is off the edge. The same terrain stated in EGM2008 isn't compared with NAVD88 benchmarks. On a model that already has a site it stops and changes nothing.",
+    topics: ["building.compareBenchmarksWithTerrain", "terrain", "benchmark", "dem", "vertical datum", "survey", "civil"],
+  },
+  {
     name: "check-site-readings",
     title: "Check tape readings against the model",
     builds: "Draws a made-up 6,000 mm wall with a door and compares four site readings with building.compareReading: the wall is 12 mm short, a second reading agrees, the rough opening agrees, and the door leaf isn't compared because the model holds the hole. Stores no reading.",

@@ -93,6 +93,9 @@ export type { RoomConstraintsDoor, RoomConstraintsDoorLeaf, RoomConstraintsKeepO
 export type { TurningSpace, TurningSpaceLimit, TurningSpaceSpec } from "./kit-turning-space";
 export type { FieldReadingComparison, FieldReadingSpec, FieldReadingTarget } from "./kit-field-reading";
 export type {
+  BenchmarkTerrainCheckSpec,
+  BenchmarkTerrainReport,
+  BenchmarkTerrainRow,
   SurveyControlCsvDigest,
   SurveyControlFrame,
   SurveyControlPartCheck,
