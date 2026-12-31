@@ -1,4 +1,4 @@
-import { areaRingsProblem, asElementId, IFC_IMPORT_RULE_POINT, isConvexRing, isMeshOnlyBody, joinPlanPieces, rectangleAxis, roundPlan, sameLoop, slabOpeningHoles, OUTLINE_WITH_HOLES, OUTSIDE_EDGE_ONLY, outsideEdgeOnly, signedPolygonArea, verticalPrism, withoutPointsOnEdges, type BimElement, type ImportExtrusion, type ImportProduct, type ImportRuleContext, type ImportRuleDef, type ImportRuleResult, type Level, type Vec2 } from "@permitzip/bim-kernel";
+import { areaRingsProblem, asElementId, IFC_IMPORT_RULE_POINT, isConvexRing, isMeshOnlyBody, joinPlanPieces, rectangleAxis, roundPlan, sameLoop, throughOpeningHoles, unmatchedProfileCuts, OUTLINE_WITH_HOLES, OUTSIDE_EDGE_ONLY, outsideEdgeOnly, signedPolygonArea, verticalPrism, withoutPointsOnEdges, type BimElement, type ImportExtrusion, type ImportProduct, type ImportRuleContext, type ImportRuleDef, type ImportRuleResult, type Level, type Vec2 } from "@permitzip/bim-kernel";
 import { measureIn } from "@permitzip/bim-units";
 import type { ImportSource } from "@permitzip/bim-kernel";
 import { RAILING_KIND } from "./railing";
@@ -106,7 +106,7 @@ interface FlatRoof {
 /** A roof is stored to this, mm, so a seam or a step finer than it is none. A wider one is a gap the file leaves open. */
 const SEAM_MM = 0.1;
 /** Two outlines of a roof are one when each corner is stored in the same place, or one step of 0.1 mm away in x, in y or in both. */
-const sameOutline = (a: readonly Vec2[], b: readonly Vec2[]): boolean => sameLoop(a, b, SEAM_MM * 1.5);
+const CORNER_MATCH_MM = SEAM_MM * 1.5;
 
 /** The pieces of a flat body at one height and of one thickness, with the lowest and highest of their undersides and of their tops. */
 interface Layer {
@@ -145,7 +145,10 @@ function flatRoofOf(extrusions: readonly ImportExtrusion[], blocks: readonly Blo
   const [only, ...rest] = blocks;
   if (leans && only && rest.length === 0) {
     // Its outline is all it covers seen from above: the convex outline of both faces, when each face is convex.
-    const foot = straight((extrusions[0] as ImportExtrusion).base.map((q) => ({ x: q.x, y: q.y })));
+    const raw = (extrusions[0] as ImportExtrusion).base.map((q) => ({ x: q.x, y: q.y }));
+    // Turning consistently does not imply simplicity (a five-pointed star, for example).
+    if (areaRingsProblem(raw, [])) return "its outline crosses or touches itself, or has no area";
+    const foot = straight(raw);
     if (!isConvexRing(foot)) return LEANING_NOTCH;
     return { outline: hull(only.outline).map(roundPlan), holes: [], bottom: only.bottom, top: only.top };
   }
@@ -163,8 +166,8 @@ function flatRoofOf(extrusions: readonly ImportExtrusion[], blocks: readonly Blo
   layers.sort((a, b) => a.bottoms[0] - b.bottoms[0]);
   const [first, ...others] = layers.map((l) => joined(l.pieces));
   if (!first) return rest.length === 0 ? "its outline crosses or touches itself, or has no area" : PIECES_APART;
-  const same = (a: NonNullable<typeof first>, b: NonNullable<typeof first>): boolean => sameOutline(a.outline, b.outline) && a.holes.length === b.holes.length
-    && a.holes.every((h) => b.holes.some((g) => sameOutline(h, g)));
+  const same = (a: NonNullable<typeof first>, b: NonNullable<typeof first>): boolean => sameLoop(a.outline, b.outline, CORNER_MATCH_MM) && a.holes.length === b.holes.length
+    && unmatchedProfileCuts(a.holes, b.holes, CORNER_MATCH_MM).length === 0;
   // Every layer with every other: two that are each a step from the first can be two steps from one another.
   const all = [first, ...others];
   const alike = all.every((a, i) => a && all.slice(i + 1).every((b) => b && same(a, b)));
@@ -180,17 +183,10 @@ function flatRoofOf(extrusions: readonly ImportExtrusion[], blocks: readonly Blo
 /** A flat roof with the holes the file's separate openings cut right through it, by the rule a floor keeps them by, or why it stays linked. */
 function withOpenings(p: ImportProduct, roof: RoofRecord, bottom: number, top: number): RoofRecord | string {
   if ((p.openings ?? 0) === 0) return roof;
-  const cut = slabOpeningHoles(p, { bottom, top });
-  if (typeof cut === "string") return cut.replace(/\bslab\b/g, "roof");
-  // An opening the file also draws in the roof's own outline is that hole, and each hole is one opening. A second that
-  // claims it, or one that only overlaps it, is refused below: which of the two is cut isn't known.
+  const cut = throughOpeningHoles(p, { bottom, top }, "roof");
+  if (typeof cut === "string") return cut;
   const own = roof.holes ?? [];
-  const unclaimed = [...own];
-  const holes = [...own, ...cut.filter((h) => {
-    const i = unclaimed.findIndex((g) => sameOutline(h, g));
-    if (i >= 0) unclaimed.splice(i, 1);
-    return i < 0;
-  })];
+  const holes = [...own, ...unmatchedProfileCuts(own, cut, CORNER_MATCH_MM)];
   const problem = areaRingsProblem(roof.outline, holes);
   return problem ? `the holes its openings cut can't be kept (${problem})` : { ...roof, holes };
 }

@@ -102,6 +102,19 @@ describe("a flat roof's outline from IFC", () => {
     expect(linked).toEqual([expect.stringContaining("crosses or touches itself")]);
   });
 
+  it("refuses a leaning self-crossing roof even if every corner turns the same way", () => {
+    const star: Ring = [[4000, 0], [6300, 7200], [200, 2800], [7800, 2800], [1700, 7200]];
+    const got = brought([{ ring: star, lean: [0.3, 0, 1] }]);
+    expect(got.roofs).toEqual([]);
+    expect(got.linked).toEqual([expect.stringMatching(/cross|touch/)]);
+  });
+
+  it("does not give a collinear profile area just because its extrusion leans", () => {
+    const got = brought([{ ring: [[0, 0], [4000, 0], [8000, 0]], lean: [0, 0.3, 1] }]);
+    expect(got.roofs).toEqual([]);
+    expect(got.linked).not.toHaveLength(0);
+  });
+
   it("leaves a notched roof whose edges lean linked, and still brings in a plain one", () => {
     const lean = [0.2, 0, 1] as const;
     const notched = brought([{ ring: L, lean }]);
