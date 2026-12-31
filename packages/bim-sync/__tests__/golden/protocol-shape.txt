@@ -90,6 +90,7 @@ lineagesGrants = lineages:grants
 lineagesReview = lineages:review
 lineagesRoles = lineages:roles
 linksDesign = links:design
+linksGroundRole = links:ground_role
 materialsEmission = materials:emission_1
 materialsPaint = materials:paint_1
 materialsPaint2 = materials:paint_2
@@ -348,6 +349,7 @@ levels:building-story
 levels:starter
 library:addon_rows
 links:design
+links:ground_role
 materials:emission_1
 materials:paint_1
 materials:paint_2
@@ -586,6 +588,7 @@ levels:building-story
 levels:starter
 library:addon_rows
 links:design
+links:ground_role
 materials:emission_1
 materials:paint_1
 materials:paint_2
