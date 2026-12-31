@@ -24307,6 +24307,8 @@ export interface PricingBaseline {
   readonly unpriced?: readonly { readonly work?: "demolition"; readonly system: string | null; readonly code: string; readonly stageId: string | null; readonly digest: string }[];
   /** What the price did cover, by measure. Recorded with unpriced. */
   readonly pricedBy?: readonly { readonly work?: "demolition"; readonly system: string; readonly code: string; readonly stageId: string | null; readonly group: string; readonly measures: readonly string[] }[];
+  /** The elements the price covered, by measure. Recorded with unpriced. Keep it if you save a baseline yourself: without it a later price reads notRecorded. */
+  readonly covered?: readonly { readonly work?: "demolition"; readonly system: string; readonly code: string; readonly stageId: string | null; readonly measures: readonly string[]; readonly elementIds: readonly string[] }[];
   readonly baselineDigest: string;
 }
 export interface AuditPricingIntegrityOptions {
