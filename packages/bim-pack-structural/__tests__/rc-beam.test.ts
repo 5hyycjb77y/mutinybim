@@ -208,6 +208,18 @@ describe("struct.rc_beam ACI 318-19 flexure & ductility physics", () => {
   });
 });
 
+describe("struct.rc_beam As,min with high-strength bars", () => {
+  it("takes fy no higher than 80,000 psi in As,min, and leaves lower strengths alone", () => {
+    // 200/80,000 x 14 x 21.5 = 0.7525 in². With fy = 100,000 it read 0.602, and 0.70 in² passed.
+    const bars: RcBeamInput = { ...BASE_INPUT, tension_bars: undefined, as_in2: 0.7, mu_kip_ft: 100, vu_kip: 10 };
+    const strong = parseAndRun({ ...bars, fy_psi: s(100000) }).detail;
+    expect(strong.asMinIn2).toBeCloseTo((200 / 80_000) * 14 * 21.5, 9);
+    expect(strong).toMatchObject({ asMinStatus: "FAIL", status: "FAIL", failedChecks: ["min_flexural_steel_9_6_1_2"], fyPsi: 100_000 });
+    expect(parseAndRun({ ...bars, fy_psi: s(100000), as_in2: 0.8 }).detail).toMatchObject({ asMinStatus: "PASS", status: "PASS" });
+    for (const fy of [60_000, 80_000]) expect(parseAndRun({ ...bars, fy_psi: s(fy) }).detail.asMinIn2).toBeCloseTo((200 / fy) * 14 * 21.5, 9);
+  });
+});
+
 describe("struct.rc_beam ACI 318-19 one-way shear & stirrup limits", () => {
   it("applies lightweight concrete λ factor and caps √f'c at 100 psi (§22.5.3.1)", () => {
     const lw = parseAndRun({ ...BASE_INPUT, lambda: 0.75 });

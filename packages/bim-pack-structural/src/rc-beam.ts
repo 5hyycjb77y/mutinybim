@@ -277,7 +277,7 @@ const CITE_BETA1 = aci("Table 22.2.2.4.3", "equivalent rectangular concrete stre
 const CITE_FLEXURE = aci("22.2", "design assumptions for flexural strength and strain compatibility");
 const CITE_PHI_FLEX = aci("Table 21.2.2", "strength reduction factor φ for moment based on net tensile strain εt");
 const CITE_DUCTILITY = aci("9.3.3.1", "nonprestressed beam minimum net tensile strain εt ≥ εty + 0.003");
-const CITE_AS_MIN = aci("9.6.1.2", "minimum flexural reinforcement As,min = max(3√f'c/fy, 200/fy)·bw·d");
+const CITE_AS_MIN = aci("9.6.1.2", "minimum flexural reinforcement As,min = max(3√f'c/fy, 200/fy)·bw·d, with fy no higher than 80,000 psi");
 const CITE_AS_MIN_RELIEF = aci("9.6.1.3", "minimum flexural reinforcement waived where provided As ≥ (4/3)·As,req");
 const CITE_ROOT_FC = aci("22.5.3.1", "√f'c upper limit of 100 psi for shear calculations");
 const CITE_AV_MIN = aci("9.6.3.4", "minimum shear reinforcement Av,min = max(0.75√f'c·bw·s/fyt, 50·bw·s/fyt)");
@@ -308,6 +308,7 @@ const CITE_GIVEN_DEMAND: CalcCitation = {
 };
 
 const FYT_MAX_PSI = 60_000;
+const AS_MIN_FY_MAX_PSI = 80_000;
 /** Table 9.6.3.1 excepts beams no deeper than this; its other cases need facts the inputs don't carry. */
 const SHALLOW_BEAM_H_IN = 10;
 
@@ -550,7 +551,8 @@ export function rcBeam(i: RcBeamParsed): RcBeamResult {
   const flexureOk = i.mu_kip_ft <= phiMnKipFt + 1e-9;
 
   // Minimum flexural steel (§9.6.1.2) and 4/3 relief (§9.6.1.3)
-  const asMinIn2 = Math.max(((3 * Math.sqrt(fc)) / fy) * bw * d, (200 / fy) * bw * d);
+  const fyAsMin = Math.min(fy, AS_MIN_FY_MAX_PSI);
+  const asMinIn2 = Math.max(((3 * Math.sqrt(fc)) / fyAsMin) * bw * d, (200 / fyAsMin) * bw * d);
   const asReqIn2 = requiredTensionSteelForMu(i.mu_kip_ft, bw, d, fc, fy, hasFlange, bEff, hf);
   const fourThirdsAsReqIn2 = asReqIn2 !== null ? (4 / 3) * asReqIn2 : null;
   const meetsAsMinDirect = asIn2 >= asMinIn2 - 1e-9;
