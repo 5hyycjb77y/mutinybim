@@ -21177,6 +21177,84 @@ export interface PoolFeatureSpec {
   readonly material?: string;
 }
 
+/** The unit a figure was logged in. "ftUS" is the US survey foot. */
+export type SoilLogUnit = "m" | "ft" | "ftUS";
+
+/** A boring as it was logged. Lengths stay plain numbers in the log's own unit, so nothing is rounded on the way in. */
+export interface SoilBoringLog {
+  readonly name: string;
+  /** Degrees from vertical. Only 0 is handled. */
+  readonly tiltDeg: number;
+  readonly collar: {
+    readonly elevation: number;
+    readonly unit: SoilLogUnit;
+    /** The datum of the elevation, or "project" for heights above project zero. */
+    readonly datum: string;
+    /** Needed when the site is in another datum: what to add, and where the figure came from. */
+    readonly conversion?: { readonly to: string; readonly add: number; readonly unit: SoilLogUnit; readonly source: string };
+  };
+  /** The unit of every depth below. Depths run down from the collar. */
+  readonly depthUnit: SoilLogUnit;
+  readonly totalDepth: number;
+  /** A stretch no layer covers stays a gap. */
+  readonly layers: readonly { readonly top: number; readonly bottom: number; readonly description: string; readonly code?: string }[];
+  readonly samples: readonly { readonly id: string; readonly type?: string; readonly top: number; readonly bottom?: number; readonly result?: string }[];
+  /** Every reading. A null depth means the hole was checked and no water was seen. */
+  readonly water: readonly { readonly depth: number | null; readonly date: string; readonly method: string; readonly note?: string }[];
+  readonly stopped: { readonly reason: "target_depth" | "refusal" | "obstruction" | "other" | "not_recorded"; readonly note?: string };
+  readonly source: { readonly document: string; readonly page?: string; readonly loggedBy?: string };
+}
+
+/** One boring, for civil.soilBoring. */
+export interface SoilBoringSpec {
+  readonly id?: string;
+  readonly level: string;
+  /** The collar in plan. */
+  readonly at: PlanPoint;
+  readonly log: SoilBoringLog;
+}
+
+/** A corrected log, for civil.reviseSoilBoring. */
+export interface ReviseSoilBoringSpec {
+  /** The boring's id. */
+  readonly boring: string;
+  /** The whole log, which takes the place of the old one. */
+  readonly log: SoilBoringLog;
+}
+
+/** The text of a DIGGS file, for civil.readDiggs. */
+export interface ReadDiggsSpec {
+  readonly diggs: string;
+  /** Named in each log's source. */
+  readonly fileName?: string;
+  /** What a person has settled about a hole, by the borehole's id in the file. */
+  readonly holes?: Readonly<Record<string, {
+    /** Used in place of the collar in the file. */
+    readonly collar?: SoilBoringLog["collar"];
+    /** The person knows the hole is vertical, and the file doesn't show it. A hole the file shows as sloped stays refused. */
+    readonly vertical?: true;
+    /** One set of layers by its id, when the file describes the hole more than once. */
+    readonly system?: string;
+  }>>;
+}
+
+export interface DiggsBoringsReport {
+  readonly borings: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly line: number;
+    /** As written, with the coordinate system the file names. It isn't turned into model coordinates. */
+    readonly position: { readonly coordinates: string; readonly crs: string | null; readonly line: number } | null;
+    /** For civil.soilBoring. Null when something stops it, and problems says what. */
+    readonly log: SoilBoringLog | null;
+    readonly problems: readonly string[];
+  }[];
+  /** What was left out or couldn't be settled. Show these to whoever places the borings. */
+  readonly notes: readonly { readonly line: number; readonly message: string }[];
+  /** Every element with no use here, as "parent/element". */
+  readonly notRead: readonly { readonly element: string; readonly lines: readonly number[] }[];
+}
+
 /** One pool, for civil.pool. */
 export interface PoolSpec {
   readonly name: string;

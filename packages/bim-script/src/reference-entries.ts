@@ -8,6 +8,7 @@
  * A kit file that adds a function adds its entry here in the same change.
  */
 import { kitExampleSource } from "./example-source";
+import { OPT_IN_EXAMPLE_SOURCES } from "./examples.generated";
 import { REFERENCE_SOURCE } from "./reference-source";
 
 const { calcCodeEditions: CALC_CODE_EDITION_WORDS, maxMergeIntoChoices: MAX_MERGE_INTO_CHOICES, maxMergeResolutions: MAX_MERGE_RESOLUTIONS } = REFERENCE_SOURCE;
@@ -10011,6 +10012,31 @@ export default defineScript({
     topics: ["pool", "swimming pool", "water", "coping", "deck", "steps", "bench", "ledge", "freeform", "depth", "C-136", "shallow end", "deep end", "waterline"],
     searchPhrases: ["lay out a swimming pool", "freeform pool", "pool steps and bench", "pool coping and deck"],
     example: kitExampleSource("pool"),
+  },
+  {
+    name: "civil.soilBoring",
+    summary: "Place a soil boring as it was logged and return its id (requires the @permitzip/bim-pack-geotech opt-in add-on). Give layers, samples and every water reading by depth in the log's own unit, and the collar elevation with its datum. A stretch nobody logged stays a gap, and nothing is drawn between holes. Sections draw it at its real place with its offset from the cut. Read geotech.borings for contacts, elevations and cover under the proposed ground.",
+    signature: "soilBoring(ctx: ScriptContext, spec: SoilBoringSpec): string",
+    topics: ["soil boring", "borehole", "geotechnical", "boring log", "soil layers", "groundwater", "water level", "test boring", "subsurface"],
+    searchPhrases: ["add a soil boring", "draw boring logs on a section", "enter a borehole log", "depth to groundwater"],
+    example: layout(`    civil.soilBoring(ctx, { level: "L1", at: { x: units.ft(10), y: units.ft(20) }, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 8, description: "Made ground" }, { top: 8, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });`),
+  },
+  {
+    name: "civil.reviseSoilBoring",
+    summary: "Correct a soil boring's log (requires the @permitzip/bim-pack-geotech opt-in add-on). Give the whole log: it takes the place of the old one, and the boring keeps its place.",
+    signature: "reviseSoilBoring(ctx: ScriptContext, spec: ReviseSoilBoringSpec): void",
+    topics: ["soil boring", "borehole", "geotechnical", "boring log", "soil layers", "groundwater", "water level", "test boring", "subsurface"],
+    searchPhrases: ["correct a boring log", "change a soil layer depth"],
+    example: layout(`    const boring = civil.soilBoring(ctx, { level: "L1", at: { x: units.ft(10), y: units.ft(20) }, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 8, description: "Made ground" }, { top: 8, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });
+    civil.reviseSoilBoring(ctx, { boring, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 9, description: "Made ground" }, { top: 9, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });`),
+  },
+  {
+    name: "civil.readDiggs",
+    summary: "Read the boreholes in the text of a DIGGS file (requires the @permitzip/bim-pack-geotech opt-in add-on). Each comes back as a log for civil.soilBoring, or with log null and the problems that stop it. Units and datums stay as written, and notes and notRead give the line of whatever was left out: show them before saving. You give each boring's place in the model, because the file's coordinates aren't converted. holes settles by borehole id what the file leaves open: the collar, that a hole is vertical, or which set of layers to use. Edits nothing. An inline script holds 200,000 characters, so cut a larger file down to the boreholes you need.",
+    signature: "readDiggs(ctx: ScriptContext, spec: ReadDiggsSpec): DiggsBoringsReport",
+    topics: ["DIGGS", "soil boring", "borehole", "geotechnical", "boring log", "XML", "import", "subsurface"],
+    searchPhrases: ["import borings from a DIGGS file", "read a DIGGS XML file", "import borehole logs"],
+    example: OPT_IN_EXAMPLE_SOURCES["geotech-diggs-borings"] ?? "",
   },
   {
     name: "civil.poolReport",

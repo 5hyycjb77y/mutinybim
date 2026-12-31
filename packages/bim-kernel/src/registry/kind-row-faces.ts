@@ -157,6 +157,10 @@ export interface SectionGraphicsContext {
   readonly look: Vec2;
   /** Far clip depth beyond the cut plane in model mm. */
   readonly depthMm: number;
+  /** How far the cut runs from `cutStart` along `axis`, in model mm. Contract 1.48.0. */
+  readonly cutLengthMm?: number;
+  /** Whether this view shows an element, so one it hides doesn't decide how another is drawn. Contract 1.48.0. */
+  readonly shows?: (el: BimElement) => boolean;
   /** The model's display units, for any lengths printed. */
   readonly unitSystem?: UnitSystem;
 }
