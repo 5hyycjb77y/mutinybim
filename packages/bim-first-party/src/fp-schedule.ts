@@ -10,29 +10,33 @@ import { solveWet, type Edge, type Pipe } from "./fp-tree";
 
 interface Study { snapshotDigest: string; modelId: string; revision: number; systemId: string }
 const target = z.strictObject({systemId:z.string().min(1)});
+export const snapshotDigestSchema = z.string().refine(value => {
+  const alg = parseContentDigest(value)?.alg;
+  return alg === "sha384" || alg === "sha512";
+});
 const studySchema: z.ZodType<Study> = target.extend({
   modelId:z.string().min(1),
   revision:z.number().int().nonnegative(),
-  snapshotDigest:z.string().refine(value => {
-    const alg = parseContentDigest(value)?.alg;
-    return alg === "sha384" || alg === "sha512";
-  }),
+  snapshotDigest:snapshotDigestSchema,
 });
 
 function digest(value: unknown, algorithm: "sha384" | "sha512") {
   return contentDigestOfSync(utf8Bytes(canonicalJson(value)),algorithm);
 }
 
+/** The whole model's digest, in the algorithm of `pin` so the two can be compared. */
+export function snapshotDigestOf(model: ModelState, pin?: string) {
+  return digest(model,pin?.startsWith("sha384:") ? "sha384" : "sha512");
+}
+
 function calculate(model: ModelState, study: Study) {
   if (study.modelId !== model.modelId || study.revision !== model.revision)
     throw Error("STALE_STUDY Reconfirm model ID and revision");
-  const algorithm = study.snapshotDigest.startsWith("sha384:") ? "sha384" : "sha512";
-  if (study.snapshotDigest !== digest(model,algorithm)) throw Error("STALE_SNAPSHOT Reconfirm the complete model");
-  return solveStudy(model,study);
+  if (study.snapshotDigest !== snapshotDigestOf(model,study.snapshotDigest)) throw Error("STALE_SNAPSHOT Reconfirm the complete model");
+  return withReceipt(model,study);
 }
 
-/** Solve a study whose digest is already known to be this model's. */
-function solveStudy(model: ModelState, study: Study) {
+function withReceipt(model: ModelState, study: Study) {
   const { snapshotDigest } = study;
   const algorithm = snapshotDigest.startsWith("sha384:") ? "sha384" : "sha512";
   const solved = readTree(model,study.systemId);
@@ -41,17 +45,9 @@ function solveStudy(model: ModelState, study: Study) {
     receipt:{ snapshotDigest,studyDigest,resultDigest:digest({ snapshotDigest,studyDigest,solved },algorithm) } };
 }
 
-/** Read a study again at the model, revision and digest saved with it. */
-export function pinnedStudy(model: ModelState, input: unknown) {
-  const parsed = studySchema.safeParse(input);
-  if (!parsed.success) throw Error("Invalid hydraulic study request");
-  return calculate(model,parsed.data);
-}
-
-/** Pin and solve this snapshot at once, so the model is digested one time. */
-export function liveStudy(model: ModelState, systemId: string) {
-  if (!formScheduleSupport.completeModel(model)) throw Error("INCOMPLETE_SCOPE Complete model and connections required");
-  return solveStudy(model,{modelId:model.modelId,revision:model.revision,systemId,snapshotDigest:digest(model,"sha512")});
+/** One system solved on a snapshot whose digest the caller has already taken. */
+export function studyAt(model: ModelState, systemId: string, snapshotDigest: string) {
+  return withReceipt(model,{modelId:model.modelId,revision:model.revision,systemId,snapshotDigest});
 }
 
 export function readTree(model: ModelState, systemId: string) {
@@ -355,7 +351,9 @@ export const FP_SCHEDULE = {
   run(model, input, scope) {
     if (!complete(model,scope)) return { refused:"INCOMPLETE_SCOPE Complete FP scope required" };
     try {
-      return pinnedStudy(model,snapshotRequest(input));
+      const parsed = studySchema.safeParse(snapshotRequest(input));
+      if (!parsed.success) return {refused:"Invalid hydraulic study request"};
+      return calculate(model,parsed.data);
     } catch (err) {
       return { refused: err instanceof Error ? err.message : "Invalid hydraulic data" };
     }

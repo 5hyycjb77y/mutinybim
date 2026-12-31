@@ -1867,7 +1867,7 @@ export interface WetTreeReport {
   };
 }
 
-const WET_CASES_OPTIONS = knownOptionKeys<WetCasesSpec>({ systemId:true, cases:true });
+const WET_CASES_OPTIONS = knownOptionKeys<WetCasesSpec>({ systemId:true, cases:true, snapshotDigest:true });
 
 /** One case: the minimum pressures to try on this system's sprinkler types. Everything else stays as modeled. */
 export interface WetCaseSpec {
@@ -1878,6 +1878,8 @@ export interface WetCaseSpec {
 export interface WetCasesSpec {
   readonly systemId: string;
   readonly cases: readonly WetCaseSpec[];
+  /** Digest from an earlier answer. A model that has changed since is refused. */
+  readonly snapshotDigest?: string;
 }
 
 export type WetCaseRow = { readonly label: string; readonly refused: string } | {
@@ -1898,6 +1900,8 @@ export type WetCaseRow = { readonly label: string; readonly refused: string } | 
 
 export interface WetCasesReport {
   readonly systemId: string;
+  /** The working model's digest. Each case's own is in its report. */
+  readonly snapshotDigest: string;
   /** The model as it is, then each case in order. */
   readonly rows: readonly WetCaseRow[];
 }

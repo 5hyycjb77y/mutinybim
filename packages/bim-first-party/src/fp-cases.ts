@@ -1,104 +1,48 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, canonicalJson, elementsOfKind, formScheduleSupport, isLiveElement, isReadonlyArray, type ModelState } from "@permitzip/bim-kernel";
-import { liveStudy, pinnedStudy } from "./fp-schedule";
+import { asElementId, canonicalJson, elementsOfKind, isLiveElement, type ModelState } from "@permitzip/bim-kernel";
+import { snapshotDigestOf, studyAt } from "./fp-schedule";
 import { readFpDevices } from "./fp-devices";
 
-export interface WetCase {
-  readonly label: string;
-  readonly model: ModelState;
-  /** Digest saved with an earlier study. The case refuses if the model no longer matches it. */
-  readonly expectedSnapshotDigest?: string;
-}
-
-type Report = ReturnType<typeof liveStudy>;
+type Report = ReturnType<typeof studyAt>;
 type Solved = Pick<Report, "entryPsi" | "totalGpm" | "audit">;
 
-/** Records that several cases share are looked at once. */
-function holdsCode(value: unknown, seen: WeakSet<object>): boolean {
-  const queue: unknown[] = [value];
-  while (queue.length) {
-    const v = queue.pop();
-    if (typeof v === "function") return true;
-    if (v === null || typeof v !== "object" || seen.has(v)) continue;
-    seen.add(v);
-    for (const key of Reflect.ownKeys(v)) {
-      const field = Object.getOwnPropertyDescriptor(v, key);
-      if (!field || !("value" in field)) return true;
-      if (typeof field.value === "object" || typeof field.value === "function") queue.push(field.value);
-    }
-  }
-  return false;
-}
-
-const CASE_FIELDS = new Set<unknown>(["label", "model", "expectedSnapshotDigest"]);
-
-/** Every case, looked at without reading a getter or skipping a hole. Null when any of them isn't plain. */
-function plainCases(cases: unknown): readonly Readonly<Record<string, unknown>>[] | null {
-  if (holdsCode(cases, new WeakSet()) || !isReadonlyArray(cases) || !cases.length ||
-      Object.keys(cases).length !== cases.length) return null;
-  const out: Record<string, unknown>[] = [];
-  for (const item of cases) {
-    if (item === null || typeof item !== "object" || isReadonlyArray(item) ||
-        Reflect.ownKeys(item).some(key => !CASE_FIELDS.has(key))) return null;
-    out.push({ ...item });
-  }
-  return out;
-}
-
 const outletMinimums = (solved: Solved) => new Map(solved.audit.outlets.map(h => [h.id, h] as const));
+const governing = (solved: Solved) => solved.audit.criticalPaths.map(p => p.headId).sort();
 
-/** Differences between two solved cases. An unknown supply value stays unknown. */
+/** The tree solver stops at one part in 1e9, or 1e-9 psi or gpm. A smaller difference is its rounding, not a change. */
+const moved = (from: number, to: number) => Math.abs(to - from) <= 1e-9 * Math.max(1, Math.abs(from), Math.abs(to)) ? 0 : to - from;
+
+/** Differences between two solved cases of one supply. An unknown supply value stays unknown. */
 export function caseDelta(before: Solved, after: Solved) {
   const a = before.audit.supplyCurve, b = after.audit.supplyCurve;
-  const change = (x: number | null | undefined, y: number | null | undefined) => x == null || y == null ? null : y - x;
-  const governing = (s: Solved) => canonicalJson(s.audit.criticalPaths.map(p => p.headId).sort());
+  const entryPsi = moved(before.entryPsi, after.entryPsi), totalGpm = moved(before.totalGpm, after.totalGpm);
+  // Available pressure follows from the flow, and the margin from both.
+  const change = (x: number | null | undefined, y: number | null | undefined, still: boolean) => x == null || y == null ? null : still ? 0 : y - x;
   return {
-    entryPsi: after.entryPsi - before.entryPsi,
-    totalGpm: after.totalGpm - before.totalGpm,
-    availablePsi: change(a?.availablePsi, b?.availablePsi),
-    marginPsi: change(a?.marginPsi, b?.marginPsi),
-    governingChanged: governing(before) !== governing(after),
+    entryPsi, totalGpm,
+    availablePsi: change(a?.availablePsi, b?.availablePsi, !totalGpm),
+    marginPsi: change(a?.marginPsi, b?.marginPsi, !totalGpm && !entryPsi),
+    governingChanged: canonicalJson(governing(before)) !== canonicalJson(governing(after)),
   };
 }
 
 export type Withheld = "NO_MINIMUM_CHANGED" | "SHARED_TYPE" | "SEVERAL_CHANGES" | "BASELINE_REFUSED" | "OUT_OF_RANGE";
 
-const same = (a: unknown, b: unknown) => a === b || canonicalJson(a) === canonicalJson(b);
-
-/** Whether the two models match apart from one type's minimum pressure and what saving it stamps. */
-function onlyMinimumMoved(before: ModelState, after: ModelState, typeId: string): boolean {
-  const { elements: was, revision: _was, ...rest } = before;
-  const { elements: now, revision: _now, ...others } = after;
-  if (!same(rest, others)) return false;
-  for (const id of new Set([...Object.keys(was), ...Object.keys(now)])) {
-    const a = was[id], b = now[id];
-    if (id !== typeId) {
-      if (!same(a, b)) return false;
-      continue;
-    }
-    if (a?.kind !== "part_type" || b?.kind !== "part_type") return false;
-    const typeValues = { ...b.definition.typeValues, fp_min_psi: a.definition.typeValues.fp_min_psi };
-    if (!same(a, { ...b, version: a.version, authoredRev: a.authoredRev, definition: { ...b.definition, typeValues } })) return false;
-  }
-  return true;
-}
-
 /**
- * Change per psi between the two cases, for one sprinkler whose own type moved
- * and nothing else. It is the slope between two solved points, not a derivative.
+ * Change per psi between two cases that differ only in minimum pressures, when
+ * the one that moved is a single sprinkler's own. It is the slope between two
+ * solved points, not a derivative.
  */
-export function caseSensitivity(before: { model: ModelState; solved: Solved }, after: { model: ModelState; solved: Solved }) {
+export function caseSensitivity(model: ModelState, before: Solved, after: Solved) {
   const withhold = (withheld: Withheld) => ({ sensitivity: null, withheld });
-  const old = outletMinimums(before.solved);
-  const moved = after.solved.audit.outlets.filter(h => old.get(h.id)?.minimumPsi !== h.minimumPsi);
-  const head = moved[0];
-  if (!head) return withhold("NO_MINIMUM_CHANGED");
-  if (moved.some(h => h.typeId !== head.typeId)) return withhold("SEVERAL_CHANGES");
-  const users = elementsOfKind(after.model.elements, "part").filter(p => isLiveElement(p) && p.typeId === head.typeId);
+  const old = outletMinimums(before);
+  const raised = after.audit.outlets.filter(h => old.get(h.id)?.minimumPsi !== h.minimumPsi);
+  const head = raised[0], from = head && old.get(head.id);
+  if (!head || !from) return withhold("NO_MINIMUM_CHANGED");
+  if (raised.some(h => h.typeId !== head.typeId)) return withhold("SEVERAL_CHANGES");
+  const users = elementsOfKind(model.elements, "part").filter(p => isLiveElement(p) && p.typeId === head.typeId);
   if (users.length !== 1) return withhold("SHARED_TYPE");
-  const from = old.get(head.id);
-  if (from?.typeId !== head.typeId || !onlyMinimumMoved(before.model, after.model, head.typeId)) return withhold("SEVERAL_CHANGES");
-  const delta = caseDelta(before.solved, after.solved);
+  const delta = caseDelta(before, after);
   const span = head.minimumPsi - from.minimumPsi;
   const sensitivity = {
     headId: head.id, typeId: head.typeId, fromPsi: from.minimumPsi, toPsi: head.minimumPsi,
@@ -106,54 +50,56 @@ export function caseSensitivity(before: { model: ModelState; solved: Solved }, a
     gpmPerPsi: delta.totalGpm / span,
     marginPsiPerPsi: delta.marginPsi === null ? null : delta.marginPsi / span,
   };
-  if (![sensitivity.entryPsiPerPsi, sensitivity.gpmPerPsi, sensitivity.marginPsiPerPsi ?? 0].every(Number.isFinite))
+  // The governing sprinkler always moves the answer. Zero there means the step was too small to measure.
+  const lost = governing(after).includes(head.id) && (!delta.entryPsi || !delta.totalGpm);
+  if (lost || ![sensitivity.entryPsiPerPsi, sensitivity.gpmPerPsi, sensitivity.marginPsiPerPsi ?? 0].every(Number.isFinite))
     return withhold("OUT_OF_RANGE");
   return { sensitivity, withheld: null };
 }
+
+export interface WetCase { readonly label: string; readonly minimums: readonly OutletMinimum[] }
 
 export type WetCaseRow =
   | { readonly label: string; readonly refused: string }
   | { readonly label: string; readonly report: Report; readonly delta: ReturnType<typeof caseDelta> | null;
       readonly sensitivity: ReturnType<typeof caseSensitivity>["sensitivity"]; readonly withheld: Withheld | null };
 
+const AS_MODELED = "As modeled";
+
 /**
- * Compare one wet system across complete models. The first case is the
- * reference; if it refuses, the others are still solved but nothing stands in
- * for it. Each model is digested once, when its case is solved.
+ * One wet system as modeled, then again on an unsaved copy for each case. A
+ * case that can't be built or solved is its own refused row. If the model as it
+ * is refuses, no case stands in for it. Each copy is digested once.
  */
-export function compareWetCases(systemId: string, cases: readonly WetCase[]) {
-  const plain = plainCases(cases);
-  if (!plain) return { refused: "INVALID_CASES Pass a list of plain cases, each with a label and a model" };
-  const labels = new Set<string>();
-  let modelId: string | undefined;
-  let baseline: { model: ModelState; solved: Report } | undefined;
-  const rows = plain.map(({ label: given, model: value, expectedSnapshotDigest }, index): WetCaseRow => {
-    let label = "Case " + (index + 1);
+export function compareWetCases(model: ModelState, systemId: string, cases: readonly WetCase[], expected?: string) {
+  const snapshotDigest = snapshotDigestOf(model, expected);
+  if (expected !== undefined && expected !== snapshotDigest) throw Error("STALE_SNAPSHOT Reconfirm the complete model");
+  const attempt = (label: string, solve: () => WetCaseRow): WetCaseRow => {
     try {
-      if (typeof given !== "string" || !given.trim() || given.length > 100 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(given))
-        throw Error("INVALID_LABEL Use one line of up to 100 characters");
-      label = given.trim();
-      if (labels.has(label.toUpperCase())) throw Error("DUPLICATE_CASE Use a different label for each case");
-      labels.add(label.toUpperCase());
-      const model = value as ModelState | undefined;
-      if (!model || typeof model !== "object" || !model.elements || !formScheduleSupport.completeModel(model))
-        throw Error("INCOMPLETE_SCOPE Complete model and connections required");
-      modelId ??= model.modelId;
-      if (model.modelId !== modelId) throw Error("DIFFERENT_MODEL Compare cases of one model");
-      const report = expectedSnapshotDigest === undefined ? liveStudy(model, systemId) :
-        pinnedStudy(model, { modelId, revision: model.revision, systemId, snapshotDigest: expectedSnapshotDigest });
-      const now = { model, solved: report };
-      if (index === 0) {
-        baseline = now;
-        return { label, report, delta: null, sensitivity: null, withheld: null };
-      }
-      if (!baseline) return { label, report, delta: null, sensitivity: null, withheld: "BASELINE_REFUSED" };
-      return { label, report, delta: caseDelta(baseline.solved, report), ...caseSensitivity(baseline, now) };
+      return solve();
     } catch (error) {
       return { label, refused: error instanceof Error ? error.message : "Invalid hydraulic case" };
     }
-  });
-  return { systemId, rows };
+  };
+  let baseline: Report | undefined;
+  const labels = new Set([AS_MODELED.toUpperCase()]);
+  const rows = [
+    attempt(AS_MODELED, () => {
+      baseline = studyAt(model, systemId, snapshotDigest);
+      return { label: AS_MODELED, report: baseline, delta: null, sensitivity: null, withheld: null };
+    }),
+    ...cases.map(({ label, minimums }, index) => /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(label) ?
+      { label: "Case " + (index + 1), refused: "INVALID_LABEL Use one line of plain text" } :
+      attempt(label, () => {
+        if (labels.has(label.toUpperCase())) throw Error("DUPLICATE_CASE Use a different label for each case");
+        labels.add(label.toUpperCase());
+        const copy = withMinimums(model, systemId, minimums);
+        const report = studyAt(copy, systemId, snapshotDigestOf(copy, expected));
+        if (!baseline) return { label, report, delta: null, sensitivity: null, withheld: "BASELINE_REFUSED" };
+        return { label, report, delta: caseDelta(baseline, report), ...caseSensitivity(model, baseline, report) };
+      })),
+  ];
+  return { systemId, snapshotDigest, rows };
 }
 
 export interface OutletMinimum { readonly typeId: string; readonly minimumPsi: number }

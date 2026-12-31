@@ -5,9 +5,8 @@ import { z } from "zod";
 import { liveBalance, printed, requireColumns, verifyIds, wetSubjects } from "./fp-balanced";
 import { caseDelta, caseSensitivity, compareWetCases, withMinimums } from "./fp-cases";
 import { formUnits } from "./fp-form-units";
-import { complete, readTree, snapshotRequest } from "./fp-schedule";
+import { complete, readTree, snapshotDigestSchema, snapshotRequest } from "./fp-schedule";
 
-const AS_MODELED = "As modeled";
 const MAX_CASES = 12;
 
 const request = z.strictObject({
@@ -16,19 +15,19 @@ const request = z.strictObject({
     label: z.string().trim().min(1).max(100),
     minimums: z.array(z.strictObject({ typeId: z.string().min(1), minimumPsi: z.number().positive() })).min(1),
   })).min(1).max(MAX_CASES),
+  snapshotDigest: snapshotDigestSchema.optional(),
 });
 
 export const FP_COMPARE_CASES = {
   id: "fire_protection.compare_cases",
-  label: "Compare a wet sprinkler tree with up to " + MAX_CASES + " unsaved cases. Pass systemId and cases of { label, minimums: [{ typeId, minimumPsi }] }. The first row is the model as it is. Each row has its own full study and digest, and the change from the first. An available pressure or margin that is unknown in either stays null. Change per psi is given only when one sprinkler's own type moved and nothing else did; otherwise withheld says why. Saves nothing. No compliance assessment.",
+  label: "Compare a wet sprinkler tree with up to " + MAX_CASES + " unsaved cases. Pass systemId and cases of { label, minimums: [{ typeId, minimumPsi }] }, and optionally the snapshotDigest of an earlier answer to refuse a model that has changed. The first row is the model as it is. Each row has its own full study and digest, and the change from the first. A case that can't be built or solved is a refused row. An available pressure or margin that is unknown in either stays null. Change per psi is given only when one sprinkler's own type moved and nothing else did; otherwise withheld says why. Saves nothing. No compliance assessment.",
   run(model, input, scope) {
     if (!complete(model, scope)) return { refused: "INCOMPLETE_SCOPE Complete FP scope required" };
     try {
       const parsed = request.safeParse(snapshotRequest(input));
       if (!parsed.success) return { refused: "Invalid case request: " + (parsed.error.issues[0]?.message ?? "check its fields") };
-      const { systemId, cases } = parsed.data;
-      return compareWetCases(systemId, [{ label: AS_MODELED, model },
-        ...cases.map(c => ({ label: c.label, model: withMinimums(model, systemId, c.minimums) }))]);
+      const { systemId, cases, snapshotDigest } = parsed.data;
+      return compareWetCases(model, systemId, cases, snapshotDigest);
     } catch (err) {
       return { refused: err instanceof Error ? err.message : "Invalid hydraulic case" };
     }
@@ -38,9 +37,6 @@ export const FP_COMPARE_CASES = {
 const title = "ONE MORE PSI AT EACH SPRINKLER TYPE / SYNTHETIC WET TREE";
 const STEP_PSI = 1;
 const MAX_TYPES = 24;
-
-/** Below this the study's own balance check can't tell two solves apart, in psi or gpm. */
-const settled = (change: number) => Math.abs(change) <= 1e-7 ? 0 : change;
 
 /** The tree as modeled, then again with each sprinkler type's minimum one psi higher. */
 function raisedCases(model: ModelState, systemId: string, before: ReturnType<typeof liveBalance>) {
@@ -52,10 +48,9 @@ function raisedCases(model: ModelState, systemId: string, before: ReturnType<typ
   }
   if (types.size > MAX_TYPES) throw Error("More than " + MAX_TYPES + " sprinkler types. Choose cases with plumbing.compareWetCases");
   return [...types].map(([typeId, { minimumPsi, outlets }]) => {
-    const raised = withMinimums(model, systemId, [{ typeId, minimumPsi: minimumPsi + STEP_PSI }]);
-    const solved = readTree(raised, systemId);
+    const solved = readTree(withMinimums(model, systemId, [{ typeId, minimumPsi: minimumPsi + STEP_PSI }]), systemId);
     return { typeId, outlets, minimumPsi: minimumPsi + STEP_PSI, solved, delta: caseDelta(before, solved),
-      ...caseSensitivity({ model, solved: before }, { model: raised, solved }) };
+      ...caseSensitivity(model, before, solved) };
   });
 }
 
@@ -94,7 +89,7 @@ export const FP_MINIMUM_CASES: FormScheduleDef = {
         row([before.systemId], { case: "AS MODELED", outlets: String(before.audit.outlets.length), minimum: "-", entry_change: "-", total_change: "-", single: "-", ...answers(before) }),
         ...cases.map(c => row([c.typeId, ...c.outlets], {
           case: c.typeId, outlets: String(c.outlets.length), minimum: printed(u.p(c.minimumPsi), 2),
-          entry_change: printed(u.p(settled(c.delta.entryPsi)), 3), total_change: printed(u.q(settled(c.delta.totalGpm)), 3),
+          entry_change: printed(u.p(c.delta.entryPsi), 3), total_change: printed(u.q(c.delta.totalGpm), 3),
           single: c.sensitivity ? "YES" : "NO", ...answers(c.solved) })),
       ];
       const paper = u.columns(def, FP_MINIMUM_CASES);

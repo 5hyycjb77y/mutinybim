@@ -17459,6 +17459,8 @@ export interface WetCaseSpec {
 export interface WetCasesSpec {
   readonly systemId: string;
   readonly cases: readonly WetCaseSpec[];
+  /** Digest from an earlier answer. A model that has changed since is refused. */
+  readonly snapshotDigest?: string;
 }
 
 export type WetCaseRow = { readonly label: string; readonly refused: string } | {
@@ -17479,6 +17481,8 @@ export type WetCaseRow = { readonly label: string; readonly refused: string } | 
 
 export interface WetCasesReport {
   readonly systemId: string;
+  /** The working model's digest. Each case's own is in its report. */
+  readonly snapshotDigest: string;
   /** The model as it is, then each case in order. */
   readonly rows: readonly WetCaseRow[];
 }

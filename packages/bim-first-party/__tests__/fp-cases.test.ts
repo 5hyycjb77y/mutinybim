@@ -1,9 +1,9 @@
 /** @jest-environment node */
-import { asRevision, builtinFormTemplate, canonicalJson, evaluateFormSchedule, readModelSnapshot, type ModelState } from "@permitzip/bim-kernel";
+import { asRevision, builtinFormTemplate, canonicalJson, contentDigestOfSync, evaluateFormSchedule, readModelSnapshot, utf8Bytes, type ModelState } from "@permitzip/bim-kernel";
 import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE as whole } from "@permitzip/bim-kernel/packs";
 import { FIRST_PARTY_ADDONS } from "../src/index";
-import { compareWetCases, withMinimums, type WetCase } from "../src/fp-cases";
-import { liveStudy, readTree } from "../src/fp-schedule";
+import type { compareWetCases } from "../src/fp-cases";
+import { readTree } from "../src/fp-schedule";
 import { fpSupplyCommand } from "../src/fp-supply";
 import { fpTeeCommand } from "../src/fp-tee";
 import { applyCommand as apply, fixture, pin, run } from "./fp-fixture";
@@ -26,8 +26,14 @@ function sharedType(m: ModelState): ModelState {
   return { ...m, elements: { ...elements, "QA-2": { ...head, typeId: type.id, rotationDeg: 90 } } } as ModelState;
 }
 
-function rowsOf(cases: readonly WetCase[], systemId = "s") {
-  const result = compareWetCases(systemId, cases);
+type Result = ReturnType<typeof compareWetCases>;
+const pack = PackSet.create(FIRST_PARTY_ADDONS).rowsByPack(PACK_READ_POINT).flatMap(p => p.rows).find(r => r.id === "fire_protection.compare_cases")!;
+const compare = (m: ModelState, cases: unknown, more: object = {}, scope: Parameters<typeof pack.run>[2] = whole) =>
+  pack.run(m, { systemId: "s", cases, ...more }, scope);
+const raise = (minimumPsi: number, label = "Raised", typeId = "QA-2-type") => ({ label, minimums: [{ typeId, minimumPsi }] });
+
+function rowsOf(m: ModelState, cases: unknown, more: object = {}) {
+  const result = compare(m, cases, more) as Result | { refused: string };
   if ("refused" in result) throw Error(result.refused);
   return result.rows;
 }
@@ -49,131 +55,120 @@ function solved(row: ReturnType<typeof rowsOf>[number] | undefined) {
 test("a changed minimum matches two direct reads, and the slope is one sprinkler's", () => {
   const before = supplied(), after = saved(before, 15);
   const untouched = canonicalJson(before);
-  const rows = rowsOf([{ label: "Now", model: before }, { label: "Raised", model: after }]);
-  const [a, b] = [run(before), run(after)] as ReturnType<typeof liveStudy>[];
+  let rows: ReturnType<typeof rowsOf> = [];
+  expect(wholeModelsWritten(() => { rows = rowsOf(before, [raise(15), raise(15, "Near", "QA-1-type")]); })).toBe(3);
+  expect(rows.map(r => r.label)).toEqual(["As modeled", "Raised", "Near"]);
+  const a = run(before) as ReturnType<typeof solved>["report"], b = readTree(after, "s");
   const first = solved(rows[0]), second = solved(rows[1]);
-  expect(first.report).toEqual(a);
-  expect(second.report).toEqual(b);
-  expect(first.delta).toBeNull();
+  expect(first).toEqual({ label: "As modeled", report: a, delta: null, sensitivity: null, withheld: null });
+  expect(second.report).toMatchObject({ entryPsi: b.entryPsi, totalGpm: b.totalGpm, rows: b.rows, revision: before.revision });
   expect(second.delta).toEqual({
-    entryPsi: b!.entryPsi - a!.entryPsi, totalGpm: b!.totalGpm - a!.totalGpm,
-    availablePsi: b!.audit.supplyCurve!.availablePsi! - a!.audit.supplyCurve!.availablePsi!,
-    marginPsi: b!.audit.supplyCurve!.marginPsi! - a!.audit.supplyCurve!.marginPsi!, governingChanged: false,
+    entryPsi: b.entryPsi - a.entryPsi, totalGpm: b.totalGpm - a.totalGpm,
+    availablePsi: b.audit.supplyCurve!.availablePsi! - a.audit.supplyCurve!.availablePsi!,
+    marginPsi: b.audit.supplyCurve!.marginPsi! - a.audit.supplyCurve!.marginPsi!, governingChanged: false,
   });
   expect(second.delta!.entryPsi).toBeGreaterThan(0);
-  expect(solved(rowsOf([{ label: "Now", model: before }, { label: "Near", model: saved(before, 15, "QA-1-type") }])[1]).delta).toMatchObject({ governingChanged: true });
-  expect(second.sensitivity).toMatchObject({ headId: "QA-2", fromPsi: 7, toPsi: 15 });
+  expect(solved(rows[2]).delta).toMatchObject({ governingChanged: true });
+  expect(second.sensitivity).toMatchObject({ headId: "QA-2", typeId: "QA-2-type", fromPsi: 7, toPsi: 15 });
   expect(second.sensitivity!.marginPsiPerPsi! * 8).toBeCloseTo(second.delta!.marginPsi!, 10);
+  expect(new Set(rows.map(r => solved(r).report.receipt.snapshotDigest)).size).toBe(3);
   expect(canonicalJson(before)).toBe(untouched);
 });
 
-test("holes, getters and stray fields refuse the whole list before any case is solved", () => {
+test("a request that isn't plain, or a model that isn't whole, refuses before any case is solved", () => {
   const model = supplied();
   let touched = 0;
   const touch = <T,>(value: T) => { touched++; return value; };
-  const good = { label: "Now", model };
-  const hole = [good, good];
-  Reflect.deleteProperty(hole, 1);
-  const outer = [good];
-  Object.defineProperty(outer, 1, { enumerable: true, configurable: true, get: () => touch(good) });
-  const head = model.elements["QA-2"]!;
+  const good = raise(9);
+  const hole = [good, raise(10, "Later")];
+  Reflect.deleteProperty(hole, 0);
+  const getter = [good];
+  Object.defineProperty(getter, 1, { enumerable: true, configurable: true, get: () => touch(raise(10, "Later")) });
   const lists: unknown[] = [
-    hole, outer, Object.assign([good], { note: "stray" }), [], {}, null,
-    [good, null], [good, [good]], [good, { label: "Extra", model, extra: 1 }],
-    [good, { get label() { return touch("Later"); }, model }],
-    [good, { label: "Later", get model() { return touch(model); } }],
-    [good, { label: "Later", model: { ...model, get connections() { return touch(model.connections); } } }],
-    [good, { label: "Later", model: { ...model, elements: { ...model.elements, "QA-2": { ...head, get mark() { return touch("QA-2"); } } } } }],
-    [good, { label: "Later", model: { ...model, settings: { ...model.settings, toJSON: () => touch({}) } } }],
+    hole, getter, Object.assign([good], { note: "stray" }), [], {}, null, [good, null], [good, [good]],
+    [good, { get label() { return touch("Later"); }, minimums: good.minimums }],
+    [{ ...good, hazenC: 150 }], [raise(0)], [{ label: "None", minimums: [] }], Array.from({ length: 13 }, (_, i) => raise(9, "Case " + i)),
   ];
-  let answers: unknown[] = [];
-  expect(wholeModelsWritten(() => { answers = lists.map(list => compareWetCases("s", list as WetCase[])); })).toBe(0);
-  expect(answers).toEqual(lists.map(() => ({ refused: expect.stringContaining("INVALID_CASES") })));
+  expect(wholeModelsWritten(() => {
+    for (const cases of lists) expect(compare(model, cases)).toEqual({ refused: expect.any(String) });
+    expect(compare(model, [good], { snapshotDigest: "md5:abc" })).toEqual({ refused: expect.any(String) });
+    expect(compare({ ...model, partialRead: true }, [good])).toEqual({ refused: expect.stringContaining("INCOMPLETE_SCOPE") });
+    expect(compare(model, [good], {}, { complete: false, holdsAll: () => true })).toEqual({ refused: expect.stringContaining("INCOMPLETE_SCOPE") });
+  })).toBe(0);
   expect(touched).toBe(0);
 });
 
-test("a stale digest, a partial model, another model and a repeated label each refuse only their own row", () => {
-  const model = supplied(), changed = saved(model, 15);
-  const digest = pin(model).snapshotDigest;
-  const cut: Partial<ModelState> = { ...model };
-  Reflect.deleteProperty(cut, "connections");
-  const rows = rowsOf([
-    { label: "Now", model, expectedSnapshotDigest: digest },
-    { label: "Stale", model: { ...changed, revision: model.revision }, expectedSnapshotDigest: digest },
-    { label: "Weak digest", model, expectedSnapshotDigest: "md5:abc" },
-    { label: "Area", model: { ...model, partialRead: true } },
-    { label: "Cut", model: cut as ModelState },
-    { label: "Elsewhere", model: { ...changed, modelId: "other" } },
-    { label: " now ", model: changed },
-    { label: "", model },
-    { label: "Reopened", model: readModelSnapshot(canonicalJson(model), "case"), expectedSnapshotDigest: digest },
+test("the digest of an earlier answer refuses a model that has changed since", () => {
+  const model = supplied();
+  const first = compare(model, [raise(15)]) as Result;
+  const { snapshotDigest } = first;
+  expect(snapshotDigest).toBe(pin(model).snapshotDigest);
+  expect(compare(readModelSnapshot(canonicalJson(model), "again"), [raise(15)], { snapshotDigest })).toEqual(first);
+  const sha384 = contentDigestOfSync(utf8Bytes(canonicalJson(model)), "sha384");
+  expect(solved(rowsOf(model, [raise(15)], { snapshotDigest: sha384 })[0]).report.receipt.snapshotDigest).toBe(sha384);
+  // Same revision, another minimum.
+  expect(compare({ ...saved(model, 9), revision: model.revision }, [raise(15)], { snapshotDigest })).toEqual({ refused: expect.stringContaining("STALE_SNAPSHOT") });
+});
+
+test("a case that can't be built refuses its own row and leaves the others", () => {
+  const model = supplied();
+  const rows = rowsOf(model, [
+    raise(9, "Pipe", "fp-s1"), raise(15), raise(9, "None", "absent"),
+    { label: "Twice", minimums: [...raise(9).minimums, ...raise(10).minimums] },
+    raise(15, " raised "), raise(15, "as MODELED"), raise(15, "Two\nlines"),
   ]);
-  expect(rows.map(r => "refused" in r ? r.refused.split(" ")[0] : r.withheld)).toEqual([
-    null, "STALE_SNAPSHOT", "Invalid", "INCOMPLETE_SCOPE", "INCOMPLETE_SCOPE", "DIFFERENT_MODEL", "DUPLICATE_CASE", "INVALID_LABEL", "NO_MINIMUM_CHANGED",
+  expect(rows.map(r => [r.label, "refused" in r ? r.refused.split(" ")[0] : null])).toEqual([
+    ["As modeled", null], ["Pipe", "OUTLET_TYPE"], ["Raised", null], ["None", "OUTLET_TYPE"], ["Twice", "OUTLET_TYPE"],
+    ["raised", "DUPLICATE_CASE"], ["as MODELED", "DUPLICATE_CASE"], ["Case 7", "INVALID_LABEL"],
   ]);
   for (const row of rows) if ("refused" in row) expect(Object.keys(row).sort()).toEqual(["label", "refused"]);
-  expect(solved(rows[8]).report.receipt).toEqual(solved(rows[0]).report.receipt);
-  expect(rowsOf([{ label: "No system", model }], "missing")[0]).toHaveProperty("refused");
+  expect([rows[0], rows[2]]).toEqual(rowsOf(model, [raise(15)]));
 });
 
 test("a shared type or a second change prints its totals without a slope", () => {
-  const before = sharedType(supplied());
-  const shared = solved(rowsOf([{ label: "Now", model: before }, { label: "Raised", model: withMinimums(before, "s", [{ typeId: "QA-1-type", minimumPsi: 9 }]) }])[1]);
-  expect(shared.report.audit.outlets.map(h => h.minimumPsi)).toEqual([9, 9]);
-  expect(shared).toMatchObject({ sensitivity: null, withheld: "SHARED_TYPE", delta: { entryPsi: expect.any(Number) } });
-
-  const base = supplied(), one = saved(base, 15);
-  const relabelled = { ...one, elements: { ...one.elements, "QA-1": { ...one.elements["QA-1"], mark: "Moved" } } } as ModelState;
+  const shared = sharedType(supplied()), base = supplied();
   // Another sprinkler of the type that this system doesn't feed still moves with it.
-  const spare = (m: ModelState) => ({ ...m, elements: { ...m.elements, spare: { ...m.elements["QA-2"], id: "spare", links: {} } } }) as unknown as ModelState;
-  for (const [label, from, to, why] of [
-    ["two minimums", base, saved(one, 9, "QA-1-type"), "SEVERAL_CHANGES"],
-    ["a mark as well", base, relabelled, "SEVERAL_CHANGES"],
-    ["pipe C as well", base, apply(one, { type: "set_system_design", systemId: "s", design: { pipe: { hazenC: 100, frictionMethod: "hazen_williams" } } }), "SEVERAL_CHANGES"],
-    ["a setting as well", base, { ...one, settings: { ...one.settings, projectNumber: "2" } } as ModelState, "SEVERAL_CHANGES"],
-    ["a spare on the type", spare(base), spare(one), "SHARED_TYPE"],
+  const spare = { ...base, elements: { ...base.elements, spare: { ...base.elements["QA-2"], id: "spare", links: {} } } } as unknown as ModelState;
+  for (const [model, tried, why] of [
+    [shared, raise(9, "Shared", "QA-1-type"), "SHARED_TYPE"],
+    [spare, raise(15), "SHARED_TYPE"],
+    [base, { label: "Both", minimums: [...raise(15).minimums, ...raise(9, "", "QA-1-type").minimums] }, "SEVERAL_CHANGES"],
+    [base, raise(7), "NO_MINIMUM_CHANGED"],
   ] as const) {
-    const row = solved(rowsOf([{ label: "Now", model: from }, { label, model: to }])[1]);
-    expect(row).toMatchObject({ label, sensitivity: null, withheld: why });
+    const row = solved(rowsOf(model, [tried])[1]);
+    expect(row).toMatchObject({ sensitivity: null, withheld: why });
     expect(row.delta).not.toBeNull();
   }
+  expect(solved(rowsOf(shared, [raise(9, "Shared", "QA-1-type")])[1]).report.audit.outlets.map(h => h.minimumPsi)).toEqual([9, 9]);
 });
 
 test("a refused reference is not replaced by the next case", () => {
-  const model = supplied();
-  const rows = rowsOf([{ label: "Now", model: { ...model, partialRead: true } }, { label: "Same", model }, { label: "Raised", model: saved(model, 15) }]);
+  const rows = rowsOf(saved(supplied(), 1e300), [raise(7, "Same"), raise(15)]);
   expect(rows[0]).toHaveProperty("refused");
   for (const row of rows.slice(1)) expect(solved(row)).toMatchObject({ delta: null, sensitivity: null, withheld: "BASELINE_REFUSED" });
 });
 
 test("demand past the tested flow leaves the margin unknown in the row, the change and the slope", () => {
   const demand = readTree(supplied(), "s").totalGpm;
-  const model = supplied(demand + 1);
-  const row = solved(rowsOf([{ label: "Now", model }, { label: "Raised", model: saved(model, 20) }])[1]);
+  const row = solved(rowsOf(supplied(demand + 1), [raise(20)])[1]);
   expect(row.report.audit.supplyCurve).toMatchObject({ status: "above_range", marginPsi: null });
   expect(row.delta).toMatchObject({ availablePsi: null, marginPsi: null, entryPsi: expect.any(Number) });
   expect(row.sensitivity).toMatchObject({ marginPsiPerPsi: null, entryPsiPerPsi: expect.any(Number) });
 });
 
-const read = PackSet.create(FIRST_PARTY_ADDONS).rowsByPack(PACK_READ_POINT).flatMap(p => p.rows).find(r => r.id === "fire_protection.compare_cases")!;
-const raise = (minimumPsi: number, label = "Raised", typeId = "QA-2-type") => ({ label, minimums: [{ typeId, minimumPsi }] });
+test("the solver's last digits are no change, and a step of a ten-millionth of a psi still is one", () => {
+  // QA-2 governs, so one more psi at QA-1 moves nothing.
+  const slack = solved(rowsOf(saved(supplied(), 12), [raise(8, "Slack", "QA-1-type")])[1]);
+  expect(slack.delta).toEqual({ entryPsi: 0, totalGpm: 0, availablePsi: 0, marginPsi: 0, governingChanged: false });
+  expect(slack.sensitivity).toMatchObject({ headId: "QA-1", entryPsiPerPsi: 0, gpmPerPsi: 0, marginPsiPerPsi: 0 });
 
-test("the read solves unsaved copies, digests each once and leaves the model alone", () => {
-  const model = supplied(), untouched = canonicalJson(model);
-  let result = { rows: [] as ReturnType<typeof rowsOf> };
-  expect(wholeModelsWritten(() => {
-    result = read.run(model, { systemId: "s", cases: [raise(15), raise(9, "Lower", "QA-1-type")] }, whole) as typeof result;
-  })).toBe(3);
-  expect(result.rows.map(r => r.label)).toEqual(["As modeled", "Raised", "Lower"]);
-  const direct = readTree(saved(model, 15), "s");
-  expect(solved(result.rows[1]).report).toMatchObject({ entryPsi: direct.entryPsi, totalGpm: direct.totalGpm, revision: model.revision });
-  expect(solved(result.rows[1]).sensitivity).toMatchObject({ headId: "QA-2" });
-  expect(new Set(result.rows.map(r => solved(r).report.receipt.snapshotDigest)).size).toBe(3);
-  expect(canonicalJson(model)).toBe(untouched);
-  for (const cases of [[], [raise(0)], [raise(9, "Pipe", "fp-s1")], [raise(9, "None", "absent")], [{ label: "Twice", minimums: [...raise(9).minimums, ...raise(10).minimums] }],
-    [{ label: "Extra", minimums: raise(9).minimums, hazenC: 150 }], Array.from({ length: 13 }, (_, i) => raise(9, "Case " + i))])
-    expect(read.run(model, { systemId: "s", cases }, whole)).toEqual({ refused: expect.any(String) });
-  expect(read.run(model, { systemId: "s", cases: [raise(15)] })).toMatchObject({ refused: expect.stringContaining("INCOMPLETE_SCOPE") });
+  const model = supplied(), [, small, psi, lost] = rowsOf(model, [raise(7 + 1e-7, "Small"), raise(7.001, "Larger"), raise(7 + 1e-12, "Lost")]).map(solved);
+  expect(small!.delta!.entryPsi).toBeGreaterThan(1.5e-7);
+  expect(small!.delta!.totalGpm).toBeGreaterThan(0);
+  for (const slope of ["entryPsiPerPsi", "gpmPerPsi", "marginPsiPerPsi"] as const)
+    expect(small!.sensitivity![slope]! / psi!.sensitivity![slope]!).toBeCloseTo(1, 3);
+  // A governing sprinkler can't have a slope of zero. This step is just too small to measure.
+  expect(lost).toMatchObject({ delta: { entryPsi: 0, totalGpm: 0 }, sensitivity: null, withheld: "OUT_OF_RANGE" });
 });
 
 const kind = "fire_protection.minimum_cases";
@@ -192,7 +187,7 @@ test("the live form prints the solved cases and says which rows are one sprinkle
   // QA-2 governs, so one more psi at QA-1 is no change, not the solver's last digit.
   const slack = apply(model, { type: "set_parameters", id: "QA-2", scope: "type", values: { fp_min_psi: 12 } });
   expect(form(slack).grid.rows[1]?.slice(4, 7)).toEqual(["0.000", readTree(slack, "s").totalGpm.toFixed(3), "0.000"]);
-  expect(shown.notes.join(" ")).toContain(liveStudy(model, "s").receipt.snapshotDigest.slice(0, 23));
+  expect(shown.notes.join(" ")).toContain(pin(model).snapshotDigest.slice(0, 23));
   expect(form(sharedType(model)).grid.rows.map(r => r.at(-1))).toEqual(["-", "NO"]);
   expect(form(fixture(0)).grid.rows.map(r => r[7])).toEqual(["Unknown", "Unknown", "Unknown"]);
   expect(form({ ...model, partialRead: true }).problem).toContain("INCOMPLETE_SCOPE");
