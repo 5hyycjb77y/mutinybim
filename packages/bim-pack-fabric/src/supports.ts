@@ -97,11 +97,11 @@ export function materializeSail(model: ModelState, raw: unknown, reads: string[]
   if (new Set(ids).size !== ids.length || model.elements[levelId]?.kind !== "level")
     return { refused: "The sail needs distinct supports on an existing level." };
   const at = ({ x, y }: z.infer<typeof xy>, z = 0): Vec3 => [(x - origin.x) / 1000, (y - origin.y) / 1000, z / 1000];
-  const anchors_m: Record<string, unknown> = { ...raw.net.anchors_m };
+  const anchors = new Map<string, unknown>(Object.entries(raw.net.anchors_m));
   const masts = [];
   for (const { id, mast, stays, corner } of refs) {
     const post = decode(model.elements[mast]);
-    if (post?.kind !== "fabric.mast" || post.levelId !== levelId || Object.hasOwn(anchors_m, corner))
+    if (post?.kind !== "fabric.mast" || post.levelId !== levelId || anchors.has(corner))
       return { refused: `Check mast ${mast} and its connection at ${corner}.` };
     const stays_m: Vec3[] = [];
     for (const ref of stays) {
@@ -110,9 +110,9 @@ export function materializeSail(model: ModelState, raw: unknown, reads: string[]
         return { refused: `Stay ${ref} must meet the head of ${mast}.` };
       stays_m.push(at(guy.start));
     }
-    anchors_m[corner] = at(post.end, post.heightMm);
+    anchors.set(corner, at(post.end, post.heightMm));
     masts.push({ id, corner, base_m: at(post.start), stays_m });
   }
   const { supports: _links, ...rest } = raw;
-  return { input: { ...rest, net: { ...raw.net, anchors_m }, masts } };
+  return { input: { ...rest, net: { ...raw.net, anchors_m: Object.fromEntries(anchors) }, masts } };
 }
