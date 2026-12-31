@@ -10,6 +10,7 @@ const opts = { model: hostModel(), referenceId: "ref", sourceKey: "sw", sourceId
 
 const PROFILES = {
   plain: (x: number, y: number) => ["IFCRECTANGLEPROFILEDEF", `${x}.,${y}.`],
+  rolled: (x: number, y: number) => ["IFCISHAPEPROFILEDEF", `${x}.,${y}.,10.,12.,$,$,$`],
   hollow: (x: number, y: number) => ["IFCRECTANGLEHOLLOWPROFILEDEF", `${x}.,${y}.,12.,$,$`],
   rounded: (x: number, y: number) => ["IFCROUNDEDRECTANGLEPROFILEDEF", `${x}.,${y}.,${Math.min(x, y) / 4}`],
 } as const;
@@ -33,15 +34,28 @@ const KINDS = [
 ] as const;
 
 describe.each(KINDS)("%s drawn with a profile read only as its outside size", (type, kind, size, tail) => {
-  it.each(["hollow", "rounded"] as const)("stays linked with the reason: %s", (profile) => {
+  it.each(["hollow", "rounded", "rolled"] as const)("stays linked with the reason: %s", (profile) => {
     const { made, report } = plan(type, kind, profile, size, tail);
     expect(made).toBe(0);
-    expect(report).toContain("a hollow or rolled section");
+    expect(report).toContain("only the outside size of its hollow, rounded or rolled profile");
   });
 
   it("still converts a plain rectangle of the same size", () => {
     const { made, report } = plan(type, kind, "plain", size, tail);
     expect(made).toBe(1);
-    expect(report).not.toContain("a hollow or rolled section");
+    expect(report).not.toContain("only the outside size of its hollow, rounded or rolled profile");
   });
+});
+
+it.each(["plain", "hollow"] as const)("checks each stair tread before using its outside size: %s", (middle) => {
+  const t = IfcText.start();
+  t.storey("Level 1", 0);
+  const blocks = [0, 1, 2].map((i) => {
+    const [name, sizes] = PROFILES[i === 1 ? middle : "plain"](250, 1000) as [string, string];
+    return t.extrude(t.add(name, `.AREA.,$,#${t.axis2([125 + 250 * i, 500])},${sizes}`), (i + 1) * 180);
+  });
+  t.product("Level 1", "IFCSTAIR", "Steps", [0, 0, 0], t.body(blocks), ".STRAIGHT_RUN_STAIR.");
+  const { records, report } = importIfc(t.text(), opts);
+  expect(records.filter((e) => e.kind === "architecture.stair")).toHaveLength(middle === "plain" ? 1 : 0);
+  if (middle === "hollow") expect(JSON.stringify(report)).toContain("only the outside size");
 });
