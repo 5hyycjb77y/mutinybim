@@ -99,6 +99,10 @@ export function exitOccupantsOf(m: ModelState, spec: ExitOccupantsSpec = {}): Ex
   const leaves = leafSpaces(spaces);
   const leafIds = new Set(leaves.map((s) => s.id));
 
+  /** How many of the rooms a space follows aren't there to measure. */
+  const goneRooms = (space: Space): number => space.bounds.kind !== "rooms" ? 0
+    : new Set(space.bounds.roomIds).size - new Set(roomsOfSpace(m.elements, space).filter((r) => isLiveElement(r) && standing(r)).map((r) => r.id)).size;
+
   const rows = leaves.filter(counted).map((space): ExitOccupantsRow => {
     const label = spaceLabel(space);
     // A room stores its area to 0.01 m², which can lose or add a person. Its outline gives the area itself.
@@ -108,11 +112,9 @@ export function exitOccupantsOf(m: ModelState, spec: ExitOccupantsSpec = {}): Ex
     const row = space.use ? factorRow(space.use, catalog) : null;
     const f = row?.occupantLoadFactor ?? null;
     const use = space.use ? (space.use.name ?? space.use.useId) : null;
-    const rooms = space.bounds.kind === "rooms" ? new Set(space.bounds.roomIds).size : 0;
-    const missingRooms = rooms - new Set(roomsOfSpace(m.elements, space).filter((r) => isLiveElement(r) && standing(r)).map((r) => r.id)).size;
     const reason = use === null ? "No space use is set."
       : f === null ? `No occupant load factor is stored for "${use}".`
-      : missingRooms > 0 ? "A room it follows is gone, so its area is incomplete."
+      : goneRooms(space) > 0 ? "A room it follows is gone, so its area is incomplete."
       : followed?.problems[0] ? `The rooms it follows can't be measured. ${followed.problems[0]}`
       : areaM2 === null ? "It isn't drawn yet, so it has no area."
       : null;
@@ -134,17 +136,23 @@ export function exitOccupantsOf(m: ModelState, spec: ExitOccupantsSpec = {}): Ex
   // Floor of a split room that no sub-room covers would otherwise go uncounted without a word.
   for (const parent of Object.values(spaces)) {
     if (leafIds.has(parent.id) || !counted(parent)) continue;
-    const whole = spaceAreaM2(m.elements, parent);
-    if (whole === null || !(whole > 0)) continue;
-    const floor = floorOfSplit(m.elements, parent, childrenOf(spaces, parent.id).filter((c) => c.kind === "space"));
     const unknown = (where: string, areaM2: number | null, reason: string) => rows.push({
       spaceId: parent.id, label: `${spaceLabel(parent)}, ${where}`, use: parent.use ? (parent.use.name ?? parent.use.useId) : null,
       areaFt2: areaM2 === null ? null : Math.round((areaM2 / FT2) * 100) / 100, factor: null, people: null, ventilationPeople: null, reason,
     });
+    if (goneRooms(parent) > 0) { unknown("outside its sub-rooms", null, "A room it follows is gone, so floor outside its sub-rooms can't be ruled out."); continue; }
+    const whole = spaceAreaM2(m.elements, parent);
+    if (whole === null || !(whole > 0)) {
+      // One that isn't drawn has no floor of its own to leave out. One that follows rooms does.
+      if (parent.bounds.kind === "rooms") unknown("outside its sub-rooms", null, "The rooms it follows have no area to compare its sub-rooms with.");
+      continue;
+    }
+    const floor = floorOfSplit(m.elements, parent, childrenOf(spaces, parent.id).filter((c) => c.kind === "space"));
     if (floor === null) unknown("its sub-rooms", null, "Its sub-rooms can't be compared with its floor, because an outline can't be measured.");
     else {
       if (floor.left > whole * SPLIT_WALL_SHARE) unknown("outside its sub-rooms", floor.left, "No sub-room covers this floor.");
       if (floor.shared > whole * SHARED_FLOOR_SHARE) unknown("where its sub-rooms overlap", floor.shared, "More than one sub-room covers this floor, so its people would be counted twice.");
+      else if (floor.shared > 0.01) notes.push(`${spaceLabel(parent)}: its sub-rooms share ${Math.round((floor.shared / FT2) * 10) / 10} ft² of floor, whose people are counted in both, so this may be a little high.`);
     }
   }
 

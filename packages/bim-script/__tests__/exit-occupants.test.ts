@@ -173,6 +173,34 @@ describe("exitOccupantsOf on stored models", () => {
     expect(row(exitOccupantsOf(patch(follows, "101", { bounds: { kind: "rooms", roomIds: ["R1", "R2"] } })), "101")).toMatchObject({ people: null, reason: "A room it follows is gone, so its area is incomplete." });
   });
 
+  it("stays unknown when a split room follows a room that is gone, whatever its sub-rooms cover", () => {
+    const m = saved();
+    const room = { id: "R1", kind: "room", version: 1, number: "R1", name: "", levelId: "L1", outline: at(0, 30, 25), areaSqM: 69.68 };
+    const split = (...roomIds: string[]) => exitOccupantsOf(patch(patch({ ...m, elements: { ...m.elements, R1: room as never } }, "101", { bounds: { kind: "rooms", roomIds } }), "102", { parentId: "101", bounds: { kind: "outline", outline: at(0, 30, 25) } }), { spaces: ["101"] });
+    for (const roomIds of [["R1", "R2"], ["R2"]]) {
+      const got = split(...roomIds);
+      expect(got).toMatchObject({ status: "unknown", people: null, knownPeople: 50 });
+      expect(row(got, "101")).toMatchObject({ people: null, reason: "A room it follows is gone, so floor outside its sub-rooms can't be ruled out." });
+    }
+    expect(split("R1")).toMatchObject({ status: "counted", people: 50 });
+    // There, but with no area to compare.
+    room.outline = []; room.areaSqM = 0;
+    expect(split("R1")).toMatchObject({ status: "unknown", people: null, knownPeople: 50 });
+  });
+
+  it("says when sub-rooms share a little floor, as the people there are counted twice", () => {
+    const m = saved();
+    const split = (d: number) => {
+      const whole = patch(m, "101", { bounds: { kind: "outline", outline: at(200, 30, 60) } });
+      const a = patch(whole, "102", { parentId: "101", bounds: { kind: "outline", outline: at(200, 30, 30 + d) } });
+      const upper = at(200, 30, 30).map((p) => ({ x: p.x, y: p.y + 30 * 304.8 }));
+      return exitOccupantsOf({ ...a, elements: { ...a.elements, "103": { ...a.elements["102"], id: "103", number: "103", bounds: { kind: "outline", outline: upper } } as never } }, { spaces: ["101"] });
+    };
+    expect(split(0.5).status).toBe("counted");
+    expect(split(0.5).notes).toEqual([expect.stringMatching(/^101: its sub-rooms share 15 ft² of floor.*may be a little high/)]);
+    expect(split(0).notes).toEqual([]);
+  });
+
   it("follows a use from another library only to the built-in use it stands for, and says so", () => {
     const m = saved();
     const use = { libraryId: "firm:made-up", useId: "huddle", name: "Huddle rooms" };
