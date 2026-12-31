@@ -216,6 +216,20 @@ function buildFixture(ctx: ScriptContext) {
 }
 
 describe("checks.servicesInLayoutPoints (#2281 site-tools export with #2277 survey coordinates)", () => {
+  it("lays out a refrigerant or steam line for the mechanical trade, not plumbing", async () => {
+    const trades: Record<string, string | null | undefined> = {};
+    await exec(emptyModel(false), (ctx) => {
+      const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+      for (const kind of ["mechanical.refrigerant_suction", "mechanical.refrigerant_liquid", "mechanical.steam_supply", "refrigerant", "domestic_cold_water"]) {
+        const y = ft(10 * Object.keys(trades).length);
+        routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: ft(4), insulation: null, system: { id: ctx.id(kind), kind, name: kind }, points: [{ x: ft(0), y }, { x: ft(6), y }] });
+        const at = units.in_(y, "ft");
+        trades[kind] = checks.servicesInLayoutPoints(ctx, { box: { min: { x: ft(1), y: ft(at - 1), z: ft(3) }, max: { x: ft(5), y: ft(at + 1), z: ft(5) } } }).points[0]?.trade;
+      }
+    });
+    expect(trades).toEqual({ "mechanical.refrigerant_suction": "hvac", "mechanical.refrigerant_liquid": "hvac", "mechanical.steam_supply": "hvac", refrigerant: "hvac", domestic_cold_water: "plumbing" });
+  });
+
   it("computes exact #2277 site coordinates (with true north + grid scale factor) across wall, floor core, ceiling, and box zones", async () => {
     const start = emptyModel(true);
     let wallPts!: ServicesInLayoutPointSet;
