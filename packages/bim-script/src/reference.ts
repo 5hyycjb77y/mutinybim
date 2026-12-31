@@ -13506,6 +13506,16 @@ export interface MoveAnswer {
   coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
 }
+/** Read-only candidate for one free placed part; no delivery route or edit. */
+export interface PlacedPartFitSpec {
+  readonly partId: string; readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly rotation: Measure; readonly height: Measure; readonly restsOn?: readonly string[];
+}
+export type PartPlacementAnswer =
+  | { readonly state: "not-proven"; readonly reason: string }
+  | { readonly state: MoveAnswer["state"]; readonly staticOnly: true;
+      readonly candidate: { id: string; typeId: string; levelId: string; position: { x: number; y: number }; offsetMm: number; rotationDeg: number; values: Readonly<Record<string, number | string | boolean>> };
+      readonly check: MoveAnswer };
 /** One thing people can use on a placed part, or one of its clear spaces, to be tried where the part stands. */
 export type CordBand = readonly [number, number];
 export type CordTriple = readonly [number, number, number];
