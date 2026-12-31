@@ -5,8 +5,9 @@ import { join } from "node:path";
 /** The toy page, running, with nothing to draw on. */
 function openToy(): void {
   const page = new DOMParser().parseFromString(readFileSync(join(__dirname, "../examples/sail-toy.html"), "utf8"), "text/html");
-  const scripts = [...page.querySelectorAll("script")].map((s) => s.textContent ?? "");
-  for (const s of page.querySelectorAll("script")) s.remove();
+  const nodes = Array.from(page.querySelectorAll("script"));
+  const scripts = nodes.map((s) => s.textContent ?? "");
+  for (const s of nodes) s.remove();
   document.body.innerHTML = page.body.innerHTML;
   jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   for (const s of scripts) window.eval(s);
