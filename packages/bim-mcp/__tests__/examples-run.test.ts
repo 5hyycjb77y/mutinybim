@@ -1145,6 +1145,13 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("fit-scan-to-grid names the misread grid point and calibrates the scan from the four", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["fit-scan-to-grid"] ?? "", { repoRoot: REPO_ROOT });
+    expect(result.report).toMatchObject([{ label: "Scan fit", value: {
+      first: { worst: "D/4", misread: "D/4" }, again: { worstMissMm: 0, mmPerPixel: 25, turnedDeg: -3.2 },
+    } }]);
+  }, 120_000);
+
   it("reference-stretched-scale calibrates independent X/Y scales with diagonal check and measures a stretched slab and detail", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["reference-stretched-scale"] ?? "", { repoRoot: REPO_ROOT });
     expect(result.report).toMatchObject([

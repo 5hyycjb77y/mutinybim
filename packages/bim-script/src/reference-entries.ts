@@ -4936,6 +4936,19 @@ export default defineScript({
     searchPhrases: ["list all reference measurements on a pdf page", "read back pdf takeoff measurements"],
   },
   {
+    name: "documents.fitUnderlay",
+    summary: "Fits a scanned or PDF sheet to three or more points whose place in the model is known, such as grid intersections, and says how far each one misses. Two points always fit exactly, so a misread one goes unseen. `points` gives each miss in mm, `worst` the largest, `within` whether all are inside `tolerance`, and `suspect` the one point that was probably misread (from four points). A stretched or mirrored sheet shows as misses with no suspect; for a stretched scan use `calibrationY` on `documents.calibrateUnderlay`. Pass `calibration`, `modelAt` and `rotationDeg` to `documents.calibrateUnderlay` to place it. Refuses two points, points on one line and repeated labels. Writes nothing.",
+    signature: "fitUnderlay(spec: UnderlayFitSpec): UnderlayFit",
+    example: layout(`    const at = (label: string, x: number, y: number, mx: number, my: number) => ({ label, sheet: { x, y }, modelMm: { x: mx, y: my } });
+    const fit = documents.fitUnderlay({
+      points: [at("A/1", 100, 100, 0, 0), at("A/4", 1060, 100, 24_000, 0), at("D/1", 100, 820, 0, 18_000), at("D/4", 1060, 820, 24_000, 18_000)],
+      tolerance: units.mm(50),
+    });
+    ctx.report("Scan fit", { worst: fit.worst, within: fit.within, misread: fit.suspect });`),
+    topics: ["scan", "underlay", "calibrate underlay", "grid intersection", "control points", "misread point", "PDF"],
+    searchPhrases: ["place a scanned plan from grid intersections", "check a scan against more than two points"],
+  },
+  {
     name: "documents.calibrateReferenceRegion",
     summary: "Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left. For a stretched scan, pass optional `calibrationY` (vertical points inside `rect` and distance) and an optional `diagonal` check. A measurement wholly inside the region then uses its scale (pass `expectedMmPerUnit` and, when stretched, `expectedMmPerUnitY`); one that crosses its edge is refused. Regions may not overlap or touch. A scale that no drawing uses (outside 1:1 to 1:10 000) or an X/Y ratio over 2:1 is refused. The same `regionId` again recalibrates the region and its measurements go stale. Returns the region id. Model quantities are unchanged.",
     signature: "calibrateReferenceRegion(ctx: ScriptContext, input: { underlayId: string; regionId?: string; name: string; expectedDigest: string; pageSize: { x: number; y: number }; rect: { min: { x: number; y: number }; max: { x: number; y: number } }; a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number; calibrationY?: { a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number }; diagonal?: { a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number; toleranceMm?: number } }): string",

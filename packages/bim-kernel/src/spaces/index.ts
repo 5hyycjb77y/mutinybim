@@ -41,3 +41,4 @@ export { boundingElementWords, noRoomWords, previewRoomFromWalls, type RoomFromW
 export { previewSplit, roomWords, SUB_ROOM_LETTERS, type SplitPreview, type SplitPreviewChild, type SplitPreviewLoad } from "./split-preview";
 export { notClosedWords, sideWords, SPACE_NOT_CLOSED_SOURCE } from "./boundaries/open-findings";
 export { SPACES_SPLIT_NOT_YET, SPACES_BOUNDED_NOT_YET } from "./space-commands";
+export * from "./underlay-grid-fit";

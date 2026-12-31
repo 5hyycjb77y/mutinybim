@@ -14017,6 +14017,25 @@ export interface PlanFrame {
   /** Thickness given to a single_face or layer_only wall, mm. Default the middle paired thickness. */
   readonly assumedThicknessMm?: number;
 }
+/** \`documents.fitUnderlay\`'s input: points on a sheet (PDF points or pixels, Y up) and where each belongs, model mm. */
+export interface UnderlayFitSpec {
+  readonly points: readonly { readonly label: string; readonly sheet: PlanReadPoint; readonly modelMm: PlanReadPoint }[];
+  /** The farthest a point may land from where it belongs. */
+  readonly tolerance: Measure;
+}
+export interface UnderlayFit {
+  /** Pass these three to \`documents.calibrateUnderlay\`. */
+  readonly calibration: { readonly method: "two_points"; readonly a: PlanReadPoint; readonly b: PlanReadPoint; readonly distanceMm: number };
+  readonly modelAt: PlanReadPoint;
+  readonly rotationDeg: number;
+  readonly mmPerUnit: number;
+  /** How far each point lands from where it belongs, in the order given. */
+  readonly points: readonly { readonly label: string; readonly missMm: number }[];
+  readonly worst: { readonly label: string; readonly missMm: number };
+  readonly within: boolean;
+  /** The one point that, left out, brings every other within tolerance: probably misread. Needs four points. Null otherwise, as on a stretched scan. */
+  readonly suspect: string | null;
+}
 export interface RegisteredPlan extends PlanRead {
   readonly mmPerPoint: number;
   readonly residualsMm: readonly number[];

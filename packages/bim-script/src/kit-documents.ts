@@ -97,6 +97,7 @@ import {
   reviewUnderlayVectorMarks, type VectorMarkReview, type VectorMarkReviewSpec, type VectorMarkTransform,
   findUnderlayVectorMarks, type VectorMarkSearch, type VectorMarkSearchSpec,
   readRegisteredPlan, type PlanFrame, type RegisteredPlan,
+  fitUnderlayPoints, type UnderlayFit, type UnderlayFitPoint,
   crossCheckUnderlayPair,
   reviewUnderlayOpeningImpacts,
   createTagStyleFromPreset,
@@ -1869,6 +1870,13 @@ export interface TagAuditSpec {
 const CALIBRATE_UNDERLAY_OPTIONS = knownOptionKeys<Omit<Extract<Command, { type: "calibrate_underlay" }>, "type">>({
   underlayId: true, calibration: true, expectedDigest: true, modelAt: true, rotationDeg: true,
 });
+/** `documents.fitUnderlay`'s input. */
+export interface UnderlayFitSpec {
+  readonly points: readonly UnderlayFitPoint[];
+  /** The farthest a point may land from where it belongs. */
+  readonly tolerance: Measure;
+}
+const FIT_UNDERLAY_OPTIONS = knownOptionKeys<UnderlayFitSpec>({ points: true, tolerance: true });
 const REFERENCE_REGION_OPTIONS = knownOptionKeys<Omit<Extract<Command, { type: "calibrate_reference_region" }>, "type">>({
   underlayId: true, regionId: true, name: true, expectedDigest: true, pageSize: true, rect: true, a: true, b: true, distanceMm: true, calibrationY: true, diagonal: true,
 });
@@ -4902,6 +4910,16 @@ export const documents = {
   calibrateUnderlay(ctx: ScriptContext, input: Omit<Extract<Command, { type: "calibrate_underlay" }>, "type">): void {
     assertKnownOptions(input, CALIBRATE_UNDERLAY_OPTIONS, "documents.calibrateUnderlay");
     ctx.edit({ ...input, type: "calibrate_underlay" });
+  },
+  /**
+   * Fits a scanned or PDF sheet to three or more points whose place in the model is known, such as grid intersections,
+   * and says how far each one misses. Pass `calibration`, `modelAt` and `rotationDeg` to `calibrateUnderlay`. Writes nothing.
+   */
+  fitUnderlay(spec: UnderlayFitSpec): UnderlayFit {
+    assertKnownOptions(spec, FIT_UNDERLAY_OPTIONS, "documents.fitUnderlay");
+    const fit = fitUnderlayPoints(spec.points, mm(spec.tolerance, "fit tolerance"));
+    if (typeof fit === "string") throw new ScriptRunError(`documents.fitUnderlay: ${fit}`);
+    return fit;
   },
   /**
    * Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale (a 1:20 detail on a 1:100 plan),
