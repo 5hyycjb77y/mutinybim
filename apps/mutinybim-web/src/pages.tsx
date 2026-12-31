@@ -9,13 +9,17 @@ import type { ComponentProps, ReactNode } from "react";
 import { randomUUID } from "node:crypto";
 import { StorageCard, UploadCard, type UploadListing } from "./upload-views";
 import type { Usage } from "./uploads";
+import { assistantAnchor, labels as permissionLabels, groups as permissionGroups, type Choices } from "./assistant-permissions";
+import type { PermissionReview } from "./permission-proposals";
 import { cliGrant } from "./cli-grant";
 import { requestedPlanReview, returnedPlanReview } from "./approval-feedback";
 import { ApprovalPlanView, type ApprovalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, outdatedWords, type ApprovalStanding } from "./approval-plan";
+import { approvalProvenance } from "./approval-provenance";
+import { ApprovalProvenanceCard } from "./approval-provenance-card";
 import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator, Textarea } from "@permitzip/bim-ui";
 import type { OAuthProviderConfig, QuoteConfig, WebConfig } from "./config";
-import { approvalPicture, approvalTitle, hasPullPicture, type PendingApproval } from "./assistant-approvals";
+import { approvalPicture, approvalTitle, hasReviewPicture, type PendingApproval } from "./assistant-approvals";
 import { savedByNewer } from "./approval-work";
 import { ConsequencesCard } from "./consequences-card";
 import { CONSEQUENCES_HEADING, readConsequenceLines } from "@permitzip/bim-script";
@@ -556,6 +560,7 @@ export function meetPage(config: WebConfig, user: UserRow, rows: readonly MeetRo
   return page(
     <>
       <PageTitle lede="Walk a project together and talk while you do. Pick one to go straight in.">Meet</PageTitle>
+      <div><Button asChild variant="outline"><a href="/meet/settings">Meeting settings and links</a></Button></div>
       {rows.length === 0 ? (
         <ModelEmpty title="No projects yet">
           <a href="/models">Make a model</a> or ask someone to share theirs, then meet in it.
@@ -570,6 +575,7 @@ export function meetPage(config: WebConfig, user: UserRow, rows: readonly MeetRo
                   {row.owner && `${row.owner}'s · `}changed {formatWhen(row.changed)}
                 </span>
               </div>
+              {!row.owner && <Button asChild variant="outline" size="sm"><a href={`/meet/link?model=${encodeURIComponent(row.id)}`}>Generate meeting link</a></Button>}
               {row.meetings.map((m) => (
                 <Button key={m.modelId} asChild size="sm">
                   <a href={meetHref(row, m.modelId)}>
@@ -1145,6 +1151,7 @@ export interface ShareOptions {
   readonly email?: string;
   readonly flash?: Flash;
   readonly offer?: Transfer | null;
+  readonly companyCovers?: boolean;
   readonly invitations?: readonly Invitation[];
   /** Whether this server emails invitations. Without mail, the inviter copies each link. */
   readonly mail?: boolean;
@@ -1163,6 +1170,12 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
   return page(
     <>
       <PageTitle lede={`${intro} Recipients accept on My models after confirming their email. Anyone with access can invite others up to their own access level. ${options.mail ? "This server emails each invitation." : "This server sends no email, so you send each invitation's link yourself."}`}>Share “{model.name}”</PageTitle>
+      {!owner && options.companyCovers && <Card>
+        <CardHeader><CardTitle>Company showcase covers</CardTitle>
+          <CardDescription>Your organization role lets you update the picture on public listings. The model owner controls publication.</CardDescription>
+        </CardHeader>
+        <CardContent><Button asChild variant="outline"><a href={`/models/${model.id}/releases`}>Manage showcase covers</a></Button></CardContent>
+      </Card>}
       {owner && !model.is_template && <Card>
         <CardHeader><CardTitle>Showcase releases</CardTitle>
           <CardDescription>Freeze a walk and optional drawings. Review it privately before sharing a link or listing it publicly.</CardDescription>
@@ -1255,7 +1268,14 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
           </ul> : <p className="text-(--mutiny-muted)">No invitations waiting.</p>}
         </CardContent>
       </Card>
-      {options.audience ? <WhoCanOpenCard audience={options.audience} /> : null}
+      {options.audience ? (
+        <WhoCanOpenCard
+          audience={options.audience}
+          modelId={model.id}
+          modelName={model.name}
+          pendingTransferRecipientId={options.offer?.recipient_id ?? null}
+        />
+      ) : null}
       </>}
       <Card>
         <CardHeader>
@@ -1298,7 +1318,7 @@ export function sharePage(config: WebConfig, user: UserRow, model: ModelRow, sha
         <Card>
           <CardHeader>
             <CardTitle>Transfer ownership</CardTitle>
-            <CardDescription>The model and its history stay together. The recipient must accept.</CardDescription>
+            <CardDescription>The model and its history stay together. When the recipient accepts, existing showcase snapshots and public links are removed. For cover changes, use organization permissions instead.</CardDescription>
           </CardHeader>
           <CardContent>
             <ConfirmForm action={`/models/${model.id}/transfer`} question={`Send an ownership offer for “${model.name}”?`} className="flex flex-col gap-3">
@@ -1399,6 +1419,7 @@ export function settingsPage(
   return page(
     <>
       <PageTitle>Settings</PageTitle>
+      <Button asChild variant="outline"><a href="/meet/settings">Meeting hours and Google Calendar</a></Button>
       <Card>
         <CardHeader>
           <CardTitle>Your account</CardTitle>
@@ -1550,7 +1571,7 @@ export function settingsPage(
         <CardHeader>
           <CardTitle>Your AI</CardTitle>
           <CardDescription>
-            This app pays for no AI. Paste a key from your own AI provider and the <strong>Ask AI</strong> button in the editor uses it. The key is kept <strong>only in this browser</strong>: never sent to this server, never saved in your account, never in our logs. Your browser sends your questions straight to the provider, and the provider bills you.
+            This app pays for no AI. Paste a key from your own AI provider and <strong>Ask AI</strong> in the model menu uses it. The key is kept <strong>only in this browser</strong>: never sent to this server, never saved in your account, never in our logs. Your browser sends your questions straight to the provider, and the provider bills you.
           </CardDescription>
         </CardHeader>
         <div id="ai-settings" className="group flex flex-col gap-3" data-state="loading">
@@ -1612,12 +1633,133 @@ function Code({ children }: { children: ReactNode }) {
 }
 
 export interface ConnectView {
+  readonly savedAssistant?: string;
+  readonly choices?: ReadonlyMap<string, Choices>;
   readonly models: readonly ModelRow[];
   readonly keys: readonly AgentKeyRow[];
   readonly assistants: readonly AssistantGrantRow[];
   readonly newKey: string | null;
   /** Labels of the linked hosts' models this person has turned on (assistants see those too). */
   readonly linkedLabels?: readonly string[];
+}
+
+const permissionFormId = "assistant-permission-form";
+
+function ConnectionName({ assistant }: { assistant: AssistantGrantRow }) {
+  return (
+    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+      <strong>{assistant.client_name}</strong>{" "}
+      <Badge variant="outline">{assistantAnchor(assistant.id).slice(-6)}</Badge>
+      <span className="mt-1 block text-xs text-(--mutiny-muted)">
+        Signed in {formatWhen(assistant.created_at)} · {assistant.last_used_at ? `Last used ${formatWhen(assistant.last_used_at)}` : "Not used yet"}
+      </span>
+    </span>
+  );
+}
+
+// The sign-out forms stay separate. All permission cards share a single submit
+// so saving one card never discards work on a different connection.
+function PermissionFields({ assistant, choices, saved }: { assistant: AssistantGrantRow; choices: Choices | undefined; saved: boolean }) {
+  if (!choices) return null;
+  const count = choices.allowed.length;
+  return (
+    <div className="w-full border-t border-(--mutiny-border) pt-3">
+      <input form={permissionFormId} type="hidden" name={`previous.${assistant.id}`} value={choices.version} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <strong>Allow without asking</strong>
+        <Badge variant="secondary">{count} saved</Badge>
+        {saved && <span role="status" className="font-medium">All changes saved.</span>}
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {Object.entries(permissionGroups).map(([title, keys]) => (
+          <fieldset key={title} className="flex min-w-0 flex-col gap-2">
+            <legend className="mb-2 font-semibold">{title}<span className="sr-only"> for {assistant.client_name} {assistantAnchor(assistant.id).slice(-6)}</span></legend>
+            {keys.map(key => (
+              <label key={key} className="flex cursor-pointer items-baseline gap-2">
+                <input form={permissionFormId} type="checkbox" name={`allow.${assistant.id}`} value={key} defaultChecked={choices.allowed.includes(key)} />
+                {permissionLabels[key]}
+              </label>
+            ))}
+          </fieldset>
+        ))}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Button form={permissionFormId} type="submit" name="focus" value={assistant.id}>Save all changes</Button>
+        <span className="text-(--mutiny-muted)">Uncheck and save to ask again.</span>
+      </div>
+    </div>
+  );
+}
+
+function PermissionTemplates() {
+  return (
+    <div className="flex flex-col gap-2 rounded-(--mutiny-radius) bg-(--mutiny-subtle) p-3 text-sm">
+      <strong>Apply a template</strong>
+      <CardDescription>Choose the connections on the next page and approve once. Save any edits below before opening a template.</CardDescription>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" asChild><a href="/connect?template=covers&amp;scope=all">Change covers for all connections</a></Button>
+        <Button variant="outline" className="h-auto max-w-full whitespace-normal py-1.5" asChild><a href="/connect?template=showcase">Save snapshots and change covers</a></Button>
+        <Button variant="outline" className="h-auto max-w-full whitespace-normal py-1.5" asChild><a href="/connect?template=cleanup">Withdraw showcases and remove company view access</a></Button>
+      </div>
+    </div>
+  );
+}
+
+export function permissionReviewPage(config: WebConfig, user: UserRow, review: PermissionReview): string {
+  const adding = review.mode === "add";
+  const headline = adding ? "Allow without asking" : "Ask every time";
+  return page(
+    <>
+      <PageTitle lede={review.requester === null
+        ? "Choose which connections should use this permission template."
+        : <>Proposed by <strong className="break-words">{review.requester}</strong>. Nothing changes until you approve.</>}>
+        Review assistant permissions
+      </PageTitle>
+      <Card>
+        <CardHeader>
+          <CardTitle>{headline}</CardTitle>
+          <CardDescription>
+            These rules apply across the models each selected connection can access. Other permissions stay the same. Future connections are excluded.
+          </CardDescription>
+        </CardHeader>
+        <ul className="list-disc space-y-1 pl-5 text-sm">
+          {review.actions.map(key => <li key={key}>{permissionLabels[key]}</li>)}
+        </ul>
+      </Card>
+      <Card>
+        <form action="/connect/permissions/review" method="post" className="flex flex-col gap-4">
+          <input type="hidden" name="proposal" value={review.id} />
+          <fieldset className="flex min-w-0 flex-col gap-2">
+            <legend className="mb-2 font-semibold">Connections to update</legend>
+            {review.scope === "all" && <CardDescription>All listed connections are selected. Uncheck any you want to leave unchanged.</CardDescription>}
+            {review.targets.map(({ assistant, choices, source }) => {
+              const changes = review.actions.filter(key => choices.allowed.includes(key) !== adding);
+              return (
+                <label key={assistant.id} className="flex cursor-pointer items-start gap-3 rounded-(--mutiny-radius) border border-(--mutiny-border) bg-(--mutiny-field) p-3 text-sm">
+                  <input className="mt-1" type="checkbox" name="target" value={assistant.id} defaultChecked={review.scope === "all" || source} />
+                  <span className="flex min-w-0 flex-1 flex-col items-start gap-2">
+                    <ConnectionName assistant={assistant} />
+                    {source && <Badge variant="secondary">Requested this change</Badge>}
+                    <span>
+                      {changes.length === 0 ? "Already set. No changes." : changes.length === review.actions.length
+                        ? (changes.length === 1 ? "Apply the listed change." : `Apply all ${changes.length} changes.`)
+                        : <><strong>{headline}</strong> · {changes.map(key => permissionLabels[key]).join(" ")}</>}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+          <CardDescription>Review expires {formatWhen(new Date(review.expires).toISOString())}.</CardDescription>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" className="h-auto max-w-full whitespace-normal py-1.5">Approve selected connections</Button>
+            <Button type="submit" variant="outline" name="decline" value="yes">Decline</Button>
+          </div>
+        </form>
+      </Card>
+    </>,
+    { title: "Review assistant permissions", user: frameUser(user), quote: config.quote, current: "connect" },
+  );
 }
 
 export function connectPage(config: WebConfig, user: UserRow, view: ConnectView, flash?: Flash): string {
@@ -1628,7 +1770,7 @@ export function connectPage(config: WebConfig, user: UserRow, view: ConnectView,
   const command = `node packages/bim-mcp/bin/mutinybim-mcp.mjs --http --model-server "${syncUrl}?key=${newKey ?? "<your agent key>"}" ${modelArgs}`;
   return page(
     <>
-      <PageTitle lede="Claude, ChatGPT, Grok, Cursor or any assistant that speaks the Model Context Protocol (MCP) can read and change your models. Every change it proposes asks you first, and models shared with you to view stay view-only. You pay your AI provider; this app pays nothing and sees nothing of your AI account.">Connect your own assistant</PageTitle>
+      <PageTitle lede="Claude, ChatGPT, Grok, Cursor or any assistant that speaks the Model Context Protocol (MCP) can read and change your models. Choose what each assistant can do without asking. View-only access still prevents model edits. You pay your AI provider; this app pays nothing and sees nothing of your AI account.">Connect your own assistant</PageTitle>
       {newKey ? (
         <Card className="border-(--mutiny-selection) bg-(--mutiny-accent-subtle)" role="status">
           <CardTitle className="text-base">Your new agent key</CardTitle>
@@ -1670,28 +1812,42 @@ export function connectPage(config: WebConfig, user: UserRow, view: ConnectView,
           Only 21 tools remain genuine host steps (rendering view/sheet images, printing PDFs, issuing sets, firm and schedule libraries, Autodesk Docs, and lint settings). Turn on a family with <Code>bim_enable_pack</Code> only when you need one of those host steps — or, for clients that do not dynamically refresh tool lists (such as Claude remote connectors), connect directly to <Code>{`${config.origin}/packs/<family>/mcp`}</Code> (for example <Code>{`${config.origin}/packs/model/mcp`}</Code> for rendering/printing).
         </CardDescription>
         <CardDescription>
-          When your assistant can't ask you itself, its changes wait on <a href="/approvals">Approvals</a> until you press Approve. Its scripts run here in a sealed box with no network; a script only previews until you approve what it does.
+          When a change needs approval and your assistant can't ask you itself, it waits on <a href="/approvals">Approvals</a> until you press Approve. Its scripts run here in a sealed box with no network; previews never make changes.
         </CardDescription>
         {view.linkedLabels && view.linkedLabels.length > 0 ? <CardDescription>Assistants you connect here also see your {view.linkedLabels.join(" and ")}.</CardDescription> : null}
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>Assistants signed in</CardTitle>
+          <CardTitle id="assistant-permissions" className="scroll-mt-24">Assistants signed in</CardTitle>
+          <CardDescription>Choose what each connection can do across your models. Save once for all edited connections. If a request includes any unchecked action, you’ll be asked to approve it.</CardDescription>
         </CardHeader>
+        {view.choices?.size ? (
+          <>
+            <PermissionTemplates />
+            {view.choices.size > 1 && (
+              <nav aria-label="Jump to a connection" className="flex flex-wrap items-center gap-2 text-sm">
+                <strong>Jump to</strong>
+                {assistants.filter(a => view.choices?.has(a.id)).map(a => (
+                  <a className="[overflow-wrap:anywhere]" key={a.id} href={`#${assistantAnchor(a.id)}`}>{a.client_name} · {assistantAnchor(a.id).slice(-6)}</a>
+                ))}
+              </nav>
+            )}
+            <form id={permissionFormId} method="post" action="/connect/permissions" autoComplete="off" />
+          </>
+        ) : null}
         {assistants.length === 0 ? (
           <CardDescription>None yet. After you press Allow in your assistant, it is listed here, and you can sign it out.</CardDescription>
         ) : (
           <ul className="flex flex-col gap-2" data-testid="assistant-list">
             {assistants.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-center gap-2 rounded-(--mutiny-radius) border border-(--mutiny-border) bg-(--mutiny-field) px-3 py-2 text-sm">
-                <span className="min-w-0 flex-1">
-                  <strong>{a.client_name}</strong> <span className="text-(--mutiny-muted)">signed in {formatWhen(a.created_at)} · {a.last_used_at ? `last used ${formatWhen(a.last_used_at)}` : "not used yet"}</span>
-                </span>
+              <li key={a.id} id={assistantAnchor(a.id)} className="scroll-mt-24 target:ring-2 target:ring-(--mutiny-selection) flex flex-wrap items-center gap-2 rounded-(--mutiny-radius) border border-(--mutiny-border) bg-(--mutiny-field) px-3 py-2 text-sm">
+                <ConnectionName assistant={a} />
                 <ConfirmForm action={`/connect/assistants/${a.id}/delete`} question={`Sign out “${a.client_name}”? It loses access to your models at once.`}>
                   <Button type="submit" size="sm" variant="ghost" className="text-(--mutiny-danger)">
                     Sign out
                   </Button>
                 </ConfirmForm>
+                <PermissionFields assistant={a} choices={view.choices?.get(a.id)} saved={view.savedAssistant === a.id} />
               </li>
             ))}
           </ul>
@@ -1791,7 +1947,7 @@ export function assistantConsentPage(_config: WebConfig, user: UserRow, consent:
           {consent.shared > 0 ? ` and the ${consent.shared} shared with you` : ""}.
         </li>
         <li>It can see your companies, your roles and how you share models with them.</li>
-        <li>It can propose changes. Every change asks you first, and models shared with you to view stay view-only.</li>
+        <li>New connections ask before making changes. You can give this assistant standing permissions on Connect. View-only access still prevents model edits.</li>
         <li>Only with your approval can it create a model, change company access or publish a public showcase.</li>
         </>}
         <li>{cli ? "It can’t share or delete models." : "It can’t delete models."} Your password, settings and AI keys stay private.</li>
@@ -1835,7 +1991,7 @@ function ApprovalButtons({ item, stale = false }: { item: PendingApproval; stale
   if (item.state !== "waiting") return null;
   return (
     <form method="post" action={`/approvals/${item.id}`} className="flex flex-wrap gap-2">
-      {hasPullPicture(item) && <input type="hidden" name="pictureReview" value={item.id} />}
+      {hasReviewPicture(item) && <input type="hidden" name="pictureReview" value={item.id} />}
       {stale ? null : (
         <Button type="submit" name="decision" value="approve" data-testid="approve">
           Approve
@@ -1869,7 +2025,7 @@ function LinkedScope({ item }: { item: PendingApproval }) {
 
 /** A request with a plan is approved on its own page; one the model has moved past can only be dismissed. */
 function ApprovalListActions({ item, outdated }: { item: PendingApproval; outdated: string | undefined }) {
-  if (hasPullPicture(item)) return <Button asChild size="sm" variant="outline"><a href={`/approvals/${item.id}`}>Review picture</a></Button>;
+  if (hasReviewPicture(item)) return <Button asChild size="sm" variant="outline"><a href={`/approvals/${item.id}`}>Review picture</a></Button>;
   if (item.kind !== "retry" || !approvalPlanEvidence(item.landing)) return <ApprovalButtons item={item} />;
   const review = <Button asChild size="sm" variant="outline"><a href={`/approvals/${item.id}`}>{outdated ? "See what changed" : "Review before and after"}</a></Button>;
   return (
@@ -1892,6 +2048,7 @@ export function approvalsPage(config: WebConfig, user: UserRow, items: readonly 
   return page(
     <>
       <PageTitle lede="Review a request and its exact scope before choosing what happens next.">Approvals</PageTitle>
+      <p><a href="/connect#assistant-permissions">Choose what assistants can do without asking</a></p>
       {unavailable && <p role="alert">Project checkpoints are unavailable. <a href="/approvals">Reload approvals</a></p>}
       {(more || navigation?.back) && <nav aria-label="Project requests" className="flex flex-wrap items-center gap-3">
         {navigation?.back && <Button asChild variant="outline"><a href="/approvals">Back to first requests</a></Button>}
@@ -1991,6 +2148,7 @@ export function approvalPage(config: WebConfig, user: UserRow, item: PendingAppr
   const outdated = item.state === "waiting" && standing ? outdatedWords(standing) : undefined;
   const saved = savedByNewer(item.landing);
   const review = item.kind === "retry" ? approvalPlanEvidence(item.landing) : undefined;
+  const provenance = item.kind === "retry" ? approvalProvenance(item.landing) : undefined;
   const canReturn = !outdated && item.state === "waiting" && Boolean(requestedPlanReview(item.landing));
   // A linked alias only opens through the host's listing. The local editor cannot resolve it.
   const linked = isLinkedAlias(item.modelId);
@@ -2017,6 +2175,7 @@ export function approvalPage(config: WebConfig, user: UserRow, item: PendingAppr
             <>{item.clientName} wants to make this change in {modelHref ? <a href={modelHref}>“{item.modelName}”</a> : item.modelName}, asked {formatWhen(new Date(item.createdAt).toISOString())}.</>
           )}
         </CardDescription>
+        {!linked && !proposal && <CardDescription><a href="/connect#assistant-permissions">Set permissions for future requests</a></CardDescription>}
       </CardHeader>
       {outdated ? <Alert variant="destructive" role="status" data-testid={standing?.state === "conflict" ? "approval-conflict" : "approval-stale"}>{outdated}</Alert> : null}
       {saved ? <Alert role="status" data-testid="approval-already-saved">{item.outcome}</Alert> : null}
@@ -2031,6 +2190,7 @@ export function approvalPage(config: WebConfig, user: UserRow, item: PendingAppr
       ) : read.before.length > 0 ? <ApprovalWords lines={read.before} label={read.block ? "What the assistant sent" : "Exactly what changes"} /> : null}
       {read.block ? <ConsequencesCard block={read.block} /> : null}
       {read.after.length > 0 ? <ApprovalWords lines={read.after} label="Also" /> : null}
+      {provenance ? <ApprovalProvenanceCard provenance={provenance} /> : null}
       {picture && <CardContent>
         <figure className="overflow-auto">
           <img className="max-w-full" src={picture.dataUrl} alt={picture.alt} />
@@ -2177,14 +2337,37 @@ export function messagePage(config: WebConfig, user: UserRow | null, title: stri
   );
 }
 
-function ShowcaseCover({ item, url, covers }: { item: Release; url: string; covers: readonly ModelFile[] }) {
+type CoverInfo = Pick<Release, "id" | "link" | "title" | "revision" | "company" | "customCover" | "coverVersion"> & { hasPoster?: boolean };
+
+export function companyCoversPage(config: WebConfig, user: UserRow, model: ModelRow, listings: readonly CoverInfo[]) {
+  const route = `/models/${model.id}/releases`;
+  return page(<>
+    <PageTitle lede="Your role lets you update these public pictures. The walkthrough, drawings and listings stay the same.">
+      Showcase covers for {model.name}
+    </PageTitle>
+    {listings.map(item => <Card key={item.id}>
+      <CardHeader>
+        <CardTitle>{item.title}</CardTitle>
+        <CardDescription>{item.company} · revision {item.revision}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <ShowcaseCover item={item} url={route} covers={[]} />
+        <a className="underline" href={`/showcase/${item.link}`} target="_blank" rel="noreferrer">Open public walkthrough ↗</a>
+      </CardContent>
+    </Card>)}
+    <a href={`/models/${model.id}/share`}>Back to sharing</a>
+  </>, { title: "Company showcase covers", user: frameUser(user), quote: config.quote, flash: null,
+    scripts: ["/static/showcase-cover.js"] });
+}
+
+function ShowcaseCover({ item, url, covers }: { item: CoverInfo; url: string; covers: readonly ModelFile[] }) {
   const renders = covers.filter(f => f.revision === item.revision);
   return <section aria-label={`Showcase cover for ${item.title}`} data-cover={`${url}/${item.id}/cover`}
     data-version={item.coverVersion ?? "original"} data-link={item.link ?? "private"}
     className="grid items-start gap-4 border-y border-(--mutiny-border) py-4 md:grid-cols-2">
     <div>
       <figure data-current="">
-        {item.hasPoster && <img src={`/showcase-preview/${item.id}/poster`} alt={`Saved cover for ${item.title}`}
+        {item.hasPoster && <img src={item.link ? `/showcase/${item.link}/poster` : `/showcase-preview/${item.id}/poster`} alt={`Saved cover for ${item.title}`}
           loading="lazy" className="aspect-video w-full rounded-(--mutiny-radius) bg-(--mutiny-canvas) object-contain" />}
         <figcaption className="mt-1 text-xs text-(--mutiny-muted)">
           {item.customCover ? "Custom cover" : item.hasPoster ? "Automatic cover" : "No cover yet"}
