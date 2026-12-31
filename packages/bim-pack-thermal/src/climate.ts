@@ -209,16 +209,22 @@ export function resolveSiteWeatherStation(model: ModelState) {
   return { climate, zone, selection: null };
 }
 
-/** What to say when the site's climate zone picked a station the site doesn't name: which named one it isn't, and how far away it is. */
-function unnamedStationNote(model: ModelState, used: BuiltInWeatherStation): string {
+/**
+ * What to say when the site's climate zone picked a station the site doesn't name: which named one it isn't, and how far
+ * away it is. Empty when the site names the station, as `siteStationDistance` covers that. Every read that takes its
+ * weather from `resolveSiteWeatherStation` says this too.
+ */
+export function unnamedStationNote(model: ModelState, used: BuiltInWeatherStation): string {
   const site = siteOf(model);
   const named = exactStation(site.climate?.stationId);
   const asset = site.climate?.weatherAssetRef;
   if (named?.ref === used.ref || (asset && findBuiltInWeatherStation(asset)?.ref === used.ref)) return "";
   const loc = siteCoordinates(site);
   const read = loc ? stationKm(loc, used) : null;
-  return (named ? ` The site names the station ${named.city}, ${named.region} (${named.ref}), but its climate zone picked this one.` : "")
-    + (read?.far ? ` ${used.city}, ${used.region} is ${read.km.toLocaleString("en-US")} km from the site. Past ${FAR_STATION_KM} km the weather may not match, so choose a closer station.` : "");
+  return [
+    named ? `The site names the station ${named.city}, ${named.region} (${named.ref}), but its climate zone picked ${used.city}, ${used.region} for the weather.` : "",
+    read?.far ? `${used.city}, ${used.region} is ${read.km.toLocaleString("en-US")} km from the site. Past ${FAR_STATION_KM} km the weather may not match, so choose a closer station.` : "",
+  ].filter(Boolean).join(" ");
 }
 
 /** Use the same starter EPW and explanation in an annual export and a native
@@ -251,7 +257,8 @@ export function resolveAnnualStarterWeather(
   if (site && site.zone !== station.climateZone) {
     reason += ` The station zone differs from the site's ${site.climate.source === "assumed_default" ? "assumed" : "configured"} zone (${site.climate.climateZone}).`;
   }
-  if (site) reason += unnamedStationNote(model, station);
+  const unnamed = site ? unnamedStationNote(model, station) : "";
+  if (unnamed) reason += ` ${unnamed}`;
   const warning = `Annual export sets Site:Location to ${station.city}, ${station.region} (station zone ${station.climateZone}) and uses synthesized starter weather. ${reason}`;
   return { station, warning };
 }

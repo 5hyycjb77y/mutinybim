@@ -92,16 +92,23 @@ describe("a weather station far from the site", () => {
   it("names the station that sets the hourly weather, when the zone picks one the site doesn't name", () => {
     const said = (climate: SiteElement["climate"], location: SiteElement["location"] | null = PHOENIX) => resolveHourlyWeatherForModel(modelAt(location, climate)).warnings.join(" ");
     const other = said({ stationId: "tmyx:3B:phoenix", climateZone: "1A" });
-    expect(other).toMatch(/names the station Phoenix, AZ .*but its climate zone picked this one\. Miami, FL is 3,169 km from the site/);
+    expect(other).toMatch(/names the station Phoenix, AZ .*but its climate zone picked Miami, FL for the weather\. Miami, FL is 3,169 km from the site/);
     expect(resolveSiteClimate(modelAt(PHOENIX, { stationId: "tmyx:3B:phoenix", climateZone: "1A" }))).toEqual({ climateZone: "1A", source: "authored", distanceKm: 0 });
     // A zone alone picks a station too. One close by, or a site with no location, adds nothing.
     expect(said({ climateZone: "1A" })).toMatch(/Miami, FL is 3,169 km from the site/);
-    expect(said({ climateZone: "3B" })).not.toMatch(/km from the site|picked this one/);
-    expect(said({ climateZone: "1A" }, null)).not.toMatch(/km from the site|picked this one/);
+    expect(said({ climateZone: "3B" })).not.toMatch(/km from the site|for the weather/);
+    expect(said({ climateZone: "1A" }, null)).not.toMatch(/km from the site|for the weather/);
     // Named and used: said once.
     expect(said({ stationId: MIAMI, climateZone: "1A" }).match(/3,169 km/g)).toHaveLength(1);
   });
 
+  it("names the station that sets the annual energy estimate too", () => {
+    const said = (climate: SiteElement["climate"]) => compareScenarios(modelAt(PHOENIX, climate), []).warnings.join(" ");
+    expect(said({ stationId: "tmyx:3B:phoenix", climateZone: "1A" })).toMatch(/names the station Phoenix, AZ .*picked Miami, FL for the weather\. Miami, FL is 3,169 km from the site/);
+    // Named and used: said once.
+    expect(said({ stationId: MIAMI, climateZone: "1A" }).match(/3,169 km/g)).toHaveLength(1);
+    expect(said({ stationId: "tmyx:3B:phoenix", climateZone: "3B" })).not.toMatch(/km from the site|for the weather/);
+  });
   it("reaches the energy comparison and the hourly solar weather, unless the caller picks the station", () => {
     const model = modelAt(PHOENIX, { weatherAssetRef: MIAMI, climateZone: "2B" });
     expect(compareScenarios(model, []).warnings.join(" ")).toMatch(/3,169 km from the site/);
