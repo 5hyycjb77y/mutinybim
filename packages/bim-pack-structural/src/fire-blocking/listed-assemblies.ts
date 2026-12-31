@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { fineLengthText } from "@permitzip/bim-kernel";
+import { findDurationText } from "@permitzip/bim-units";
 import { z } from "zod";
 import { inputDigest } from "../json-parts";
 
@@ -88,10 +89,10 @@ export function stampComparisons(next: readonly ListedAssembly[], had: readonly 
   });
 }
 
-/** Hours from a rating as people write it ("1 HR", "2-hour", "0.5 h"), or null. */
+/** Hours from a rating as people write it ("1 HR", "2-1/2 hr", "90 min", "2-hour shaft enclosure"), or null: no unit, no duration, or two different ones. */
 export function ratingHours(text: string): number | null {
-  const m = /(\d+(?:\.\d+)?)\s*-?\s*h/i.exec(text);
-  return m ? Number(m[1]) : null;
+  const read = findDurationText(text);
+  return read.s === "minutes" ? read.minutes / 60 : null;
 }
 
 export interface AssemblyNeed {

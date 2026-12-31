@@ -90,10 +90,10 @@ export const wrongSpacesValues = (): Record<string, string> => {
           attachment: { fastener: "screw", spacingIn: 16, framingIn: 16, source: SYN }, specification: { text: "Synthetic specification 09 29 00", fastener: "screw", maxSpacingIn: 12, source: SYN },
         }],
       },
-      { kind: "chase", id: "V1", level: "L1", outline: stated(16, 2, 18, 4), rating: { text: "1 hour", source: SYN }, source: SYN },
+      { kind: "chase", id: "V1", level: "L1", outline: stated(16, 2, 18, 4), rating: { text: "2-1/2 hr", source: SYN }, source: SYN },
     ],
     assemblies: [{
-      id: "SYN-SHAFT", kind: "shaft", covers: [at], design: "SYNTHETIC 000", document: "synthetic listing, not a real one", standard: "UL 263", hours: 1, permits: { host: "floor", constructions: ["2x10 joists"] }, built: { construction: "2x10 joists" },
+      id: "SYN-SHAFT", kind: "shaft", covers: [at], design: "SYNTHETIC 000", document: "synthetic listing, not a real one", standard: "UL 263", hours: 2, permits: { host: "floor", constructions: ["2x10 joists"] }, built: { construction: "2x10 joists" },
       limits: "synthetic limits", expires: "2026-06-30", matched: { text: "synthetic comparison", source: SYN, on: "2026-03-02" }, source: SYN,
     }],
   });
@@ -156,7 +156,7 @@ export function showcaseConcealedSpaces(): readonly Command[] {
         "2. THE CHIMNEY TAKES NONCOMBUSTIBLE MATERIAL, NEVER LUMBER. DRAW IT 26 IN. SQUARE AND THE FRAMING INSIDE ITS 2 IN. IS REPORTED.",
         "3. THE CLOSET UNDER THE STAIR HAS A DOOR, SO ITS INSIDE FACES ARE LINED WITH 1/2 IN. GYPSUM BOARD (R302.7). THE BLOCKS BETWEEN THE STRINGERS ARE A SEPARATE RULE.",
         "4. NOTHING HERE IS A FIRE-RESISTANCE RATING OR A LISTED PENETRATION FIRESTOP.",
-        "5. STATED WRONG: THE SPACE IS OUTLINED PAST ITS WALLS, SO EACH GAP IS NAMED; 3/8 IN. BOARD IS UNDER 1/2 IN.; SCREWS AT 16 IN. ARE OVER THE STATED 12 IN.; AND THE SHAFT'S LISTING HAS RUN OUT.",
+        "5. STATED WRONG: THE SPACE IS OUTLINED PAST ITS WALLS, SO EACH GAP IS NAMED; 3/8 IN. BOARD IS UNDER 1/2 IN.; SCREWS AT 16 IN. ARE OVER THE STATED 12 IN.; AND THE SHAFT'S 2 H LISTING HAS RUN OUT AND IS SHORT OF THE 2-1/2 H ASKED FOR.",
         "SYNTHETIC. NOT FOR CONSTRUCTION.",
       ].map((text) => ({ runs: [{ text }] }))],
     } as Command,

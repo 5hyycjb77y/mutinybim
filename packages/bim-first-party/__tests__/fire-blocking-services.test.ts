@@ -159,6 +159,39 @@ describe("services through the lining under a stair, a rated wall and a chimney'
     expect(await plate({ asOf: "2027-01-02", assemblies: [{ ...listed, id: "F5", expires: "2026-12-31" }] })).toEqual([expect.stringMatching(/F5 doesn't settle it: its listing ran out on 2026-12-31/)]);
     expect(await plate({ asOf: "2026-12-31", assemblies: [{ ...listed, id: "F6", expires: "2026-12-31" }] })).toEqual([]);
   });
+  it("reads a wall's stored hours, its type's and its text alike, and a note settles none of them", async () => {
+    let id = "";
+    const piped = await run(house, (ctx) => { id = pipe(ctx, "a", 2.6); });
+    const noted = await run(piped, (ctx) => { fire(ctx, { decisions: [{ at: `service:${id}`, do: "noted", note: "fire caulk", source: "test" }] }, ids.fb); });
+    const plate = (m: ModelState) => found(m, [SERVICES]).filter((f) => f.elementIds.includes(id) && f.message.includes("plate")).map((f) => /rated (.+): it needs a listed penetration firestop/.exec(f.message)?.[1]);
+    const wall = (values: Record<string, unknown>, m = noted) => apply(m, [{ type: "set_element_values", elementIds: [ids.south!], values } as Command]);
+    expect(plate(noted)).toEqual([]);
+    expect(plate(wall({ "arch.fire_resistance": 1 }))).toEqual(["1-hour"]);
+    expect(plate(wall({ "arch.fire_resistance": 0.75 }))).toEqual(["45-minute"]);
+    expect(plate(wall({ "arch.fire_resistance": "0.75 hr" }))).toEqual(["0.75 hr"]);
+    expect(plate(wall({ "arch.fire_rating": "1-1/2 hr" }))).toEqual(["1.5-hour"]);
+    for (const none of [0, "0 hr", "NR"]) expect(plate(wall({ "arch.fire_resistance": none }))).toEqual([]);
+    // The hours come from the wall's type when it has none of its own.
+    const typed = apply(noted, [
+      { type: "create_element_type", typeId: "wt-rated", name: "Rated wall", forKinds: ["wall"], values: { "arch.fire_resistance": 1 } } as Command,
+      { type: "set_element_type", elementIds: [ids.south!], typeId: "wt-rated" } as Command,
+    ]);
+    expect(plate(typed)).toEqual(["1-hour"]);
+    // A listing is held to the stored hours.
+    const listed = { id: "F1", kind: "penetration" as const, covers: [id], design: "TEST 001", document: "test listing", standard: "UL 1479" as const, hours: 2, permits: { host: "wall" as const, constructions: ["2x6 studs"], penetrant: { what: "copper pipe", maxIn: 2, materials: ["copper"] }, annularIn: { min: 0, max: 0.5 }, insulationIn: { min: 0, max: 0 }, sleeve: "either" as const }, built: { construction: "2x6 studs" }, builtAnnularIn: 0.25, limits: "test limits", matched: { text: "compared", source: "test" }, source: "test" };
+    const withListing = await run(piped, (ctx) => { fire(ctx, { assemblies: [listed] }, ids.fb); });
+    expect(plate(wall({ "arch.fire_resistance": 2 }, withListing))).toEqual([]);
+    const short = found(wall({ "arch.fire_resistance": 2.5 }, withListing), [SERVICES]).find((f) => f.message.includes("plate"));
+    expect(short?.message).toMatch(/rated 2.5-hour: assembly F1 doesn't settle it: it is listed for 2 h and 2.5 h/);
+    // An edit to the wall's hours, or its type's, says what a full check does.
+    const retyped = apply(typed, [{ type: "set_element_values", elementIds: ["wt-rated"], values: { "arch.fire_resistance": 0 } } as unknown as Command]);
+    for (const [before, after, changed] of [[noted, wall({ "arch.fire_resistance": 1 }), ids.south!], [typed, retyped, "wt-rated"], [retyped, typed, "wt-rated"]] as const) {
+      const engine = new LintEngine();
+      engine.build(before, []);
+      const block = lintEdit(engine, { before, after, changedIds: [changed], options: { config }, budgetMs: 60_000 });
+      expect([block.new.filter((f) => f.rule === SERVICES).length, block.resolved.filter((x) => x.includes(SERVICES)).length]).toEqual([plate(after).length, plate(before).length]);
+    }
+  });
   it("tells a rated floor apart too, and takes a listing for a floor, not one for a wall", async () => {
     let id = "";
     const m = await run(house, (ctx) => { id = pipe(ctx, "a", 2.6); });

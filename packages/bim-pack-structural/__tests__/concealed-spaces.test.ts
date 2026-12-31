@@ -51,11 +51,19 @@ describe("the geometry", () => {
     // The underside leaves the floor 7.335 / 7 x 11 = 11.527 in. along: (110 - 11.527) x 1.18532 x 36 = 4202 sq in.
     expect(undersideArea(shape, "2x12") / 645.16).toBeCloseTo(4202, -1);
   });
+  it.each<[string, number | null]>([
+    ["1 hr", 1], ["1 HR", 1], ["2-hour", 2], ["1.5 hr", 1.5], ["0.75 h", 0.75], ["1-1/2 hr", 1.5], ["1 1/2 hr", 1.5], ["2-1/2 hr", 2.5], ["3/4 hr", 0.75], ["1/2 hr", 0.5],
+    ["90 min", 1.5], ["90-minute", 1.5], ["45 min", 0.75], ["2-hour shaft enclosure", 2], ["2 hr per UL U415", 2], ["rated 2 hr", 2], ["1-1/2 hour shaft enclosure", 1.5], ["rated 90 min", 1.5],
+    ["1 hr walls, 2 hr shaft", null], ["1 to 2 hr", null], ["2", null], ["90", null], ["1-1/0 hr", null], ["two hours", null], ["rated", null], ["", null],
+  ])("reads %j as hours: %s", (text, hours) => { expect(ratingHours(text)).toBe(hours); });
   const [listed] = stampComparisons([{ id: "A1", kind: "shaft", covers: ["chase:V1"], design: "TEST 000", document: "test listing", standard: "ASTM E119", hours: 1, permits: { host: "wall_or_floor", constructions: ["wood frame"] }, limits: "test limits", built: { construction: "wood frame" }, matched: { text: "compared", source: "test" }, source: "test" }]) as [ListedAssembly];
   /** Compared again: the comparison takes the digest of the listing as it now is. */
   const again = (a: ListedAssembly): ListedAssembly => stampComparisons([{ ...a, matched: { text: "compared again", source: "test" } }])[0]!;
   it("reads hours only as they are written, and takes a listing only where it fits", () => {
     expect(["1 HR", "2-hour", "0.5 h", "rated"].map(ratingHours)).toEqual([1, 2, 0.5, null]);
+    expect([listed, again({ ...listed, hours: 2 })].map((a) => assemblyProblems(a, { kind: "shaft", host: "floor", rating: "2-1/2 hr", sizeIn: null }))).toEqual([1, 2].map((h) => [`it is listed for ${h} h and 2.5 h is asked for`]));
+    expect(assemblyProblems(again({ ...listed, hours: 2.5 }), { kind: "shaft", host: "floor", rating: "2-1/2 hr", sizeIn: null })).toEqual([]);
+    expect(assemblyProblems(listed, { kind: "shaft", host: "floor", rating: "1 or 2 hr", sizeIn: null })).toEqual(['the rating asked for, "1 or 2 hr", gives no hours to compare']);
     const shaft = { kind: "shaft", host: "floor", rating: "1 hour", sizeIn: null } as const;
     expect(assemblyProblems(listed, shaft)).toEqual([]);
     expect(assemblyProblems(listed, { ...shaft, rating: "2 hour" })).toEqual([expect.stringMatching(/listed for 1 h and 2 h is asked for/)]);
@@ -343,6 +351,12 @@ describe("a stated chase, and the line between two units", () => {
     expect(place(await restate({ spaces: [rated], assemblies: [assembly()] }), "chase")).toMatchObject([{ status: "noted", closure: "rated", text: expect.stringMatching(/TEST 000, UL 263, listed 1 h \(test listing\)/) }]);
     const short = await restate({ spaces: [chase({ rating: { text: "2 hour", source } })], assemblies: [assembly()] });
     expect(read(short).findings.find((f) => f.code === "input-chase")?.message).toMatch(/listed for 1 h and 2 h is asked for/);
+    // A fraction is part of the hours: 2 h is not enough for 2-1/2.
+    const half = chase({ rating: { text: "2-1/2 hr", source } });
+    const under = await restate({ spaces: [half], assemblies: [assembly({ hours: 2 })] });
+    expect(place(under, "chase")).toMatchObject([{ status: "input" }]);
+    expect(read(under).findings.find((f) => f.code === "input-chase")?.message).toMatch(/listed for 2 h and 2.5 h is asked for/);
+    expect(place(await restate({ spaces: [half], assemblies: [assembly({ hours: 2.5 })] }), "chase")).toMatchObject([{ status: "noted" }]);
     expect(codes(await restate({ assemblies: [assembly()] }))).toContain("assembly-lost");
     await expect(restate({ spaces: [rated], assemblies: [assembly(), assembly({ id: "A2" })] })).rejects.toThrow(/both cover/);
   });
