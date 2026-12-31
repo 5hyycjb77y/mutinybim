@@ -5,12 +5,15 @@ import { X } from 'lucide-react'
 import { traceFormCell, type FormCellPick, type FormScheduleDefinition, type ModelState } from '@permitzip/bim-kernel'
 import { UNITS, type UnitCode } from '@permitzip/bim-units'
 import { Button } from '../../ui/button'
+import type { PinnedRoute } from './pinned-routes'
 
 interface Props {
   readonly id: string
   readonly model: ModelState
   readonly form: FormScheduleDefinition
   readonly pick: FormCellPick
+  /** A result the person kept: the same cell on its snapshot is shown beside the live one. */
+  readonly pinned?: PinnedRoute | null
   readonly onShowInModel: (elementIds: readonly string[]) => void
   readonly onClose: () => void
 }
@@ -26,8 +29,9 @@ export function exactText(value: number | string, unit: UnitCode | null): string
  * change. Shows why when it can't be shown. It opens below the table, so a new
  * pick moves focus to its heading, which reads out the value and how it is found.
  */
-export function FormCellSourcePanel({ id, model, form, pick, onShowInModel, onClose }: Props) {
+export function FormCellSourcePanel({ id, model, form, pick, pinned = null, onShowInModel, onClose }: Props) {
   const trace = useMemo(() => traceFormCell(model, form, pick), [model, form, pick])
+  const kept = useMemo(() => (pinned ? traceFormCell(pinned.model, form, pick) : null), [pinned, form, pick])
   const heading = useRef<HTMLHeadingElement>(null)
   const saysId = useId()
   // On a new pick only: a model change reads the source again and leaves focus alone.
@@ -68,6 +72,12 @@ export function FormCellSourcePanel({ id, model, form, pick, onShowInModel, onCl
           <X />
         </Button>
       </div>
+      {pinned && kept && (
+        <p className="mb-2 rounded border border-dashed p-2" data-testid="form-cell-pinned">
+          Pinned at revision {pinned.model.revision}:{' '}
+          {'refused' in kept ? kept.refused : <span className="font-mono">{kept.source.printed || 'Blank'} ({exactText(kept.source.value, kept.source.unit)} before rounding)</span>}
+        </p>
+      )}
       {'refused' in trace ? (
         <p id={saysId} role="status">{trace.refused}</p>
       ) : (

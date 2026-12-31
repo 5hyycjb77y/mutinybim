@@ -22,6 +22,8 @@ import {
 import { partsAffectedByTypeEdit } from '@permitzip/bim-kernel/schedules'
 import { withDefaultModelStatePacks } from '@permitzip/bim-kernel/packs'
 import { FormCellSourcePanel } from './FormCellSourcePanel'
+import { FormRoutePanel } from './FormRoutePanel'
+import { usePinnedRoute } from './pinned-routes'
 import { FormGridCell, type ActiveFormCell, type FormCellWriter } from './FormGridCell'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
@@ -217,6 +219,8 @@ export function FormScheduleViewer({
     ;(opened ?? opener ?? filterRef.current)?.focus()
     pickCell(null)
   }
+  const [routeId, selectOnRoute] = useState<string | null>(null)
+  const pinned = usePinnedRoute(model.modelId, form.elementId)
   const viewport = useMemo(() => viewPlacement(documentIndex(model), view.id), [model, view.id])
   const sheet = useMemo(() => (viewport ? documentIndex(model).sheets.find((s) => s.id === viewport.sheetId) : undefined), [model, viewport])
   const readOnlyHint = formRow?.readOnlyHint
@@ -426,6 +430,7 @@ export function FormScheduleViewer({
                                   onClick={(e) => {
                                     openerRef.current = e.currentTarget
                                     pickCell({ ids: rowIds, field: field ?? null })
+                                    selectOnRoute(rowIds[0] ?? null)
                                   }}
                                 >
                                   {shownText || '—'}
@@ -467,7 +472,9 @@ export function FormScheduleViewer({
             </Table>
           </div>
 
-          {traceable && picked && <FormCellSourcePanel id={sourceId} model={model} form={form} pick={picked} onShowInModel={onShowInModel} onClose={closeSource} />}
+          {traceable && picked && <FormCellSourcePanel id={sourceId} model={model} form={form} pick={picked} pinned={pinned} onShowInModel={onShowInModel} onClose={closeSource} />}
+
+          {formRow?.routeOf && <FormRoutePanel model={model} form={form} pinned={pinned} selected={routeId} onSelect={selectOnRoute} onShowInModel={onShowInModel} />}
 
           {(evaluated.summary || evaluated.totals.length > 0) && (
             <div className="grid gap-4 md:grid-cols-2">

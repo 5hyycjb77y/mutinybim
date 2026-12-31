@@ -1,0 +1,70 @@
+import type { UnitCode } from "@permitzip/bim-units";
+import type { UnitSystem } from "../../display-units";
+import { withDefaultModelStatePacks } from "../../packs/scope";
+import type { ModelState, RunPoint } from "../../types";
+import { formScheduleRow } from "./evaluate";
+import { completeModel, INCOMPLETE_SCOPE } from "./support";
+import type { FormScheduleDefinition } from "./types";
+
+/** One solved piece of run. A run with a branch along it is several pieces of one record. */
+export interface FormRouteSection {
+  /** The stored run. */
+  readonly id: string;
+  /** Index of the piece that feeds it, always an earlier one; -1 at the entry. */
+  readonly parent: number;
+  /** World points in mm, in the direction of flow. */
+  readonly from: RunPoint;
+  readonly to: RunPoint;
+  readonly lengthMm: number;
+  /** On the path that sets the result. */
+  readonly governs: boolean;
+  /** By quantity id, in that quantity's unit. */
+  readonly values: Readonly<Record<string, number>>;
+}
+
+export interface FormRouteMark {
+  readonly id: string;
+  readonly kind: "entry" | "junction" | "device" | "outlet";
+  /** What a person calls it. */
+  readonly label: string;
+  /** Its own figures in a few words, with units. */
+  readonly note: string;
+  readonly section: number;
+  /** From the start of its section. */
+  readonly alongMm: number;
+  readonly at: RunPoint;
+  readonly governs: boolean;
+}
+
+/** What a form schedule solved, as pieces of run to draw. Plain data: a later model never changes it. */
+export interface FormRoute {
+  /** Digest of the whole model snapshot it was solved on. */
+  readonly snapshot: string;
+  readonly units: UnitSystem;
+  readonly quantities: readonly { readonly id: string; readonly label: string; readonly unit: UnitCode; readonly places: number }[];
+  readonly sections: readonly FormRouteSection[];
+  readonly marks: readonly FormRouteMark[];
+}
+
+const finite = (p: RunPoint) => [p.x, p.y, p.z].every(Number.isFinite);
+
+function drawable({ snapshot, quantities, sections, marks }: FormRoute): boolean {
+  return snapshot !== "" && quantities.length > 0 && sections.length > 0
+    && sections.every((s, i) => s.parent < i && s.parent >= -1 && s.lengthMm > 0 && Number.isFinite(s.lengthMm) && finite(s.from) && finite(s.to) && quantities.every((q) => Number.isFinite(s.values[q.id])))
+    && marks.every((m) => sections[m.section] !== undefined && finite(m.at) && Number.isFinite(m.alongMm));
+}
+
+/** The route a form schedule solved at this model state, from the add-on that evaluates the form, or why there is none. */
+export function formRoute(model: ModelState, def: FormScheduleDefinition): { readonly route: FormRoute } | { readonly refused: string } {
+  return withDefaultModelStatePacks(model, () => {
+    const row = formScheduleRow(def.kind);
+    if (!row?.routeOf) return { refused: "This schedule has no route to draw." };
+    if (row.requiresWholeModel && !completeModel(model)) return { refused: INCOMPLETE_SCOPE };
+    try {
+      const route = row.routeOf(model, def);
+      return drawable(route) ? { route } : { refused: "This route can't be drawn from the model." };
+    } catch (err) {
+      return { refused: err instanceof Error ? err.message : "This route can't be read." };
+    }
+  });
+}
