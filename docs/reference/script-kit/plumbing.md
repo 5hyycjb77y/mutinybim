@@ -322,13 +322,13 @@ export default defineScript({
 
 ## plumbing.placeRoofScupper
 
-Puts roof overflow through a wall: a `"scupper"` that empties into a conductor head outside, or the `"nozzle"` an indoor overflow leader ends at. It sits on the outside face with its depth read from the wall, the wall is cut for it (`cutWall: false` when the opening is there), and `leader` is the storm port to start or end a leader on. Moving the wall carries it. Refused off the wall, on anything but a wall, or where the hole can't be cut. It doesn't size the opening, set the overflow height above the primary drains, or detail the flashing.
+Puts roof overflow through a wall: a `"scupper"` that empties into a conductor head outside, or the `"nozzle"` an indoor overflow leader ends at. It sits on the outside face with its depth read from the wall, the wall is cut for it (`cutWall: false` when the opening is there), and `leader` is the storm port to start or end a leader on. Moving the wall carries it. A nozzle can state its own `connection` (a 5 in. leader) and `projection`; left out, it takes its type's, and no other nozzle changes. To change them later, set `own_connection_size` and `own_projection` on the part with `set_parameters` scope "instance" (null goes back to the type's). A nozzle on the earlier `@1` type has one size for all: swap it to `builtin:overflow-downspout-nozzle@2` first. Refused off the wall, on anything but a wall, or where the hole can't be cut. It doesn't size the opening, set the overflow height above the primary drains, or detail the flashing.
 
 ```ts
-placeRoofScupper(ctx: ScriptContext, spec: { level: string; wall: string; along: Measure; outside: PlanPoint; kind?: "scupper" | "nozzle"; height: Measure; type?: string; cutWall?: boolean; mark?: string; id?: string }): PlacedPart & { readonly leader: ReturnType<PlacedPart["connector"]>; readonly opening: string | null }
+placeRoofScupper(ctx: ScriptContext, spec: { level: string; wall: string; along: Measure; outside: PlanPoint; kind?: "scupper" | "nozzle"; height: Measure; type?: string; cutWall?: boolean; connection?: Measure; projection?: Measure; mark?: string; id?: string }): PlacedPart & { readonly leader: ReturnType<PlacedPart["connector"]>; readonly opening: string | null }
 ```
 
-Topics: scupper, overflow scupper, downspout nozzle, overflow nozzle, conductor head, parapet, roof drainage, secondary drainage, storm
+Topics: scupper, overflow scupper, downspout nozzle, overflow nozzle, nozzle size, 5 in. leader, nozzle projection, conductor head, parapet, roof drainage, secondary drainage, storm
 
 <details><summary>Example script</summary>
 
@@ -648,13 +648,13 @@ export default defineScript({
 
 ## plumbing.compareWetCases
 
-Ask what other minimum pressures do to a wet sprinkler tree without editing it. Use reads: { all: true } on a complete model. Pass systemId and up to 12 cases of { label, minimums: [{ typeId, minimumPsi }] }. Runs fire_protection.compare_cases on unsaved copies of the working snapshot. rows[0] is the model as it is. Each row has a full wetTree report with its own digest, and delta is its change from rows[0]. sensitivity is the change per psi between the two solved cases, given only when one sprinkler's own type moved and nothing else did. Otherwise withheld says why, such as SHARED_TYPE or SEVERAL_CHANGES. OUT_OF_RANGE means the step was too small to measure, or the change per psi too large for a number. A sprinkler that only comes level with the governing one has a change of 0. Past the tested supply flow the available pressure and margin are null, and so is any change that needs them. A case that can't be built or solved is a refused row, and the others still answer. Changes smaller than the solver can tell are 0. Pass the snapshotDigest of an earlier answer to refuse a model that has changed since. The live form fire_protection.minimum_cases prints each sprinkler type one psi higher: see Showcase FP-612. No compliance assessment.
+Ask what other minimum pressures do to a wet sprinkler tree without editing it. Use reads: { all: true } on a complete model. Pass systemId and up to 12 cases of { label, minimums: [{ typeId, minimumPsi }] }. Runs fire_protection.compare_cases on unsaved copies of the working snapshot. rows[0] is the model as it is. Each row has a full wetTree report with its own digest, and delta is its change from rows[0]. sensitivity is the change per psi between the two solved cases, given only when one sprinkler's own type moved and nothing else did. Otherwise withheld says why, such as SHARED_TYPE or SEVERAL_CHANGES. OUT_OF_RANGE means the step was too small to measure, or the change per psi too large for a number. A sprinkler that only comes level with the governing one has a change of 0. Past the tested supply flow the available pressure and margin are null, and so is any change that needs them. A case that can't be built or solved is a refused row, and the others still answer. Changes smaller than the solver can tell are 0. Pass the snapshotDigest of an earlier answer to refuse a model that has changed since. The live form fire_protection.minimum_cases prints each sprinkler type one psi higher: see Showcase FP-615. No compliance assessment.
 
 ```ts
 compareWetCases(ctx: ScriptContext, spec: WetCasesSpec): WetCasesReport
 ```
 
-Topics: compare cases, what if, scenario, minimum pressure, sensitivity, sprinkler, wet tree, fire_protection.minimum_cases, FP-612
+Topics: compare cases, what if, scenario, minimum pressure, sensitivity, sprinkler, wet tree, fire_protection.minimum_cases, FP-615
 
 <details><summary>Example script</summary>
 
@@ -669,7 +669,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name:"Level 1", elevation:units.mm(0) });
-    const system = {id:"ex-fp612",name:"Synthetic FP-612 tree",kind:"fire_protection_wet"} as const;
+    const system = {id:"ex-fp615",name:"Synthetic FP-615 tree",kind:"fire_protection_wet"} as const;
     const pipe = {type:"route_run",levelId,domain:"pipe",system,elevationMm:2500,
       size:{shape:"pipe",nominalMm:25.4,material:"black_steel",spec:"sch40"}} as const;
     const x = 321000, y = 289000;
@@ -679,7 +679,7 @@ export default defineScript({
     ctx.edit({type:"set_system_design",systemId:system.id,design:{pipe:{hazenC:120,frictionMethod:"hazen_williams"}}});
     for (const arm of [false,true]) {
       const id = arm ? "T612-B" : "T612-A";
-      const head = parts.part("FP-612 sprinkler",{category:"pipe_accessory",type:id});
+      const head = parts.part("FP-615 sprinkler",{category:"pipe_accessory",type:id});
       head.cylinder({diameter:units.mm(40),height:units.mm(50)});
       head.connectorAt({id:"inlet",label:"Inlet",domain:"pipe",systemKind:system.kind,shape:"round",diameter:units.in(1),
         at:[units.mm(0),units.mm(0),units.mm(50)],facing:arm ? [0,-1,0] : [-1,0,0],flowDirection:"in",role:"load"});
@@ -700,7 +700,7 @@ export default defineScript({
       label:row.label,entryPsi:row.report.entryPsi,marginPsi:row.report.audit.supplyCurve?.marginPsi ?? null,
       change:row.delta,perPsi:row.sensitivity,withheld:row.withheld,snapshot:row.report.receipt.snapshotDigest,
     }));
-    const sheet = documents.sheet(ctx,{id:"sheet-fp612",number:"FP-612",name:"WET PRESSURE CASES",
+    const sheet = documents.sheet(ctx,{id:"sheet-fp615",number:"FP-615",name:"WET PRESSURE CASES",
       titleBlock:"ansi_b_mutinybim",discipline:"fire_protection",group:"Fire protection"});
     const view = documents.formSchedule(ctx,{kind:"fire_protection.minimum_cases",element:system.id});
     documents.place(ctx,sheet,view,{x:units.mm(176),y:units.mm(100)},1,"none");
