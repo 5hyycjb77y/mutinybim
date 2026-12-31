@@ -40,10 +40,24 @@ describe("a storm check with the site's own rainfall", () => {
 
   it("says how it reads between two durations, the way it does", () => {
     const note = read({ returnPeriodYr: 25, depths: [five, hour] }).rainfall?.note;
-    expect(note).toBe("The 25-year rainfall depths given. Between two durations the depth is read on a log scale, then divided by the time.");
-    // ln 20 is 55.79% of the way from ln 5 to ln 60: 0.75 × 4^0.5579 = 1.625 in, or 4.88 in/h. A straight line on intensity gives 7.36.
-    const at20 = solveStormHydraulics(oneAcre.elements, { returnPeriodYr: 25, rainfallDepths: inches([[5, 0.75], [60, 3]]), minInletTimeMin: 20 });
-    expect(at20.pipeCapacity.find((p) => p.fromName === "I2")).toMatchObject({ inletTimeMin: 20, intensityInPerHr: expect.closeTo(4.876, 3) });
+    expect(note).toBe("The 25-year rainfall depths given. Between two durations the depth is read on log scales for both depth and time (log-log), then divided by the time.");
+  });
+
+  it("gets the number a person gets by hand from its note", () => {
+    const solved = solveStormHydraulics(oneAcre.elements, { returnPeriodYr: 25, rainfallDepths: inches([[5, 0.75], [60, 3]]), minInletTimeMin: 20 });
+    const at20 = solved.pipeCapacity.find((p) => p.fromName === "I2");
+    expect(at20?.inletTimeMin).toBe(20);
+    const { log, exp } = Math;
+    // Log of time: 20 minutes is 55.79% of the way from 5 to 60. Log of depth: that far from 0.75 to 3 in is 1.625 in.
+    const share = (log(20) - log(5)) / (log(60) - log(5));
+    const depthIn = exp(log(0.75) + share * (log(3) - log(0.75)));
+    expect(depthIn).toBeCloseTo(1.625, 3);
+    expect(at20?.intensityInPerHr).toBeCloseTo((depthIn * 60) / 20, 3);
+    expect(at20?.intensityInPerHr).toBeCloseTo(4.876, 3);
+    // With a log scale for only one of the two it is 6.02 (time) or 3.28 (depth), so the note has to name both.
+    expect((0.75 + share * (3 - 0.75)) * 3).toBeCloseTo(6.016, 3);
+    expect(0.75 * 4 ** ((20 - 5) / (60 - 5)) * 3).toBeCloseTo(3.284, 3);
+    expect(read({ returnPeriodYr: 25, depths: [five, hour] }).rainfall?.note).toContain("log scales for both depth and time");
   });
 
   it("leaves the built-in table as it was, and says it is made up", () => {

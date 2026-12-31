@@ -365,7 +365,7 @@ function rainfallUsed(solved: StormHydraulicsResult) {
   if (solved.rainfallDepths) {
     return {
       source: "site_depths",
-      note: `The ${solved.returnPeriodYr}-year rainfall depths given. Between two durations the depth is read on a log scale, then divided by the time.`,
+      note: `The ${solved.returnPeriodYr}-year rainfall depths given. Between two durations the depth is read on log scales for both depth and time (log-log), then divided by the time.`,
       depths: solved.rainfallDepths.map((d) => ({ duration_min: d.durationMin, depth_in: round(to(d.depth, "in"), 4) })),
     };
   }
