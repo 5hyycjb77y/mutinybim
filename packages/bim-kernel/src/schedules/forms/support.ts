@@ -5,6 +5,7 @@ import { formatScheduleCell, isCutSheetColumn } from "../cell-links";
 import { fieldProviderRegistry } from "../../fields/providers";
 import { fieldText, type FieldOptions } from "../../fields/resolver";
 import { fillTemplate, parseFieldTemplate } from "../../fields/template";
+import { activePackSet } from "../../packs/scope";
 import type { BimElement, ModelState, PartInstance, PartTypeElement } from "../../types";
 import type { FormColumn, FormScheduleDefinition } from "./types";
 
@@ -233,4 +234,38 @@ export function completeModel(model: Pick<ModelState, "elements"> & Partial<Mode
     && model.storedFlows === undefined && model.partialRead === undefined
     && !("areaOnly" in model && model.areaOnly)
     && (!("reads" in model) && !("complete" in model) || "complete" in model && model.complete === true);
+}
+
+interface SnapshotAnswers {
+  /** The snapshot's own fields, so a copy with one replaced (its connections, its revision) is a different snapshot. */
+  readonly fields: ReadonlyMap<string, unknown>;
+  readonly answers: Map<string, unknown>;
+}
+
+/** Sizing and painting read one snapshot. A few more cover a drag's preview beside the head. */
+const MAX_SNAPSHOTS_PER_RECORD = 4;
+
+function sameSnapshot(kept: SnapshotAnswers["fields"], model: ModelState): boolean {
+  const now = Object.entries(model);
+  return now.length === kept.size && now.every(([name, value]) => kept.has(name) && kept.get(name) === value);
+}
+
+/**
+ * `compute()`, once per whole snapshot, pack set and `key`. A snapshot is every
+ * field of the model, not its elements alone: a change to only the connections
+ * or the revision computes again. Answers go when the element record does. Only
+ * for a `completeModel`; a refusal thrown by `compute` isn't kept.
+ */
+export function oncePerSnapshot<T>(name: string, model: ModelState, key: string, compute: () => T): T {
+  const byRecord = activePackSet().memo("kernel.form_schedule#snapshot:" + name, () => new WeakMap<object, SnapshotAnswers[]>());
+  const kept = byRecord.get(model.elements) ?? [];
+  let entry = kept.find((e) => sameSnapshot(e.fields, model));
+  if (!entry) {
+    entry = { fields: new Map<string, unknown>(Object.entries(model)), answers: new Map() };
+    byRecord.set(model.elements, [...kept.slice(1 - MAX_SNAPSHOTS_PER_RECORD), entry]);
+  }
+  if (entry.answers.has(key)) return entry.answers.get(key) as T;
+  const answer = compute();
+  entry.answers.set(key, answer);
+  return answer;
 }

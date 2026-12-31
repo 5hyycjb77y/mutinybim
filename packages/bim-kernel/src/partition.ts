@@ -182,7 +182,9 @@ export function sliceChangeset(cs: Changeset, interest: Interest | undefined): C
 /**
  * The part of a model inside an interest: its elements, plus every connection
  * whose two ends are both inside. Generated models keep each system inside one
- * partition, so a slice is itself a valid, fully connected model.
+ * partition, so a slice is itself a valid, fully connected model. It is still
+ * marked `partialRead`, even when every level is named: what lies outside the
+ * areas isn't here to be seen, so nothing may answer for the whole model from it.
  */
 export function sliceModel(model: ModelState, interest: Interest | undefined): ModelState {
   if (!interest) return model;
@@ -200,7 +202,7 @@ export function sliceModel(model: ModelState, interest: Interest | undefined): M
     const c = model.connections[i];
     if (c && elements[c.a.elementId] && elements[c.b.elementId]) connections.push(c);
   }
-  return { ...model, elements, connections };
+  return { ...model, elements, connections, partialRead: true };
 }
 
 /**

@@ -2,9 +2,10 @@ import { defineExtensionPoint } from "../../packs/contract";
 import { activePackSet } from "../../packs/scope";
 import { firstPartyStoredOwner, isFirstPartyPackId } from "../../packs/first-party/manifests";
 import { packNotLoadedMessage } from "../../packs/set";
+import { measuringCapitals } from "../../annotation/drawing-caps";
 import { unitSystemOf } from "../../display-units";
 import type { ModelState } from "../../types";
-import { completeModel, empty, type EvaluatedForm } from "./support";
+import { completeModel, empty, oncePerSnapshot, type EvaluatedForm } from "./support";
 import type { FormScheduleDefinition, FormTemplate } from "./types";
 import type { ScheduleSource } from "../definition";
 
@@ -80,13 +81,14 @@ function missingFormPack(kind: string): string | null {
   return owner && !activePackSet().has(owner) ? packNotLoadedMessage(owner) : null;
 }
 
-/** The form schedule as it prints at this model state (cached per pack set, model state and definition). */
+/** The form schedule as it prints at this model state (cached per pack set, model state and definition; a form that needs the whole model, per whole snapshot). */
 export function evaluateFormSchedule(model: Pick<ModelState, "elements"> & Partial<ModelState>, def: FormScheduleDefinition): EvaluatedForm {
   const set = activePackSet();
   const row = formDef(def.kind);
   if (row?.requiresWholeModel) {
     if (!completeModel(model)) return empty(def, def.template.title, "INCOMPLETE_SCOPE Complete model and connections required");
-    return row.evaluate(model, def);
+    // Sizing and painting ask separately, and a caller may rebuild the definition, so it is matched by what it says.
+    return oncePerSnapshot("form", model, JSON.stringify([unitSystemOf(model), measuringCapitals(), def]), () => row.evaluate(model, def));
   }
   const evaluated = set.memo("kernel.form_schedule#evaluated:"+unitSystemOf(model), () => new WeakMap<object, WeakMap<FormScheduleDefinition, EvaluatedForm>>());
   let byDef = evaluated.get(model.elements);

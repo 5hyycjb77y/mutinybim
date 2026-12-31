@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { asConnectionId, asElementId, evaluateFormSchedule, formTable, canonicalJson, type FormScheduleDef, type ModelState } from "@permitzip/bim-kernel";
+import { asConnectionId, asElementId, asRevision, evaluateFormSchedule, formTable, canonicalJson, type FormScheduleDef, type ModelState } from "@permitzip/bim-kernel";
 import { FP_MINIMUM } from "../src/fp-minimum";
 import { FP_BALANCED, FP_LOSSES } from "../src/fp-balanced";
 import { fpTeeCommand } from "../src/fp-tee";
@@ -249,4 +249,37 @@ test("unit projection follows the model while paper identifies the native study"
   expect(show(si,FP_LOSSES).grid.rows[0]?.slice(4,7)).toEqual([
     (tee.referenceIn*25.4).toFixed(4),(tee.flowGpm*litres/60).toFixed(3),(tee.psi*kPa).toFixed(4),
   ]);
+});
+
+test.each([FP_BALANCED,FP_LOSSES])("{name} in a $kind header prints the system it is bound to", form => {
+  const m = fixture(0), d = definition(form);
+  const named = {...d,template:{...d.template,header:{columns:1,fields:[{label:"System",value:"{name}"}]}}};
+  const shown = formTable(m,named).form;
+  expect(shown.problem).toBeNull();
+  expect(shown.header).toEqual([{label:"System",value:"FP wet"}]);
+});
+
+test("one snapshot is solved once for sizing, painting and both forms", () => {
+  const m = fixture(0);
+  const evaluate = jest.spyOn(FP_BALANCED,"evaluate");
+  const d = definition(FP_BALANCED);
+  const first = evaluateFormSchedule(m,d);
+  expect(formTable(m,d).form).toBe(first);
+  // A caller that rebuilds the same definition or wraps the same snapshot reads the same answer.
+  expect(evaluateFormSchedule({...m},structuredClone(d))).toBe(first);
+  expect(evaluate).toHaveBeenCalledTimes(1);
+  const next = (model: ModelState, def = d) => {
+    const calls = evaluate.mock.calls.length;
+    const out = evaluateFormSchedule(model,def);
+    expect(evaluate).toHaveBeenCalledTimes(calls+1);
+    return out;
+  };
+  const receipt = (form: typeof first) => form.notes.filter(n => n.startsWith("[D]")).join();
+  expect(receipt(next({...m,revision:asRevision(m.revision+1)}))).not.toBe(receipt(first));
+  next({...m,connections:[...m.connections]});
+  next({...m,settings:{...m.settings}});
+  next(m,{...d,template:{...d.template,notes:[{mark:"N",text:"Field note"}]}});
+  // A narrower scope never reads the whole model's answer, and does not replace it.
+  expect(evaluateFormSchedule({...m,partialRead:true},d).problem).toContain("INCOMPLETE_SCOPE");
+  evaluate.mockRestore();
 });

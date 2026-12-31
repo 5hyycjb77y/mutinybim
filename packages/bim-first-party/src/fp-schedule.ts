@@ -27,12 +27,26 @@ function calculate(model: ModelState, study: Study) {
   if (study.modelId !== model.modelId || study.revision !== model.revision)
     throw Error("STALE_STUDY Reconfirm model ID and revision");
   const algorithm = study.snapshotDigest.startsWith("sha384:") ? "sha384" : "sha512";
-  const snapshotDigest = digest(model,algorithm);
-  if (study.snapshotDigest !== snapshotDigest) throw Error("STALE_SNAPSHOT Reconfirm the complete model");
-  const solved = readTree(model,study.systemId);
+  if (study.snapshotDigest !== digest(model,algorithm)) throw Error("STALE_SNAPSHOT Reconfirm the complete model");
+  return withReceipt(model,study,readTree(model,study.systemId));
+}
+
+function withReceipt(model: ModelState, study: Study, solved: ReturnType<typeof readTree>) {
+  const { snapshotDigest } = study;
+  const algorithm = snapshotDigest.startsWith("sha384:") ? "sha384" : "sha512";
   const studyDigest = digest(study,algorithm);
   return { modelId:model.modelId, revision:model.revision, ...solved,
     receipt:{ snapshotDigest,studyDigest,resultDigest:digest({ snapshotDigest,studyDigest,solved },algorithm) } };
+}
+
+/**
+ * The study a live form prints: pinned and solved on this snapshot at once, so
+ * the model is digested one time and a tree that refuses is never digested.
+ */
+export function liveStudy(model: ModelState, systemId: string) {
+  if (!formScheduleSupport.completeModel(model)) throw Error("INCOMPLETE_SCOPE Complete model and connections required");
+  const solved = readTree(model,systemId);
+  return withReceipt(model,{modelId:model.modelId,revision:model.revision,systemId,snapshotDigest:digest(model,"sha512")},solved);
 }
 
 export function readTree(model: ModelState, systemId: string) {

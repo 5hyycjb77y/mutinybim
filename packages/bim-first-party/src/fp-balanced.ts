@@ -1,17 +1,14 @@
 import { drawingCaps, elementsOfKind, isLiveElement, formScheduleSupport as forms, type ModelState, type FormScheduleDefinition, type FormScheduleDef } from "@permitzip/bim-kernel";
-import { WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
-import { FP_PIN, FP_SCHEDULE } from "./fp-schedule";
+import { liveStudy } from "./fp-schedule";
 import { formUnits } from "./fp-form-units";
 
 function liveBalance(model: Pick<ModelState,"elements"> & Partial<ModelState>, def: FormScheduleDefinition) {
   if (!forms.completeModel(model)) throw Error("INCOMPLETE_SCOPE Complete model and connections required");
   if (!def.elementId) throw Error("Select a wet sprinkler system");
-  verifyIds([def.elementId]);
-  const pin = FP_PIN.run(model,{systemId:def.elementId},WHOLE_MODEL_READ_SCOPE);
-  if ("refused" in pin) throw Error(pin.refused);
-  const report = FP_SCHEDULE.run(model,pin,WHOLE_MODEL_READ_SCOPE);
-  if ("refused" in report) throw Error(report.refused);
-  return report;
+  const systemId = def.elementId;
+  verifyIds([systemId]);
+  // The outlet and fitting forms of one system print from the same solved study.
+  return forms.oncePerSnapshot("fp_live_study",model,systemId,() => liveStudy(model,systemId));
 }
 
 function requireColumns(def: FormScheduleDefinition, keys: string[]) {
@@ -130,7 +127,7 @@ export const FP_BALANCED: FormScheduleDef = {
         return { ids:[h.id,row.runId], value:(path: string) => values[path] ?? "" };
       });
       const paper = withStudyNote(u.columns(def,FP_BALANCED),outletTitle,result,u);
-      return forms.fitSingleLineList(forms.listForm(model,paper,rows),paper);
+      return forms.fitSingleLineList(forms.listForm(model,paper,rows,result.systemId),paper);
     } catch (err) {
       return forms.empty(def,outletTitle,err instanceof Error ? err.message : "Invalid wet tree");
     }
@@ -175,7 +172,7 @@ export const FP_LOSSES: FormScheduleDef = {
         rows.push({ids:[tee.id,row.runId,tee.markerId],value:(path:string)=>values[path] ?? ""});
       }
       const paper = withStudyNote(u.columns(def,FP_LOSSES),fittingTitle,result,u);
-      return forms.fitSingleLineList(forms.listForm(model,paper,rows),paper);
+      return forms.fitSingleLineList(forms.listForm(model,paper,rows,result.systemId),paper);
     } catch (err) {
       return forms.empty(def,fittingTitle,err instanceof Error ? err.message : "Invalid fitting data");
     }
