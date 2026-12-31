@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { REFRIGERANT_SERVICES } from "../services/rows";
 import {
   appendDiagramTitleAndNotes,
   asElementId,
@@ -108,6 +109,7 @@ const STREAM_CODE: Readonly<Record<string, string>> = {
   hydronic_return: "HYR",
   condensate: "CD",
   refrigerant: "REF",
+  ...Object.fromEntries(REFRIGERANT_SERVICES.map(row => [row.id, row.lineCode])),
 };
 
 const AIR_HANDLER_ROLES: ReadonlySet<string> = new Set([

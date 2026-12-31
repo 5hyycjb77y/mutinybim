@@ -379,7 +379,7 @@ function serviceTradeOf(model: ModelState, item: ServiceInZoneItem): ServicesInL
     item.kind === "hvac_equipment" ||
     item.kind === "air_terminal" ||
     item.kind === "mechanical_equipment" ||
-    /^(supply_air|return_air|exhaust_air|outside_air|hydronic|chilled_water|heating_water|condenser_water|condensate|refrigerant|steam)/.test(sysKind)
+    /^(supply_air|return_air|exhaust_air|outside_air|hydronic|chilled_water|heating_water|condenser_water|condensate|refrigerant|steam|mechanical\.)/.test(sysKind)
   ) {
     return "hvac";
   }

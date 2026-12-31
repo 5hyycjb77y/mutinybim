@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { isRefrigerantLine, REFRIGERANT_SERVICES } from "../services/rows";
 import {
   appendDiagramTitleAndNotes,
   asElementId,
@@ -93,6 +94,7 @@ const HYDRONIC_CODE: Readonly<Record<string, string>> = {
   hydronic_return: "HYR",
   condensate: "CD",
   refrigerant: "REF",
+  ...Object.fromEntries(REFRIGERANT_SERVICES.map(row => [row.id, row.lineCode])),
 };
 
 const PLANT_ROLES: ReadonlySet<string> = new Set([
@@ -151,7 +153,7 @@ function matchesHydronicScope(systemKind: string, systemName: string, systemId: 
     return systemKind === "hydronic_supply" || systemKind === "hydronic_return";
   }
   if (s === "refrigerant" || s === "dx" || s === "vrf") {
-    return systemKind === "refrigerant";
+    return isRefrigerantLine(systemKind);
   }
   return (
     systemKind.toLowerCase() === s ||
