@@ -312,6 +312,7 @@ export function reviewRoofDrainage(model: ModelState, input: unknown, scope?: Pa
     gpm: rate === null ? null : (total * FT2_PER_M2 * rate) / SQFT_PER_GPM_AT_1_IN_PER_HR, rainfallInPerHr: rate,
     scuppers: openings, overflowDrains: overflow.length, lowMm: bottom === null || !Number.isFinite(bottom) ? null : bottom,
     parapetMm: parapetHeight ? measureIn(parapetHeight, "mm") : null,
+    units,
   });
   if (overParapet !== null) say("over_parapet", openings, `The scuppers need ${lengthText(overParapet, units)} of water at the low point to take this rain, more than the parapet holds, so water goes over the parapet.`);
 

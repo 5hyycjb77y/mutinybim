@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { add, elementsOfKind, elementTypeValue, hostLineOf, openingBottomOffsetMm, OPENING_SHAPE_KEY, openingRunsPastTop, partBaseMm, scale, sub, unit, wallPointTopMm, wallProfileStretch, type ModelState, type Opening, type PartInstance, type Vec2, type Wall } from "@permitzip/bim-kernel";
+import { add, elementsOfKind, elementTypeValue, hostLineOf, openingBottomOffsetMm, OPENING_SHAPE_KEY, openingRunsPastTop, partBaseMm, scale, sub, unit, wallPointTopMm, wallProfileStretch, type ModelState, type Opening, type PartInstance, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
 import { round } from "@permitzip/bim-calc";
 import { measure, type Measure } from "@permitzip/bim-units";
 
@@ -80,6 +80,7 @@ function liningOf(model: ModelState, opening: Opening, wall: Wall, sillMm: numbe
  * The lowest place along this roof where water could go over the wall, or null when no edge of the roof lies on it.
  * An edge at an angle to the wall counts where it is on the wall.
  * A wall can step or slope, so its top at the scupper isn't enough. Where the roof stands higher than the wall, the roof holds the water.
+ * Where the wall's base is above the roof, water runs out under it, so the wall holds none there and only the roof does.
  */
 export function lowestRimMm(wall: Wall, levelMm: number, outline: readonly Vec2[], roofTopAt: (p: Vec2) => number | undefined, facets: readonly (readonly Vec2[])[] = []): number | null {
   const along = unit(sub(wall.end, wall.start));
@@ -121,7 +122,12 @@ export function lowestRimMm(wall: Wall, levelMm: number, outline: readonly Vec2[
         });
         // Read inside the stretch, so a bend at its end can't give the next plane's height.
         const [near, far] = [roofAt(a + (b - a) / 4), roofAt(b - (b - a) / 4)];
-        if (Number.isFinite(near) && Number.isFinite(far)) tops.push([near - (far - near) / 2, far + (far - near) / 2]);
+        if (Number.isFinite(near) && Number.isFinite(far)) {
+          const roof: Line = [near - (far - near) / 2, far + (far - near) / 2];
+          tops.push(roof);
+          const base: Line = [levelMm + at(a, start.baseMm, end.baseMm), levelMm + at(b, start.baseMm, end.baseMm)];
+          least = Math.min(least, lowestUnderBase(roof, base));
+        }
         least = Math.min(least, lowestOfHighest(tops));
       });
     });
@@ -140,6 +146,18 @@ function lowestOfHighest(lines: readonly Line[]): number {
     return before * after < 0 ? [before / (before - after)] : [];
   }));
   return Math.min(...[0, 1, ...crossed].map(highest));
+}
+
+/** A wall's base this close to the roof stands on it, mm. */
+const STANDS_ON_MM = 1;
+
+/** The lowest the roof gets where the wall's base is clear above it, or Infinity when the wall stands on the roof all along. */
+function lowestUnderBase(roof: Line, base: Line): number {
+  const gaps = [base[0] - roof[0] - STANDS_ON_MM, base[1] - roof[1] - STANDS_ON_MM] as const;
+  const open = [0, 1].filter((t) => (gaps[t] ?? 0) > 0);
+  if (open.length === 0) return Infinity;
+  if (open.length === 1) open.push(gaps[0] / (gaps[0] - gaps[1]));
+  return Math.min(...open.map((t) => roof[0] + (roof[1] - roof[0]) * t));
 }
 
 /** Where the line p to q meets the sides of a facet, so the roof's plane can change there. */
@@ -184,8 +202,11 @@ export function standingWater(input: {
   readonly lowMm: number | null;
   /** The top of the parapet above that point. */
   readonly parapetMm: number | null;
+  /** The units the reasons are written in. */
+  readonly units: UnitSystem;
 }): StandingWater & { readonly overParapet: number | null } {
   const { gpm, scuppers, lowMm, parapetMm } = input;
+  const metric = input.units === "metric";
   const mm = (value: number): Measure => measure("length", round(value, 1), "mm");
   const base = { flow: gpm === null ? null : measure("flow_liquid", round(gpm, 2), "gpm"), rainfallInPerHr: input.rainfallInPerHr, overParapet: null };
   const unknown = (why: string, stands: readonly ScupperStand[] = []) => ({ ...base, depth: null, load: null, heldBy: null, scuppers: stands, unknown: why });
@@ -200,13 +221,13 @@ export function standingWater(input: {
   const odd = scuppers.filter((s) => !s.plain);
   if (odd.length > 0) return unknown(`${odd.map((s) => s.mark).join(", ")}: only a plain rectangular opening can be worked out.`);
   const small = scuppers.filter((s) => s.widthMm < MIN_WIDTH_MM || s.heightMm < MIN_HEIGHT_MM);
-  if (small.length > 0) return unknown(`${small.map((s) => s.mark).join(", ")}: the opening is smaller than 6 × 4 in. (150 × 100 mm), the least FM 1-54 covers.`);
+  if (small.length > 0) return unknown(`${small.map((s) => s.mark).join(", ")}: the opening is smaller than ${metric ? "150 × 100 mm" : "6 × 4 in."}, the least FM 1-54 covers.`);
   // Where the roof stands above the sill, water has to clear the roof first.
   const open = scuppers.map((s) => ({ ...s, from: Math.max(s.sillMm, s.roofMm), clear: s.heightMm - Math.max(0, s.roofMm - s.sillMm) }));
   const buried = open.filter((s) => s.clear <= 0);
   if (buried.length > 0) return unknown(`${buried.map((s) => s.mark).join(", ")}: the roof covers the opening.`);
   const low = open.filter((s) => s.clear < MIN_HEIGHT_MM);
-  if (low.length > 0) return unknown(`${low.map((s) => s.mark).join(", ")}: the roof covers part of the opening, and less than 4 in. (100 mm) is left clear, the least FM 1-54 covers.`);
+  if (low.length > 0) return unknown(`${low.map((s) => s.mark).join(", ")}: the roof covers part of the opening, and less than ${metric ? "100 mm" : "4 in."} is left clear, the least FM 1-54 covers.`);
 
   const apart = scuppers.filter((s) => s.wallTopMm === null);
   if (apart.length > 0) return unknown(`${apart.map((s) => s.mark).join(", ")}: no edge of the roof lies on that wall, so the lowest place water could go over it isn't known.`);
@@ -222,7 +243,7 @@ export function standingWater(input: {
   }
   // The wall behind a scupper, or the parapet the caller gives, holds no more than its own height.
   const rimMm = Math.min(...open.map((s) => s.wallTopMm ?? Infinity), lowMm === null || parapetMm === null ? Infinity : lowMm + parapetMm);
-  if (lowMm !== null && rimMm <= lowMm) return unknown("The wall's top isn't above the roof's lowest point, so it holds no water there. Check the wall's height.");
+  if (lowMm !== null && rimMm <= lowMm) return unknown("The wall holds no water above the roof's lowest point: its top is no higher, or its base is above the roof. Check the wall's height and base.");
   const levelMm = Math.min(above, rimMm);
   const stands = open.map((s): ScupperStand => {
     const head = Math.max(0, levelMm - s.from);
