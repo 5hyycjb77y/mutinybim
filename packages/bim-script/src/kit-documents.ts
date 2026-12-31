@@ -479,6 +479,7 @@ import {
   type SiteSummaryCarbonFactorSource,
   type SiteSummaryCarbonRead,
   type SiteSummaryControl,
+  type SiteSummaryOptionRow,
   type SiteSummaryOptionsRead,
   type SiteSummarySource,
   type SiteSummaryUnits,
@@ -2093,6 +2094,30 @@ export type SiteSummaryCarbonSpec =
 
 /** Side-by-side options input for `documents.siteSummarySheet`: either a `checks.compareOptions` report or its inputs (1 to 3 options beside baseline). */
 export type SiteSummaryOptionsSpec = DesignOptionComparison | CompareOptionsSpec;
+
+/**
+ * A comparison from `checks.compareOptions` as the summary prints it. The summary's row is A1 to A3, so a total that
+ * takes in any other stage is left out, with a warning. A row that is already in the summary's form stays as it is.
+ */
+function summaryOptions(cmp: DesignOptionComparison | SiteSummaryOptionsRead): SiteSummaryOptionsRead {
+  const isA1ToA3 = (module: string): boolean => /^A1\s*[-\u2013]\s*A3$/i.test(module.trim());
+  const otherStages = new Set<string>();
+  const readRow = (row: DesignOptionComparison["baseline"] | SiteSummaryOptionRow): SiteSummaryOptionRow => {
+    const { carbon, ...rest } = row;
+    if (!carbon) return rest;
+    if (!("totalKgCo2e" in carbon)) return { ...rest, carbon };
+    const others = [carbon.module, ...carbon.lines.map((l) => l.module)].filter((m) => !isA1ToA3(m));
+    if (others.length > 0) {
+      for (const m of others) otherStages.add(m);
+      return rest;
+    }
+    const { factoredCount, unfactoredCount } = carbon.coverage;
+    return { ...rest, carbon: { source: carbon.sourceId, totalKgCO2e: carbon.totalKgCo2e, factoredLineCount: factoredCount, totalLineCount: factoredCount + unfactoredCount, unfactoredMaterials: carbon.unfactored } };
+  };
+  const baseline = readRow(cmp.baseline), rows = cmp.rows.map(readRow);
+  const left = otherStages.size > 0 ? [`The comparison's own carbon isn't shown: it covers ${[...otherStages].sort().join(", ")}, and this row is A1 to A3.`] : [];
+  return { basis: cmp.basis, baseline, rows, warnings: [...left, ...cmp.warnings] };
+}
 
 /** `documents.siteSummarySheet`'s input. The pro forma and carbon assumptions are the script's own and are never stored. */
 export interface SiteSummarySheetSpec {
@@ -4835,7 +4860,7 @@ export const documents = {
         if (Array.isArray(cmpSpec.options) && cmpSpec.options.length > 3) {
           throw new ScriptRunError("documents.siteSummarySheet: site summary fits at most 3 options side by side alongside the baseline.");
         }
-        const cmp = compareOptions(ctx, cmpSpec);
+        const cmp = summaryOptions(compareOptions(ctx, cmpSpec));
         if (carbonFactorSource) {
           const overlays = readDesignOptions(cmpSpec.options);
           const carbonByOption = new Map<string, SiteSummaryCarbonRead>();
@@ -4856,11 +4881,11 @@ export const documents = {
           optionsRead = cmp;
         }
       } else if ("baseline" in rawOpt && "rows" in rawOpt && "basis" in rawOpt) {
-        const cmp = rawOpt as SiteSummaryOptionsRead;
+        const cmp = rawOpt as DesignOptionComparison | SiteSummaryOptionsRead;
         if (!Array.isArray(cmp.rows) || cmp.rows.length === 0 || cmp.rows.length > 3) {
           throw new ScriptRunError("documents.siteSummarySheet: options comparison must include 1 to 3 options beside the baseline.");
         }
-        optionsRead = cmp;
+        optionsRead = summaryOptions(cmp);
       } else {
         throw new ScriptRunError("documents.siteSummarySheet: options must be a checks.compareOptions result or { options: ScenarioOverlay[], metrics?, cost?, energy? }.");
       }

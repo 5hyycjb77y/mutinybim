@@ -150,8 +150,8 @@ export interface SiteSummaryOptionRow {
     readonly deltaMinor: number;
     readonly unpriced: readonly string[];
   };
-  /** Optional A1–A3 embodied carbon read for this option (evaluated in memory from the same factor source). */
-  readonly carbon?: SiteSummaryCarbonRead;
+  /** Optional A1–A3 embodied carbon read for this option (evaluated in memory). A comparison's own total has no areas. */
+  readonly carbon?: Omit<SiteSummaryCarbonRead, "factoredAreaM2" | "totalAreaM2">;
   readonly notCompared: readonly { readonly metric: string; readonly reason: string }[];
 }
 
