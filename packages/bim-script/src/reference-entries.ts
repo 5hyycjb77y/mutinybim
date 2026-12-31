@@ -280,7 +280,7 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   },
   {
     name: "documents.checklist",
-    summary: "Inspection or quality checklist read from the model: a template (name, filter of element classes with optional families, levels, construction stages and grid locations, checks in words) expands to one row per matching element per check, each with the element's tag, level, room by location, construction stage, grid location and the sheet that locates it (a plan that shows it or a detail linked to it, its own discipline first). A grid location is the crossing of two grid lines nearest the element, where both are drawn, named \"1/A\"; grids: [\"1/A\", \"B/2\"] takes either order and any case. Stages are named or given by id. An element in no stage is in none of the named stages, and one past the ends of the grid lines is at none of the named crossings. An element with no room or sheet reads null and is counted in the summary; one on no level while the filter names levels, or with no plan point while it names grids, is reported in problems, never dropped; parts not placed yet are listed in notPlaced. Needs reads: { all: true }.",
+    summary: "Inspection or quality checklist read from the model: a template (name, filter of element classes with optional families, levels, construction stages and grid locations, checks in words) expands to one row per matching element per check, each with the element's tag, level, room by location, construction stage, grid location, recorded installStatus and the sheet that locates it (a plan that shows it or a detail linked to it, its own discipline first). A grid location is the crossing of two grid lines nearest the element, where both are drawn, named \"1/A\"; grids: [\"1/A\", \"B/2\"] takes either order and any case. Stages are named or given by id. An element in no stage is in none of the named stages, and one past the ends of the grid lines is at none of the named crossings. An element with no room or sheet reads null and is counted in the summary; one on no level while the filter names levels, or with no plan point while it names grids, is reported in problems, never dropped; parts not placed yet are listed in notPlaced. Use documents.checklistRollup for per-level and per-stage installed/inspected rollups. Needs reads: { all: true }.",
     signature: "checklist(ctx: ScriptContext, template: ChecklistTemplate): Checklist",
     topics: ["checklist", "inspection", "quality", "qa/qc", "punch", "close-in", "above ceiling", "fire damper", "field verification", "site walk", "construction stage", "grid location"],
     example: kitExampleSource("inspection-checklist"),
@@ -290,6 +290,20 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     summary: "Create a live checklist schedule view from the same template: one row per element it takes, with tag, element, type, level, room and sheet (and grid when the template names grids), a box column per check to tick on paper or a tablet, and an initials / date column. A value the model doesn't hold prints NO TAG, NO ROOM, NO GRID or NO SHEET. Stages filter by id and grids by the crossing's name, so the schedule follows a stage rename and a move. Lists the same elements in the same order as documents.checklist and reads back with documents.scheduleRows. Returns the view id.",
     signature: "checklistSchedule(ctx: ScriptContext, input: ChecklistScheduleInput): string",
     topics: ["checklist", "inspection", "quality", "schedule", "close-in", "field", "tablet", "print"],
+    example: kitExampleSource("inspection-checklist"),
+  },
+  {
+    name: "documents.checklistRollup",
+    summary: "Inspection checklist rollup overall, by level, by construction stage, and by level × stage: expands a ChecklistTemplate over the model and counts total elements, total checks (elements × items), installed, installedOnly, inspected, notStarted, notInspected, unreadable, percentInstalled and percentInspected from each element's recorded installStatus (schedule.setInstallStatus). Optional { on: \"YYYY-MM-DD\" } reads status as of that day, listing later steps in recordedAfter. Unreadable status records count as notStarted and are named in problems. Per-check pass/fail records are not stored in the model yet; the summary states this honestly. Needs reads: { all: true }.",
+    signature: "checklistRollup(ctx: ScriptContext, template: ChecklistTemplate, options?: ChecklistRollupOptions): ChecklistRollup",
+    topics: ["checklist", "inspection", "rollup", "summary", "progress", "level", "construction stage", "percent inspected", "installed status", "qa/qc", "field verification"],
+    example: kitExampleSource("inspection-checklist"),
+  },
+  {
+    name: "documents.checklistRollupBlock",
+    summary: "A live inspection checklist rollup block for a sheet (Showcase G-968): pass { template, on? } and hand the returned template and options to documents.placeCalcBlock. Stores only the checklist template (and optional YYYY-MM-DD cutoff day) and reads per-level, per-stage, and level × stage installed/inspected counts live each time the sheet draws or prints.",
+    signature: "checklistRollupBlock(spec: ChecklistRollupBlockSpec): ChecklistRollupBlock",
+    topics: ["checklist", "inspection", "rollup", "live block", "calc block", "sheet", "placeCalcBlock", "level", "construction stage", "G-968"],
     example: kitExampleSource("inspection-checklist"),
   },
   {

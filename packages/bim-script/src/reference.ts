@@ -18363,12 +18363,13 @@ export interface ChecklistTemplate { readonly name: string; readonly filter: Che
 export type ChecklistScheduleInput = ChecklistTemplate & { readonly id?: string };
 /** A sheet that locates an element: a plan that shows it, a detail linked to it, or the sheet itself. */
 export interface ShownOnSheet { readonly sheetId: string; readonly number: string; readonly title: string }
-/** One element a checklist covers. tag/type/level/room/sheet/stage/grid null: the model has none (never guessed). sheets: every locating sheet, own discipline first. grid: the grid crossing nearest it, as drawn ("1/A"); null past the ends of the grid lines. */
+/** One element a checklist covers. tag/type/level/room/sheet/stage/grid null: the model has none (never guessed). sheets: every locating sheet, own discipline first. grid: the grid crossing nearest it, as drawn ("1/A"); null past the ends of the grid lines. installStatus: recorded installed/inspected status (not_started when unrecorded or unreadable). */
 export interface ChecklistElement {
   readonly elementId: string; readonly tag: string | null; readonly classId: string; readonly type: string | null;
   readonly level: { readonly id: string; readonly name: string } | null; readonly room: { readonly id: string; readonly label: string } | null;
   readonly sheet: ShownOnSheet | null; readonly sheets: readonly ShownOnSheet[];
   readonly stage: { readonly id: string; readonly name: string } | null; readonly grid: string | null;
+  readonly installStatus: InstallStatus;
 }
 /** One check on one element. itemNumber: 1 for the template's first check. */
 export interface ChecklistRow {
@@ -18376,6 +18377,7 @@ export interface ChecklistRow {
   readonly levelId: string | null; readonly level: string | null; readonly roomId: string | null; readonly room: string | null;
   readonly sheetId: string | null; readonly sheet: string | null;
   readonly stageId: string | null; readonly stage: string | null; readonly grid: string | null;
+  readonly installStatus: InstallStatus;
 }
 export interface ChecklistProblem { readonly elementId: string; readonly message: string }
 /** elements in print order (level, room, tag, model order); rows: one per element per check. problems: elements on no level while the filter names levels, or with no plan point while it names grids. notPlaced: parts not placed yet. */
@@ -18383,6 +18385,31 @@ export interface Checklist {
   readonly name: string; readonly items: readonly string[]; readonly elements: readonly ChecklistElement[]; readonly rows: readonly ChecklistRow[];
   readonly summary: readonly string[]; readonly problems: readonly ChecklistProblem[]; readonly notPlaced: readonly string[];
 }
+/** documents.checklistRollup options. on: optional YYYY-MM-DD day; steps recorded after it don't count yet. Omitted counts every recorded step. */
+export interface ChecklistRollupOptions { readonly on?: string }
+/** Element and check counts for one rollup bucket. percentInstalled/percentInspected are null when elements is 0. */
+export interface ChecklistRollupCounts {
+  readonly elements: number; readonly checks: number; readonly installed: number; readonly installedOnly: number;
+  readonly inspected: number; readonly notStarted: number; readonly notInspected: number; readonly unreadable: number;
+  readonly percentInstalled: number | null; readonly percentInspected: number | null;
+}
+export interface ChecklistLevelRollup extends ChecklistRollupCounts { readonly levelId: string | null; readonly level: string | null }
+export interface ChecklistStageRollup extends ChecklistRollupCounts { readonly stageId: string | null; readonly stage: string | null }
+export interface ChecklistLevelStageRollup extends ChecklistRollupCounts {
+  readonly levelId: string | null; readonly level: string | null; readonly stageId: string | null; readonly stage: string | null;
+}
+/** Per-level, per-stage, and level × stage inspection rollup for a checklist template (#2286, feeding #2291). Per-check pass/fail records are not stored yet; counts reflect element installed/inspected status. */
+export interface ChecklistRollup {
+  readonly name: string; readonly on: string | null; readonly items: readonly string[];
+  readonly overall: ChecklistRollupCounts; readonly byLevel: readonly ChecklistLevelRollup[];
+  readonly byStage: readonly ChecklistStageRollup[]; readonly byLevelAndStage: readonly ChecklistLevelStageRollup[];
+  readonly recordedAfter: readonly string[]; readonly problems: readonly ChecklistProblem[];
+  readonly notPlaced: readonly string[]; readonly summary: readonly string[];
+}
+/** documents.checklistRollupBlock input: one template and an optional YYYY-MM-DD status cutoff day. */
+export interface ChecklistRollupBlockSpec { readonly template: ChecklistTemplate; readonly on?: string }
+/** Hand template and options to documents.placeCalcBlock. */
+export interface ChecklistRollupBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
 /** documents.designMetrics. Areas are Measures (units.in_(m, "ft2")). listed groups: count, area, up to 50 ids, message. */
 export interface DesignMetricsListed { readonly count: number; readonly area: Measure; readonly elementIds: readonly string[]; readonly message: string }
 export interface DesignMetrics {
