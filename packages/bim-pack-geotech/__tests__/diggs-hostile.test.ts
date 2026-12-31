@@ -1,6 +1,6 @@
 /** @jest-environment node */
 /** Odd, broken and hostile DIGGS files. All data is made up. A file that says two things, or nothing where something is expected, must not become a log in silence. */
-import { diggsBoringLog, GEOTECH_COMMAND, readDiggs, type DiggsHole, type DiggsLogOptions, type DiggsRead } from "../src";
+import { diggsBoringLog, GEOTECH_COMMAND, GEOTECH_PACK_READS, readDiggs, type DiggsHole, type DiggsLogOptions, type DiggsRead } from "../src";
 import { diggsFile, LAYER, LAYERS, READING, type DiggsParts } from "./fixtures/diggs";
 import { Site } from "./fixtures/site";
 
@@ -586,6 +586,68 @@ describe("units on a position and on what holds it", () => {
     const outer = (labels: string) => first(open(swap(diggsFile().replaceAll("4326_5702", "4326_5773"), "<PointLocation><gml:pos srsDimension", `<PointLocation uomLabels="${labels}"><gml:pos srsDimension`))).collar?.unit;
     expect(outer("dega dega m")).toBeNull();
     expect(outer("dega dega ft[US]")).toBe("ftUS");
+  });
+});
+
+describe("coordinate systems on a position and on what holds it", () => {
+  const PLAIN = "urn:diggs:def:crs:DIGGS:0.1:4326_5702";
+  const collarIn = (outer: string, inner = PLAIN) => swap(diggsFile(), `<PointLocation><gml:pos srsDimension="3" srsName="${PLAIN}"`, `<PointLocation srsName="${outer}"><gml:pos srsDimension="3" srsName="${inner}"`);
+  const centreIn = (outer: string) => swap(diggsFile(), '<LinearExtent gml:id="cl-1">', `<LinearExtent gml:id="cl-1" srsName="${outer}">`);
+  const given = (datum: string) => ({ collar: { elevation: 700.5, unit: "ftUS" as const, datum } });
+
+  it.each([
+    ["another vertical system", PLAIN.replace("5702", "6360")], ["the same datum in another unit", PLAIN.replace("5702", "7968")], ["a vertical system alone", "urn:ogc:def:crs:EPSG::5703"],
+    ["another map system", "EPSG:3734"], ["a 3D system with heights of its own", "EPSG:4979"], ["another compound system", "EPSG:5498"], ["a name that isn't a code", "#site-grid"],
+    ["the same map system joined to a vertical one that can't be read", "urn:ogc:def:crs,crs:EPSG::4326,crs:LOCAL::9"],
+  ])("give the collar no datum when the holder names %s", (_what, outer) => {
+    const d = open(collarIn(outer));
+    expect(first(d)).toMatchObject({ collar: { elevation: 700.5, datum: null }, position: { crs: null } });
+    expect(d.notes).toContainEqual({ line: 5, message: `The position is in "${PLAIN}", but what holds it is in "${outer}", so no datum is taken from either.` });
+    expect(why(d)[0]).toMatch(/its centre line is in NGVD29, but its collar is in no named datum/);
+    expect(why(d, given("NGVD29"))).toEqual([]);
+    expect(why(d, given("NAVD88"))).not.toEqual([]);
+  });
+  it("block the log when they differ on the centre line, until the collar is given in the file's datum", () => {
+    const d = open(centreIn(PLAIN.replace("5702", "6360")));
+    expect(messages(d)).toMatch(/4326_5702", but what holds it is in ".*4326_6360"/);
+    expect(why(d)).toEqual([expect.stringMatching(/centre line is in no named datum, but its collar is in NGVD29/)]);
+    expect(why(d, given("NAVD88"))).toEqual([expect.stringMatching(/no named datum/)]);
+    expect(why(d, given("NGVD29"))).toEqual([]);
+  });
+  it("need a collar when both places differ the same way", () => {
+    const other = PLAIN.replace("5702", "6360");
+    const both = swap(collarIn(other), '<LinearExtent gml:id="cl-1">', `<LinearExtent gml:id="cl-1" srsName="${other}">`);
+    expect(why(open(both))).toEqual([expect.stringMatching(/collar's elevation has no unit or datum/)]);
+  });
+  it.each([
+    PLAIN, PLAIN.toUpperCase(), "EPSG:4326_5702", "EPSG:4326+5702", "urn:ogc:def:crs,crs:EPSG::4326,crs:EPSG::5702", "http://www.opengis.net/def/crs/EPSG/0/4326_5702",
+    "EPSG:4326", "urn:ogc:def:crs:EPSG::4326", "urn:ogc:def:crs:EPSG:9.8:4326", "http://www.opengis.net/def/crs/EPSG/0/4326", "http://www.opengis.net/gml/srs/epsg.xml#4326", "urn:diggs:def:crs:DIGGS:0.1:4326", "EPSG:5702", " ",
+  ])("agree when the holder names the same system, or its map or vertical part: %s", (outer) => {
+    for (const text of [collarIn(outer), centreIn(outer)]) {
+      expect(stopped(text)).toBe("");
+      expect(messages(open(text))).toBe(messages(open(diggsFile())));
+    }
+  });
+  it("agree when one names a compound system by its one code", () => {
+    for (const [code, pair] of [["5498", "4269_5703"], ["5499", "4152_5703"], ["5500", "4759_5703"], ["6349", "6318_5703"], ["7406", "4267_5702"]] as const) {
+      const unit = pair.endsWith("5703") ? "m" : "ftUS";
+      const text = collarIn(`EPSG:${code}`).replaceAll("4326_5702", pair).replaceAll("dega dega ftUS", `dega dega ${unit}`);
+      expect(stopped(text)).toBe("");
+    }
+  });
+  it("read the fuller name when the position gives only a part of the holder's", () => {
+    const d = open(collarIn(PLAIN, "EPSG:4326"));
+    expect(first(d)).toMatchObject({ collar: { datum: "NGVD29" }, position: { crs: PLAIN } });
+    expect(why(d)).toEqual([]);
+  });
+  it("give no depth when they name two depth scales", () => {
+    const on = (outer: string) => swap(diggsFile(), /<LinearExtent>(?=<gml:posList srsName="#lsr-1" srsDimension="1">9\n)/, `<LinearExtent srsName="${outer}">`);
+    expect(stopped(on("#lsr-2"))).toMatch(/a layer is missing.*is measured along "#lsr-1" and "#lsr-2" at once/);
+    expect(stopped(on("lsr-1"))).toBe("");
+  });
+  it("are named in the notes of the read a script asks", () => {
+    const read = GEOTECH_PACK_READS.find((r) => r.id === "geotech.diggs_borings")?.run(new Site().model, { diggs: collarIn(PLAIN.replace("5702", "6360")) });
+    expect(read).toMatchObject({ borings: [{ log: null }], notes: expect.arrayContaining([{ line: 5, message: expect.stringMatching(/4326_5702.*4326_6360/) }]) });
   });
 });
 

@@ -28,7 +28,7 @@ export interface DiggsHole {
   readonly name: string;
   readonly line: number;
   readonly totalDepth: DiggsLength | null;
-  /** The position as written, with the coordinate system it names. It has no place in the model until a person gives one. */
+  /** The position as written, with the coordinate system it names, or null when it names none or two. It has no place in the model until a person gives one. */
   readonly position: { readonly coordinates: string; readonly crs: string | null; readonly line: number } | null;
   readonly collar: { readonly elevation: number; readonly unit: LogUnit | null; readonly datum: string | null; readonly line: number } | null;
   /** From the centre line. `unknown`: the file doesn't show it. */
@@ -197,6 +197,35 @@ function twoUnits(holder: XmlElement | undefined, pos: XmlElement): string | nul
   return null;
 }
 
+/** EPSG codes that stand for a map system and a vertical one together, as those two. */
+const COMPOUND: ReadonlyMap<string, readonly string[]> = new Map([
+  ["5498", ["4269", "5703"]], ["5499", ["4152", "5703"]], ["5500", ["4759", "5703"]], ["6349", ["6318", "5703"]], ["7406", ["4267", "5702"]],
+]);
+const PAIR = /:\d+_(\d+)$/;
+/** The codes in a coordinate system's name, however it is written: `EPSG:4326`, a URN, a web address, or two joined. */
+function codesIn(name: string): readonly string[] {
+  const pair = /[:/#](\d+)[_+](\d+)$/.exec(name);
+  const codes = pair ? pair.slice(1) : [...name.matchAll(/(?:EPSG(?:\.xml#|[:/](?:[\d.]*[:/])?)|DIGGS:[\d.]*:)(\d+)(?=$|,)/gi)].map((m) => m[1] ?? "");
+  // A joined name with a part that isn't a code says more than its codes do.
+  if (codes.length < name.split(",").length - 1) return [];
+  return codes.flatMap((c) => COMPOUND.get(c) ?? [c]);
+}
+
+/**
+ * The coordinate system a position is in. What holds it may name the same one
+ * in other words, or only its map or vertical part, and then the fuller name
+ * counts. `both`: they name two different ones, so neither is chosen.
+ */
+function systemOf(holder: XmlElement | undefined, pos: XmlElement): { readonly name: string | null; readonly both?: readonly [string, string] } {
+  const inner = attr(pos, "srsName");
+  const outer = attr(holder, "srsName");
+  if (!inner || !outer || inner.toLowerCase() === outer.toLowerCase()) return { name: inner ?? outer ?? null };
+  const [a, b] = [codesIn(inner), codesIn(outer)];
+  const holds = (all: readonly string[], part: readonly string[]) => part.length > 0 && part.every((c) => all.includes(c));
+  if (holds(a, b) && (a.length > b.length || PAIR.test(inner) || !PAIR.test(outer))) return { name: inner };
+  return holds(b, a) ? { name: outer } : { name: null, both: [inner, outer] };
+}
+
 /** `refused`: its text says why the coordinates aren't read. */
 type Place = XmlElement & { readonly refused?: true };
 
@@ -235,13 +264,14 @@ const ANGLE = /^(deg|dega|degrees?|rad|radians?|°)$/i;
 /** The height a 3D position gives. DIGGS joins a horizontal and a vertical system as `…:4326_5702`, and the height is the third number. */
 function heightIn(r: Reader, holder: XmlElement | undefined, pos: XmlElement): Heights | null {
   const found = numbers(pos.text);
-  const crs = inherited(holder, pos, "srsName") ?? "";
+  const system = systemOf(holder, pos);
+  const crs = system.name ?? "";
   const axes = inherited(holder, pos, "axisLabels")?.split(/\s+/);
   if (!found || found.length % 3 !== 0 || (axes && !/^(height|elevation|h|z|up)$/i.test(axes[2] ?? ""))) {
     r.note(pos, `The position "${words(pos)?.slice(0, 80) ?? ""}" isn't read as two coordinates and a height.`);
     return null;
   }
-  const code = /:\d+_(\d+)$/.exec(crs)?.[1];
+  const code = PAIR.exec(crs)?.[1];
   const vertical = code === undefined ? undefined : VERTICAL.get(code);
   // Two labels don't say which axis they are for. One that is a length is only good for a check against a vertical system that is known.
   const labels = unitsOn(holder, pos)?.split(/\s+/) ?? [];
@@ -250,7 +280,8 @@ function heightIn(r: Reader, holder: XmlElement | undefined, pos: XmlElement): H
   const stated = label === undefined ? undefined : UNITS.get(label);
   if (label !== undefined && !stated) r.note(pos, sure ? `The height's unit "${label}" isn't one that is read.` : `The units "${label.slice(0, 80)}" don't say which is the height's.`);
   if (code !== undefined && !vertical) r.note(pos, `Vertical system EPSG ${code} isn't one whose name and unit are known here, so its code is kept as the datum's name.`);
-  if (code === undefined) r.note(pos, crs === "" ? "The position names no coordinate system." : `"${crs}" doesn't name a vertical system.`);
+  if (system.both) r.note(pos, `The position is in "${system.both[0].slice(0, 100)}", but what holds it is in "${system.both[1].slice(0, 100)}", so no datum is taken from either.`);
+  else if (code === undefined) r.note(pos, crs === "" ? "The position names no coordinate system." : `"${crs}" doesn't name a vertical system.`);
   const conflict = stated !== undefined && vertical !== undefined && stated !== vertical.unit;
   if (conflict) r.note(pos, `The height is labelled ${stated}, but EPSG ${code} is in ${vertical.unit}. Neither is chosen.`);
   const both = twoUnits(holder, pos);
@@ -342,6 +373,8 @@ function depthsIn(r: Reader, places: readonly XmlElement[], hole: Pick<HoleParts
   if (!place || !list) return "has no depth";
   if (list.refused) return `has a depth ${list.text}, which can't be read`;
   const along = inherited(place, list, "srsName");
+  const outer = attr(place, "srsName");
+  if (along && outer && along.replace(/^#/, "") !== outer.replace(/^#/, "")) return `is measured along "${along.slice(0, 40)}" and "${outer.slice(0, 40)}" at once`;
   if (hole.scale === null || along?.replace(/^#/, "") !== hole.scale) return `is measured along ${along ?? "a line it doesn't name"}, not down its hole`;
   const both = twoUnits(place, list);
   if (both) return `is ${both}`;
@@ -397,7 +430,7 @@ function readHole(r: Reader, el: XmlElement, id: string, file: string): HolePart
       if (track.datum !== at.datum) startProblem = `its centre line is in ${track.datum ?? "no named datum"}, but its collar is in ${at.datum ?? "no named datum"}.`;
       else if (track.unit && at.unit ? Math.abs(logMm(start, track.unit) - logMm(elevation, at.unit)) > 3 : start !== elevation)
         startProblem = `its centre line starts at ${start} ${track.unit ?? ""}, but its collar is at ${elevation} ${at.unit ?? ""}, so its depths don't start at the collar.`;
-      if (posEl && inherited(centre, listEl, "srsName") === inherited(point, posEl, "srsName") && !samePlace(track.numbers, at.numbers, at.degrees)) r.note(listEl, "The centre line starts at a different place from the collar.");
+      if (posEl && systemOf(centre, listEl).name === systemOf(point, posEl).name && !samePlace(track.numbers, at.numbers, at.degrees)) r.note(listEl, "The centre line starts at a different place from the collar.");
     } else r.note(listEl, `The centre line starts at ${start} ${track.unit ?? "in no unit that is read"}, and the file has no collar height that can be read to compare it with.`);
     if (shape !== "sloped" && totalDepth?.unit && track.unit) {
       const length = inLogUnit(logMm(start - (track.numbers.at(-1) ?? NaN), track.unit), totalDepth.unit);
@@ -526,7 +559,7 @@ function readHole(r: Reader, el: XmlElement, id: string, file: string): HolePart
     base: {
       id, name, line: el.line, totalDepth, shape, depthUnit, problems, collarProblems: collarStops, startProblem,
       start: track ? { elevation: track.numbers[2] ?? NaN, unit: track.unit, datum: track.datum } : null,
-      position: posEl && !posEl.refused ? { coordinates: words(posEl) ?? "", crs: inherited(point, posEl, "srsName") ?? null, line: posEl.line } : null,
+      position: posEl && !posEl.refused ? { coordinates: words(posEl) ?? "", crs: systemOf(point, posEl).name, line: posEl.line } : null,
       collar: posEl && at && elevation !== undefined ? { elevation, unit: at.unit, datum: at.datum, line: posEl.line } : null,
       loggedBy: loggers.join(", ") || null,
       source: `${file}, borehole ${id}, line ${el.line}`,
