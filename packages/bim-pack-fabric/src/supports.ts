@@ -97,7 +97,7 @@ export function materializeSail(model: ModelState, raw: unknown, reads: string[]
   if (new Set(ids).size !== ids.length || model.elements[levelId]?.kind !== "level")
     return { refused: "The sail needs distinct supports on an existing level." };
   const at = ({ x, y }: z.infer<typeof xy>, z = 0): Vec3 => [(x - origin.x) / 1000, (y - origin.y) / 1000, z / 1000];
-  const anchors_m: Record<string, unknown> = Object.assign(Object.create(null), raw.net.anchors_m);
+  const anchors_m: Record<string, unknown> = { ...raw.net.anchors_m };
   const masts = [];
   for (const { id, mast, stays, corner } of refs) {
     const post = decode(model.elements[mast]);
