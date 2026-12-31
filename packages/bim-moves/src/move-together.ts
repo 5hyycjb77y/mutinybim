@@ -161,8 +161,10 @@ const travelled = (leg: Leg, share: number): number => (share >= 1 ? leg.to : le
 /** The time `share` of the way from one moment to another, never earlier than it is: between two steps of the clock it goes on to the next one, or a contact would be given a time when the two are still apart. */
 function timeAt(startS: number, stopS: number, share: number): number {
   if (share >= 1) return stopS;
-  const after = (stopS - startS) * share, atS = startS + after;
-  return after > atS - startS ? Math.min(stopS, atS + Math.abs(atS) * Number.EPSILON * 0.7) : atS;
+  if (share <= 0) return startS;
+  // The smallest step there is only changes a time so short that the product could round down, even to none at all.
+  const after = (stopS - startS) * share + Number.MIN_VALUE, atS = startS + after;
+  return Math.min(stopS, after > atS - startS ? atS + Math.abs(atS) * Number.EPSILON * 0.7 : atS);
 }
 
 /** Less than this of a leg, mm or degrees, between a contact and the clock's step for it is rounding, and still the contact. */
@@ -189,7 +191,7 @@ function meetingOf(a: Thing, b: Thing): Met {
         const found = pairMeeting(p.solid, legA, q.solid, legB);
         if (found.state === "clear") continue;
         // Rounded down: a clock that counts from 1970 only has steps of a quarter of a microsecond.
-        const freeToS = Math.max(startS, time(found.free) * (1 - Math.sign(time(found.free)) * 2 * Number.EPSILON));
+        const freeToS = Math.max(startS, time(found.free) * (1 - Math.sign(time(found.free)) * 2 * Number.EPSILON) - Number.MIN_VALUE);
         if (!p.exact || !q.exact) { doubt(freeToS, p.exact ? b.reason : a.reason); continue; }
         if (found.state === "unsure") doubt(freeToS, found.reason);
         if (found.at === null) continue;

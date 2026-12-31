@@ -322,3 +322,16 @@ it("never gives a contact a time when the two are still apart", () => {
   // Touching from the start is met at the start.
   expect(go(modelOf(part("cart", CART), part("wall", CART, [1000, 0, 0])), slide("cart", X, [startS, 0], [startS + 1, 1e9])).contacts[0]).toMatchObject({ atS: startS, touchingAtS: true });
 });
+
+it("never puts a contact at the start when the whole move takes the shortest time there is", () => {
+  const model = modelOf(part("cart", CART), part("wall", CART, [1500, 0, 0]));
+  for (const endS of [Number.MIN_VALUE, 3 * Number.MIN_VALUE, 1e-310]) {
+    const [hit] = go(model, slide("cart", X, [0, 0], [endS, 1000])).contacts;
+    expect(hit?.travel).toBeCloseTo(500, 6);
+    expect(hit?.atS).toBeGreaterThanOrEqual(endS / 2);
+    expect(hit?.atS).toBeGreaterThan(0);
+    expect(hit?.atS).toBeLessThanOrEqual(endS);
+    // Free only up to before they meet, which is halfway.
+    expect((hit?.freeToS ?? 1) / endS).toBeLessThanOrEqual(0.5);
+  }
+});
