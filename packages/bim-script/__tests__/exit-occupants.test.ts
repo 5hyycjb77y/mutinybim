@@ -151,6 +151,19 @@ describe("exitOccupantsOf on stored models", () => {
     for (const spec of [{}, { spaces: ["101"] }]) expect(exitOccupantsOf(deep, spec)).toMatchObject({ people: null, knownPeople: 60 });
   });
 
+  it("doesn't count overlapping sub-rooms as covering the whole room, or count their people twice", () => {
+    const sub = (m: ReturnType<typeof saved>, id: string, outline: ReturnType<typeof at>) => ({ ...m, elements: { ...m.elements, [id]: { ...m.elements["102"], id, number: id, parentId: "101", bounds: { kind: "outline", outline } } as never } });
+    const whole = patch(saved(), "101", { bounds: { kind: "outline", outline: at(200, 30, 60) } });
+    const read = (...outlines: ReturnType<typeof at>[]) => exitOccupantsOf(outlines.reduce((m, outline, i) => sub(m, `10${i + 2}`, outline), whole), { spaces: ["101"] });
+    // Two sub-rooms drawn in the same place leave half the room out.
+    const twins = read(at(200, 30, 30), at(200, 30, 30));
+    expect(twins.people).toBeNull();
+    expect(twins.rows.map((r) => r.reason)).toEqual([null, null, "No sub-room covers this floor.", expect.stringMatching(/counted twice/)]);
+    // The whole room covered, and a third of it twice.
+    const lapped = read(at(200, 30, 40), at(200, 30, 60));
+    expect(lapped.people).toBeNull();
+    expect(lapped.rows.at(-1)).toMatchObject({ people: null, areaFt2: expect.closeTo(1200, 0) });
+  });
   it("isn't pushed up a person by a followed room's rounded area, and is unknown when that room is gone", () => {
     // 750 ft² is 69.677 m², stored as 69.68: 50.002 people at 15 ft² each.
     const m = saved();

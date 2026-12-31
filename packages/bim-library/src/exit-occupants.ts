@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { childrenOf, elementsOfKind, isLiveElement, leafSpaces, measureSelectedSpaceAreas, organizationOf, phaseStatusAt, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import { designOccupants, roomsOfSpace, spaceAreaM2, spaceLabel, type Space } from "@permitzip/bim-kernel/spaces";
+import { childrenOf, elementsOfKind, isLiveElement, leafSpaces, measureSelectedSpaceAreas, organizationOf, phaseStatusAt, planUnionAreaMm2, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { designOccupants, roomsOfSpace, spaceAreaM2, spaceLabel, spaceOutlines, type Space } from "@permitzip/bim-kernel/spaces";
 import { toSI } from "@permitzip/bim-units";
 import { matchBuiltinUse, SPACE_USE_LIBRARY_ID, spaceUseCatalog, type SpaceUseCatalog, type SpaceUseRow } from "./space-uses";
 
@@ -40,6 +40,20 @@ export interface ExitOccupantsReport {
 const FT2 = toSI(1, "ft2");
 /** Walls between sub-rooms take up floor. More than this share of a split room left over is floor nobody counted. */
 const SPLIT_WALL_SHARE = 0.1;
+/** Sub-rooms that share more than this of a split room's floor would count the same people twice. */
+const SHARED_FLOOR_SHARE = 0.01;
+
+/** How much of a split room its sub-rooms leave out, and how much of them lies on one another, m². Null when an outline can't be measured. */
+function floorOfSplit(elements: ModelState["elements"], parent: Space, children: readonly Space[]): { readonly left: number; readonly shared: number } | null {
+  const outlines = (spaces: readonly Space[]) => spaces.flatMap((s) => spaceOutlines(elements, s)).map((outline) => ({ outline }));
+  const [own, inside] = [outlines([parent]), outlines(children)];
+  // What the parent adds to its sub-rooms is the floor none of them covers, whatever reaches outside it.
+  const [covered, all] = [planUnionAreaMm2(inside), planUnionAreaMm2([...inside, ...own])];
+  const each = inside.map((shape) => planUnionAreaMm2([shape]));
+  if (typeof covered === "string" || typeof all === "string") return null;
+  const sum = each.reduce<number>((total, a) => total + (typeof a === "number" ? a : 0), 0);
+  return { left: (all - covered) / 1e6, shared: (sum - covered) / 1e6 };
+}
 
 /** The row that holds a use's factor: its own, else the built-in use it stands for. */
 function factorRow(use: NonNullable<Space["use"]>, catalog: SpaceUseCatalog): SpaceUseRow | null {
@@ -122,13 +136,16 @@ export function exitOccupantsOf(m: ModelState, spec: ExitOccupantsSpec = {}): Ex
     if (leafIds.has(parent.id) || !counted(parent)) continue;
     const whole = spaceAreaM2(m.elements, parent);
     if (whole === null || !(whole > 0)) continue;
-    const covered = childrenOf(spaces, parent.id).reduce((sum, c) => sum + (c.kind === "space" ? spaceAreaM2(m.elements, c) ?? 0 : 0), 0);
-    const left = whole - covered;
-    if (left <= whole * SPLIT_WALL_SHARE) continue;
-    rows.push({
-      spaceId: parent.id, label: `${spaceLabel(parent)}, outside its sub-rooms`, use: parent.use ? (parent.use.name ?? parent.use.useId) : null,
-      areaFt2: Math.round((left / FT2) * 100) / 100, factor: null, people: null, ventilationPeople: null, reason: "No sub-room covers this floor.",
+    const floor = floorOfSplit(m.elements, parent, childrenOf(spaces, parent.id).filter((c) => c.kind === "space"));
+    const unknown = (where: string, areaM2: number | null, reason: string) => rows.push({
+      spaceId: parent.id, label: `${spaceLabel(parent)}, ${where}`, use: parent.use ? (parent.use.name ?? parent.use.useId) : null,
+      areaFt2: areaM2 === null ? null : Math.round((areaM2 / FT2) * 100) / 100, factor: null, people: null, ventilationPeople: null, reason,
     });
+    if (floor === null) unknown("its sub-rooms", null, "Its sub-rooms can't be compared with its floor, because an outline can't be measured.");
+    else {
+      if (floor.left > whole * SPLIT_WALL_SHARE) unknown("outside its sub-rooms", floor.left, "No sub-room covers this floor.");
+      if (floor.shared > whole * SHARED_FLOOR_SHARE) unknown("where its sub-rooms overlap", floor.shared, "More than one sub-room covers this floor, so its people would be counted twice.");
+    }
   }
 
   if (gross.length > 0) {
