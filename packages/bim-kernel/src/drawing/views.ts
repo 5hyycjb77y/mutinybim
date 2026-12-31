@@ -3083,10 +3083,10 @@ function drawLinearDimension(p: Painter, a: Vec2, b: Vec2, offset: number, tone:
 function drawSection(model: ModelState, view: ViewElement, p: Painter, display: Display): void {
   const stored = view.props?.section;
   if (!stored) return;
-  const { cut, axis, reach, projector, classGraphics, context, graphics, cutLen } = sectionFrame(stored, REJECT_MARGIN_MM, model, p.scale, display.detail);
   const floor = viewFloor(model, view);
-
   const shownAs = organizationDisplay(model, view);
+  const { cut, axis, reach, projector, classGraphics, context, graphics, cutLen } = sectionFrame(stored, REJECT_MARGIN_MM, model, p.scale, display.detail, (el) => !hidden(model, view, el) && shownAs(el).visible);
+
   const levelHeads = drawLevelLines(model, view, p, floor);
   drawSectionGridLines(model, view, p, cut.start, cut.end, cutLen, shownAs);
   const matchesSectionUnderlay = (u: Extract<BimElement, { kind: "drawing_underlay" }>) =>
