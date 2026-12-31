@@ -622,6 +622,7 @@ import { showcaseDesignOptionsSheet } from "./showcase-design-options";
 import { showcaseDesignValueSheet } from "./showcase-design-value";
 import { showcaseSeismicBaseShearSheet } from "./showcase-seismic-base-shear";
 import { showcaseLateralCalcsSheets } from "./showcase-lateral-calcs";
+import { showcaseRcBeamSheet } from "./showcase-rc-beam";
 import { velocityPlans, velocitySheet } from "./showcase-velocity-playback";
 import { showcaseTracerPlans, showcaseTracerSheet } from "./showcase-tracer";
 import { showcaseMeasuredEnergySheet } from "./showcase-measured-energy";
@@ -10467,6 +10468,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSeismicBaseShearSheet());
   // S-702 & S-703 (#2318): ASCE 7-22 Ch. 27 wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear live blocks.
   m = runCmds(m, showcaseLateralCalcsSheets());
+  // S-704: a concrete beam with no minimum stirrups reads not proven, never a pass (struct.rc_beam).
+  m = runCmds(m, showcaseRcBeamSheet());
   // M-330: live annual energy performance and two synthetic utility years against the model's analytical estimate, month by month, as live blocks.
   m = runCmds(m, showcaseMeasuredEnergySheet());
   // G-978: design options against the base they start from, a live block that works each option on the model as it stands.
