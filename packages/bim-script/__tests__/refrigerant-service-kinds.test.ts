@@ -51,6 +51,14 @@ it("keeps refrigerant roles on separate ports and systems after a reload", async
   const unit = Object.values(reopened.elements).find(e => e.kind === "part");
   if (unit?.kind !== "part") throw new Error("Missing unit");
   expect(hasThermalSide(reopened.elements, unit)).toBe(true);
+  for (const unavailable of [undefined, { ...type, deleted: true as const }]) {
+    const elements = { ...reopened.elements };
+    if (unavailable) elements[type.id] = unavailable;
+    else delete elements[type.id];
+    expect(hasThermalSide(elements, unit)).toBe(false);
+    expect(hydronicPlantRoleFor(elements, unit, "liquid")).toBeNull();
+    expect(isHydronicPlantOutlet(elements, unit, "liquid")).toBe(false);
+  }
   for (const systemScope of ["refrigerant", "dx", "vrf"]) {
     expect(hydronicSystems(reopened.elements, { systemScope }).map(row => row.systemKind).sort()).toEqual(services.map(s => s.id).sort());
   }

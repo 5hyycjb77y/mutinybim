@@ -15404,7 +15404,13 @@ export default defineScript({
     const rows = cases.flatMap(letter => roles.map(role => {
       const a = parts.connectorAt(ctx, "rack-1", letter + "-" + role);
       const b = parts.connectorAt(ctx, "case-" + letter, role);
-      if (!a.joinedTo || !b.joinedTo || a.systemKind !== b.systemKind) throw new Error("Check connections at " + b.part.mark + " " + role);
+      // Both ends can remain attached after a middle segment is removed.
+      const system = "circuit-" + letter + "-" + role;
+      const path = routes.reachableFrom(ctx, { seeds: ["rack-1"], system }).reachable;
+      if (!a.joinedTo || !b.joinedTo || a.systemKind !== "mechanical.refrigerant_" + role || a.systemKind !== b.systemKind ||
+          !path.includes(a.joinedTo.elementId) || !path.includes(b.joinedTo.elementId) || !path.includes("case-" + letter)) {
+        throw new Error("Check connections at " + b.part.mark + " " + role);
+      }
       return {
         role: a.systemKind.replace("mechanical.refrigerant_", ""),
         rack: a.part.mark + " / " + a.label, display: b.part.mark + " / " + b.label,

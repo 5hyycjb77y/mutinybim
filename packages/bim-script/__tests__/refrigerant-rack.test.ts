@@ -5,6 +5,7 @@ import {
   asRevision, DEFAULT_SETTINGS, planCommit, readModelSnapshot, validateModel, withUpgradePolicy,
   type Command, type Changeset, type ModelState,
 } from "@permitzip/bim-kernel";
+import { hydronicSchematicGraph } from "@permitzip/bim-pack-mechanical";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { runScript, sliceModel } from "../src";
 import script from "../examples/refrigerant-rack";
@@ -31,6 +32,12 @@ it("identifies both swapped ends, isolates a 3 m lift and restores the schedule 
   const built = await run();
   built.batches.forEach(apply);
   expect(validateModel(model)).toEqual([]);
+  const edges = hydronicSchematicGraph(model.elements).edges ?? [];
+  for (const [line, code] of [["liquid", "RLI"], ["suction", "RSU"]]) {
+    const routed = edges.filter(edge => edge.service === "mechanical.refrigerant_" + line);
+    expect(routed).toHaveLength(2);
+    expect(routed.map(edge => edge.label?.split(" ")[0])).toEqual([code, code]);
+  }
   const initial = (await run()).report;
   expect(initial).toEqual(built.report);
   const rows = (lift: number) => ["A", "B"].flatMap(letter => ["liquid", "suction"].map(role => ({
@@ -57,4 +64,10 @@ it("identifies both swapped ends, isolates a 3 m lift and restores the schedule 
   model = readModelSnapshot(JSON.stringify(model), "rack");
   expect(validateModel(model)).toEqual([]);
   expect((await run()).report).toEqual(initial);
+
+  const elements = { ...model.elements };
+  expect(elements["B-liquid-s2"]?.kind).toBe("run_segment");
+  delete elements["B-liquid-s2"];
+  model = { ...model, elements };
+  await expect(run()).rejects.toThrow("Check connections at CASE-B liquid");
 });

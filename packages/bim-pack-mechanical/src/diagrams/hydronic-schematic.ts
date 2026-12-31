@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { isRefrigerantLine, REFRIGERANT_SERVICES } from "../services/rows";
+import { isRefrigerantLine } from "../services/rows";
 import {
   appendDiagramTitleAndNotes,
   asElementId,
@@ -54,7 +54,7 @@ import {
   isSchematicCategory,
 } from "../connections/couplings";
 import { drawnRunSelects } from "./air-schematic";
-import { appendSchematicLinks, visibleSchematicLinks } from "./schematic-links";
+import { appendSchematicLinks, schematicServiceCode, visibleSchematicLinks } from "./schematic-links";
 import {
   EDGE_LABEL_CHAR_MM,
   edgeLabelTopY,
@@ -85,18 +85,6 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const r2 = (v: number): number => Math.round(v * 100) / 100;
 const pt = (x: number, y: number): Vec2 => ({ x: r2(x), y: r2(y) });
 
-const HYDRONIC_CODE: Readonly<Record<string, string>> = {
-  chilled_water_supply: "CWS",
-  chilled_water_return: "CWR",
-  heating_water_supply: "HWS",
-  heating_water_return: "HWR",
-  hydronic_supply: "HYS",
-  hydronic_return: "HYR",
-  condensate: "CD",
-  refrigerant: "REF",
-  ...Object.fromEntries(REFRIGERANT_SERVICES.map(row => [row.id, row.lineCode])),
-};
-
 const PLANT_ROLES: ReadonlySet<string> = new Set([
   "chiller",
   "boiler",
@@ -125,10 +113,6 @@ const TIER_ORDER: Readonly<Record<HydronicTier, number>> = {
   terminal: 2,
   controls: 3,
 };
-
-function hydronicCode(systemKind: string): string {
-  return HYDRONIC_CODE[systemKind] ?? systemKind.toUpperCase().slice(0, 4);
-}
 
 function gpmText(gpm: number): string {
   return `${Math.round(gpm * 10) / 10} GPM`;
@@ -709,7 +693,7 @@ function buildGraph(elements: Elements, hints: DiagramHints, context: DiagramBui
             ? sizeLabel(firstSeg.size, context.units)
             : `${sizeLabel(firstSeg.size, context.units)} to ${sizeLabel(lastSeg.size, context.units)}`
           : "";
-      const code = hydronicCode(sys.systemKind);
+      const code = schematicServiceCode(sys.systemKind);
       const label = sizeStr ? `${code} ${sizeStr}` : code;
       const selects = drawnRunSelects(re.segments);
       const isReturn = isHydronicReturnKind(sys.systemKind);
@@ -775,7 +759,7 @@ function buildGraph(elements: Elements, hints: DiagramHints, context: DiagramBui
 
   // 3. Follow equipment links and their connected control networks.
   appendSchematicLinks(logical, {
-    elements, partIds, reads, edges, routedKeySet, serviceCode: hydronicCode,
+    elements, partIds, reads, edges, routedKeySet, serviceCode: schematicServiceCode,
     includesService: (entry) =>
       isSchematicLoopKind(entry.service) &&
       (!hints.systemKinds || hints.systemKinds.length === 0 || hints.systemKinds.includes(entry.service)) &&

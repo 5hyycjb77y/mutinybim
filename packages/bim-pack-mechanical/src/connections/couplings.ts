@@ -6,6 +6,7 @@ import {
   declaredConnectorDemand,
   elementsOfKind,
   linkDesign,
+  livePartType,
   loadPointLoad,
   paramValue,
   partNode,
@@ -138,8 +139,7 @@ export function pairedHydronicSystemKind(kind: string): string | null {
 }
 
 function partDefOf(elements: Elements, part: PartInstance): PartTypeDefinition | null {
-  const type = elements[part.typeId];
-  return type?.kind === "part_type" ? type.definition : null;
+  return livePartType(elements, part)?.definition ?? null;
 }
 
 function connectorDefOf(def: PartTypeDefinition, connectorId: string): PartConnector | null {

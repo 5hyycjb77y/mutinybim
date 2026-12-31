@@ -1,11 +1,14 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
+import { PackSet, bindModelPacks, contribute, definePack, unbindModelPacks, withPackSet } from "@permitzip/bim-pack";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
   asElementId,
   asRevision,
   CEILINGS_FEATURE,
   DEFAULT_SETTINGS,
+  SERVICE_POINT,
+  SERVICES_REGISTRY_FEATURE,
   executeCommand,
   withUpgradePolicy,
   type Command,
@@ -216,6 +219,38 @@ function buildFixture(ctx: ScriptContext) {
 }
 
 describe("checks.servicesInLayoutPoints (#2281 site-tools export with #2277 survey coordinates)", () => {
+  it("reads the registered discipline even when a pipe name suggests another trade", async () => {
+    const pack = (id: string, discipline: "mechanical" | "plumbing" | "civil") => definePack(
+      { id, name: "Test " + id, version: "1.0.0", kernel: "^1.0.0" },
+      [contribute(SERVICE_POINT, [{
+        id: id + ".supply", label: "Supply", discipline, connector: "pipe", medium: "liquid",
+        regime: "pressure", quantities: [], asSystem: true, asLoad: false, feature: SERVICES_REGISTRY_FEATURE,
+        ifc: { system: "IfcDistributionSystem", predefinedType: "USERDEFINED", objectType: id },
+      }])],
+    );
+    const set = PackSet.create([pack("plant", "mechanical"), pack("steamworks", "plumbing"), pack("landwork", "civil")]);
+    const trades: (string | null)[] = [];
+    const model = emptyModel(false);
+    bindModelPacks(model.modelId, set);
+    try {
+      await exec(model, (ctx) => withPackSet(set, () => {
+        const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+        for (const [i, kind] of ["plant.supply", "steamworks.supply", "landwork.supply"].entries()) {
+          const y = ft(i * 10);
+          routes.along(ctx, { level, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: ft(4), insulation: null,
+            system: { id: ctx.id(kind), kind, name: kind }, points: [{ x: ft(0), y }, { x: ft(6), y }] });
+          const result = checks.servicesInLayoutPoints(ctx, {
+            box: { min: { x: ft(1), y: ft(i * 10 - 1), z: ft(3) }, max: { x: ft(5), y: ft(i * 10 + 1), z: ft(5) } },
+          });
+          trades.push(result.points[0]!.trade);
+        }
+      }));
+    } finally {
+      unbindModelPacks(model.modelId);
+    }
+    expect(trades).toEqual(["hvac", "plumbing", "other"]);
+  });
+
   it("lays out a refrigerant or steam line for the mechanical trade, not plumbing", async () => {
     const trades: Record<string, string | null | undefined> = {};
     await exec(emptyModel(false), (ctx) => {
