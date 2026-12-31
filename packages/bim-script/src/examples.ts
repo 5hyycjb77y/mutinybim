@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "wall-end-and-corner", title: "Mount a device on a wall's end and on a joined outer corner",
+    builds: "Builds an L-corner of two 150 mm walls, places a switch on the free end face (side: \"end\") and a sensor on the outer corner stretch past the wall's centreline end (along: -40 mm), lengthens the wall to show the wall-end switch follows automatically, and confirms building.hostReview treats both as sound.",
+    topics: ["wall end", "end of wall", "narrow end", "wall start", "joined corner", "outer corner", "past_wall_end", "onWall", "wall_face", "hostReview", "equipment.place", "equipment.hostOnWall", "switch on wall end"] },
   { name: "ontology-change-impact", title: "Engineering ontology graph query and wall change impact",
     builds: "Runs a bounded read-only engineering ontology change-impact query (`checks.changeImpact`, `checks.ontologyGraph`, `checks.ontologySchema`) returning portable `mutinybim.ontology-graph/1` JSON with traversal paths, model/branch/revision, recorded vs derived provenance rules, evidence references, affected openings, runs, systems, zones, spaces, candidate requirements, questions, decisions, sheets, coverage, and truncation. Runs offline on a synthetic fixture when started on an empty model, or read-only against an existing model such as Showcase (`--showcase`).",
     topics: ["ontology", "engineering ontology", "change impact", "move wall", "BIM graph", "portable JSON", "mutinybim.ontology-graph/1", "provenance", "Brick", "Digital Buildings", "PROV-O", "checks.changeImpact", "checks.ontologyGraph", "checks.ontologySchema", "affected sheets", "affected decisions", "missing links"] },
