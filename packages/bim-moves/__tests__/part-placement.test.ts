@@ -89,3 +89,16 @@ it("fits a sofa in a wide alcove and not in a narrow one, standing on the floor"
   // Touching both sides counts as contact.
   expect(alcove(2000)).toMatchObject({ state: "blocked" });
 });
+
+it("refuses a stale part or support marked deleted even when the proposed pose needs no move command", () => {
+  const model = fixture(12);
+  const part = model.elements.original, support = model.elements.low;
+  if (part?.kind !== "part" || support?.kind !== "part") throw new Error("expected two placed parts");
+  const saved = { ...target, positionMm: part.position, rotationDeg: part.rotationDeg };
+  const removed = { ...part, deleted: true };
+  const gone = { ...support, deleted: true };
+  expect(checkPartPlacement({ ...model, elements: { ...model.elements, original: removed } }, saved, []))
+    .toEqual({ state: "not-proven", reason: "not-a-free-placed-part" });
+  expect(checkPartPlacement({ ...model, elements: { ...model.elements, low: gone } }, { ...saved, restsOn: ["low"] }, []))
+    .toEqual({ state: "not-proven", reason: "invalid-placement" });
+});

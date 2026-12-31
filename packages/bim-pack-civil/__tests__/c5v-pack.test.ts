@@ -103,6 +103,8 @@ describe("civil pack contract", () => {
       "civil.esc_quantities",
       "civil.landscape_compliance",
       "civil.swept_path",
+      "civil.sheet_pile_wall",
+      "civil.bioretention_basin",
     ]);
     expect(inside.fieldProviders).toEqual(["civil.site"]);
     expect(inside.schedules).toEqual([
@@ -157,6 +159,7 @@ describe("civil pack contract", () => {
       "civil.path_review",
       "civil.plant_shade",
       "civil.plant_spread",
+      "civil.area_ground",
     ]);
     expect(inside.charts).toEqual(["civil.inlet_capacity_curve"]);
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { canonicalJson, copyPlainData, executeCommand, isReadonlyArray, type ModelState, type PartInstance, type Vec2 } from "@permitzip/bim-kernel";
+import { canonicalJson, copyPlainData, executeCommand, isLiveElement, isReadonlyArray, type ModelState, type PartInstance, type Vec2 } from "@permitzip/bim-kernel";
 import type { MoveLink } from "./linked-bounds";
 import { checkStraightMove, type MoveAnswer } from "./moves";
 
@@ -32,10 +32,10 @@ export function checkPartPlacement(model: ModelState, input: PartPlacementSpec, 
       typeof spec.partId !== "string" || !spec.partId.trim() || !spec.positionMm ||
       Object.keys(spec.positionMm).length !== 2 || !Object.hasOwn(spec.positionMm, "x") || !Object.hasOwn(spec.positionMm, "y") ||
       ![spec.positionMm.x, spec.positionMm.y, spec.rotationDeg, spec.offsetMm].every(Number.isFinite) ||
-      ("restsOn" in spec && (!isReadonlyArray(spec.restsOn) || spec.restsOn.some(id => typeof id !== "string" || !id.trim() || id === spec.partId || !Object.hasOwn(model.elements,id))))) return refuse("invalid-placement");
+      ("restsOn" in spec && (!isReadonlyArray(spec.restsOn) || spec.restsOn.some(id => typeof id !== "string" || !id.trim() || id === spec.partId || !Object.hasOwn(model.elements, id) || !isLiveElement(model.elements[id]))))) return refuse("invalid-placement");
   } catch { return refuse("invalid-placement"); }
   const part = model.elements[spec.partId];
-  if (part?.kind !== "part" || part.planned || part.host || part.planeId || part.straightSlider || part.supportedRunId ||
+  if (!isLiveElement(part) || part.kind !== "part" || part.planned || part.host || part.planeId || part.straightSlider || part.supportedRunId ||
       Object.keys(part.links ?? {}).length || Object.keys(part.served ?? {}).length || part.feeds?.length)
     return refuse("not-a-free-placed-part");
   if (![part.position.x, part.position.y, part.offsetMm, part.rotationDeg].every(Number.isFinite)) return refuse("invalid-saved-pose");
@@ -59,7 +59,7 @@ export function checkPartPlacement(model: ModelState, input: PartPlacementSpec, 
       draft = result.model;
     }
     const candidate = draft.elements[part.id];
-    if (candidate?.kind !== "part" || candidate.position.x !== spec.positionMm.x || candidate.position.y !== spec.positionMm.y ||
+    if (!isLiveElement(candidate) || candidate.kind !== "part" || candidate.position.x !== spec.positionMm.x || candidate.position.y !== spec.positionMm.y ||
       turn(candidate.rotationDeg) !== turn(spec.rotationDeg)) return refuse("requested-pose-not-realized");
     const { position: _beforePosition, rotationDeg: _beforeRotation, ...before } = part;
     const { position, rotationDeg, ...after } = candidate;
