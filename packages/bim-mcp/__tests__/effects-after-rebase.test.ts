@@ -80,9 +80,14 @@ describe("work approved before a rebase reuses the branch's revision numbers", (
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([createBimToolServer({ host: watched, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE }).connect(b), client.connect(a)]);
     const call = async (name: string, args: Body): Promise<Body> => {
-      const answer = await client.callTool({ name, arguments: args });
-      const text = (answer.content as { text?: string }[])[0]?.text ?? "";
-      return text.trimStart().startsWith("{") ? JSON.parse(text) as Body : { message: text };
+      // A slow, still-running approval can include another session's rebase.
+      // Repeat the same request to join that work before checking the model.
+      for (;;) {
+        const answer = await client.callTool({ name, arguments: args });
+        const text = (answer.content as { text?: string }[])[0]?.text ?? "";
+        const body: Body = text.trimStart().startsWith("{") ? JSON.parse(text) : { message: text };
+        if (body.status !== "pending") return body;
+      }
     };
     const preview = (target: Body, source: string) => call("bim_run_script", { ...target, script: { source } });
     const apply = (args: Body) => call("bim_apply_output", args);
@@ -168,6 +173,25 @@ describe("work approved before a rebase reuses the branch's revision numbers", (
       expect(await session.apply(args)).toMatchObject({ status: "saved" });
       expect(analyzed).toEqual(["Study work"]);
       expect(await nameOn(at)).toBe("Main 1");
+    }, 180_000);
+  });
+
+  describe("a work claim after a save", () => {
+    it.each([false, true])("keeps the claim on its original branch history (rebased: %s)", async (rebased) => {
+      const session = await connect();
+      const at = await study(session);
+      const source = rename("Study work", 'branches.claimWork(ctx, { summary: "Review the first floor", scope: { disciplines: ["structure"] } });')
+        .replace("undo: true", "undo: true, coordination: true");
+      const args = argsOf(await session.preview(at.branch, source));
+      if (rebased) afterSaving = () => swap(at, 1);
+      const saved = await session.apply(args);
+      expect(saved.status).toBe("saved");
+      if (rebased) {
+        expect(saved.coordination_note).toContain("rebased");
+        expect(saved.coordination_results).toBeUndefined();
+      } else {
+        expect(saved.coordination_results).toHaveLength(1);
+      }
     }, 180_000);
   });
 

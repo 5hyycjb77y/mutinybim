@@ -1,10 +1,9 @@
 import { assemblyRatingKA, deviceRating } from "../calc/equipment-ratings";
-import { parseConductorSize } from "@permitzip/bim-calc";
 import { projectBranchMinimum } from "../circuiting/wire-settings";
 import { faultCurrentKA } from "../calc/fault-current";
 import { equipmentRole } from "../connections/equipment-role";
 import { hasIncompleteLoad } from "../connections/engine";
-import { electricalLinkDesign, linkConstruction } from "../catalog/feeder-types";
+import { electricalLinkDesign, feederSizeToken, linkConstruction } from "../catalog/feeder-types";
 import { linkServing, serviceLinkName, paperLengthText, type ConductorSet, type ServiceLink, formatParam, paramValue, type BimElement, type ElementId, type ParamValue, type PartInstance, type PartTypeElement, formatFieldTemplateAt, type FieldOptions, type FieldPathInfo, type FieldResolverDef, type FieldScalar, type ResolvedField } from "@permitzip/bim-kernel";
 import { circuitThroughHost, deviceSupplyLink } from "../connections/host-supply";
 import { circuitLoadClassOverride, electricalLoadOf } from "../connections/loads";
@@ -181,15 +180,26 @@ function enclosureText(v: FieldScalar): string {
   return /^NEMA/.test(t) ? t.replace(/^NEMA\s*/, "NEMA ") : `NEMA ${t.replace(/^TYPE\s*/, "")}`;
 }
 
+function groundLabel(c: ConductorSet): string {
+  return c.groundRole?.toUpperCase() ?? "G";
+}
+
+/** Only a matching neutral joins the phase-size count. A different wire
+ * gets its own quantity on schedules, one-lines and equipment tags. */
+function phaseGroup(c: ConductorSet, hots: number, neutral: boolean) {
+  const phase = feederSizeToken(c.phaseSize);
+  const n = c.neutralSize ? feederSizeToken(c.neutralSize) : neutral ? phase : undefined;
+  const count = Math.max(1, hots) + (n && n === phase ? 1 : 0);
+  return { group: `${count}#${phase}`, separateNeutral: n !== phase ? n : undefined };
+}
+
 /** Conductors as a schedule writes them: "3#10, #10 G", "2 sets of 4#250, #2 G". Material prints in its own column. */
 export function scheduleConductorText(c: ConductorSet, hots: number, neutral: boolean, bracketed = false): string {
   const sets = Math.max(1, c.sets);
-  const phase = parseConductorSize(c.phaseSize) ?? c.phaseSize;
-  const n = c.neutralSize ? parseConductorSize(c.neutralSize) ?? c.neutralSize : neutral ? phase : undefined;
-  const count = Math.max(1, hots) + (n && n === phase ? 1 : 0);
-  const parts = [`${count}#${phase}`];
-  if (n && n !== phase) parts.push(`#${n} N`);
-  if (c.groundSize) parts.push(`#${parseConductorSize(c.groundSize) ?? c.groundSize} G`);
+  const { group: phase, separateNeutral } = phaseGroup(c, hots, neutral);
+  const parts = [phase];
+  if (separateNeutral) parts.push(`#${separateNeutral} N`);
+  if (c.groundSize) parts.push(`#${feederSizeToken(c.groundSize)} ${groundLabel(c)}`);
   const group = parts.join(", ");
   return `${sets > 1 ? `${sets} sets of ` : ""}${bracketed ? `[${group}]` : group}`;
 }
@@ -201,9 +211,11 @@ export function printedConductors(c: ConductorSet, poles: number): string {
 
 /** Conductors as the one-line writes them, material included: "4#4/0 CU, 1#4 G", "(2) SETS 4#250 AL…". */
 export function oneLineConductorText(c: ConductorSet, hots: number): string {
-  const phase = `${hots + (c.neutralSize ? 1 : 0)}#${c.phaseSize} ${c.material.toUpperCase()}`;
-  const ground = c.groundSize ? `, 1#${c.groundSize} G` : "";
-  return `${c.sets > 1 ? `(${c.sets}) SETS ` : ""}${phase}${c.neutralSize && c.neutralSize !== c.phaseSize ? ` (N #${c.neutralSize})` : ""}${ground}`;
+  const { group, separateNeutral } = phaseGroup(c, hots, false);
+  const phase = `${group} ${c.material.toUpperCase()}`;
+  const neutral = separateNeutral ? `, 1#${separateNeutral} N` : "";
+  const ground = c.groundSize ? `, 1#${feederSizeToken(c.groundSize)} ${groundLabel(c)}` : "";
+  return `${c.sets > 1 ? `(${c.sets}) SETS ` : ""}${phase}${neutral}${ground}`;
 }
 
 // ------------------------------------------------------------------ supply.* (the feeder that serves a part, as the one-line prints it)
@@ -561,7 +573,7 @@ function linkField(elements: Elements, link: ServiceLink, field: string, opts: F
     }
     case "wire_size": {
       const c = linkConductors(elements, link, opts);
-      return c ? { text: `#${parseConductorSize(c.set.phaseSize) ?? c.set.phaseSize}` } : EMPTY;
+      return c ? { text: `#${feederSizeToken(c.set.phaseSize)}` } : EMPTY;
     }
     case "material": {
       const c = linkConductors(elements, link, opts);
@@ -740,7 +752,7 @@ function ftypeField(elements: Elements, r: FeederTypeRow, field: string): FieldV
     case "sets":
       return r.conductors ? numbered(String(r.conductors.sets), r.conductors.sets) : EMPTY;
     case "ground":
-      return r.conductors?.groundSize ? { text: `#${r.conductors.groundSize}` } : EMPTY;
+      return r.conductors?.groundSize ? { text: `#${feederSizeToken(r.conductors.groundSize)}` } : EMPTY;
     case "conduit_below_grade":
       return { text: r.conduitBelowGrade ?? "" };
     case "conduit_above_grade":

@@ -49,7 +49,7 @@ import { distanceToOutline } from "../propose/perimeter";
 import { underlayMatchesPlanView, underlayMatchesSectionView, underlayWorldGeometry } from "../spaces/underlay-plane";
 import { resolveUnderlayVectors, UNDERLAY_VECTORS_KIND } from "../spaces/underlay-vectors";
 import { anchorOf } from "../model";
-import { noteDrawing, noteWordsIn, textBlockCorners, textBlockFor, type TextBlock } from "../annotation/text-note";
+import { noteAlignColumnFor, noteAlignGroupColumns, noteDrawing, noteWordsIn, textBlockCorners, textBlockFor, type TextBlock } from "../annotation/text-note";
 import { textMaskReach } from "./printed-text";
 import { registerPlanCenters, type InlineCenters } from "../annotation/inline-codes";
 import { systemLineCode } from "../routing/service-line-code";
@@ -109,6 +109,7 @@ export * from "./table-graphics";
 export * from "./keynote-block";
 import { loadPointPosition, loadPointsOnHost } from "../load-points/model";
 import { scheduleReadKinds } from "../schedules/rows";
+import { drawScheduleViewport, scheduleSectionOf } from "../schedules/sections";
 import { drawScheduleView } from "../schedules/view";
 import { defaultTagStyleFor, dimensionPoints, paperTextWidth, drawDimension, drawTag, tagColumns, tagHasLeader, tagItemBox, tagLines, type AnnotationDrawContext } from "../annotation/annotations";
 import { annotation3dState, noteIn3dView } from "../annotation/view3d-anchors";
@@ -235,6 +236,8 @@ export interface ViewFrame {
   readonly windowSize?: Vec2;
   /** Paper-mm adjustment for an unpositioned title when the frame overhangs the sheet. */
   readonly defaultTitleOffsetMm?: Vec2;
+  /** The viewport whose section of a split schedule this frame holds. Its size is zero while no rows reach it. Absent: the whole view. */
+  readonly scheduleViewportId?: string;
 }
 
 function turn(v: Vec2, deg: number): Vec2 {
@@ -575,18 +578,20 @@ export const PHASE_DASH: readonly number[] = [2.5, 1.5];
  * A plan drawn for one discipline prints another discipline's members (beams,
  * columns, walls, slabs, footings: the members auto-tag tags by mark) as
  * halftone reference, without their automatic labels: another discipline's
- * plan over the framing shows the beams, not their sizes. The view asks for them by
- * listing the member's discipline (or a parent, or `all`) in
- * `showReferenceDisciplines`, or with a category override that sets the
- * member's tone (it then prints as the view's own work). Rooms, openings,
- * equipment and runs keep their labels.
+ * plan over the framing shows the beams, not their sizes. The view asks for them
+ * in `referenceLabels` (the member's discipline, a parent, or `all`). Where that
+ * isn't set, a discipline named in `showReferenceDisciplines` prints its labels
+ * too; its `all` asks for every trade's geometry, not every trade's labels. A
+ * category override that sets the member's tone also prints them (it is then the
+ * view's own work). Rooms, openings, equipment and runs keep their labels.
  */
 export function referenceMemberLabelHidden(model: Pick<ModelState, "elements">, view: Pick<ViewElement, "props">, el: BimElement, look: Pick<CategoryLook, "halftone"> = elementLook(model, view, el)): boolean {
   const discipline = view.props?.discipline;
   if (!discipline || look.halftone !== null || memberCategoryOf(el) === null) return false;
   const own = (el.partition ?? DEFAULT_PARTITION).discipline;
   if (disciplineCovers(discipline, own)) return false;
-  return !disciplineListCovers(view.props?.showReferenceDisciplines ?? [], own);
+  const asked = view.props?.referenceLabels ?? (view.props?.showReferenceDisciplines ?? []).filter((d) => d !== "all");
+  return !disciplineListCovers(asked, own);
 }
 
 /** Whether a plan leaves a member's key off as another discipline's (`referenceMemberLabelHidden`); a key that is the plan's own discipline's to state always prints. */
@@ -719,9 +724,11 @@ export function notesOutsideCrop(model: ModelState, rawView: ViewElement): reado
   if (view.props?.cropView === false || view.props?.annotationCrop === false) return [];
   const p = planProbePainter(model, view);
   const ring = boxCorners({ min: p.noteMin, max: p.noteMax }).map(p.toPaper);
+  const units = unitSystemOf(model);
+  const alignColumns = noteAlignGroupColumns(notes, rawView.id, units);
   return notes.filter((item) => {
     if (!draftingItemShown(view, item)) return false;
-    const block = textBlockFor(noteIn2dView(model, view, item), p.toPaper, unitSystemOf(model));
+    const block = textBlockFor(noteIn2dView(model, view, item), p.toPaper, units, false, noteAlignColumnFor(item, alignColumns));
     return block !== null && block.layout.lines.some((l) => l.pieces.some((piece) => piece.text.trim() !== "")) && !noteWordsIn(block, ring);
   });
 }
@@ -1176,9 +1183,11 @@ function seedPartLabelObstacles(
     if (!box) continue;
     takenPartBoxes.add({ ...paperBoxOnPage(frame, page, box), words: true });
   }
+  const units = unitSystemOf(model);
+  const alignColumns = noteAlignGroupColumns(items, view.id, units);
   for (const item of items) {
     if (item.shape !== "text" || item.deleted || !prints(item)) continue;
-    const block = textBlockFor(item, p.toPaper, unitSystemOf(model));
+    const block = textBlockFor(item, p.toPaper, units, false, noteAlignColumnFor(item, alignColumns));
     if (!block) continue;
     const box = paperBoxOnPage(frame, page, boxAround(textBlockCorners(block)));
     if (view.props?.annotationCrop === false || pageBoxFits(p, box)) takenPartBoxes.add({ ...box, words: true });
@@ -4245,6 +4254,8 @@ function drawView3dAnnotations(p: Painter, model: ModelState, view: ViewElement,
   const ctx: AnnotationDrawContext = { model, view, toPaper: p.toPaper, scale: p.scale, prims: p.prims };
   const solids = (el: BimElement) => drawn.get(el.id) ?? null;
   const cropped = view.props?.cropView !== false;
+  const units = unitSystemOf(model);
+  const alignColumns = noteAlignGroupColumns(items, view.id, units);
   for (const item of draftingOrder(items)) {
     const head = item.points[0];
     if (!head) continue;
@@ -4262,7 +4273,7 @@ function drawView3dAnnotations(p: Painter, model: ModelState, view: ViewElement,
       drawTag(ctx, item);
     } else if (item.shape === "text") {
       if (cropped && !inside(p, head)) continue;
-      const drawnNote = noteDrawing(noteIn3dView(model, view, item, solids), p.toPaper, undefined, unitSystemOf(model));
+      const drawnNote = noteDrawing(noteIn3dView(model, view, item, solids), p.toPaper, undefined, units, undefined, undefined, false, noteAlignColumnFor(item, alignColumns));
       if (!drawnNote) continue;
       p.blocks.push(drawnNote.block);
       for (const pr of drawnNote.primitives) p.prims.push(pr);
@@ -4333,12 +4344,13 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
   const outerRoutes = pendingRoutes;
   const routes: PendingRoute[] = [];
   pendingRoutes = routes;
+  const alignColumns = noteAlignGroupColumns(items, view.id, unitSystemOf(model));
   try {
-    drawItemsInModelBody(p, items, model, view, hostsDrawn);
+    drawItemsInModelBody(p, items, model, view, hostsDrawn, alignColumns);
   } finally {
     pendingRoutes = outerRoutes;
   }
-  if (routes.length > 0) routeViewLeaders(p, model, view, routes);
+  if (routes.length > 0) routeViewLeaders(p, model, view, routes, alignColumns);
 }
 
 /**
@@ -4346,7 +4358,7 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
  * dimensions and linework around it. Notes go in id order and each routed leader becomes an obstacle for the next, so the
  * result does not depend on drawing order. Only the leader primitives of those notes are replaced; nothing else moves.
  */
-function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, routes: PendingRoute[]): void {
+function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, routes: PendingRoute[], alignColumns?: ReadonlyMap<string, number>): void {
   const profile = graphicsProfileOf(model, view);
   const skip = new Set<number>();
   for (const r of routes) for (let i = r.start; i < r.start + r.count; i++) skip.add(i);
@@ -4363,7 +4375,7 @@ function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, rout
     const byHand = leadersOf(r.item.note).filter((l) => !routesLeader(l, profile));
     if (!r.item.note || byHand.length === 0) return [];
     const { leader: _leader, ...note } = r.item.note;
-    return noteDrawing({ ...r.item, note: { ...note, leaders: byHand } }, p.toPaper, undefined, unitSystemOf(model), undefined, profile?.symbols, profile !== null)?.primitives ?? [];
+    return noteDrawing({ ...r.item, note: { ...note, leaders: byHand } }, p.toPaper, undefined, unitSystemOf(model), undefined, profile?.symbols, profile !== null, noteAlignColumnFor(r.item, alignColumns))?.primitives ?? [];
   });
   const obstacles = obstaclesFromScene([...p.prims, ...placed], p.blocks, ownerShape, (i) => skip.has(i));
   const replaced = new Map<PendingRoute, Primitive[]>();
@@ -4378,7 +4390,7 @@ function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, rout
       for (let k = 1; k < route.path.length; k++) obstacles.addSegment({ seg: { a: route.path[k - 1] as Vec2, b: route.path[k] as Vec2 }, kind: "leader", owner: r.item.id });
       reportLeaderRoute({ ...route, viewId: view.id, itemId: r.item.id, leader: i, tip: { x: Math.round(tip.x * 1000) / 1000, y: Math.round(tip.y * 1000) / 1000 } });
     }
-    const drawn = noteDrawing(r.item, p.toPaper, undefined, unitSystemOf(model), paths, profile?.symbols, profile !== null);
+    const drawn = noteDrawing(r.item, p.toPaper, undefined, unitSystemOf(model), paths, profile?.symbols, profile !== null, noteAlignColumnFor(r.item, alignColumns));
     if (!drawn) continue;
     replaced.set(r, drawn.primitives.map((prim) => {
       const sized = profile ? profiledPrimitive(model, profile, r.item, prim) : prim;
@@ -4396,7 +4408,7 @@ function routeViewLeaders(p: Painter, model: ModelState, view: ViewElement, rout
   }
 }
 
-function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: ModelState, view: ViewElement, hostsDrawn: ReadonlySet<string> | null): void {
+function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: ModelState, view: ViewElement, hostsDrawn: ReadonlySet<string> | null, alignColumns?: ReadonlyMap<string, number>): void {
   const ctx: AnnotationDrawContext = { model, view, toPaper: p.toPaper, scale: p.scale, prims: p.prims, runLayout: p.runLayout, codeCenters: p.codeCenters };
   // Detailing linework clips to the view's window on paper, like the model's own.
   const window = boxAround(boxCorners(p).map(p.toPaper));
@@ -4436,7 +4448,7 @@ function drawItemsInModelBody(p: Painter, items: readonly DrawingItem[], model: 
     if (item.shape === "tag" && !tagPrints(item)) continue;
     const from = p.prims.length;
     drawing(p, { item: item.shape });
-    drawItemInModel(p, drawn, a, b, ctx, window, model, profile, contacts);
+    drawItemInModel(p, drawn, a, b, ctx, window, model, profile, contacts, noteAlignColumnFor(drawn, alignColumns));
     drawing(p);
     const stopped = cutsOfItem(cuts, item, p.prims.slice(from));
     if (stopped.length > 0) replaceFrom(p, from, stopped.reduce((all, cut) => all.flatMap((prim) => cutPrimitive(cut, prim)), p.prims.slice(from)));
@@ -4531,7 +4543,7 @@ function replaceFrom(p: Painter, from: number, next: readonly Primitive[]): void
   if (exempt) for (const prim of next) p.unclipped?.add(prim);
 }
 
-function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undefined, ctx: AnnotationDrawContext, window: { min: Vec2; max: Vec2 }, model: ModelState, profile: GraphicsProfile | null = null, contacts?: EarthContacts): void {
+function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undefined, ctx: AnnotationDrawContext, window: { min: Vec2; max: Vec2 }, model: ModelState, profile: GraphicsProfile | null = null, contacts?: EarthContacts, alignColumnMm?: number): void {
   const drawnDetail: Primitive[] = [];
   if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: p.toPaper, scale: p.scale, prims: drawnDetail, ...(profile ? { patternMm: profile.patternMm, materials: profile.materials, ...(contacts ? { contacts } : {}) } : {}) }, item)) {
     if (item.shape !== "region") inkDrawingLines(drawnDetail, 0, item.lineStyle);
@@ -4600,7 +4612,7 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
               }
             : (_corners: readonly Vec2[], block: TextBlock) => noteWordsIn(block, ring);
       const startIdx = p.prims.length;
-      const drawn = noteDrawing(followed, p.toPaper, fits, unitSystemOf(model), undefined, profile?.symbols, Boolean(profile));
+      const drawn = noteDrawing(followed, p.toPaper, fits, unitSystemOf(model), undefined, profile?.symbols, Boolean(profile), alignColumnMm);
       if (!drawn) break;
       p.blocks.push(drawn.block);
       for (const pr of drawn.primitives) p.prims.push(pr);
@@ -4890,7 +4902,11 @@ function drawViewBody(
       modelBodyEnd = body.length;
       break;
     case "schedule":
-      drawScheduleView(body, model, view.props, { x: frame.center.x - frame.size.x / 2, y: frame.center.y - frame.size.y / 2 });
+      {
+        const topLeft = { x: frame.center.x - frame.size.x / 2, y: frame.center.y - frame.size.y / 2 };
+        if (frame.scheduleViewportId) drawScheduleViewport(body, model, view, frame.scheduleViewportId, topLeft);
+        else drawScheduleView(body, model, view.props, topLeft);
+      }
       modelBodyEnd = body.length;
       break;
     case "chart":
@@ -4953,6 +4969,12 @@ function drawViewBody(
 
 /** A viewport's frame: the view's crop window at the viewport's scale, centred where the viewport sits. */
 export function frameForViewport(model: ModelState, vp: Viewport, view: ViewElement): ViewFrame {
+  const section = scheduleSectionOf(model, view, vp.id);
+  if (section) {
+    // A section grows down from its top-left corner as rows reach it, and is nothing at all when none do.
+    const size = section.paper?.table.size ?? { x: 0, y: 0 };
+    return frameOnPaper(model, vp, { ...contentFrame(vp, vp.size, { min: { x: 0, y: 0 }, max: size }, true), scheduleViewportId: vp.id });
+  }
   const { window } = viewCropAndWindow(model, view);
   const frame: ViewFrame =
     view.viewType === "schedule" || view.viewType === "chart" || view.props?.diagram
@@ -5002,7 +5024,7 @@ export function sheetPaper(sheet: Sheet): Vec2 {
   return sheetPaperSize(sheet);
 }
 
-/** Viewports on a sheet in the order the sheet lists their views (that order numbers them). */
+/** Viewports on a sheet in the order the sheet lists their views. That order numbers the views, so sections of one split schedule share a number. */
 export function sheetViewports(model: ModelState, sheet: Sheet): Array<{ viewport: Viewport; view: ViewElement; number: number }> {
   const vps = documentIndex(model).viewportsBySheet.get(sheet.id) ?? [];
   const out: Array<{ viewport: Viewport; view: ViewElement; number: number }> = [];
@@ -5010,8 +5032,15 @@ export function sheetViewports(model: ModelState, sheet: Sheet): Array<{ viewpor
     const view = model.elements[vp.viewId];
     if (view?.kind === "view" && !view.deleted) out.push({ viewport: vp, view, number: 0 });
   }
-  out.sort((a, b) => sheet.viewIds.indexOf(a.view.id) - sheet.viewIds.indexOf(b.view.id));
-  return out.map((entry, i) => ({ ...entry, number: i + 1 }));
+  out.sort((a, b) => sheet.viewIds.indexOf(a.view.id) - sheet.viewIds.indexOf(b.view.id)
+    || (a.view.id === b.view.id ? (a.viewport.scheduleSection?.order ?? 0) - (b.viewport.scheduleSection?.order ?? 0) : 0));
+  let number = 0;
+  let last: string | undefined;
+  return out.map((entry) => {
+    if (entry.view.id !== last) number++;
+    last = entry.view.id;
+    return { ...entry, number };
+  });
 }
 
 /** Measure the very same ink we send to the sheet. Keep moved annotations
@@ -5191,6 +5220,10 @@ interface SheetReads {
   readonly marks: (plan: ViewElement, cut: ViewElement) => boolean;
   /** Plans whose sheet a section's title here would name, once they are on one. */
   readonly couldName: ReadonlySet<string>;
+  /** Schedules here: how one is split anywhere decides which rows print here. */
+  readonly schedules: ReadonlySet<string>;
+  /** Other sheets a schedule here is split across. Their title blocks set how much of it fits there. */
+  readonly sectionSheets: ReadonlySet<string>;
 }
 
 interface BlockCouldRead {
@@ -5221,6 +5254,8 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
   const cuts: ViewElement[] = [];
   const hostViews = new Set<string>();
   const readKinds = new Set<string>();
+  const schedules = new Set<string>();
+  const sectionSheets = new Set<string>();
   let anything = false;
   for (const { viewport, view } of sheetViewports(model, sheet)) {
     owned.add(viewport.id);
@@ -5261,6 +5296,11 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
       continue;
     }
     if (view.viewType === "schedule") {
+      schedules.add(view.id);
+      for (const section of index.placementsByView.get(view.id) ?? []) {
+        owned.add(section.id);
+        if (section.sheetId !== sheet.id) sectionSheets.add(section.sheetId);
+      }
       // A schedule lists elements on every level (or every sheet).
       if (view.props?.schedule?.category === "sheet_list") sheetList = true;
       else {
@@ -5343,7 +5383,7 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
   const levelIds = new Set<string>(modelLevels(model).filter((l) => levels.has(l.name)).map((l) => l.id));
   return {
     includeMarkups, anything, owned, levels, levelIds, allLevels, allDisciplines, drawnPlanViews, offLevel, sheetList, cutMaterials, charts,
-    newReads, calcReads, hosts: blockReads, kinds: readKinds, referenced, hostViews, plans, cuts, marks, couldName,
+    newReads, calcReads, hosts: blockReads, kinds: readKinds, referenced, hostViews, plans, cuts, marks, couldName, schedules, sectionSheets,
   };
 }
 
@@ -5369,8 +5409,8 @@ function ruleFrom(reads: SheetReads): SheetRule {
     if (reads.newReads.some(({ row, subjectId, options }) => row.couldRead?.(elements, subjectId, el, options))) return true;
     // Something new drawn on this sheet or in one of its views, or an incoming callout pointing at one of its views.
     if (el.kind === "drawing_item") return owned.has(el.ownerId) || (el.shape === "callout" && !!el.callout?.viewId && owned.has(el.callout.viewId));
-    if (el.kind === "viewport") return owned.has(el.sheetId) || referenced.has(el.viewId) || reads.couldName.has(el.viewId);
-    if (el.kind === "sheet") return reads.sheetList || referenced.size > 0 || reads.couldName.size > 0;
+    if (el.kind === "viewport") return owned.has(el.sheetId) || referenced.has(el.viewId) || reads.couldName.has(el.viewId) || reads.schedules.has(el.viewId);
+    if (el.kind === "sheet") return reads.sheetList || reads.sectionSheets.has(elementId) || referenced.size > 0 || reads.couldName.size > 0;
     if (el.kind === "view") {
       if (referenced.has(elementId) || reads.hostViews.has(elementId)) return true;
       return isCutType(el) ? plans.some((plan) => marks(plan, el)) : isPlanType(el) && cuts.some((cut) => marks(el, cut));
@@ -6096,11 +6136,14 @@ function drawSheetItems(
 ): void {
   const titleStripMm = paper.x >= 500 ? 118 : 25;
   const sheetMaxRightX = paper.x - titleStripMm;
+  const units = unitSystemOf(model);
+  const sheetOwnerId = items[0]?.ownerId;
+  const alignColumns = sheetOwnerId ? noteAlignGroupColumns(items, sheetOwnerId, units) : undefined;
   for (const item of items) {
     const [a, b] = item.points;
     if (!a) continue;
     const from = prims.length;
-    if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: (q) => q, scale: 1, prims }, item)) {
+    if (drawDetailItem({ unitSystem: units, toPaper: (q) => q, scale: 1, prims }, item)) {
       if (item.shape !== "region") inkDrawingLines(prims, from, item.lineStyle);
       continue;
     }
@@ -6108,7 +6151,7 @@ function drawSheetItems(
     const dash = item.lineStyle?.pattern ? PATTERN_DASH[item.lineStyle.pattern] : undefined;
     switch (item.shape) {
       case "text": {
-        const drawn = noteDrawing(item, (q) => q, undefined, unitSystemOf(model));
+        const drawn = noteDrawing(item, (q) => q, undefined, units, undefined, undefined, false, noteAlignColumnFor(item, alignColumns));
         if (!drawn) break;
         blocks.push(drawn.block);
         for (const pr of drawn.primitives) prims.push(pr);
@@ -6380,11 +6423,16 @@ function planLineObstacles(
       else for (const piece of clipSegmentToPolygon(...segment, p.clipPoly)) onPage(...piece);
     };
     // A pinned leader takes precedence over a movable code. Read only its
-    // stored fraction here: automatic leaders depend on the completed layout.
+    // stored tip or fraction here: automatic leaders depend on the completed layout.
     const prints = placedTagFilter(model, view, p);
     for (const item of documentIndex(model).itemsByOwner.get(view.id) ?? []) {
       const spec = item.tag;
-      if (spec?.anchorT === undefined || item.deleted || !prints(item) || !tagHasLeader(model, spec)) continue;
+      if (!spec || item.deleted || !prints(item) || !tagHasLeader(model, spec)) continue;
+      if (spec.freeEnd) {
+        lines.add(around(p.page.to(spec.freeEnd), frame.scale, frame.scale));
+        continue;
+      }
+      if (spec.anchorT === undefined) continue;
       const seg = model.elements[spec.elementId];
       if (seg?.kind !== "run_segment" || seg.flex) continue;
       const offset = layout.offsets.get(seg.id);

@@ -94,6 +94,8 @@ describe("script exports on a branch (hosted identity check)", () => {
     models = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
     await models.seed(starterModel("demo"));
     const local = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve: "auto" });
+    // Build the local runner before the MCP client starts its request clock.
+    await expect(local.runner(undefined).availability()).resolves.toMatchObject({ ok: true });
     // The hosted app refuses a file whose destination is not the exact model it was made from.
     const host = {
       ...local,
