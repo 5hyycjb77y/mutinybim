@@ -166,3 +166,91 @@ describe("civil.design_storm", () => {
     expect(designStormInput.safeParse({ duration_min: 60, return_period_yr: 10, depths }).success).toBe(false);
   });
 });
+
+describe("the names in the EPA SWMM file", () => {
+  /** The same site with some ids swapped, everywhere they are used. */
+  const renamed = (ids: Readonly<Record<string, string>>, edit: (text: string) => string = (text) => text) => {
+    const text = Object.entries(ids).reduce((all, [from, to]) => all.replaceAll(`"${from}"`, `"${to}"`), JSON.stringify(model.elements));
+    return buildSwmmInp(solveStormHydraulics(JSON.parse(edit(text)) as typeof model.elements));
+  };
+  const rowsOf = (inp: string, section: string) =>
+    inp.split(`[${section}]\n`)[1]!.split("\n\n")[0]!.split("\n").filter((line) => !line.startsWith(";;")).map((line) => line.trim().split(/ +/));
+  const namesIn = (inp: string, section: string) => rowsOf(inp, section).map((row) => row[0]!);
+  const long = "catchment-north-parking-lot-area";
+
+  it("keeps ids apart that match for the first 31 characters, and says which is which", () => {
+    expect(long).toHaveLength(32);
+    const inp = renamed({ C1: `${long}1`, C2: `${long}2`, I1: `inlet-${long}1`, I2: `inlet-${long}2` });
+    const catchments = namesIn(inp, "SUBCATCHMENTS");
+    expect(new Set(catchments).size).toBe(3);
+    expect(namesIn(inp, "SUBAREAS")).toEqual(catchments);
+    expect(namesIn(inp, "INFILTRATION")).toEqual(catchments);
+    const nodes = namesIn(inp, "JUNCTIONS");
+    expect(new Set(nodes).size).toBe(3);
+    for (const name of [...catchments, ...nodes]) expect(name.length).toBeLessThanOrEqual(31);
+    // Every catchment and pipe still goes to a node the file has.
+    const everyNode = new Set([...nodes, ...namesIn(inp, "OUTFALLS")]);
+    for (const row of rowsOf(inp, "SUBCATCHMENTS")) expect(everyNode).toContain(row[2]);
+    for (const row of rowsOf(inp, "CONDUITS")) for (const end of [row[1], row[2]]) expect(everyNode).toContain(end);
+    for (const n of [1, 2]) {
+      const name = new RegExp(`^;;Subcatchment (\\S+) is ${long}${n} in the model$`, "m").exec(inp)?.[1];
+      expect(catchments).toContain(name);
+    }
+  });
+
+  it("keeps ids apart that differ only by case or by a space, and leaves the one that fits alone", () => {
+    const inp = renamed({ C1: "Lot 1", C2: "lot_1", C3: "LOT_1" });
+    const names = namesIn(inp, "SUBCATCHMENTS");
+    expect(names).toContain("lot_1");
+    expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(3);
+  });
+
+  it("changes nothing when every id already fits", () => {
+    const inp = swmmFile();
+    expect(namesIn(inp, "SUBCATCHMENTS").sort()).toEqual(["C1", "C2", "C3"]);
+    expect(inp).not.toMatch(/in the model|Left out/);
+  });
+
+  it("names a catchment with no outlet, and leaves its runoff out", () => {
+    const lawn = model.elements.C3;
+    const inp = renamed({}, (text) => {
+      const elements = JSON.parse(text) as Record<string, Record<string, unknown>>;
+      delete elements.C3!.servedBy;
+      return JSON.stringify(elements);
+    });
+    expect(lawn).toHaveProperty("servedBy", "I2");
+    expect(namesIn(inp, "SUBCATCHMENTS").sort()).toEqual(["C1", "C2"]);
+    expect(inp).toContain(";;Left out: C3 lawn (C3) has no outlet, so its runoff isn't in this file");
+  });
+
+  /** The site with one catchment sent to an outlet that isn't a storm structure. */
+  const servedBy = (outlet: string) => renamed({}, (text) => {
+    const elements = JSON.parse(text) as Record<string, Record<string, unknown>>;
+    elements.C3!.servedBy = outlet;
+    return JSON.stringify(elements);
+  });
+
+  it.each([["an id the model doesn't have", "I9"], ["another catchment", "C1"], ["a pipe system", "sys-storm"]])("names a catchment whose outlet is %s, instead of sending its runoff to a node the file doesn't have", (_what, outlet) => {
+    const inp = servedBy(outlet);
+    expect(namesIn(inp, "SUBCATCHMENTS").sort()).toEqual(["C1", "C2"]);
+    expect(namesIn(inp, "SUBAREAS").sort()).toEqual(["C1", "C2"]);
+    expect(inp).toContain(`;;Left out: C3 lawn (C3) drains to ${outlet}, which isn't a storm structure in this model, so its runoff isn't in this file`);
+    expect(namesIn(inp, "JUNCTIONS")).not.toContain(outlet);
+  });
+
+  it("keeps a catchment's name apart from a node's, since either can be an outlet", () => {
+    const inp = renamed({ C1: "lot 1", I1: "LOT_1" });
+    const nodes = [...namesIn(inp, "JUNCTIONS"), ...namesIn(inp, "OUTFALLS")].map((name) => name.toLowerCase());
+    expect(nodes).toContain("lot_1");
+    for (const name of namesIn(inp, "SUBCATCHMENTS")) expect(nodes).not.toContain(name.toLowerCase());
+    expect(rowsOf(inp, "SUBCATCHMENTS").find((row) => row[2] === "LOT_1")?.[0]).toBe("lot_1~2");
+  });
+
+  it("takes out the marks SWMM reads as its own", () => {
+    const inp = renamed({ C1: "north;lot", C2: "[south]", I1: ";inlet" });
+    const names = [...namesIn(inp, "SUBCATCHMENTS"), ...namesIn(inp, "JUNCTIONS")];
+    expect(names).toHaveLength(6);
+    for (const name of names) expect(name).not.toMatch(/[;"[\]]/);
+    expect(inp).toContain(";;Subcatchment north_lot is north;lot in the model");
+  });
+});
