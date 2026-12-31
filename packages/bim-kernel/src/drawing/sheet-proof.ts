@@ -143,6 +143,8 @@ export interface SheetProofOptions extends Partial<Pick<SheetDrawOptions, "proje
   readonly preparePrint?: boolean;
   /** Only the label checks (collision, tight): skips schedule value checks, hosts and units. */
   readonly labelsOnly?: boolean;
+  /** With `labelsOnly`, also find a room or space label printed outside its own outline (`label_off_host`). */
+  readonly labelHosts?: boolean;
   /** Also list the callouts that print an unresolved head (`callouts`). Set-mode proof asks; merge checks don't. */
   readonly callouts?: boolean;
 }
@@ -474,8 +476,8 @@ function proofInScope(model: ModelState, sheetId: string, opts: SheetProofOption
     }
 
     viewIds[vp] = view.id;
+    if (isPlan(view) && (!opts.labelsOnly || opts.labelHosts)) labelOffHost(model, frame, labels.filter((l) => l.vp === vp), findings);
     if (opts.labelsOnly) continue;
-    if (isPlan(view)) labelOffHost(model, frame, labels.filter((l) => l.vp === vp), findings);
     tagValueProof(model, view, labels.filter((l) => l.vp === vp), tags, findings);
   }
 
