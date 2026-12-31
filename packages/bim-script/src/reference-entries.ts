@@ -544,7 +544,7 @@ export default defineScript({
   },
   {
     name: "cost.auditIntegrity",
-    summary: "Compare the model with a pinned price in its original phase or across the whole job. Pricing Integrity Lint flags added, modified, deleted, reclassified, rephased and restaged elements with quantity deltas, optional live cost delta and visualDiff IDs.",
+    summary: "Compare the model with a pinned price in its original phase or across the whole job. Pricing Integrity Lint flags added, modified, deleted, reclassified, rephased and restaged elements with quantity deltas, optional live cost delta and visualDiff IDs. If repriced.costDelta is absent, check repriced.notCompared for missing rates or repriced.notRecorded for an incomplete baseline. See rate-table-pricing.",
     signature: "auditIntegrity(ctx: ScriptContext, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit",
     topics: ["cost", "pricing integrity", "lint", "baseline", "drift", "visual diff", "change order", "5d"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
@@ -564,7 +564,7 @@ export default defineScript({
   },
   {
     name: "cost.captureBaseline",
-    summary: "Capture an immutable, digest-pinned PricingBaseline from the working model and a PricedTakeoff. Stored outside the Designer of Record's model so later edits trigger Pricing Integrity drift findings.",
+    summary: "Capture an immutable, digest-pinned PricingBaseline from the working model and a PricedTakeoff. Store the full baseline, including unpriced, pricedBy and covered, outside the model. The audit needs all three to compare prices.",
     signature: "captureBaseline(ctx: ScriptContext, priced: PricedTakeoff): PricingBaseline",
     topics: ["cost", "baseline", "pricing integrity", "snapshot", "reliance", "5d"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";

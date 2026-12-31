@@ -197,6 +197,7 @@ const CHECKS: readonly (readonly [string, string])[] = [
   ["DraftingCategory", "SameUnion<K.DraftingCategory, G.DraftingCategory>"],
   ["CivilSanitaryHydraulicsSpec", "Same<K.CivilSanitaryHydraulicsSpec, R.CivilSanitaryHydraulicsSpec>"],
   ["PricingBaseline", "Same<K.PricingBaseline, R.PricingBaseline>"],
+  ["PricingBaselineCovered", 'Same<K.PricingBaseline["covered"], R.PricingBaseline["covered"]>'],
   ["PricingBaselineElement", 'Same<K.PricingBaseline["elements"][string], R.PricingBaseline["elements"][string]>'],
   ["AuditPricingIntegrityOptions", 'Same<Omit<K.AuditPricingIntegrityOptions, "sources">, Omit<R.AuditPricingIntegrityOptions, "sources">>'],
   ["CostRate", "Same<K.CostRate, G.CostRate>"],

@@ -24353,6 +24353,12 @@ export interface PricingBaseline {
     /** Covers every other field. */
     readonly digest: string;
   }>>;
+  /** Work the price left out for want of a rate. Absent on older baselines. */
+  readonly unpriced?: readonly { readonly work?: "demolition"; readonly system: string | null; readonly code: string; readonly stageId: string | null; readonly digest: string }[];
+  /** What the price did cover, by measure. Recorded with unpriced. */
+  readonly pricedBy?: readonly { readonly work?: "demolition"; readonly system: string; readonly code: string; readonly stageId: string | null; readonly group: string; readonly measures: readonly string[] }[];
+  /** The elements the price covered, by measure. Recorded with unpriced. Keep it if you save a baseline yourself: without it a later price reads notRecorded. */
+  readonly covered?: readonly { readonly work?: "demolition"; readonly system: string; readonly code: string; readonly stageId: string | null; readonly measures: readonly string[]; readonly elementIds: readonly string[] }[];
   readonly baselineDigest: string;
 }
 export interface AuditPricingIntegrityOptions {
@@ -24378,7 +24384,14 @@ export interface PricingIntegrityAudit {
   readonly visualDiff: { readonly addedIds: readonly string[]; readonly modifiedIds: readonly string[]; readonly deletedIds: readonly string[]; };
   readonly findings: readonly PricingIntegrityFinding[];
   /** Only with a reader, and only when the price is in the baseline's currency. */
-  readonly repriced?: { readonly previousTotal: Money; readonly currentTotal: Money; readonly costDelta: Money };
+  readonly repriced?: {
+    readonly previousTotal: Money; readonly currentTotal: Money;
+    /** Absent when notCompared or notRecorded says why it can't be given. */
+    readonly costDelta?: Money;
+    readonly notCompared?: readonly { readonly work?: "demolition"; readonly system: string | null; readonly code: string; readonly stageId: string | null; readonly reason: "no_price_now" | "no_price_then" | "no_price_either" }[];
+    /** The baseline is from before baselines recorded what their price left out. Capture a new one. */
+    readonly notRecorded?: true;
+  };
 }
 export interface CompareCostSourcesOptions extends PriceTakeoffOptions {
   readonly referenceSourceId?: string;
