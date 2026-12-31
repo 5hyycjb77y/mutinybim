@@ -20524,6 +20524,10 @@ export interface CivilSheetPileWallBlock {
   readonly template: "civil.sheet_pile_wall";
   readonly options: Readonly<Record<string, string | number>>;
 }
+export interface CivilStormBlocksSpec {
+  /** Rain by block, from 0 min, all one length. Dry time is a block with no rain. A plain number is inches. */
+  readonly blocks: readonly { readonly startMin: number; readonly endMin: number; readonly depth: Measure | number }[];
+}
 export type CivilDeepFoundationType = "drilled_shaft" | "driven_pipe_closed" | "driven_concrete_square" | "driven_h_pile";
 export type CivilSoilLayerType = "clay" | "sand" | "rock_socket";
 export type CivilFoundationDesignMethod = "LRFD" | "ASD";
@@ -20598,7 +20602,9 @@ export interface CivilGravitySewerBlock {
   readonly options: Readonly<Record<string, string | number>>;
 }
 export interface CivilDetentionRoutingSpec {
-  readonly area: Measure | number; readonly rainfallIn: number; readonly curveNumber: number;
+  /** Give storm (rain over time) or rainfallIn (a single burst, whose peak reads far higher), not both. */
+  readonly storm?: CivilDesignStormSpec | CivilStormBlocksSpec; readonly rainfallIn?: number;
+  readonly area: Measure | number; readonly curveNumber: number;
   readonly tcMin: number; readonly dtMin?: number;
   readonly basin: Record<string, unknown>; readonly outlets: readonly Record<string, unknown>[];
 }

@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **48/151 calcs** (151 cases, 47 edge-of-range) — `civil`: 15/28 (52 cases, 19 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 7/27 (21 cases, 10 edge), `plumbing`: 6/18 (16 cases, 7 edge), `struct`: 15/65 (53 cases, 7 edge).
+Reference case coverage: **49/151 calcs** (152 cases, 47 edge-of-range) — `civil`: 16/28 (53 cases, 19 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 7/27 (21 cases, 10 edge), `plumbing`: 6/18 (16 cases, 7 edge), `struct`: 15/65 (53 cases, 7 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
-| `civil` | 15 / 28 | 52 | 19 |
+| `civil` | 16 / 28 | 53 | 19 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 7 / 27 | 21 | 10 |
 | `plumbing` | 6 / 18 | 16 | 7 |
 | `struct` | 15 / 65 | 53 | 7 |
-| **Total** | **48 / 151** | **151** | **47** |
+| **Total** | **49 / 151** | **152** | **47** |
 
 ## Calculations
 
@@ -26,7 +26,7 @@ Reference case coverage: **48/151 calcs** (151 cases, 47 edge-of-range) — `civ
 | `civil.culvert_hydraulics` | Highway culvert hydraulics (FHWA HDS-5) | civil | FHWA HDS-5 (3rd Ed.) circular and box culvert inlet-control (Appendix A) and outlet-control (Chapter 3) headwater, governing control regime, HW/D ratio, roadway overtopping/freeboard, and outlet velocity check. | 4 (4 hand; 1 edge) |
 | `civil.deep_foundation_pile` | Drilled shaft & driven pile axial capacity (FHWA GEC-10/12 & AASHTO LRFD) | civil | Static axial compression, uplift, negative skin friction (downdrag), and pile group capacity for drilled shafts and driven piles across 1–10 soil or rock strata using FHWA GEC-10/12 alpha/beta/rock-socket methods, AASHTO LRFD resistance factors or ASD safety factors, Converse-Labarre group efficiency, and Terzaghi-Peck block failure. | 4 (4 hand; 2 edge) |
 | `civil.design_storm` | Alternating-block design storm | civil | Builds a design storm hyetograph from rainfall depths by duration, so each shorter duration inside the storm holds its published depth. | none yet |
-| `civil.detention_routing` | TR-55 runoff and Modified Puls detention routing | civil | Computes USDA NRCS TR-55 Curve Number runoff depth, SCS dimensionless unit hydrograph, and Modified Puls stage-storage-discharge detention routing for open ponds or underground chamber vaults. Routing outside the modeled storage-indication range is refused; no overflow or emptying path is invented. | none yet |
+| `civil.detention_routing` | TR-55 runoff and Modified Puls detention routing | civil | Computes USDA NRCS TR-55 Curve Number runoff depth, SCS dimensionless unit hydrograph, and Modified Puls stage-storage-discharge detention routing for open ponds or underground chamber vaults. Give `storm` to let the rain fall over time, from a design storm's inputs or its blocks; `rainfall_in` is a single burst, whose peak reads far higher. Routing outside the modeled storage-indication range is refused; no overflow or emptying path is invented. | 1 (1 published) |
 | `civil.earthwork_balance` | Earthwork balance and subgrade takeoff | civil | Construction-grade earthwork balance between existing and proposed grading TINs: topsoil stripping, polygonal subgrade stratum deductions (pavement, sidewalk, slab), cut shrink and fill swell conversion, cut/fill depth bands, and per-zone summaries in cubic yards and cubic metres. | none yet |
 | `civil.esc_quantities` | Phased Erosion & Sediment Control (E&SC) quantity takeoff & soils summary | civil | Computes phase-filtered E&SC BMP quantities (LOD acres, silt fence/diversion dike LF, construction entrances, inlet protections, topsoil stockpile CY, temporary/permanent seeding & mulch acres), USDA soils summary, and inlet/perimeter compliance checks from construction_stage-tagged model elements. Preliminary: check it against the state's handbook and permit. | none yet |
 | `civil.fire_flow` | Needed fire flow and storage (ISO / IFC Appendix B) | civil | Computes ISO / IFC Appendix B needed fire flow F = 18·C·sqrt(A) rounded to nearest 250 gpm, applies optional sprinkler reduction (0–75%) and minimum floor, and returns required duration (2–4 hr) and storage volume (gal). | 2 (2 hand; 1 edge) |

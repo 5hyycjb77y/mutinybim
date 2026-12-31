@@ -4284,6 +4284,8 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("DESIGN STORM (ALTERNATING BLOCKS)");
         expect(plainSvg.split("0.51 / 1.90 / 2.30 / 4.44 in")).toHaveLength(3);
         expect(plainSvg).toContain("24-hr P = 4.44 in");
+        // The storm falls over its 24 hours. Dropped in one burst, it would peak at 26.15 cfs.
+        expect(plainSvg).toContain("INFLOW PEAK (STORM TIMED IN 5 MIN BLOCKS): 5.67 cfs");
         expect(plainSvg).toContain("OUTFALL RIPRAP APRON");
         // Depths given in place of the built-in table change the flow, and the sheet says both are made up.
         expect(plainSvg).toContain("10-YR FLOW AT OF-1: 0.55 cfs FROM THE BUILT-IN RAINFALL TABLE");
