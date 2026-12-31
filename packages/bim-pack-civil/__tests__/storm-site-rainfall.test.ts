@@ -155,7 +155,7 @@ describe("the storm built from the site's depths", () => {
   });
 
   it("refuses depths that would rain harder for longer", () => {
-    expect(() => alternatingBlockStorm({ depths: inches([[5, 1], [10, 2.5]]), durationMin: 10, stepMin: 5 })).toThrow(/harder rain over 10 minutes than over 5/);
+    expect(() => alternatingBlockStorm({ depths: inches([[5, 1], [10, 2.5]]), durationMin: 10, stepMin: 5 })).toThrow(/harder rain than the 12\.00 in\/h of the 5-minute depth/);
   });
 });
 
@@ -167,4 +167,10 @@ it("refuses a depth between two steps that the storm would go over", () => {
   // A depth the storm keeps to is no trouble, on a step or between two.
   const smooth = alternatingBlockStorm({ depths: inches([[5, 1], [7, 1.25], [10, 1.5]]), durationMin: 10, stepMin: 5 });
   expect(smooth.blocks.map((b) => to(b.depth, "in"))).toEqual([expect.closeTo(1, 9), expect.closeTo(0.5, 9)]);
+});
+
+it("refuses the same depths for a storm as for the pipes, on a step or between two", () => {
+  // 12, 12.86 and 10.2 in/h: the 7-minute rain is harder than the 5-minute rain.
+  const depths = inches([[5, 1], [7, 1.5], [10, 1.7]]);
+  for (const use of [() => siteRainfall(depths), () => alternatingBlockStorm({ depths, durationMin: 10, stepMin: 5 })]) expect(use).toThrow(/7-minute depth is 12\.86 in\/h, harder rain than the 12\.00 in\/h of the 5-minute depth/);
 });
