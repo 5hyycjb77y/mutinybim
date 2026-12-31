@@ -87,6 +87,27 @@ export function rainfallDepthsFromIdf(curves: readonly Table2DColumn[], returnPe
   }));
 }
 
+/**
+ * Each depth's own average intensity, in/h by minutes, sorted. Refuses rain that gets harder with duration. Read
+ * log-log, what lies between two that pass doesn't either, so no time in between needs its own check.
+ */
+function intensitiesOf(depths: readonly RainfallDepth[]): readonly LookupPoint[] {
+  const known = depths
+    .map((d) => ({ x: d.durationMin, y: (to(d.depth, "in") * 60) / d.durationMin }))
+    .sort((a, b) => a.x - b.x);
+  known.forEach((p, i) => {
+    if (!(Number.isFinite(p.y) && p.y > 0)) fail(`the rainfall for ${p.x} minutes gives no usable intensity. Check its depth and its duration`);
+    const prev = known[i - 1];
+    if (prev && p.y > prev.y * (1 + 1e-9)) {
+      fail(
+        `the ${p.x}-minute depth is ${p.y.toFixed(2)} in/h, harder rain than the ${prev.y.toFixed(2)} in/h of the ${prev.x}-minute depth. ` +
+          "Average intensity can't rise with duration, so check both depths",
+      );
+    }
+  });
+  return known;
+}
+
 /** ln(depth) by ln(duration), sorted, after refusing depths no storm could have. */
 function logDepthCurve(depths: readonly RainfallDepth[]): readonly LookupPoint[] {
   if (depths.length === 0) fail("give the rainfall depth for at least one duration");
@@ -118,19 +139,7 @@ export type SiteRainfall = (durationMin: number) => number | null;
  */
 export function siteRainfall(depths: readonly RainfallDepth[]): SiteRainfall {
   const curve = logDepthCurve(depths);
-  const known = depths
-    .map((d) => ({ x: d.durationMin, y: (to(d.depth, "in") * 60) / d.durationMin }))
-    .sort((a, b) => a.x - b.x);
-  known.forEach((p, i) => {
-    if (!(Number.isFinite(p.y) && p.y > 0)) fail(`the rainfall for ${p.x} minutes gives no usable intensity. Check its depth and its duration`);
-    const prev = known[i - 1];
-    if (prev && p.y > prev.y * (1 + 1e-9)) {
-      fail(
-        `the ${p.x}-minute depth is ${p.y.toFixed(2)} in/h, harder rain than the ${prev.y.toFixed(2)} in/h of the ${prev.x}-minute depth. ` +
-          "Average intensity can't rise with duration, so check both depths",
-      );
-    }
-  });
+  const known = intensitiesOf(depths);
   return (durationMin) => {
     const own = known.find((p) => p.x === durationMin);
     if (own) return own.y;
@@ -196,6 +205,7 @@ export function alternatingBlockStorm(spec: DesignStormSpec): DesignStorm {
   if (count > MAX_STORM_BLOCKS) fail(`a ${durationMin}-minute storm in ${stepMin}-minute steps has more than ${MAX_STORM_BLOCKS} blocks. Use a longer step`);
 
   const curve = logDepthCurve(spec.depths);
+  intensitiesOf(spec.depths);
   const known = spec.depths.map((d) => d.durationMin);
   if (stepMin < Math.min(...known)) fail(`the shortest rainfall duration is ${Math.min(...known)} minutes, so a ${stepMin}-minute step has no published depth. Use a longer step or add shorter durations`);
   if (durationMin > Math.max(...known)) fail(`the longest rainfall duration is ${Math.max(...known)} minutes, so a ${durationMin}-minute storm has no published depth. Shorten the storm or add longer durations`);
@@ -206,15 +216,6 @@ export function alternatingBlockStorm(spec: DesignStormSpec): DesignStorm {
   };
 
   const totals = Array.from({ length: count }, (_, i) => depthAt((i + 1) * stepMin));
-  totals.forEach((total, i) => {
-    const prev = totals[i - 1];
-    if (prev !== undefined && total * i > prev * (i + 1) * (1 + 1e-9)) {
-      fail(
-        `the rainfall depths give harder rain over ${(i + 1) * stepMin} minutes than over ${i * stepMin}, and no storm can. ` +
-          "Average intensity can't rise with duration, so check the depths on either side of that",
-      );
-    }
-  });
   const slots = blocksInOrder(totals);
   // A duration between two steps never set a block, so the storm can hold more rain in that time than its own depth.
   for (const d of spec.depths) {
