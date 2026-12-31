@@ -1203,6 +1203,7 @@ rendering.libraryEntry :: libraryEntry(ctx: ScriptContext, id: string, opts?: Re
 rendering.material :: material(ctx: ScriptContext, id: string): RenderingMaterialInfo | null
 rendering.materials :: materials(ctx: ScriptContext, filter?: RenderingMaterialFilter): readonly RenderingMaterialInfo[]
 rendering.meetingLink :: meetingLink(ctx: ScriptContext, request: Extract<ShowcaseRequest, { action: "meetingLink" | "revokeMeetingLink" }>): void
+rendering.presentationTemplate :: presentationTemplate(ctx: ScriptContext, spec: PresentationTemplateSpecInput): PresentationTemplateInfo
 rendering.realisticView :: realisticView(ctx: ScriptContext, spec: RenderingRealisticViewSpec): string
 rendering.removeLayerSet :: removeLayerSet(ctx: ScriptContext, id: string): void
 rendering.removeMaterial :: removeMaterial(ctx: ScriptContext, id: string): void
