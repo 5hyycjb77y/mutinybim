@@ -1,9 +1,9 @@
 import { recordsOfKinds, isLiveElement, type BimElement, type StoredAddOnElement, type Vec2 } from "@permitzip/bim-kernel";
-import type { ElementKindItem, PackClass, PlanGraphic } from "@permitzip/bim-pack/runtime";
+import type { ElementKindItem, PackClass, PlanGraphic, SectionGraphicsFrame } from "@permitzip/bim-pack/runtime";
 import { GEOTECH_CLASS, GEOTECH_KIND, GEOTECH_PACK_ID } from "./ids";
 import { boringLogProblems, type BoringLog } from "./log";
 import { placeCollar, proposedGradeAt } from "./overlay";
-import { readLog, type LogReadout } from "./readout";
+import { readLog, type CollarPlace, type LogReadout } from "./readout";
 import { storedLogSchema } from "./schema";
 import { boringSection, holesOnSection } from "./section";
 
@@ -68,6 +68,22 @@ function planSymbol(at: Vec2, name: string, scale: number): readonly PlanGraphic
   ];
 }
 
+/** Index the visible logs once. Placement is needed to decide which nearby
+ * hole stands in front; query grade only for the logs that will be drawn. */
+function sectionBorings(frame: SectionGraphicsFrame) {
+  const records = new Map<string, { record: BoringRecord; place: CollarPlace }>();
+  const holes = boringRecords(frame.elements).flatMap((other) => {
+    if (frame.shows && !frame.shows(other)) return [];
+    const read = decodeBoring(other);
+    if (!read.ok) return [];
+    const record = read.boring;
+    const place = placeCollar(frame.elements, record.boring.collar);
+    records.set(record.id, { record, place });
+    return [{ id: record.id, name: record.boring.name, position: record.position, placed: place.status === "placed" }];
+  });
+  return { records, seen: holesOnSection(holes, frame) };
+}
+
 export const GEOTECH_ELEMENT_KINDS: readonly ElementKindItem[] = [
   {
     kind: GEOTECH_KIND.boring,
@@ -95,15 +111,12 @@ export const GEOTECH_ELEMENT_KINDS: readonly ElementKindItem[] = [
     pickShape: (el) => { const read = decodeBoring(el); return read.ok ? { form: "point", at: read.boring.position, radiusMm: 500 } : null; },
     planGraphics: (el, ctx) => { const read = decodeBoring(el); return read.ok && !ctx.lookingUp ? planSymbol(read.boring.position, read.boring.boring.name, ctx.scale) : []; },
     sectionGraphics: (el, ctx) => {
-      // A hole this view hides can't stand in for one it shows.
-      const holes = boringRecords(ctx.elements).filter((other) => ctx.shows?.(other) ?? true).flatMap((other) => {
-        const read = decodeBoring(other);
-        return read.ok ? [{ id: other.id, name: read.boring.boring.name, position: read.boring.position, placed: placeCollar(ctx.elements, read.boring.boring.collar).status === "placed" }] : [];
-      });
-      const seen = holesOnSection(holes, ctx).get(el.id);
-      const readout = seen && boringReadout(ctx.elements, el.id);
-      if (!readout) return [];
-      const grade = proposedGradeAt(ctx.elements, readout.position);
+      const index = ctx.oncePerFrame ? ctx.oncePerFrame(sectionBorings) : sectionBorings(ctx);
+      const seen = index.seen.get(el.id);
+      const item = index.records.get(el.id);
+      if (!seen || !item) return [];
+      const grade = proposedGradeAt(ctx.elements, item.record.position);
+      const readout = readLog(item.record.boring, item.place, grade);
       return boringSection(readout, seen, ctx.scale, grade.status === "read" ? grade.modelZMm : ctx.floorMm);
     },
   },

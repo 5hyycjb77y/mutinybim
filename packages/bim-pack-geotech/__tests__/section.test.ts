@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { buildViewScene, type ModelState } from "@permitzip/bim-kernel";
 import { withPackSet } from "@permitzip/bim-pack";
+import { holesOnSection } from "../src/section";
 import { M, SET, Site } from "./fixtures/site";
 
 /** Looks north from 2.5 m south of the hole, 8 m deep into the view. */
@@ -119,4 +120,15 @@ describe("a boring on a section", () => {
     expect(texts).toContain("B-1");
     expect(texts.some((t) => t.includes("B-2"))).toBe(false);
   });
+});
+
+
+it("keeps the earliest representative when two columns both crowd a third, but permits exact spacing", () => {
+  const cut = { cutStart: { x: 0, y: 0 }, axis: { x: 1, y: 0 }, look: { x: 0, y: 1 }, depthMm: 1000, scale: 100 };
+  const hole = (id: string, x: number, y: number) => ({ id, name: id, position: { x, y }, placed: true });
+  const holes = [hole("left", 0, 200), hole("right", 900, 100), hole("middle", 450, 300)];
+  const seen = holesOnSection(holes, cut);
+  expect([...seen.keys()]).toEqual(["right", "left"]);
+  expect(seen.get("right")?.behind).toEqual([{ name: "middle", offset: 300, placed: true }]);
+  expect(seen.get("left")?.behind).toEqual([]);
 });
