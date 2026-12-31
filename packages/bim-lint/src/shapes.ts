@@ -1655,7 +1655,7 @@ function obstacleSubject(model: ModelState, el: BimElement): ObstacleBody | null
 }
 
 /** Where an element's body is, to tell whether an edit moved or reshaped it. */
-export function obstacleBodyKey(model: ModelState, el: BimElement): string {
+function obstacleBodyKey(model: ModelState, el: BimElement): string {
   const body = obstacleSubject(model, el);
   if (!body) return "";
   try {
@@ -1663,6 +1663,12 @@ export function obstacleBodyKey(model: ModelState, el: BimElement): string {
   } catch {
     return JSON.stringify(body.box); // not skipped: the clash rule reports a body it can't read
   }
+}
+
+/** A record may be unchanged while its body follows a level or type edit. */
+export function obstacleBodyChanged(baseline: ModelState, candidate: ModelState, id: string): boolean {
+  const before = baseline.elements[id], after = candidate.elements[id];
+  return isLiveElement(after) && (!isLiveElement(before) || obstacleBodyKey(baseline, before) !== obstacleBodyKey(candidate, after));
 }
 
 /**

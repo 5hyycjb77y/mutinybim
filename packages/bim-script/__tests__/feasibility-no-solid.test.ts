@@ -33,13 +33,17 @@ const duct = (ctx: ScriptContext, id: string, x: number, z = 1150, on = "L1") =>
 const stair = (ctx: ScriptContext) => building.stair(ctx, { id: "stair", level: "L1", topLevel: "L2", risers: 18, width: mm(1200), from: xy(0, 0), to: xy(17 * 280, 0) });
 const cabinet = (ctx: ScriptContext, x = 8000) => building.furniture(ctx, { id: "cabinet", level: "L1", category: "casework", at: xy(x, 0), width: mm(900), depth: mm(600), height: mm(900) });
 
-/** What the checkpoint says about `change`, made to a model that already holds `before`. */
-async function checkpoint(before: (ctx: ScriptContext) => void, change: (ctx: ScriptContext) => void, policy: Partial<CheckpointPolicy> = {}, scope?: "all") {
-  const base = (await run(empty, before)).batches.reduce<ModelState>((model, batch) => {
+async function modelWith(before: (ctx: ScriptContext) => void) {
+  return (await run(empty, before)).batches.reduce<ModelState>((model, batch) => {
     const done = withUpgradePolicy(() => true, () => executeCommand(model, batch as Command));
     if (!done.ok) throw new Error(done.error.message);
     return done.model;
   }, empty);
+}
+
+/** What the checkpoint says about `change`, made to a model that already holds `before`. */
+async function checkpoint(before: (ctx: ScriptContext) => void, change: (ctx: ScriptContext) => void, policy: Partial<CheckpointPolicy> = {}, scope?: "all") {
+  const base = await modelWith(before);
   const result = await run(base, (ctx) => {
     change(ctx);
     const { verdict, unknowns } = checks.feasibility(ctx, { policy: { scopeId: "site", requiredChecks: ["clash-hard"], ...policy }, includeConnectivity: false, includeValidation: false, ...(scope ? { scope } : {}) });
@@ -162,6 +166,21 @@ describe("a level edit, which moves a stair without touching its record", () => 
   const over = (ctx: ScriptContext) => { stair(ctx); duct(ctx, "old", 2000, 1550); };
   // Hung from the upper level, over the foot of the stair until the lower level comes up.
   const hung = (ctx: ScriptContext) => { stair(ctx); duct(ctx, "old", 300, -2000, "L2"); };
+
+  it("includes a stair changed through its upper level in a touched clash report", async () => {
+    const base = await modelWith(over);
+    const report = async (levelId: string, elevation: number, ids?: string[]) => {
+      const res = await run(base, (ctx) => {
+        lift(levelId, elevation)(ctx);
+        return checks.clashReport(ctx, { scope: "touched", types: ["hard"], includeLinked: false, ...(ids ? { ids } : {}) })
+          .not_checked?.flatMap(r => r.elementIds) ?? [];
+      });
+      return res.report?.find(r => r.label === "read")?.value;
+    };
+    expect(await report("L2", 3600)).toEqual(["stair"]);
+    expect(await report("L3", 6600)).toEqual([]);
+    expect(await report("L2", 3600, ["L3"])).toEqual([]);
+  });
 
   it("is unknown when the top level takes the stair up into a duct that stays put, in either scope", async () => {
     expect(await checkpoint(over, lift("L2", 3600))).toMatchObject(STAIR);

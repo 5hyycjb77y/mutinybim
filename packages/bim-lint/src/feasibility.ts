@@ -32,7 +32,7 @@ import { LintEngine } from "./engine";
 import { aabbOverlap, growAabb, type Aabb } from "./geometry/convex";
 import { activeLintRules } from "./rules";
 import { isNotChecked } from "./rules/not-checked";
-import { clashObstaclesNear, elementName, obstacleBodyKey } from "./shapes";
+import { clashObstaclesNear, elementName, obstacleBodyChanged } from "./shapes";
 import { finish } from "./turns";
 import { readLintConfig, type Finding, type LintConfig, type LinkedGap, type LinkedModelIndex } from "./types";
 
@@ -451,10 +451,7 @@ function noSolidUnknowns(input: CrossTradeFeasibilityInput, policy: ResolvedChec
     }));
     if (inTheWay.length === 0) return [];
     const live = (ids: Iterable<string>): string[] => [...ids].filter((id) => isLiveElement(candidate.elements[id]));
-    const moved = (id: string): boolean => {
-      const before = baseline.elements[id], after = candidate.elements[id];
-      return after !== undefined && (!isLiveElement(before) || obstacleBodyKey(baseline, before) !== obstacleBodyKey(candidate, after));
-    };
+    const moved = (id: string) => obstacleBodyChanged(baseline, candidate, id);
     const clean = policy.baselinePolicy === "require_clean";
     // The impact lists leave out a stair that only its levels move, so each one here is compared itself.
     const obstacles = inTheWay.map(({ el }) => el.id);
@@ -464,7 +461,8 @@ function noSolidUnknowns(input: CrossTradeFeasibilityInput, policy: ResolvedChec
     if (changed.size === 0) return [];
     const nearChanged = clashObstaclesNear(candidate, changed, 0);
     // A stair or a cabinet that is itself new or moved can meet anything, changed or not.
-    const nearAny = clashObstaclesNear(candidate, new Set(live(elementKeys(candidate.elements))), 0);
+    // Do not enumerate every record for an edit that moved no obstacles.
+    const nearAny = obstacles.some(id => changed.has(id)) ? clashObstaclesNear(candidate, new Set(elementKeys(candidate.elements)), 0) : nearChanged;
     return inTheWay.filter(({ el }) => (changed.has(el.id) ? nearAny : nearChanged)(el)).map(({ rule, el, noun }): UnknownEvidence => ({
       kind: "unverified_geometry",
       subject: el.id,
