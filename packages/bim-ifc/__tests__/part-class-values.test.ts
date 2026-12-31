@@ -98,3 +98,13 @@ it("carries a flow rate in the project’s cubic metres per second", () => {
   const property = out.storm.InletCapacity;
   expect(property).toEqual({ kind: "typed", type: "IFCVOLUMETRICFLOWRATEMEASURE", value: { kind: "number", value: expect.closeTo(2.5 * 0.3048 ** 3, 10) } });
 });
+
+it.each([{ box: false }, { box: true }])("a handover value the file holds isn't reported as left out, and one it can't hold is (box: $box)", ({ box }) => {
+  const out = write(changed({ box, values: { serial_number: "SN-4471", manufacturer: "Sample Works", warranty_start: "not a date", part_number: "PN-1", sku: "SKU-2" } }));
+  const left = out.warnings.flatMap((w) => /^(\S+) is stored on /.exec(w)?.[1] ?? []);
+  expect(out.step).toContain("SN-4471");
+  expect(out.step).toContain("Sample Works");
+  // Both are an article number, and the file has room for one.
+  expect([out.step.includes("SKU-2"), out.step.includes("PN-1")]).toEqual([true, false]);
+  expect(left.sort()).toEqual(["part_number", "warranty_start"]);
+});
