@@ -175,6 +175,7 @@ export interface FireHydraulicsSupplyOutput {
 
 export interface FireHydraulicsResult {
   readonly runKey: string;
+  /** PASS only when the supply margin passes and every head gets its design density and minimum pressure; `supply.status` is the supply margin alone. */
   readonly status: "PASS" | "FAIL";
   readonly remoteHeadPressurePsi: number;
   readonly remoteHeadFlowGpm: number;
@@ -334,6 +335,7 @@ function validateFireHydraulicsOptions(spec: FireHydraulicsSpec, helper: string)
 }
 
 interface RawFireHydraulicsDetail {
+  readonly status: "PASS" | "FAIL";
   readonly remoteHead: { readonly pressurePsi: number; readonly flowGpm: number };
   readonly branchSummary: { readonly branchFlowGpm: number; readonly crossMainPressurePsi: number; readonly branchKFactor: number };
   readonly heads: readonly FireHydraulicsHeadOutput[];
@@ -368,7 +370,7 @@ export function fireHydraulics(ctx: ScriptContext, spec: FireHydraulicsSpec): Fi
   }
   return {
     runKey: outcome.run.runKey,
-    status: detail.supply.status,
+    status: detail.status,
     remoteHeadPressurePsi: round(detail.remoteHead.pressurePsi, 3),
     remoteHeadFlowGpm: round(detail.remoteHead.flowGpm, 3),
     branchFlowGpm: round(detail.branchSummary.branchFlowGpm, 3),

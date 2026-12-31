@@ -473,6 +473,8 @@ export interface FireHydraulicsSupplyResult {
 }
 
 export interface FireHydraulicsDetail {
+  /** PASS only when the supply margin passes and no head is short of its design density or minimum pressure. */
+  readonly status: "PASS" | "FAIL";
   readonly designBasis: {
     readonly hazardClass: FireHazardClass;
     readonly hazardLabel: string;
@@ -995,9 +997,18 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
     cite: [CITE_SUPPLY],
   });
 
+  const shortHeads = heads.filter((h) => !h.densityMet).map((h) => h.id);
+  const overallStatus: "PASS" | "FAIL" = status === "PASS" && shortHeads.length === 0 ? "PASS" : "FAIL";
+  steps.push({
+    label: "Overall result",
+    detail: `Supply margin ${status}; heads short of water: ${shortHeads.join(", ") || "none"} -> ${overallStatus}`,
+    cite: [CITE_BRANCH, CITE_MIN_P, CITE_SUPPLY],
+  });
+
   const remoteHead = heads[0];
   if (!remoteHead) throw new FireHydraulicsInputError("Give at least one remote sprinkler head in branch_heads.");
   const detail: FireHydraulicsDetail = {
+    status: overallStatus,
     designBasis: {
       hazardClass,
       hazardLabel,
@@ -1073,7 +1084,8 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
     { key: "pressure_margin_psi", label: "Pressure margin (available - demand)", value: round(marginPsi, 3), unit: "psi", cite: [CITE_SUPPLY] },
     { key: "utilization", label: "Supply pressure utilization", value: utilization === null ? null : round(utilization, 4), unit: "ratio", cite: [CITE_SUPPLY] },
     { key: "max_velocity_fps", label: "Peak pipe velocity", value: round(maxVelocityFps, 3), unit: "fps", cite: [CITE_VELOCITY] },
-    { key: "status", label: "Hydraulic supply status", value: status, unit: null, cite: [CITE_SUPPLY, CITE_C_TABLE] },
+    { key: "supply_status", label: "Supply margin status", value: status, unit: null, cite: [CITE_SUPPLY, CITE_C_TABLE] },
+    { key: "status", label: "Hydraulic status (supply and every head)", value: overallStatus, unit: null, cite: [CITE_BRANCH, CITE_MIN_P, CITE_SUPPLY] },
   ];
 
   return { values, steps, issues, detail };
@@ -1111,7 +1123,7 @@ export const fireHydraulicsCalc = defineCalc({
   domain: "plumbing",
   title: "Fire sprinkler hydraulics (NFPA 13 Hazen-Williams)",
   summary:
-    "NFPA 13 (2022) Hazen-Williams remote branch-line K-factor balancing, fitting equivalent lengths with C-value adjustment, feed-main and riser friction/elevation losses, and water supply curve margin check for tree sprinkler systems.",
+    "NFPA 13 (2022) Hazen-Williams remote branch-line K-factor balancing, fitting equivalent lengths with C-value adjustment, feed-main and riser friction/elevation losses, and water supply curve margin check for tree sprinkler systems. Passes only when the supply margin holds and every head gets its design density and minimum pressure.",
   codeFamily: null,
   needsModel: false,
   input: fireHydraulicsInputSchema,

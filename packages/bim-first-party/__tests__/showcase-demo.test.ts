@@ -1940,6 +1940,7 @@ describe("createShowcaseDemoModel", () => {
       "FP-607",
       "FP-609",
       "FP-611",
+      "FP-614",
       "G-011",
       "G-012",
       "G-019",
@@ -2383,6 +2384,10 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "FP-611") {
         const labels = scene.primitives.flatMap(p => p.kind === "text" ? [p.text] : []);
         for (const mark of ["SP-1", "SP-2", "SP-3", "SP-4"]) expect(labels).toContain(mark);
+        expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+      } else if (sh.number === "FP-614") {
+        const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const label of ["PRESSURE MARGIN (PASS)", "PRESSURE MARGIN (FAIL)", "H3 (16.61 OF 18.00 gpm)"]) expect(plan).toContain(label);
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
       } else if (sh.number === "FP-604") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
