@@ -27177,11 +27177,31 @@ export interface RenderJobInfo {
   readonly frames: number; readonly fps: number | null; readonly durationSec: number | null;
   readonly pixelSamples: number; readonly qualityTier: "cpu_path_traced"; readonly note: string;
 }
+export type VisualStyle = "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic";
+export interface CropBox3d {
+  readonly center: { readonly x: number; readonly y: number; readonly z: number };
+  readonly halfSize: { readonly x: number; readonly y: number; readonly z: number };
+  readonly rotationDeg: number;
+}
+export type FlythroughStateRole = "before" | "after" | "reference";
+export interface FlythroughStateBadge {
+  readonly role: FlythroughStateRole;
+  readonly label: string;
+  readonly stateRef: string;
+  readonly revision?: number;
+  readonly branchName?: string;
+  readonly viewId?: string;
+  readonly viewpointId?: string;
+}
 export interface FlythroughShotInput {
   readonly view?: string;
   readonly eye?: readonly [Measure, Measure, Measure]; readonly target?: readonly [Measure, Measure, Measure];
   readonly fovDeg?: number; readonly travelSec?: number; readonly holdSec?: number;
   readonly caption?: string; readonly label?: string; readonly easing?: CameraPathEasing; readonly atmosphere?: ViewAtmosphere;
+  readonly visualStyle?: VisualStyle;
+  readonly cropBox3d?: CropBox3d;
+  readonly finishReveal?: number;
+  readonly stateBadge?: FlythroughStateBadge;
 }
 export interface FlythroughTitleCardInput {
   readonly title: string; readonly subtitle?: string; readonly durationSec?: number; readonly atShot?: number | "end";
@@ -27207,7 +27227,28 @@ export interface FlythroughPresentationTheme {
   readonly safeMarginRatio?: number;
   readonly reducedMotion?: FlythroughReducedMotionMode;
 }
-export type PresentationTemplateId = "arrival" | "plan_to_room";
+export type PresentationTemplateId = "arrival" | "plan_to_room" | "drawing_to_building" | "design_alternatives";
+export type PresentationCutMode = "plan" | "section";
+export interface PresentationStateReference {
+  readonly label: string;
+  readonly stateRef?: string;
+  readonly revision?: number;
+  readonly branchName?: string;
+  readonly viewId?: string;
+}
+export interface PresentationComparisonOptions {
+  readonly before: PresentationStateReference;
+  readonly after: PresentationStateReference;
+  readonly viewpointViewIds?: readonly string[];
+  readonly changeSummary?: string;
+}
+export interface PresentationComparisonSummary {
+  readonly beforeLabel: string;
+  readonly beforeStateRef: string;
+  readonly afterLabel: string;
+  readonly afterStateRef: string;
+  readonly matchedViewpoints: number;
+}
 export interface PresentationTemplateTargetRoom {
   readonly id: string; readonly name: string; readonly levelName?: string; readonly floorMm: number; readonly areaM2: number;
 }
@@ -27217,6 +27258,8 @@ export interface PresentationTemplateSpecInput {
   readonly title?: string; readonly subtitle?: string;
   readonly closingTitle?: string; readonly closingSubtitle?: string;
   readonly roomId?: string; readonly roomName?: string;
+  readonly cutMode?: PresentationCutMode;
+  readonly comparison?: PresentationComparisonOptions;
   readonly fps?: number;
   readonly presentationTheme?: FlythroughPresentationTheme | null;
   readonly atmosphere?: ViewAtmosphere;
@@ -27228,6 +27271,8 @@ export interface PresentationTemplateInfo {
   readonly name: string; readonly fps: number; readonly durationSec: number;
   readonly presentationTheme?: FlythroughPresentationTheme;
   readonly targetRoom?: PresentationTemplateTargetRoom;
+  readonly cutMode?: PresentationCutMode;
+  readonly comparisonSummary?: PresentationComparisonSummary;
   readonly shots: SavedFlythroughInfo["shots"];
   readonly titleCards: SavedFlythroughInfo["titleCards"];
   readonly soundtrack?: FlythroughSoundtrackInput;
@@ -27249,6 +27294,10 @@ export interface SavedFlythroughInfo {
     readonly fovDeg: number;
     readonly easing?: CameraPathEasing;
     readonly atmosphere?: ViewAtmosphere;
+    readonly visualStyle?: VisualStyle;
+    readonly cropBox3d?: CropBox3d;
+    readonly finishReveal?: number;
+    readonly stateBadge?: FlythroughStateBadge;
     readonly eyeMm: { readonly x: number; readonly y: number; readonly z: number };
     readonly targetMm: { readonly x: number; readonly y: number; readonly z: number };
   }[];
