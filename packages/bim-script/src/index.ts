@@ -316,6 +316,8 @@ export type { CompareRegistersSpec, RegisterCell, RegisterComparison, RegisterDi
 export type { SubmittalBillLine, SubmittalCoverDisagreement, SubmittalCoverLine, SubmittalLineNeed, SubmittalLineRating, SubmittalLineRatingResult, SubmittalLineReview, SubmittalLineReviewInput, SubmittalLineReviewRow, SubmittalSelectionNotInBill } from "@permitzip/bim-kernel";
 export type { SubmittalChangeEffect, SubmittalCoverage, SubmittalCoverageEntry, SubmittalCoverageNaming, SubmittalCoverageOptions, SubmittalCoverageRef, SubmittalCoverageScheduleOptions, SubmittalCoverageScope, SubmittalDocumentDates, SubmittalDocumentDelta, SubmittalDocumentReading, SubmittalDocumentStatus, SubmittalDocumentValidityTransition, SubmittalDroppedItem, SubmittalIdenticalPageGroup, SubmittalLineChange, SubmittalLineDelta, SubmittalLineFieldChange, SubmittalLineStanding, SubmittalNotInDesign, SubmittalNotReviewed, SubmittalPageChange, SubmittalPageComparison, SubmittalPageDelta, SubmittalPageIndex, SubmittalPageLocation, SubmittalPagePin, SubmittalPageRole, SubmittalPinnedPage, SubmittalResubmittalToCheck, SubmittalRevisionCompareInput, SubmittalRevisionComparison, SubmittalRevisionIdenticalPageGroup, SubmittalRevisionPageLocation, SubmittalRevisionSide } from "@permitzip/bim-kernel";
 export type { SubmittalCoverageInput, SubmittalCoverageScheduleInput } from "./kit-documents";
+export type { BasisOfDesignItem, BrandNeutralBasisOfDesign, BrandNeutralRequirement, BrandNeutralSpecDraft, BrandNeutralSpecDraftInput, SpecClassification, SpecConnectionProfile, SpecDraftGap, SpecExpectedField, SpecExplicitRequirement, SpecRequirementCategory, SpecRequirementDirection, SpecRequirementSource, SpecTolerance, StrippedProprietaryField } from "@permitzip/bim-kernel";
+export type { ProposedConnectionInput, ProposedQuantityValue, ProposedScalarOrQuantity, ProposedSubstituteInput, SubstitutionCheckInput, SubstitutionCheckResult, SubstitutionDivergenceDraft, SubstitutionDivergenceException, SubstitutionEvaluationItem, SubstitutionItemStatus, SubstitutionOverallStatus } from "@permitzip/bim-kernel";
 export * from "./landed";
 export { BUILDING_CODE_RULE_IDS, evaluateBuildingCode, type BuildingCodeReport, type BuildingCodeRuleState, type BuildingCodeSpec } from "./kit-building-code";
 export { buildFallHazardSheet, readFallHazards, type FallHazardSheetItem, type FallHazardSheetSpec, type FallHazardSheetsResult, type FallHazardsSpec } from "./kit-fall-hazards";
@@ -335,6 +337,15 @@ export type {
   PlateHeatExchangerFluid,
   PlateHeatExchangerSpec,
 } from "./kit-plate-heat-exchanger";
+export type {
+  DataCenterContainmentType,
+  DataCenterCoolingBlock,
+  DataCenterCoolingBlockSpec,
+  DataCenterCoolingSpec,
+  DataCenterCoolingSystemType,
+  DataCenterRedundancyMode,
+  DataCenterThermalClass,
+} from "./kit-data-center-cooling";
 export type { ClearDuctSize, DuctAcousticsResult, DuctAcousticsSpec, OctaveBandHz, OctaveBandLevels, OctaveBandValues, RoomCrosstalkResult, RoomCrosstalkSpec, SoundAbsorption, SoundIssue, SoundPathPiece, SoundPathResult, SoundRoomSpec, SoundSurfaceSpec } from "./kit-duct-acoustics";
 export type { AirCleanerRemoval, AirCleanerSpec, AreaEmissionUnit, ConcentrationUnit, ContaminantEmission, EmissionUnit, IaqAirResult, IaqOutcome, IaqTable, IndoorAirQualityReport, IndoorAirQualitySpec, IndoorContaminantSpec, KnownContaminantId } from "./kit-indoor-air-quality";
 export type { ScheduledFlowSource, UnitFlowLoadPoint, UnitFlowRow, UnitFlowTerminal, UnitFlowsOptions, UnitFlowsReport } from "./kit-unit-flow";
@@ -356,6 +367,7 @@ export type { WetArea, WetAreaReport, WetAreaStatus, WetFloor, WetReviewItem, We
 export type { FirestopListingSpec, RatedCrossingSpec } from "./kit-rated-crossings";
 export type { FirestopComparison, FirestopLimit, FirestopMatch, RatedCrossing, RatedCrossingHost, RatedCrossingReport, RatedCrossingStatus, RatedCrossingWay } from "@permitzip/bim-pack-architecture";
 export type { ServicePenetrationHost, ServicePenetrationHostKind, ServicePenetrationOpening, ServicePenetrationPlaced, ServicePenetrationRow, ServicePenetrationSchedule, ServicePenetrationScheduleSpec, ServicePenetrationShape, ServicePenetrationSpec, ServicePenetrationStatus, ServicePenetrationWay } from "./kit-penetrations";
+export type { IrrigationClearance, IrrigationDevice, IrrigationDripSpec, IrrigationFeed, IrrigationHeadSpec, IrrigationPlan, IrrigationPlanSpec, IrrigationThrow, IrrigationUnknown, IrrigationZone, IrrigationZoneSpec } from "./kit-irrigation";
 export type { RoomProgramBriefColumns, RoomProgramBriefRow, RoomProgramBriefRowStatus, RoomProgramBriefSource, RoomProgramComparison, RoomProgramNotCheckedReason, RoomProgramRow, RoomProgramScheduleSpec, RoomProgramSpaceEvidence, RoomProgramSpec, RoomProgramTableSpec, RoomProgramTarget, RoomProgramUse, SpaceAdjacencyAccess, SpaceAdjacencyHop, SpaceAdjacencyOptions, SpaceAdjacencyPair, SpaceAdjacencyRelation, SpaceAdjacencyReport, SpaceAdjacencyResult, SpaceAdjacencyVia } from "./kit-room-program";
 export type { FurnitureListLineSpec, FurnitureListResult, FurnitureListRow, FurnitureListSpec } from "./kit-furniture-list";
 export type { SunContextSpec, SunHoursPlace, SunHoursResult, SunHoursSpec, SunNeighborSpec, SunPlaceOptions } from "./kit-sun-hours";

@@ -21,6 +21,8 @@ import {
   type ModelState,
   type Revision,
 } from "@permitzip/bim-kernel";
+import { ELECTRICAL_MATERIAL } from "../src/materials";
+import { ELECTRICAL_LAMPS } from "../src/photometrics/lamps";
 import { parts, units } from "@permitzip/bim-script";
 import { PackSet, runPackCalc, runPackLint } from "@permitzip/bim-pack";
 import {
@@ -224,19 +226,31 @@ describe("Phase 3 (#318) Exterior Site Photometrics (Electrical Pack)", () => {
     type Solid = (typeof definition.geometry)[number];
     const shaft = (from: number, to: number): Solid => ({ kind: "cylinder", axis: "z", center: [0, 0, (from + to) / 2], radius: 80, height: to - from });
     const box = (from: number, to: number): Solid => ({ kind: "box", center: [0, 0, (from + to) / 2], size: [450, 230, to - from] });
-    const lit = (geometry: typeof definition.geometry, offsetMm: number) => {
-      const result = evaluateExteriorSitePhotometrics(runCmds(original, [
+    const placed = (geometry: typeof definition.geometry, offsetMm: number) => {
+      return runCmds(original, [
         { type: "delete_elements", ids: ["lp-1"], policy: "disconnect" },
         { type: "save_part_types", types: [{ typeId: "pole", definition: { ...definition, geometry } }] },
         { type: "place_part", partId: "light", typeId: "pole", levelId: "L1", position: pt(80, 30), offsetMm, mark: "A1",
           values: { "electrical.rated_lumens": 14000, "electrical.photometric_profile": "site_area_pole_type3_led" } },
-      ]));
+      ]);
+    };
+    const lit = (geometry: typeof definition.geometry, offsetMm: number) => {
+      const result = evaluateExteriorSitePhotometrics(placed(geometry, offsetMm));
       return { heightFt: result.luminaires[0]?.mountingHeightFt, maxFc: result.overallMaxFc, grid: result.gridPoints };
     };
     // Its bottom works out to 5.6e-17 mm.
     const base: Solid = { kind: "box", center: [0, 0, 0.1 + 0.2], size: [450, 230, 0.6] };
     // A marker centered on the light: its insertion is the light.
     const head = lit([box(-5, 5)], 6000);
+
+    test("the modeled diffuser below an overhead support sets the photometric point and rendered source", () => {
+      const lens: Solid = { ...box(6000, 6030), material: ELECTRICAL_MATERIAL.luminaireDiffuser };
+      const geometry = [shaft(0, 9000), lens];
+      expect(lit(geometry, 0)).toEqual(head);
+      const model = placed(geometry, 0);
+      const lamp = ELECTRICAL_LAMPS.read(model.elements.light!, model.elements)?.[0];
+      expect(lamp?.positionMm[2]).toBe(5996); // 4 mm below the lens to avoid self-shadow.
+    });
 
     test.each([
       ["from its base", [shaft(0, 6000)]],
@@ -622,6 +636,18 @@ describe("Phase 3 (#318) Exterior Site Photometrics (Electrical Pack)", () => {
       ]);
       expect(result.luminaires.map((row) => row.profileId)).toEqual(["custom_ies", "custom_ies"]);
       expect(printed).toEqual([["A", "14,000", "100 W", "1", "100 W"], ["B", "16,000", "115 W", "1", "115 W"]]);
+    });
+
+    test("same-rated anonymous distributions and different tilt settings stay distinct", () => {
+      const profile = (candela: string) => "IESNA:LM-63-2002\nTILT=NONE\n1 2000 1 3 1 1 2 0 0 0 1 1 50\n0 45 90\n0\n" + candela;
+      expect(parseIesFile(profile("400 250 0")).candela).toEqual([[400, 250, 0]]);
+      const light = (id: string, candela: string, tilt = 0) => ({ id, values: {
+        "electrical.ies_file": profile(candela), "electrical.tilt_deg": tilt,
+      } });
+      const { result } = site([light("A", "400 250 0"), light("B", "800 100 0"), light("C", "400 250 0"), light("D", "400 250 0", 20)]);
+      expect(result.luminaires.map(row => row.marks.join(",")).sort()).toEqual(["A,C", "B", "D"]);
+      expect(result.luminaires.find(row => row.marks.includes("D"))?.tiltDeg).toBe(20);
+      expect(result.totalExteriorWatts).toBe(200);
     });
 
     test("share one row when they match", () => {

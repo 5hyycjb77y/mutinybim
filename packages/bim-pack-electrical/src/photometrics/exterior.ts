@@ -5,6 +5,8 @@ import {
   outlineAreaMm2,
   localBounds,
   partHosting,
+  partToWorld,
+  sha256HexOf,
   placedGeometry,
   querySurfaceElevation,
   type BimElement,
@@ -15,7 +17,8 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { collectPlacedLuminaires, emitsNormalLight, type PhotometricGridPoint, type PlacedLuminaire } from "./calc";
-import { sampleCandelaDirection } from "./ies-parser";
+import { siteLens } from "./site-lens";
+import { sampleCandelaDirection, type IesPhotometricWeb } from "./ies-parser";
 import { occlusionIndexOf, type OcclusionIndex } from "./occlusion";
 
 /**
@@ -344,7 +347,13 @@ function exteriorEntry(model: ModelState, lum: PlacedLuminaire, buildingOutlines
   // down from its head already places the source at the insertion.
   if (mountingKind !== "wall_pack" && partHosting(part.typeId, type.definition, part.mount)?.mode === "floor") {
     const solids = placedGeometry(type, part);
-    if (standsOnInsertion(solids)) lum = { ...lum, zMm: lum.zMm + localBounds(solids).max[2] };
+    const lens = siteLens(solids);
+    if (lens) {
+      const center = partToWorld(part, { x: (lens.minX + lens.maxX) / 2, y: (lens.minY + lens.maxY) / 2 });
+      lum = { ...lum, xMm: center.x, yMm: center.y, zMm: lum.zMm + lens.minZ };
+    } else if (standsOnInsertion(solids)) {
+      lum = { ...lum, zMm: lum.zMm + localBounds(solids).max[2] };
+    }
   }
   return { lum, mountingKind, familyName, typeName };
 }
@@ -363,6 +372,20 @@ function sampleGradeZMm(model: ModelState, surfaceId: ElementId | null, xMm: num
   if (!surfaceId) return fallbackZMm;
   const q = querySurfaceElevation(model.elements, xMm, yMm, { elementId: surfaceId });
   return q && Number.isFinite(q.elevationMm) ? q.elevationMm : fallbackZMm;
+}
+
+// IES names and ratings do not identify the angular distribution. Compare
+// optical data only and keep both the LM-63 payload and metadata off the row.
+const distributionKeys = new WeakMap<IesPhotometricWeb, string>();
+function distributionKey(web: IesPhotometricWeb): string {
+  const cached = distributionKeys.get(web);
+  if (cached) return cached;
+  const key = sha256HexOf(JSON.stringify([
+    web.photometricType, web.horizontalAngles, web.verticalAngles, web.candelaScale,
+    web.candela, web.tiltMode, web.tilt,
+  ]));
+  distributionKeys.set(web, key);
+  return key;
 }
 
 const EXTERIOR_MEMO = new WeakMap<ModelState["elements"], Map<string, ExteriorSitePhotometricsResult>>();
@@ -432,7 +455,11 @@ export function evaluateExteriorSitePhotometrics(
     const lumens = Math.round(entry.lum.photo.normalLumens);
     const watts = roundNum(entry.lum.photo.watts, 1);
     const profileId = entry.lum.photo.profileId ?? "custom_ies";
-    const key = `${entry.familyName}|${entry.typeName}|${profileId}|${entry.mountingKind}|${mhFt}|${lumens}|${watts}`;
+    const photo = entry.lum.photo;
+    const key = JSON.stringify([
+      entry.familyName, entry.typeName, profileId, entry.mountingKind, mhFt, lumens, watts,
+      photo.tiltDeg, photo.fromFile ? distributionKey(photo.web) : null,
+    ]);
     totalExteriorWatts += watts;
     const prev = schedMap.get(key);
     if (prev) {
