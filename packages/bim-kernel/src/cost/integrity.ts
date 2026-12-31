@@ -820,11 +820,11 @@ export function auditPricingIntegrity(
   if (options.reader) {
     const currentPriced = priceTakeoff(model, options.sourceId ?? baseline.sourceId, options.reader, { ...options, phaseId: baseline.phaseId });
     if (currentPriced.total.currency === baseline.pricedTotal.currency) {
-      const recorded = baseline.unpriced !== undefined && baseline.covered !== undefined;
+      const recorded = baseline.unpriced !== undefined && baseline.covered !== undefined && baseline.pricedBy !== undefined;
       const rows = recorded
         ? [
             ...pricesNotCompared(baseline.unpriced, unpricedScopes(model, currentPriced) ?? []),
-            ...measuresNotCompared(baseline.pricedBy ?? [], pricedScopes(currentPriced)),
+            ...measuresNotCompared(baseline.pricedBy, pricedScopes(currentPriced)),
             ...elementsNotCompared(baseline.covered, coveredBy(currentPriced) ?? []),
           ]
         : [];

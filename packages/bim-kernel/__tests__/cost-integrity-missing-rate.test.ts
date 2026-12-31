@@ -25,6 +25,16 @@ const baselineOf = (m: ReturnType<typeof model>, source: CostSourceDef) => captu
 const audit = (m: ReturnType<typeof model>, baseline: ReturnType<typeof baselineOf>, source: CostSourceDef) => auditPricingIntegrity(m, baseline, { sources: [source], reader }).repriced;
 
 describe("the cost change when the two prices don't cover the same work", () => {
+  it.each(["covered", "pricedBy", "unpriced"] as const)("requires the complete baseline after a JSON round trip without %s", (key) => {
+    const m = model();
+    const captured = JSON.parse(JSON.stringify(baselineOf(m, both)));
+    expect(audit(m, captured, both)?.costDelta).toEqual(usd(0));
+    delete captured[key];
+    const repriced = audit(m, captured, both);
+    expect(repriced?.notRecorded).toBe(true);
+    expect(repriced?.costDelta).toBeUndefined();
+  });
+
   it("is not given when a rate has gone missing", () => {
     const m = model();
     const repriced = audit(m, baselineOf(m, both), onlyA);
