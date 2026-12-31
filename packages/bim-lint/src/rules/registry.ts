@@ -561,7 +561,7 @@ export function resolveRuleConfig(
   const inRuleset = !rule.offByDefault && includedInRuleset(rule, membershipOf(config.ruleset));
   const override = config.rule_overrides?.[rule.id];
   const enabled =
-    override?.enabled !== undefined ? override.enabled : inRuleset && !off.has(rule.id);
+    override?.enabled !== undefined ? override.enabled : !rule.offByDefault && inRuleset && !off.has(rule.id);
   const stageFloor = config.stage ? override?.stages?.[config.stage] : undefined;
   const severity = raiseSeverity(override?.severity ?? rule.severity, stageFloor);
   const params = effectiveRuleParams(rule, override?.params);
@@ -610,15 +610,16 @@ export function inspectLintRules(
   return rules.map((r) => resolveRuleConfig(r, config, builtinIds, setBy?.[r.id]));
 }
 
-export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig): RuleDef[] {
+export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig, onlyRules?: ReadonlySet<string>): RuleDef[] {
   const membership = membershipOf(config.ruleset);
   const off = new Set(config.disabled_rules);
   const overrides = config.rule_overrides;
   const out: RuleDef[] = [];
   for (const r of rules) {
     const override = overrides?.[r.id];
-    const inRuleset = !r.offByDefault && includedInRuleset(r, membership);
-    const enabled = override?.enabled !== undefined ? override.enabled : inRuleset && !off.has(r.id);
+    const inRuleset = includedInRuleset(r, membership);
+    const optedIn = !r.offByDefault || Boolean(onlyRules?.has(r.id));
+    const enabled = override?.enabled !== undefined ? override.enabled : optedIn && inRuleset && !off.has(r.id);
     if (!enabled) continue;
     // A rule can escalate a finding above its declared severity. An explicit setting covers those findings;
     // a stage floor only raises severity (never lowers a natural or configured severity).

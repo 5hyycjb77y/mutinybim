@@ -562,5 +562,8 @@
   ],
   "packages/bim-script/__tests__/serviceability-policy-context.test.ts": [
     "struct.beam_serviceability"
+  ],
+  "packages/bim-pack-architecture/__tests__/building-starters.test.ts": [
+    "starter-assumed-values"
   ]
 }
