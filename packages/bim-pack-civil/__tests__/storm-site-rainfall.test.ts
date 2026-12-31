@@ -38,6 +38,14 @@ describe("a storm check with the site's own rainfall", () => {
     });
   });
 
+  it("says how it reads between two durations, the way it does", () => {
+    const note = read({ returnPeriodYr: 25, depths: [five, hour] }).rainfall?.note;
+    expect(note).toBe("The 25-year rainfall depths given. Between two durations the depth is read on a log scale, then divided by the time.");
+    // ln 20 is 55.79% of the way from ln 5 to ln 60: 0.75 × 4^0.5579 = 1.625 in, or 4.88 in/h. A straight line on intensity gives 7.36.
+    const at20 = solveStormHydraulics(oneAcre.elements, { returnPeriodYr: 25, rainfallDepths: inches([[5, 0.75], [60, 3]]), minInletTimeMin: 20 });
+    expect(at20.pipeCapacity.find((p) => p.fromName === "I2")).toMatchObject({ inletTimeMin: 20, intensityInPerHr: expect.closeTo(4.876, 3) });
+  });
+
   it("leaves the built-in table as it was, and says it is made up", () => {
     const builtIn = read({});
     // 6.10 in/h for 10 years and 5 minutes: 0.9 × 6.10 × 1 × 1.00833 = 5.536 cfs.
