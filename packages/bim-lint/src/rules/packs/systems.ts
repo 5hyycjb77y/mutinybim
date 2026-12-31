@@ -1,4 +1,4 @@
-import { declaredConnectorDemand, isSourceNode, isSupplyDeliveryKind, lengthText, levelElevationOf, orphanedFittingReason, partOpenConnectors, parallelSupplyBalance, pipeComponent, pipeNodeId, quantityText, routingIssues, runLoadTree, runNeighbours, runOpenEnds, segmentAxisLengthMm, serviceById, supplySourceNodes, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
+import { declaredConnectorDemand, isSourceNode, isSupplyDeliveryKind, lengthText, levelElevationOf, orphanedFittingReason, partOpenConnectors, parallelSupplyBalance, partFormulaIssues, pipeComponent, pipeNodeId, quantityText, routingIssues, runLoadTree, runNeighbours, runOpenEnds, segmentAxisLengthMm, serviceById, supplySourceNodes, symbolOrConnectorReadsFormula, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
 import { partPrimitives } from "../../shapes";
 import { clip, feet } from "../format";
 import { emitNotChecked } from "../not-checked";
@@ -7,8 +7,9 @@ import type { RuleContext, RuleDef } from "../registry";
 /**
  * Network and value checks: a duct system with no terminals (bug log #13),
  * terminals with no airflow (#12), the kernel's own routing issues named
- * near the edit (#18), values outside any plausible range (#2, #17), and a
- * part whose geometry draws nothing (#20).
+ * near the edit (#18), values outside any plausible range (#2, #17), a part
+ * whose symbol or connector formula has no answer (#4886), and a part whose
+ * geometry draws nothing (#20).
  */
 
 const UNIT_SANITY_VERSION = 2;
@@ -284,6 +285,30 @@ export const systemRules: readonly RuleDef[] = [
           }
         }
       }
+    },
+  },
+  {
+    id: "part-formula-fails",
+    version: 1,
+    pack: "systems",
+    severity: "error",
+    title: "A part whose plan symbol or connector has a formula that can't be worked out, so plans draw its body instead of the symbol",
+    scope: "element",
+    kinds: ["part"],
+    run: (ctx, el) => {
+      if (el.kind !== "part" || el.planned !== undefined) return;
+      const type = ctx.model.elements[el.typeId];
+      if (type?.kind !== "part_type" || !symbolOrConnectorReadsFormula(type.definition)) return;
+      const issues = partFormulaIssues(type.definition, el.values);
+      if (issues.length === 0) return;
+      ctx.emit({
+        rule: "part-formula-fails",
+        severity: "error",
+        elementIds: [el.id],
+        at: atOf(ctx, el),
+        message: clip(`${ctx.name(el.id)}: ${issues.join("; ")}`),
+        fix: { tool: "bim_set_parameters", hint: "change the value its formula reads, or fix the formula in its part type" },
+      });
     },
   },
   {

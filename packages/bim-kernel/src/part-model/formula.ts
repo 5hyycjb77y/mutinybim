@@ -56,7 +56,8 @@ type FormulaFn = keyof typeof FUNCTIONS;
 const UNIT_MM: Readonly<Record<string, number>> = { mm: convert(1, "mm", "mm"), in: convert(1, "in", "mm"), ft: convert(1, "ft", "mm") };
 
 export class FormulaError extends Error {
-  constructor(message: string) {
+  /** `unset`: a value the formula reads hasn't been given yet, rather than the formula having no answer. */
+  constructor(message: string, readonly unset = false) {
     super(message);
     this.name = "FormulaError";
   }

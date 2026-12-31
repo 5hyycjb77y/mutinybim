@@ -22,7 +22,7 @@ import { elementCount, elementSlots, elementsOfKind } from "./store";
 import { instancesOfChangedPartTypes } from "./elements/types";
 import { asElementId, type BimElement, type Connection, type ElementId, type ModelState, type PartInstance, type Profile } from "./types";
 import type { KernelErrorCode } from "./model";
-import { drawnShapeParams, instanceValueIssues, partTypeIssues, partValuesIssue, type PartIssue, type PartTypeDefinition } from "./parts";
+import { drawnShapeParams, instanceValueIssues, partTypeIssues, partValuesIssue, symbolOrConnectorReadsFormula, type PartIssue, type PartTypeDefinition } from "./parts";
 import { fileShapeKeys, shapesFromFiles } from "./part-model/bodies";
 import { partMeshProviderGeneration } from "./part-model/mesh-provider";
 import { isPartModel3 } from "./part-model/schema-3";
@@ -866,17 +866,18 @@ function issuesAfter(prior: ModelState, after: ModelState, changed: readonly Ele
  * compares against); `after` differs from it only in `changed`.
  */
 /**
- * The first placed part an edit leaves unable to stand as its values say or to make its type's travel
+ * The first placed part an edit leaves unable to stand as its values say, to show its symbol and connectors or to make its type's travel
  * (`partValuesIssue`), or null. It reads the edit's result, whatever wrote it (a command, an undo or a redo, an import),
  * so a replica applying the accepted revision gets a pose its mechanism takes. Checked: every placed part the edit
- * changed, and every placed part of a part type it changed that moves (bodies and joints, or a travel), found in one pass
- * over the parts whatever the number of types; each type and set of values is asked once. A type that doesn't move costs
- * nothing.
+ * changed, and every placed part of a part type it changed that moves or has sizes to work out, found in one pass
+ * over the parts whatever the number of types; each type and set of values is asked once. A type with nothing to work out
+ * costs nothing.
  */
 export function placedPoseIssue(model: ModelState, changed: readonly ElementId[]): ValidationIssue | null {
   const needsCheck = (def: PartTypeDefinition): boolean =>
     (def.model !== undefined && (isPartModel3(def.model) || drawnShapeParams(def).length > 0)) ||
     (def.geometry.length > 0 && drawnShapeParams(def).length > 0) ||
+    symbolOrConnectorReadsFormula(def) ||
     (def.positions ?? []).some((p) => p.role === "travel" && p.sweep !== undefined);
   const parts: PartInstance[] = [];
   const types = new Set<string>();

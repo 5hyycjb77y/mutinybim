@@ -6,7 +6,7 @@
  * model that shows the case (LINT-CLASH-ENGINE.md § Proof).
  */
 import { buildViewScene, executeCommand, withUpgradePolicy, type BimElement, type Command, type ModelState, type Sheet, type ViewElement, type Viewport } from "@permitzip/bim-kernel";
-import { LintEngine, findingId, lintEdit, type Finding } from "../src";
+import { LintEngine, findingId, isNotChecked, lintEdit, type Finding } from "../src";
 import { DIFFUSER, FT, IN, linkedBuilding, Model, RETURN, ROOF_ELEVATION, RTU, rulesFired, SUPPLY, id, config, engineFor } from "./fixtures";
 import { Building, referenceDistribution, TYPES } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -400,6 +400,27 @@ describe("systems", () => {
     m.ok({ type: "place_part", partId: "ghost", typeId: "type-ghost", partType: def, levelId: "lvl-1", position: { x: 10 * FT, y: 10 * FT }, mark: "GHOST-1" });
     const hits = fired(m.head, "part-draws-nothing", []);
     expect(hits).toEqual(["GHOST-1 has a plan symbol but no solid: it draws nothing in 3D, sections or clash checks"]);
+  });
+
+  it("part-formula-fails: names the part whose symbol and connector divide by zero (#4886); the same type with a count is clean", () => {
+    const m = new Model();
+    const half = { formula: "100 / n" };
+    const def = {
+      ...TYPES.receptacle, familyName: "Counted part", instanceParams: [...TYPES.receptacle.instanceParams, { name: "n", label: "Count", kind: "number" as const, default: 2 }],
+      symbol: [{ kind: "circle" as const, center: [0, 0] as [number, number], radius: half }], connectors: TYPES.receptacle.connectors.slice(0, 1).map((c) => ({ ...c, label: "Power", diameter: half })),
+    };
+    m.ok({ type: "place_part", partId: "ok", typeId: "type-counted", partType: def, levelId: "lvl-1", position: { x: 10 * FT, y: 10 * FT }, mark: "P-1" });
+    m.ok({ type: "place_part", partId: "bad", typeId: "type-counted", levelId: "lvl-1", position: { x: 20 * FT, y: 10 * FT }, mark: "P-2" });
+    expect(fired(m.head, "part-formula-fails", [])).toEqual([]);
+    const bad = m.head.elements["bad"];
+    if (bad?.kind !== "part") throw new Error("no part");
+    // An edit is refused now; a saved model can still hold it.
+    m.put({ ...bad, values: { n: 0 } });
+    expect(fired(m.head, "part-formula-fails", [])).toEqual([`P-2: its plan symbol can't be worked out: Division by zero; its connector "Power" can't be worked out: Division by zero`]);
+    // A rule that reads the connector says it couldn't look, and every other rule still runs.
+    const unread = engineFor(m.head).check({ config: config({ ruleset: "issue" }) }).filter(isNotChecked);
+    expect(unread.length).toBeGreaterThan(0);
+    for (const f of unread) expect(f).toMatchObject({ elementIds: ["bad"], message: expect.stringMatching(/^P-2.* not checked\. The check failed: Division by zero$/) });
   });
 
   it("unit-sanity: a 150 in. duct (mm read as inches) and a 1 ft crop; near miss: a 24 in. duct", () => {

@@ -1394,7 +1394,7 @@ function primitiveGeometryIssue(def: PartTypeDefinition, values: Readonly<Record
   return null;
 }
 
-/** Validate parametric geometry, standing pose and travels at the values being written. */
+/** Validate parametric geometry, standing pose, plan symbol, connectors and travels at the values being written. */
 export function partValuesIssue(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, units?: UnitSystem): string | null {
   // A formula can express a clearance between features whose individual solids are still valid.
   // Its declared bounds apply to the computed value, never to a caller-supplied override.
@@ -1420,6 +1420,10 @@ export function partValuesIssue(def: PartTypeDefinition, values: Readonly<Record
   } else if (def.geometry.length > 0) {
     const geom = primitiveGeometryIssue(def, values, units);
     if (geom) return `with these values its geometry is invalid: ${geom}`;
+  }
+  if (symbolOrConnectorReadsFormula(def)) {
+    const [first] = partFormulaIssues(def, values);
+    if (first) return `with these values ${first}`;
   }
   return partTravelIssue(def, values, units);
 }
@@ -1692,7 +1696,7 @@ function numericParam(def: PartTypeDefinition, values: Readonly<Record<string, P
   if (typeof v === "number") return v;
   if (typeof v === "boolean") return v ? 1 : 0;
   const known = [...def.typeParams, ...def.instanceParams].some((p) => p.name === name);
-  throw new FormulaError(known ? (v === undefined ? `${name} has no value` : `${name} is text, not a number`) : `${name} is not a parameter`);
+  throw new FormulaError(known ? (v === undefined ? `${name} has no value` : `${name} is text, not a number`) : `${name} is not a parameter`, known && v === undefined);
 }
 
 export function resolveDim(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, d: Dim): number {
@@ -2318,10 +2322,66 @@ export function resolveSymbol(def: PartTypeDefinition, values: Readonly<Record<s
   return out;
 }
 
+/** The answer, or the formula's reason that there is none. */
+function formulaReason(work: () => unknown): FormulaError | null {
+  try {
+    work();
+    return null;
+  } catch (err) {
+    if (err instanceof FormulaError) return err;
+    throw err;
+  }
+}
+
+/** Why the plan symbol can't be worked out at these values, or null. */
+export function partSymbolIssue(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): string | null {
+  return formulaReason(() => resolveSymbol(def, values))?.message ?? null;
+}
+
+/**
+ * Each connector that can't be worked out at these values, and why. A rating (flow, voltage, horsepower) that only
+ * waits for a value nobody has given yet isn't one: equipment is placed before its loads are known.
+ */
+export function partConnectorIssues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): { readonly connector: PartConnector; readonly reason: string }[] {
+  return def.connectors.flatMap((connector) => {
+    const { flow, voltage, motorHp, position, width, height, diameter } = connector;
+    const failed = (dims: readonly (Dim | undefined)[]) => dims.map((d) => (d === undefined ? null : formulaReason(() => resolveDim(def, values, d)))).find((err) => err !== null);
+    const found = failed([...position, width, height, diameter]) ?? [flow, voltage, motorHp].map((d) => failed([d])).find((err) => err && !err.unset);
+    return found ? [{ connector, reason: found.message }] : [];
+  });
+}
+
+/** What of a part's plan symbol and connectors can't be worked out at these values, in plain words. */
+export function partFormulaIssues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): string[] {
+  const symbol = partSymbolIssue(def, values);
+  return [
+    ...(symbol === null ? [] : [`its plan symbol can't be worked out: ${symbol}`]),
+    ...partConnectorIssues(def, values).map(({ connector, reason }) => `its connector "${connector.label}" can't be worked out: ${reason}`),
+  ];
+}
+
+const formulaDims = new WeakMap<PartTypeDefinition, boolean>();
+
+/** Whether a type's plan symbol or a connector reads a formula, its own or a parameter's: only then can some values leave it with no answer. */
+export function symbolOrConnectorReadsFormula(def: PartTypeDefinition): boolean {
+  let reads = formulaDims.get(def);
+  if (reads === undefined) {
+    const dims = [...drawingDimensions({ ...def, geometry: [] }), ...def.connectors.flatMap((c) => [...c.position, c.width, c.height, c.diameter, c.flow, c.voltage, c.motorHp].filter((d) => d !== undefined))];
+    reads = dims.some((d) => typeof d !== "number" && ("formula" in d || paramNamed(def, d.param)?.formula !== undefined));
+    formulaDims.set(def, reads);
+  }
+  return reads;
+}
+
 /** Every connector with its sizes worked out, or the one named `only`, so another's formula with no value can't stop it. */
 export function resolveConnectors(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, only?: string): ResolvedConnector[] {
+  return (only === undefined ? def.connectors : def.connectors.filter((c) => c.id === only)).map((c) => resolveConnector(def, values, c));
+}
+
+/** One of the type's connectors with its sizes worked out. */
+export function resolveConnector(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, c: PartConnector): ResolvedConnector {
   const r = (d: Dim | undefined) => (d === undefined ? undefined : resolveDim(def, values, d));
-  return (only === undefined ? def.connectors : def.connectors.filter((c) => c.id === only)).map((c) => ({
+  return {
     id: c.id,
     label: c.label,
     domain: c.domain,
@@ -2344,7 +2404,7 @@ export function resolveConnectors(def: PartTypeDefinition, values: Readonly<Reco
     ...(c.intake !== undefined ? { intake: c.intake } : {}),
     ...(c.values !== undefined ? { values: c.values } : {}),
     ...(c.endType !== undefined ? { endType: c.endType } : {}),
-  }));
+  };
 }
 
 export interface LocalBox {

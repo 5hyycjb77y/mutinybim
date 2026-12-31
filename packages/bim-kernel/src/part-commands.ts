@@ -94,7 +94,7 @@ import { boundScheduleViewRenames } from "./schedules/bound-view-name";
 import { PART_MOUNTS, type PartMount } from "./part-mount";
 import { INTAKE_KINDS, INTAKE_LABELS, takesIntake, type IntakeChoice } from "./part-model/intake-hood";
 import { onMountingPlane } from "./mounting-plane";
-import { PACK_PARAMETER_KEY, resolveConnectors } from "./parts";
+import { PACK_PARAMETER_KEY } from "./parts";
 import { topTieOf } from "./placement/top-tie";
 import { hostedIds } from "./qto/hosted";
 import { leftOutLine, partTypeFor, retypeParts } from "./part-retype";
@@ -496,9 +496,9 @@ function membersOf(model: ModelState, ids: ReadonlySet<string>, had: ModelState 
   return [...seen];
 }
 
-/** A part's hood / louver / screen choices, checked against its type's duct openings. */
+/** A part's hood / louver / screen choices, checked against its type's duct openings. Sizes aren't read: a type may have none until a part gives its values. */
 function intakeChoices(type: PartTypeElement, asked: Readonly<Record<string, IntakeChoice | null>>, partId: ElementId, current: Readonly<Record<string, IntakeChoice>> = {}): Record<string, IntakeChoice> {
-  const connectors = resolveConnectors(type.definition);
+  const connectors = type.definition.connectors;
   const next: Record<string, IntakeChoice> = { ...current };
   for (const [id, choice] of Object.entries(asked)) {
     const c = connectors.find((x) => x.id === id);
