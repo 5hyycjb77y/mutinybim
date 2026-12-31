@@ -38,9 +38,10 @@ import { DEDICATED_SPACE_RULE, derivedZoneRule, resolveDerivedZone } from "./der
 import { activePackSet } from "../packs/scope";
 import { ZONE_PURPOSE_POINT, type DrawingUnderlay, type OccupantsBasis, type ReferenceDuplicateDecision, type ReferenceMeasurement, type ReferenceMeasurementRef, type Space, type SpaceBounds, type SpaceSeparator, type SpaceOrigin, type UnderlayCalibration, type UnderlayPlacement, type UnderlayVectorData, type Zone, type ZoneBounds, type ZonePurpose } from "./types";
 import "./boundaries/follow";
-import "./boundaries/open-findings";
 import { roomAt } from "./boundaries/room-at";
-import { previewRoomFromWalls } from "./boundaries/preview";
+import { previewRoomPlacement } from "./boundaries/preview";
+import { notClosedWords } from "./boundaries/open-findings";
+import { wallsOverPoint } from "./boundaries/wall-body";
 import { withBoundaryIndexAt } from "./boundaries/boundary-index";
 import { splitRegions, SUB_ROOM_LETTERS } from "./split-preview";
 import { loadPointFingerprint } from "../load-points/fingerprint";
@@ -668,7 +669,11 @@ function editSpace(model: ModelState, command: Extract<SpaceDesignCommand, { typ
       refuse("invalid_value", "The room and its saved boundary are on different levels. Resolve the level before retracing", [s.id]);
     }
     const savedLevel = requireLevel(e, bounds.levelId);
-    const found = previewRoomFromWalls(model.elements, savedLevel, bounds.seed);
+    const found = previewRoomPlacement(model.elements, savedLevel, bounds.seed);
+    if (!found.ok && found.inWall) {
+      const covered: Space = { ...s, bounds: { ...bounds, open: { near: bounds.seed, elementId: found.inWall } } };
+      refuse("invalid_value", notClosedWords(model.elements, covered) ?? found.message, [found.inWall, s.id]);
+    }
     if (!found.ok) refuse("invalid_value", found.message, found.gap ? [found.gap.elementId] : [s.id]);
     for (const ref of found.boundary) e.reader.find(ref.elementId);
     const { open: _closed, ...kept } = bounds;
@@ -906,8 +911,8 @@ function placeSpaceInWalls(model: ModelState, command: Extract<SpaceDesignComman
   const spaceId = asElementId(command.spaceId);
   if (e.working[spaceId] ?? e.reader.find(spaceId)) refuse("already_exists", `${command.spaceId} already exists; choose a new id for the space`, [spaceId]);
   const levelId = requireLevel(e, command.levelId);
-  const found = previewRoomFromWalls(model.elements, levelId, command.seed);
-  if (!found.ok) refuse("invalid_value", found.message, found.gap ? [found.gap.elementId] : []);
+  const found = previewRoomPlacement(model.elements, levelId, command.seed);
+  if (!found.ok) refuse("invalid_value", found.message, found.gap ? [found.gap.elementId] : found.inWall ? [found.inWall] : []);
   for (const ref of found.boundary) e.reader.find(ref.elementId);
   const area = outlineAreaMm2(found.outline);
   const there = spaceAt(model.elements, levelId, command.seed);
@@ -1004,7 +1009,8 @@ function splitSpace(model: ModelState, command: Extract<SpaceDesignCommand, { ty
   const { use, ceilingHeightMm, slabToSlabMm, block, estimateCounting } = parent;
   const children: Space[] = regions.map((r, i) => {
     const t = traced[i];
-    if (!t?.ok) refuse("invalid_value", `Part of ${room} on the other side of the line isn't closed by its walls; check the walls there, then split again`, [parent.id]);
+    // Walls come from the saved model: the only new record is the separation line.
+    if (!t?.ok || wallsOverPoint(model.elements, t.boundary, r.inside).length > 0) refuse("invalid_value", `Part of ${room} on the other side of the line isn't closed by its walls; check the walls there, then split again`, [parent.id]);
     const letter = SUB_ROOM_LETTERS[i] as string;
     const childId = asElementId(command.childIds?.[i] ?? `${parent.id}-${letter}`);
     if (e.working[childId] ?? e.reader.find(childId)) refuse("already_exists", `${childId} already exists; choose other ids for the sub-rooms`, [childId]);
