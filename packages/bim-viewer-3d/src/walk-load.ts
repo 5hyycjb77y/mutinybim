@@ -1,4 +1,4 @@
-import { FORKS_IN_SHARE, forkLoadOf, mat4Of, MAX_SAID_LOADS, type LiftRefusal, type LoadPlace, type PartInstance, type PartTypeDefinition, type ResolvedBody, type SaidLoads } from "@permitzip/bim-kernel";
+import { canonicalJson, FORKS_IN_SHARE, forkLoadOf, mat4Of, MAX_SAID_LOADS, type LiftRefusal, type LoadPlace, type PartInstance, type PartTypeDefinition, type ResolvedBody, type SaidLoads } from "@permitzip/bim-kernel";
 import * as THREE from "three";
 import type { OBB } from "three/examples/jsm/math/OBB.js";
 import type { DrivenPart } from "./walk-drive";
@@ -99,7 +99,16 @@ interface Shown extends Word {
   readonly shape: string;
 }
 
-const shapeOf = ({ part: { values, mount }, definition: { geometry, model } }: Pick<DrawnPart, "part" | "definition">) => JSON.stringify([geometry, model, values, mount]);
+/** A short mark of what a load looks like, the same on every page that has the same load. */
+function shapeOf({ part: { values, mount }, definition: { geometry, model } }: Pick<DrawnPart, "part" | "definition">): string {
+  const words = canonicalJson([geometry, model, values, mount]);
+  let [a, b] = [2166136261, 5381];
+  for (let i = 0; i < words.length; i++) {
+    a = Math.imul(a ^ words.charCodeAt(i), 16777619);
+    b = Math.imul(b, 33) + words.charCodeAt(i) | 0;
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
 const samePlace = (a: LoadPlace | undefined, b: LoadPlace) => a?.on === b.on && a.at.every((n, i) => n === b.at[i]);
 const wordOf = ({ place, by, when, before }: Word): Word => ({ place, by, when, before });
 /** Whether a word on a load stands against a newer one. Everyone picks the same, in whatever order they hear them. */
@@ -513,7 +522,7 @@ export class WalkLoads {
     if (down.length > room) {
       for (const [id] of down.splice(room)) if (room > 1) page?.rest.add(id);
     }
-    return [...on, ...down].map(([id, { place: { on, at }, when }]) => ({ id, ...(on === null ? {} : { on: true as const }), at: at.map((n) => Math.round(n * 1e6) / 1e6), when }));
+    return [...on, ...down].map(([id, { place: { on, at }, when, shape }]) => ({ id, shape, ...(on === null ? {} : { on: true as const }), at: at.map((n) => Math.round(n * 1e6) / 1e6), when }));
   }
 
   /**
@@ -524,7 +533,7 @@ export class WalkLoads {
    */
   hear(truck: string, said: SaidLoads, driver: boolean): boolean {
     let changed = false;
-    for (const { id, on, at, when } of said) {
+    for (const { id, on, at, when, shape } of said) {
       const has = this.shown.get(id);
       const place = { on: on ? truck : null, at: mat4Of(at) };
       if (has && outdone(when, truck, has) && !(driver && !on && has.place.on === truck)) continue;
@@ -534,6 +543,8 @@ export class WalkLoads {
       const rig = this.host.rig(id);
       // One this page has hidden is somewhere all the same, and is there when it is shown again.
       if (!rig || !forkLoadOf(rig.definition) || !(rig.show(this.host.root) || rig.movable)) continue;
+      // It was moved as another shape: one of the two pages has yet to hear of the edit, and it is said again.
+      if (shape !== undefined && shape !== shapeOf(rig)) continue;
       const before = !on || !has ? null : has.place.on === null ? wordOf({ ...has, before: null }) : has.before;
       this.know(id, rig, { place, by: truck, when, before }, has !== undefined || on === true);
       this.shadow(id, !on);

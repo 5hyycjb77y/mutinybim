@@ -335,6 +335,24 @@ describe("everyone in a walk has each load where it is", () => {
     expect(ben.sees()["LOAD-1"]).toEqual({ ...HOME, z: [0, 1400] });
   });
 
+  it("leaves a load where it is when a late word is about its old shape, and hears one about the new", () => {
+    const walk = hub();
+    const ana = walk.join("ana", ONE, { ride: true }), ben = walk.join("ben", ONE);
+    moveIt(walk, ana);
+    const late = ana.play.said();
+    if (!late?.drive?.loads?.some((load) => load.id === "load-1" && !load.on)) throw new Error("expected a load set down");
+    const taller = boxes("Taller crate", [[[-500, 0, 55], [100, 1000, 110]], [[500, 0, 55], [100, 1000, 110]], [[0, 0, 610], [1200, 1000, 1000]]], [{ kind: "load" }]);
+    ben.conceal("load-1", true);
+    ben.retype("load-1", taller);
+    ben.conceal("load-1", false);
+    ben.play.hear([late], { connection: "ana", name: "ana" });
+    expect(ben.sees()["LOAD-1"]).toEqual({ ...HOME, z: [0, 1110] });
+    // Once Ana has the edit too, what she moves is the same shape on both pages.
+    ana.retype("load-1", taller);
+    moveIt(walk, ana);
+    expect(ben.sees()["LOAD-1"]?.y[0]).toBeLessThan(HOME.y[0]!);
+    walk.agree([ana, ben]);
+  });
 
   it.each([1, 6])("tells a driver who got on while their line was down where the loads are, %d seconds after the last one got off", (wait) => {
     for (const again of [false, true]) {
