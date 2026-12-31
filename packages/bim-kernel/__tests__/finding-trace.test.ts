@@ -241,19 +241,16 @@ describe("linked findings that used to share an id", () => {
   const standings = (m: ModelState) => findingTrace(m, { elementIds: ["col-c"], findings: files, givenSources: ["lint_rule"] }).entries
     .filter((e) => e.findingId.includes("linked:")).map((e) => [e.findingId, e.standing]);
 
-  it("counts a decision saved under the shared id for each, and lists it once", () => {
-    const m = run(base(), [decide(SHARED, "accepted_known", "Both walls are coming out.", "2026-11-04T15:00:00.000Z")]);
-    expect(standings(m)).toEqual([[east, "accepted_known"], [west, "accepted_known"]]);
+  it("leaves each open after a decision under the shared id, and lists that decision on its own", () => {
+    const m = run(base(), [decide(SHARED, "accepted_known", "The wall is coming out.", "2026-11-04T15:00:00.000Z")]);
+    expect(standings(m)).toEqual([[SHARED, "accepted_known"], [east, "open"], [west, "open"]]);
+    // The check ran, but it can't say the clash that decision was about is gone.
+    expect(findingTrace(m, { elementIds: ["col-c"], findings: files, givenSources: ["lint_rule"] }).entries.find((e) => e.findingId === SHARED)?.found).toBeNull();
   });
 
-  it("lets one file's own decision stand apart from the shared one and from the other file's", () => {
+  it("lets one file's own decision stand apart from the other file's", () => {
     const m = run(base(), [decide(east, "waived", "Only the east wall is coming out.", "2026-11-04T15:00:00.000Z")]);
     expect(standings(m)).toEqual([[east, "waived"], [west, "open"]]);
-    const both = run(base(), [
-      decide(SHARED, "accepted_known", "Both walls are coming out.", "2026-11-04T15:00:00.000Z"),
-      decide(west, "retracted", "The west wall stays.", "2026-11-05T15:00:00.000Z"),
-    ]);
-    expect(standings(both)).toEqual([[east, "accepted_known"], [west, "open"]]);
   });
 
   it("follows a record link made to the shared id to both findings", () => {

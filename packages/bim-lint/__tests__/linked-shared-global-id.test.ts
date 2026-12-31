@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { DEFAULT_LINT_CONFIG, LintEngine, findingDecisionIds, type LinkedModelIndex, type RuleDef } from "../src";
+import { DEFAULT_LINT_CONFIG, LintEngine, type LinkedModelIndex, type RuleDef } from "../src";
 import { Model } from "./fixtures";
 
 const LEVEL = "lvl-1";
@@ -47,10 +47,11 @@ it("keeps the id it has always had where only one file holds the GlobalId", () =
   expect(check([file("east", "G")])[0]).not.toHaveProperty("previousLinkedId");
 });
 
-it("still honours a decision saved under the id both files used to share", () => {
-  const both = [file("east", "G"), file("west", "G")];
-  expect(ids(both, [SHARED])).toEqual([]);
-  for (const f of check(both)) expect(findingDecisionIds(f)).toEqual([f.id, SHARED]);
+it("never lets a decision that names no file hide a clash with a file linked later", () => {
+  expect(ids([file("east", "G")], [SHARED])).toEqual([]);
+  expect(ids([file("east", "G"), file("west", "G")], [SHARED])).toEqual([EAST, WEST]);
+  expect(check([file("east", "G"), file("west", "G")]).map((f) => f.previousLinkedId)).toEqual([SHARED, SHARED]);
+  expect(ids([file("east", "G"), file("west", "G"), file("north", "G")], [EAST])).toEqual([`fixture-touch:${LEVEL}|linked:north:G`, WEST]);
 });
 
 it("names the link, not the version, so a new issue of the file keeps the decision", () => {

@@ -14,7 +14,7 @@ import { findingIdSubjects, findingSourceKindOf, type FindingRef } from "./ref";
 export { findingIdSubjects };
 import "./sources/builtin";
 import { FINDING_SOURCE_POINT, type FindingSourceRow } from "./sources/point";
-import { dispositionActionWords, dispositionInForce, dispositionStanding, findingDispositionInForce, MAIN_VIEW, type LineageView, type StandingOptions } from "./standing";
+import { dispositionActionWords, dispositionInForce, dispositionStanding, MAIN_VIEW, type LineageView, type StandingOptions } from "./standing";
 
 /**
  * The finding ledger as a trace (#2261): for some elements, each finding
@@ -258,12 +258,11 @@ function decisionOf(d: FindingDisposition, inherited: boolean): FindingTraceDeci
 }
 
 function entryFor(findingId: string, ref: FindingRef | null, found: boolean | null, subjects: readonly string[], index: DispositionIndex, view: LineageView, options: StandingOptions, links: LinkIndex): FindingTraceEntry {
-  const named = { id: findingId, ...(ref?.previousId ? { previousId: ref.previousId } : {}) };
-  const inForce = findingDispositionInForce(named, index, view);
+  const inForce = dispositionInForce(findingId, index, view);
   const d = inForce?.held.disposition ?? null;
   // A decision on a finding nobody reported this run reads against its own version.
   const source = ref?.source ?? { kind: findingSourceKindOf(findingId), id: "", version: d?.sourceVersion ?? "" };
-  const s = dispositionStanding({ ...named, source }, index, view, options);
+  const s = dispositionStanding({ id: findingId, source }, index, view, options);
   const retracted = d && d.action === RETRACTED_ACTION ? { by: authorWords(d.by), at: d.at, reason: d.reason } : null;
   const standing = s.state === "open" ? "open" : s.state === "disposed" ? s.disposition.action : s.state;
   const standingWords = s.state === "open" ? (retracted ? "Open: the decision was taken back" : "Open") : s.state === "disposed" ? dispositionActionWords(s.disposition.action) : s.words;
@@ -323,10 +322,11 @@ export function findingTrace(model: ModelState, spec: FindingTraceSpec = {}): Fi
   const links = linkIndex(model, view.lineageId);
   const entries: FindingTraceEntry[] = [];
   const seen = new Set<string>();
+  // Ids that named only a GlobalId several linked files hold. A decision there is listed on its own, and the check can't say whether what it was about is gone.
+  const shared = new Set([...refs.values()].flatMap((f) => f.previousId ?? []));
   for (const f of refs.values()) {
     if (!about(f.subjects)) continue;
     seen.add(f.id);
-    if (f.previousId) seen.add(f.previousId);
     const entry = entryFor(f.id, f, true, f.subjects, index, view, options, links);
     const group = occurrences.get(f.id);
     entries.push(group && group.length > 1
@@ -340,7 +340,7 @@ export function findingTrace(model: ModelState, spec: FindingTraceSpec = {}): Fi
     const subjects = decisionSubjects(findingId, current.held.disposition, model, askedSet ?? new Set());
     if (!about(subjects)) continue;
     seen.add(findingId);
-    entries.push(entryFor(findingId, null, absent(spec, read, findingId, subjects), subjects, index, view, options, links));
+    entries.push(entryFor(findingId, null, shared.has(findingId) ? null : absent(spec, read, findingId, subjects), subjects, index, view, options, links));
   }
   const kept = spec.open === true ? entries.filter((e) => e.standing === "open" || e.standing === "earlier_version" || e.standing === "lapsed") : entries;
   kept.sort((a, b) => (a.findingId < b.findingId ? -1 : a.findingId > b.findingId ? 1 : 0));

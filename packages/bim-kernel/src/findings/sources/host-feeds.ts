@@ -21,7 +21,7 @@ import type { FindingChange, FindingSourceRow } from "./point";
 /** What the ledger reads of a lint finding (`bim-lint`'s `Finding`). */
 export interface LintFindingLike {
   readonly id: string;
-  /** The id it shared with other linked files' findings, when several hold the same GlobalId. */
+  /** The id that names only the GlobalId, when several linked files hold it. */
   readonly previousLinkedId?: string;
   readonly rule: string;
   readonly severity: "error" | "warning" | "info" | (string & {});

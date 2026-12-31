@@ -625,7 +625,7 @@ export function CoordinationPane({ actorName, onWitness, onPreviewDecision, proj
                     <Badge variant="outline">{state.unmatched.length}</Badge>
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    No finding has these ids in this check ({RULESET_LABEL[state.settings.ruleset].toLowerCase()}). They may belong to another check, their elements changed, or they were never real findings. Retract any that shouldn&apos;t be there.
+                    No finding has these ids in this check ({RULESET_LABEL[state.settings.ruleset].toLowerCase()}). They may belong to another check, their elements changed, two linked files now hold the same element so each has a finding of its own, or they were never real findings. Retract any that shouldn&apos;t be there.
                   </p>
                   <ItemGroup className="gap-2">
                     {state.unmatched.map((acceptance) => (

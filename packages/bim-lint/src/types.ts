@@ -34,7 +34,7 @@ export interface Finding {
   readonly id: string;
   /** The exact key written before oversized group leads were marked, when different. */
   readonly previousGroupId?: string;
-  /** The id this finding shared with other linked files' findings before each was told apart. A decision saved under it still counts. */
+  /** The id that names only the GlobalId, which several linked files hold. A decision saved under it doesn't say which file it was about, so it counts for none of them. */
   readonly previousLinkedId?: string;
   readonly rule: string;
   readonly severity: Severity;

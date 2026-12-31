@@ -713,13 +713,8 @@ export function groupFindingId(rule: string, group: FindingGroup, linked: readon
   return groupFindingKeys(rule, group, linked, subject).id;
 }
 
-/** The ids a saved decision on this finding may carry, its own first. */
-export function findingDecisionIds(f: Pick<Finding, "id" | "previousGroupId" | "previousLinkedId">): readonly string[] {
-  return [f.id, f.previousGroupId, f.previousLinkedId].filter((id) => id !== undefined);
-}
-
 export function findingAccepted(f: Finding, accepted: ReadonlySet<string> | undefined): boolean {
-  return !!accepted && findingDecisionIds(f).some((id) => accepted.has(id));
+  return !!accepted && (accepted.has(f.id) || (f.previousGroupId !== undefined && accepted.has(f.previousGroupId)));
 }
 
 /**

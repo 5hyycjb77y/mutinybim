@@ -33,7 +33,7 @@ export interface FindingSource {
 export interface FindingRef {
   /** Stable: `<source kind>:<local id>` (see `findingRefId`). */
   readonly id: string;
-  /** The id decisions on it were saved under before it had its own. One in force there still counts until this id has one. */
+  /** The id it shared with other linked files' findings. Links to it still reach this one. A decision saved there names no file, so it doesn't count here. */
   readonly previousId?: string;
   readonly source: FindingSource;
   readonly severity: FindingSeverity;

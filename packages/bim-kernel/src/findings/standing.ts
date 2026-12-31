@@ -97,14 +97,9 @@ export function dispositionInForce(findingId: string, index: DispositionIndex, v
   return null;
 }
 
-/** The decision in force on a finding: its own id's, else the one saved under the id it had before. */
-export function findingDispositionInForce(finding: Pick<FindingRef, "id" | "previousId">, index: DispositionIndex, view: LineageView = MAIN_VIEW): ReturnType<typeof dispositionInForce> {
-  return dispositionInForce(finding.id, index, view) ?? (finding.previousId ? dispositionInForce(finding.previousId, index, view) : null);
-}
-
 /** Where one finding stands on the copy `view` names. Agents' decisions never count (they propose; a person records). */
-export function dispositionStanding(finding: Pick<FindingRef, "id" | "previousId" | "source">, index: DispositionIndex, view: LineageView = MAIN_VIEW, options: StandingOptions = {}): DispositionStanding {
-  const found = findingDispositionInForce(finding, index, view);
+export function dispositionStanding(finding: Pick<FindingRef, "id" | "source">, index: DispositionIndex, view: LineageView = MAIN_VIEW, options: StandingOptions = {}): DispositionStanding {
+  const found = dispositionInForce(finding.id, index, view);
   return found ? decide(found.held, finding, found.inherited, options) : { state: "open" };
 }
 
