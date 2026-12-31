@@ -10,6 +10,7 @@
  */
 import { resolveViewElement } from "../documents";
 import { scheduleV1ToV2 } from "../schedules/engine/v1";
+import { scheduleSectionPlan } from "../schedules/sections";
 import { scheduleV2Paper } from "../schedules/paper";
 import { elementsOfKind } from "../store";
 import type { BimElement, ModelState } from "../types";
@@ -172,7 +173,7 @@ function nameOf(model: ModelState, id: string): string {
 const names = (model: ModelState, ids: readonly string[]): string => `${ids.slice(0, 3).map((id) => nameOf(model, id)).join(", ")}${ids.length > 3 ? ` and ${ids.length - 3} more` : ""}`;
 
 /** Review one list schedule. Null for a view that doesn't print one: a form, a plan, a removed view. */
-export function reviewSchedule(model: ModelState, scheduleId: string): ScheduleReview | null {
+export function reviewSchedule(model: ModelState, scheduleId: string, sheets?: ReadonlySet<string>): ScheduleReview | null {
   const raw = model.elements[scheduleId];
   if (raw?.kind !== "view" || raw.deleted) return null;
   const props = resolveViewElement(model.elements, raw).props;
@@ -182,9 +183,17 @@ export function reviewSchedule(model: ModelState, scheduleId: string): ScheduleR
   if (paper.kind !== "list") return null;
   const itemsOf = ({ table: { evaluated: { rows, rowStyles, elementIds } } }: typeof paper) => rows.flatMap((cells, i) => {
     const els = (elementIds[i] ?? []).flatMap((id) => model.elements[id] ?? []);
-    return (rowStyles?.[i] ?? "item") === "item" && els.length > 0 ? [{ cells, els }] : [];
+    return (rowStyles?.[i] ?? "item") === "item" && els.length > 0 ? [{ index: i, cells, els }] : [];
   });
-  const { headings } = paper.table.evaluated, items = itemsOf(paper);
+  // Section ranges index the original paper rows. Repeated group headings are
+  // outside those ranges, so selecting both sheets still counts each item once.
+  const sections = sheets && scheduleSectionPlan(model, raw)?.sections;
+  const selected = sections?.filter(({ viewport, rows }) => sheets?.has(viewport.sheetId) && rows.prints);
+  if (selected?.length === 0) return null;
+  const { headings } = paper.table.evaluated;
+  const items = selected
+    ? itemsOf(paper).filter(({ index }) => selected.some(({ rows }) => index >= rows.from && index < rows.to))
+    : itemsOf(paper);
   const rowKey = (els: readonly BimElement[]) => els.map((el) => el.id).join("\n");
   /** The columns, by id, that print something else on some row once `key` is left out. One reading serves every column. */
   const readers = new Map<string, ReadonlySet<string>>();
@@ -259,7 +268,8 @@ export function reviewSchedule(model: ModelState, scheduleId: string): ScheduleR
 
 /** Review the schedules named, those placed on `sheetIds`, or every list schedule in the model. */
 export function reviewSchedules(model: ModelState, opts: ScheduleReviewOptions = {}): readonly ScheduleReview[] {
-  const placed = opts.sheetIds && new Set(elementsOfKind(model.elements, "sheet").flatMap((s) => (opts.sheetIds?.includes(String(s.id)) ? sheetViewIds(model, s) : [])));
+  const sheets = opts.sheetIds && new Set(opts.sheetIds);
+  const placed = sheets && new Set(elementsOfKind(model.elements, "sheet").flatMap((s) => (sheets.has(String(s.id)) ? sheetViewIds(model, s) : [])));
   const ids = opts.scheduleIds ?? elementsOfKind(model.elements, "view").filter((v) => v.viewType === "schedule").map((v) => String(v.id));
-  return ids.flatMap((id) => (placed && !placed.has(id) ? [] : (reviewSchedule(model, id) ?? [])));
+  return [...new Set(ids)].flatMap((id) => (placed && !placed.has(id) ? [] : (reviewSchedule(model, id, sheets) ?? [])));
 }
