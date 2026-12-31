@@ -1356,12 +1356,14 @@ function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touc
   // neighbourhood includes nearby pairs too, up to the same radius as the engine.
   const radius = options.scope === "touched" || options.involving ? 0 : config.scope_radius_ft * MM_PER_FT;
   const obstacles = askedElements(model, options, touchedIds, radius);
+  // A check of one level finds what its elements meet on another, so a stair that comes up through it counts too.
+  const throughLevel = options.level ? clashObstaclesNear(model, new Set(elementValues(model.elements).filter(asked).map((el) => el.id)), 0) : undefined;
   const reviews = requestedReviews(allowed, options.onlyRules);
   return rulesFor([...activeLintRules(), ...reviews], effectiveLintConfig(model, config)).flatMap((rule) => {
     if ((allowed && !allowed.has(rule.id)) || (options.onlyRules && !options.onlyRules.includes(rule.id))) return [];
     if (unavailable.some((r) => r.rule === rule.id)) return [];
     const type = typeOfRule(rule);
-    return [ruleNotChecked(rule, model, asked), ruleNoSolid(rule, model, obstacles)].flatMap((skipped) => skipped ? [{ ...(type ? { type } : {}), ...skipped }] : []);
+    return [ruleNotChecked(rule, model, asked), ruleNoSolid(rule, model, (el) => obstacles(el) || throughLevel?.(el) === true)].flatMap((skipped) => skipped ? [{ ...(type ? { type } : {}), ...skipped }] : []);
   });
 }
 
