@@ -298,3 +298,16 @@ it("finds a later contact with one that only waits", () => {
     expect(answer.contacts[0]).toMatchObject({ travel: expect.closeTo(1000, 6), obstacleTravel: 0 });
   }
 });
+
+it("says when the clock is too coarse to name a moment while they touch", () => {
+  // One step of this clock is 0.12 ms, or 12 m of travel at this speed: right past the 1 m wall 10 mm away.
+  const startS = 999_999_999_999;
+  const model = modelOf(part("cart", CART), part("wall", CART, [1010, 0, 0]));
+  const [fast] = go(model, slide("cart", X, [startS, 0], [startS + 1, 1e8])).contacts;
+  expect(fast?.travel).toBeCloseTo(10, 5);
+  expect(((fast?.atS ?? 0) - startS) * 1e8).toBeGreaterThan(2010);
+  expect(fast?.touchingAtS).toBe(false);
+  // At a walking pace the same clock's step falls while they touch, and an ordinary clock names the contact itself.
+  expect(go(model, slide("cart", X, [startS, 0], [startS + 1, 1000])).contacts[0]?.touchingAtS).toBe(true);
+  expect(go(model, slide("cart", X, [0, 0], [1, 1e8])).contacts[0]?.touchingAtS).toBe(true);
+});

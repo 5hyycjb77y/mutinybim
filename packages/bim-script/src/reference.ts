@@ -12198,8 +12198,8 @@ export interface TogetherAnswer extends Pick<MoveAnswer, "state" | "unresolved" 
   kind: "together";
   /** From the first moment of any mover to the last. */
   spanS: readonly [number, number] | null;
-  /** In order of time. Apart strictly before freeToS, touching at atS. Travels are in mm or degrees; obstacleTravel is null for what stays put. */
-  contacts: readonly { partId: string; obstacleId: string; freeToS: number; atS: number; travel: number; obstacleTravel: number | null }[];
+  /** In order of time. Apart strictly before freeToS, and met by atS, a step of the clock. touchingAtS is false when that step is too coarse for the speed, so they may be past each other by then; travel is where they meet. Travels are in mm or degrees; obstacleTravel is null for what stays put. */
+  contacts: readonly { partId: string; obstacleId: string; freeToS: number; atS: number; touchingAtS: boolean; travel: number; obstacleTravel: number | null }[];
   /** Null even with contacts if something earlier wasn't resolved. */
   firstContactS: { freeToS: number; atS: number } | null;
   unresolvedEvidence: readonly { partId: string | null; obstacleId: string; reason: string; fromS: number }[];

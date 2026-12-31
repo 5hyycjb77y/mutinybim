@@ -22,13 +22,15 @@ export interface TimedMove {
 }
 export interface TogetherMove { readonly kind: "together"; readonly movers: readonly TimedMove[] }
 
-/** The first meeting of a mover with one other thing. Free strictly before `freeToS`; touching or overlapping at `atS`, the first step of the clock that isn't before they meet. */
+/** The first meeting of a mover with one other thing. Free strictly before `freeToS`. They have met by `atS`, the first step of the clock that isn't before they meet. */
 export interface TogetherContact {
   readonly partId: string;
   readonly obstacleId: string;
   readonly freeToS: number;
   readonly atS: number;
-  /** How far the mover, and the other thing if it moves too, have travelled then. `atS` is rounded to the clock's steps and this isn't. */
+  /** They touch or overlap at `atS` itself. False: the clock's steps are too long for the speed, and by `atS` they may be past each other. `travel` still says where they meet. */
+  readonly touchingAtS: boolean;
+  /** How far the mover, and the other thing if it moves too, have travelled when they meet. `atS` is rounded to the clock's steps and this isn't. */
   readonly travel: number;
   readonly obstacleTravel: number | null;
 }
@@ -38,7 +40,7 @@ export interface TogetherAnswer extends Pick<MoveAnswer, "state" | "unresolved" 
   readonly spanS: readonly [number, number] | null;
   /** In order of time. What follows a contact assumes that nothing stopped. */
   readonly contacts: readonly TogetherContact[];
-  /** Null even when contacts exist if something earlier wasn't resolved. */
+  /** The first contact is between these two times. Null even when contacts exist if something earlier wasn't resolved. */
   readonly firstContactS: { readonly freeToS: number; readonly atS: number } | null;
   /** `partId` is null when it could be in any mover's way. */
   readonly unresolvedEvidence: readonly { readonly partId: string | null; readonly obstacleId: string; readonly reason: string; readonly fromS: number }[];
@@ -74,7 +76,7 @@ function problemWith(m: TimedMove): string | null {
   if ("localPivotMm" in m && !isPoint(m.localPivotMm)) return "invalid-turn-pivot";
   if (m.restsOn !== undefined && (!Array.isArray(m.restsOn) || Array.from(m.restsOn).some((id) => typeof id !== "string" || !id.trim()))) return "invalid-rests-on";
   if (!Array.isArray(m.moments) || !m.moments.length) return "invalid-moments";
-  const moments = Array.from(m.moments);
+  const moments: readonly (MoveMoment | undefined)[] = Array.from(m.moments as readonly MoveMoment[]);
   if (moments.some((k, i) => !isNumber(k?.atS) || !isNumber(k.travel) || Math.abs(k.atS) > MAX_NUMBER || Math.abs(k.travel) > (m.kind === "turn" ? MAX_DEG : MAX_NUMBER) ||
     (i > 0 && !(k.atS > (moments[i - 1]?.atS ?? Infinity))))) return "invalid-moments";
   return moments[0]?.travel === 0 ? null : "does-not-start-where-it-stands";
@@ -163,7 +165,12 @@ function timeAt(startS: number, stopS: number, share: number): number {
   return after - (atS - startS) > 1e-9 ? Math.min(stopS, atS + Math.abs(atS) * Number.EPSILON * 0.7) : atS;
 }
 
-interface Met { meet: { freeToS: number; atS: number; share: number; travel: number; otherTravel: number } | null; doubt: { fromS: number; reason: string } | null }
+/** Less than this of a leg, mm or degrees, between a contact and the clock's step for it is rounding, and still the contact. */
+const SAME_TRAVEL = 1e-6;
+
+const stillTouching = (now: ReturnType<typeof pairMeeting>): boolean => now.state !== "clear" && now.at !== null;
+
+interface Met { meet: { freeToS: number; atS: number; touchingAtS: boolean; share: number; travel: number; otherTravel: number } | null; doubt: { fromS: number; reason: string } | null }
 /** The first certain meeting of two things, and the first doubt before it. */
 function meetingOf(a: Thing, b: Thing): Met {
   const met: Met = { meet: null, doubt: null };
@@ -187,7 +194,13 @@ function meetingOf(a: Thing, b: Thing): Met {
         if (found.state === "unsure") doubt(freeToS, found.reason);
         if (found.at === null) continue;
         const share = Math.min(found.at, met.meet?.share ?? Infinity);
-        met.meet = { freeToS: Math.min(freeToS, met.meet?.freeToS ?? Infinity), atS: timeAt(startS, stopS, share), share, travel: travelled(legA, share), otherTravel: travelled(legB, share) };
+        // Two pieces that meet at the same share meet at the same time: either one can still be touching at the clock's step.
+        const atS = timeAt(startS, stopS, share), travel = travelled(legA, share), otherTravel = travelled(legB, share);
+        const nowA = partOf(la, atS, atS), nowB = partOf(lb, atS, atS);
+        const touching = (found.at === share && Math.abs(nowA.from - travel) <= SAME_TRAVEL && Math.abs(nowB.from - otherTravel) <= SAME_TRAVEL) ||
+          stillTouching(pairMeeting(p.solid, nowA, q.solid, nowB));
+        const known = met.meet?.atS === atS && met.meet.touchingAtS;
+        met.meet = { freeToS: Math.min(freeToS, met.meet?.freeToS ?? Infinity), atS, touchingAtS: known || touching, share, travel, otherTravel };
       }
       if (met.meet) return met;
     }
@@ -321,7 +334,7 @@ export function openTogether(model: ModelState, links: readonly MoveLink[]): Tog
       if (!a.mover || (!b.mover && a.excused.has(b.id))) continue;
       const { meet, doubt: open } = meetingOf(a, b);
       if (open) doubt(a.id, b.id, open.reason, open.fromS);
-      if (meet) contacts.push({ partId: a.id, obstacleId: b.id, freeToS: meet.freeToS, atS: meet.atS, travel: meet.travel, obstacleTravel: b.mover ? meet.otherTravel : null });
+      if (meet) contacts.push({ partId: a.id, obstacleId: b.id, freeToS: meet.freeToS, atS: meet.atS, touchingAtS: meet.touchingAtS, travel: meet.travel, obstacleTravel: b.mover ? meet.otherTravel : null });
     }
 
     contacts.sort((a, b) => a.atS - b.atS || byCodePoint(a.partId, b.partId) || byCodePoint(a.obstacleId, b.obstacleId));
