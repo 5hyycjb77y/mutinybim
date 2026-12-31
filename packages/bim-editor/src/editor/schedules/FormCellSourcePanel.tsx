@@ -37,6 +37,19 @@ export function FormCellSourcePanel({ id, model, form, pick, onShowInModel, onCl
       {id}
     </Button>
   )
+  const list = (records: readonly { readonly id: string; readonly role: string }[]) => (
+    <ul className="flex flex-col gap-0.5">
+      {records.map(({ id, role }) => (
+        <li key={id}>
+          {show(id)} <span className="text-muted-foreground">{role}</span>
+          <details>
+            <summary className="cursor-pointer text-muted-foreground">Stored record</summary>
+            <pre className="max-h-56 overflow-auto rounded bg-muted p-2 break-words whitespace-pre-wrap">{JSON.stringify(model.elements[id], null, 2)}</pre>
+          </details>
+        </li>
+      ))}
+    </ul>
+  )
   return (
     <section
       id={id}
@@ -101,17 +114,13 @@ export function FormCellSourcePanel({ id, model, form, pick, onShowInModel, onCl
           </div>
           <div className="min-w-0">
             <h4 className="mb-1 font-medium">Source records</h4>
-            <ul className="flex flex-col gap-0.5">
-              {trace.source.records.map(({ id, role }) => (
-                <li key={id}>
-                  {show(id)} <span className="text-muted-foreground">{role}</span>
-                  <details>
-                    <summary className="cursor-pointer text-muted-foreground">Stored record</summary>
-                    <pre className="max-h-56 overflow-auto rounded bg-muted p-2 break-words whitespace-pre-wrap">{JSON.stringify(model.elements[id], null, 2)}</pre>
-                  </details>
-                </li>
-              ))}
-            </ul>
+            {list(trace.source.records)}
+            {trace.source.solvedWith && (
+              <details className="mt-2" data-testid="form-cell-solved-with">
+                <summary className="cursor-pointer">Solved together with {trace.source.solvedWith.length} more: a change to one may move this value</summary>
+                {list(trace.source.solvedWith)}
+              </details>
+            )}
           </div>
         </div>
       )}

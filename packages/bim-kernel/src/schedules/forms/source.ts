@@ -23,10 +23,12 @@ export interface FormCellSource {
   readonly unit: UnitCode | null;
   /** `value` in the cell's own unit, still not rounded, when the cell prints another unit. */
   readonly shown?: { readonly value: number; readonly unit: UnitCode };
-  /** Who or what an entered value is cited to. */
+  /** Who or what an entered value is cited to. Only for a cell that prints the entered value or its citation, never for one worked out from it. */
   readonly cite?: string;
   /** The stored records it is read from, and what each one is here. */
   readonly records: readonly { readonly id: string; readonly role: string }[];
+  /** The other stored records solved together with these, off the paths: a change to one may move the value too. Absent when there are none. */
+  readonly solvedWith?: readonly { readonly id: string; readonly role: string }[];
   /** The ways the value rests on. They need not end at the cell's row: a value for the whole form can be set elsewhere. Empty when it rests on none, or on no one path. */
   readonly paths: readonly FormCellPath[];
   /** Digest of the whole model snapshot it was read from. */

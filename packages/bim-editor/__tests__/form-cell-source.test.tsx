@@ -58,6 +58,22 @@ it('cites a fitting coefficient', () => {
   fireEvent.click(cell(0, /^K:/))
   expect(panel()).toHaveTextContent('Synthetic T1')
   expect(panel()).toHaveTextContent('0.35')
+  expect(panel()).toHaveTextContent('Cited to: Synthetic T1')
+  for (const other of [/^Fitting:/, /^Kind:/, /^State:/, /^Bore in/, /^Flow gpm/, /^Loss psi/]) {
+    fireEvent.click(cell(0, other))
+    expect(panel()).not.toHaveTextContent('Cited to')
+  }
+})
+
+it('names what is fed through a fitting apart from the rest of what it is solved with', () => {
+  render(editor(study('fp_loss_detail')))
+  const rows = screen.getAllByTestId(/^form-schedule-row-/)
+  const at = rows.findIndex((row) => /tee main/.test(row.textContent ?? ''))
+  fireEvent.click(cell(at, /^Flow gpm/))
+  expect(panel()).toHaveTextContent(/QA-1 Outlet fed through this pipe/)
+  const rest = within(panel()).getByTestId('form-cell-solved-with')
+  expect(rest).toHaveTextContent(/Solved together with \d+ more/)
+  expect(within(rest).getByRole('button', { name: /Show fp-s2 in the model/, hidden: true })).toBeInTheDocument()
 })
 
 it('follows the model in metric while keeping the solved number', () => {

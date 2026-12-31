@@ -153,11 +153,11 @@ test("a metric cell gives the unrounded number in its own unit, and the solved o
   expect(source(si, FP_LOSSES, ["v", "fp-s1"], "factor").shown).toBeUndefined();
 });
 
-test("a fitting's loss names its coefficient's source and its reference pipe", () => {
+test("a fitting's loss names its reference pipe, and its K the coefficient's source", () => {
   const m = study();
   const { audit } = readTree(m, "s");
   const valve = audit.fittings![0]!, tee = audit.teeLosses!.find(t => t.role === "branch")!;
-  expect(source(m, FP_LOSSES, ["v", "fp-s1"], "loss")).toMatchObject({ value: valve.psi, unit: "psi", cite: "Synthetic V1" });
+  expect(source(m, FP_LOSSES, ["v", "fp-s1"], "loss")).toMatchObject({ value: valve.psi, unit: "psi" });
   const branch = source(m, FP_LOSSES, [tee.id, tee.runId, tee.markerId], "factor");
   expect(source(m, FP_LOSSES, ["v", "fp-s1"], "loss").paths).toMatchObject([{ to: "fp-s1" }]);
   expect(branch).toMatchObject({ value: 1.25, unit: "1", cite: "Synthetic T1" });
@@ -171,4 +171,129 @@ test.each([FP_BALANCED, FP_LOSSES])("a partial copy of the model traces no $kind
   expect(source(m, form, row, field)).toBeDefined();
   expect(traceFormCell({ ...m, partialRead: true }, definition(form), { ids: row, field }))
     .toEqual({ refused: "INCOMPLETE_SCOPE Complete model and connections required" });
+});
+
+test("only the K and By cells carry the coefficient's citation", () => {
+  const m = study(), def = definition(FP_LOSSES), { grid } = evaluateFormSchedule(m, def);
+  const by = grid.headings.indexOf("By");
+  grid.rows.forEach((row, i) => formScheduleSupport.templateColumnKeys(def).forEach(field =>
+    expect([field, source(m, FP_LOSSES, grid.rowIds[i]!, field!).cite]).toEqual([field, field === "factor" || field === "by" ? row[by] : undefined])));
+  expect(new Set(grid.rows.map(row => row[by]))).toEqual(new Set(["Synthetic V1", "Synthetic T1"]));
+});
+
+/** The stored inputs of an uneven tree with a drop, a valve, a stretch of smaller pipe and two tees with entered K. */
+const INPUTS = {
+  c: 120, main: 9000, side: 4000, drop: 800, teeAt: 3000,
+  k0: 5.6, k1: 5.6, k2: 5.6, min0: 7, min1: 7, min2: 7,
+  valveK: 2, inK: 0.4, outK: 0.6, main1: 0.35, branch1: 1.25, main2: 0.3, branch2: 1.1,
+  valveBy: "V1", inBy: "R1", outBy: "R2", tee1By: "T1", tee2By: "T2",
+  mainMm: 25.4, sideMm: 25.4, smallMm: 19.05, lastMm: 25.4, dropMm: 25.4,
+};
+type Inputs = typeof INPUTS;
+const TEE1 = "arm1-f1", TEE2 = "arm2-f1", SMALL = "rs-s1", LAST = "rs-s2";
+
+/** Each input at other values, and the stored record that holds it. Large steps let another outlet take over the entry pressure. */
+const CHANGES: readonly [keyof Inputs, string, readonly (number | string)[]][] = [
+  ["c", "s", [100]], ["main", "main-s1", [9100]], ["side", LAST, [4100]], ["drop", "arm2-s1", [900]], ["teeAt", TEE1, [3100]],
+  ["k0", "H0-type", [5.7, 8]], ["k1", "H1-type", [5.7, 8]], ["k2", "H2-type", [5.7, 8]],
+  ["min0", "H0-type", [7.1, 12]], ["min1", "H1-type", [7.01, 12]], ["min2", "H2-type", [7.01, 12]],
+  ["valveK", "v", [3]], ["inK", "rs-f1", [0.5]], ["outK", "rs-f2", [0.7]],
+  ["main1", "fp-tee-study-" + TEE1, [0.4]], ["branch1", "fp-tee-study-" + TEE1, [1.5]], ["main2", "fp-tee-study-" + TEE2, [0.4]], ["branch2", "fp-tee-study-" + TEE2, [1.5]],
+  ["valveBy", "v", ["V9"]], ["inBy", "rs-f1", ["R9"]], ["outBy", "rs-f2", ["R9"]], ["tee1By", "fp-tee-study-" + TEE1, ["T9"]], ["tee2By", "fp-tee-study-" + TEE2, ["T9"]],
+  ["mainMm", "main-s1", [31.75]], ["sideMm", "arm1-s1", [12.7]], ["smallMm", SMALL, [12.7]], ["lastMm", LAST, [31.75]], ["dropMm", "arm2-s1", [19.05]],
+];
+
+/** A tree drawn from these inputs. A pipe's size is written on it and on the port it meets, as routing would. */
+function mixed(change: Partial<Inputs> = {}): ModelState {
+  const at = { ...INPUTS, ...change };
+  let m = wetMain(0, at.main, [{ at: at.teeAt, side: at.side }, { at: 6000, drop: at.drop }]);
+  m = apply(m, { type: "resize_stretch", idPrefix: "rs", segmentIds: ["arm1-s1"], fromMm: 1000, toMm: 3000,
+    size: { shape: "pipe", nominalMm: 19.05, material: "black_steel", spec: "sch40" }, transition: { family: "pipe.water.reducer", params: { joint: "threaded" } } });
+  m = apply(m, { type: "place_run_accessory", accessoryId: "v", segmentId: "main-s1", atMm: 1000, family: "pipe.valve.study_gate", params: { valve_state: "open" } });
+  for (const [fittingId, c, by] of [["v", at.valveK, at.valveBy], ["rs-f1", at.inK, at.inBy], ["rs-f2", at.outK, at.outBy]])
+    m = apply(m, { type: "set_fitting_coefficient", fittingId, role: "body", c, by, at: "2026-01-01T00:00:00Z" });
+  const elements = { ...m.elements }, system = elements.s;
+  if (system?.kind !== "mep_system") throw Error("Missing system");
+  elements.s = { ...system, design: { pipe: { ...system.design?.pipe, hazenC: at.c } } };
+  for (const [id, nominalMm] of [["main-s1", at.mainMm], ["arm1-s1", at.sideMm], [SMALL, at.smallMm], [LAST, at.lastMm], ["arm2-s1", at.dropMm]] as const) {
+    const run = elements[id];
+    if (run?.kind !== "run_segment" || run.size.shape !== "pipe") throw Error("Missing pipe " + id);
+    const size = { ...run.size, nominalMm };
+    elements[id] = { ...run, size };
+    for (const f of Object.values(elements)) if (f?.kind === "run_fitting" && f.ports.some(p => p.link?.elementId === id))
+      elements[f.id] = { ...f, ports: f.ports.map(p => p.link?.elementId === id ? { ...p, size } : p) };
+    const type = elements[run.links.end?.elementId + "-type"];
+    if (type?.kind === "part_type") elements[type.id] = { ...type, definition: { ...type.definition, connectors: type.definition.connectors.map(c => ({ ...c, diameter: nominalMm })) } };
+  }
+  for (const [id, k, min] of [["H0-type", at.k0, at.min0], ["H1-type", at.k1, at.min1], ["H2-type", at.k2, at.min2]] as const) {
+    const type = elements[id];
+    if (type?.kind !== "part_type") throw Error("Missing type " + id);
+    elements[id] = { ...type, definition: { ...type.definition, typeValues: { ...type.definition.typeValues, fp_k_gpm_sqrt_psi: k, fp_min_psi: min } } };
+  }
+  m = { ...m, elements };
+  m = apply(m, fpTeeCommand(m, TEE1, at.main1, at.branch1, at.tee1By));
+  return apply(m, fpTeeCommand(m, TEE2, at.main2, at.branch2, at.tee2By));
+}
+
+/** Every value of a form as solved, by row and column, and everything its trace names. */
+function traced(m: ModelState, form: FormScheduleDef) {
+  const def = definition(form), { grid, problem } = evaluateFormSchedule(m, def);
+  if (problem) throw Error(problem);
+  return new Map(grid.rowIds.flatMap(row => formScheduleSupport.templateColumnKeys(def).map(field => {
+    const at = source(m, form, row, field!);
+    const named = new Set([...ids(at.records), ...ids(at.solvedWith ?? []), ...at.paths.flatMap(p => ids(p.steps))]);
+    return [row[0] + " " + row[1] + " " + field, { field: field!, value: at.value, named }] as const;
+  })));
+}
+const moved = (a: number | string, b: number | string) => typeof a === "number" && typeof b === "number" ? Math.abs(a - b) > 1e-8 * Math.max(1, Math.abs(a)) : a !== b;
+
+test.each<[string, FormScheduleDef, readonly string[]]>([
+  ["outlet", FP_BALANCED, ["head"]],
+  ["fitting-loss", FP_LOSSES, ["id", "kind", "state"]],
+])("every stored input that moves a value of the %s schedule is named in its trace", (_name, form, fixed) => {
+  const was = traced(mixed(), form), unnamed: string[] = [], movers = new Map<string, Set<string>>();
+  for (const [input, record, steps] of CHANGES) for (const step of steps) {
+    const now = traced(mixed({ [input]: step }), form);
+    expect([...now.keys()]).toEqual([...was.keys()]);
+    for (const [cell, { field, value, named }] of was) {
+      if (!moved(value, now.get(cell)!.value)) continue;
+      movers.set(field, (movers.get(field) ?? new Set()).add(input));
+      if (!named.has(record)) unnamed.push(cell + " moves with " + input + " of " + record);
+    }
+  }
+  expect(unnamed).toEqual([]);
+  // Every other column was moved by something, so none passes for want of a change.
+  const columns = formScheduleSupport.templateColumnKeys(definition(form)).filter(field => !fixed.includes(field!));
+  expect([...movers.keys()].sort()).toEqual([...columns].sort());
+  // A solved flow rests on every entered number of the tree but the valve's: it stands before the first branch, so it moves the pressures alone.
+  const numbers = CHANGES.map(([input]) => input).filter(input => !input.endsWith("By") && input !== "valveK");
+  expect([...movers.get("flow")!].sort()).toEqual([...numbers].sort());
+});
+
+test("a fitting's flow and loss name every outlet fed through its pipe, apart from the one that sets the entry pressure", () => {
+  const m = mixed(), { audit, rows } = readTree(m, "s"), { grid } = evaluateFormSchedule(m, definition(FP_LOSSES));
+  const governing = audit.criticalPaths.map(p => p.headId);
+  expect(governing).toHaveLength(1);
+  const sizes = new Set<number>();
+  for (const row of grid.rowIds) for (const field of ["flow", "loss"]) {
+    const at = source(m, FP_LOSSES, row, field);
+    const section = rows.findIndex(r => r.runId === row[1] && [r.teeLoss, ...(r.fittings ?? [])].some(f => f?.id === row[0]));
+    const fed = audit.outlets.filter(h => {
+      let i = h.section;
+      while (i > section) i = audit.sections[i]!.parent;
+      return i === section;
+    });
+    sizes.add(fed.length);
+    if (field === "flow") expect(fed.reduce((sum, h) => sum + h.flowGpm, 0)).toBeCloseTo(Number(at.value), 6);
+    expect(ids(at.records.filter(r => /^Outlet fed through this pipe/.test(r.role)))).toEqual(ids(fed));
+    expect(ids(at.records)).toEqual(expect.arrayContaining(fed.map(h => h.typeId)));
+    expect(ids(at.records.filter(r => /sets the entry pressure/.test(r.role)))).toEqual(governing);
+    expect(at.basis).toMatch(fed.length > 1 ? new RegExp("sum of the " + fed.length + " outlet flows fed through it") : /the one outlet fed through/);
+    for (const h of fed) expect(at.basis).toContain(h.id);
+    // The other outlets move it too, through the losses they share. They aren't called fed or governing.
+    const rest = audit.outlets.filter(h => !fed.includes(h) && !governing.includes(h.id));
+    expect(at.records.filter(r => ids(rest).includes(r.id))).toEqual([]);
+    expect(ids(at.solvedWith ?? [])).toEqual(expect.arrayContaining(ids(rest)));
+  }
+  expect([...sizes].sort()).toEqual([1, 2, 3]);
 });

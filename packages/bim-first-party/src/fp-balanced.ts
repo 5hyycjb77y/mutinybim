@@ -105,11 +105,14 @@ type Study = ReturnType<typeof liveBalance>;
 type Units = ReturnType<typeof formUnits>;
 type Model = Parameters<FormScheduleDef["evaluate"]>[0];
 
-/** One printed cell with the value it is made from, so the paper and its source can't drift apart. */
-interface Cell { text: string; value: number | string; unit: UnitCode | null; basis: string; shown?: { value: number; unit: UnitCode }; rests: Rests }
-/** What a value rests on: its row's own first record, the row's stored records, its row's solved path, the outlets that set the entry pressure, or every outlet. */
-type Rests = "own" | "stored" | "path" | "entry" | "outlets";
-interface Row { ids: string[]; to: string; section: number; cells: Record<string,Cell>; records: { id: string; role: string }[]; cite?: string }
+type Outlet = Study["audit"]["outlets"][number];
+
+/** One printed cell with the value it is made from, so the paper and its source can't drift apart. `cite`: whom an entered value is cited to. */
+interface Cell { text: string; value: number | string; unit: UnitCode | null; basis: string; shown?: { value: number; unit: UnitCode }; rests: Rests; cite?: string }
+/** What a value rests on: its row's own first record, the row's stored records, its row's solved path, that path and the outlets fed through its last pipe, the outlets that set the entry pressure, or every outlet. */
+type Rests = "own" | "stored" | "path" | "fed" | "entry" | "outlets";
+/** `fed`: the outlets whose water passes the row's section. */
+interface Row { ids: string[]; to: string; section: number; cells: Record<string,Cell>; records: { id: string; role: string }[]; fed?: readonly Outlet[] }
 
 const word = (text: string, basis: string): Cell => ({ text,value:text,unit:null,basis,rests:"own" });
 const inUnit = (u: Units, value: number, unit: UnitCode) => u.metric ? { shown:{ value,unit } } : {};
@@ -118,12 +121,36 @@ const psi = (u: Units, value: number, places: number, basis: string, rests: Rest
 const gpm = (u: Units, value: number, basis: string, rests: Rests = "path"): Cell =>
   ({ text:printed(u.q(value),3),value,unit:"gpm",basis,rests,...inUnit(u,u.q(value),"L/s") });
 
+/** A few outlets by name. More than a few: null. */
+function outletNames(ids: readonly string[]) {
+  return ids.length > 4 ? null : ids.length > 1 ? ids.slice(0,-1).join(", ")+" and "+ids.at(-1) : ids.join("");
+}
+
 /** Which outlets set the entry pressure, in words. Ties are all named, up to a few. */
 function entryBasis({ audit }: Study) {
-  const ids = audit.criticalPaths.map(p => p.headId), last = ids.at(-1) ?? "", one = ids.length === 1;
-  const names = one ? last : ids.length > 4 ? ids.length+" tied outlets" : ids.slice(0,-1).join(", ")+" and "+last;
+  const ids = audit.criticalPaths.map(p => p.headId), one = ids.length === 1;
+  const names = outletNames(ids) ?? ids.length+" tied outlets";
   return "The entry pressure that gives every outlet its minimum. "+names+(one ? " sets it: its" : " set it: each one's")+
     " minimum plus the losses on its path."+(audit.outlets.length > 1 ? " Flow to the other outlets adds to those losses." : "")+" One value for the whole tree.";
+}
+
+/** What the flow in a pipe is made of. */
+function flowBasis(fed: readonly Outlet[]) {
+  const names = outletNames(fed.map(h => h.id));
+  return fed.length === 1 ? "the solved flow of "+names+", the one outlet fed through this pipe." :
+    "the sum of the "+fed.length+" outlet flows fed through it"+(names ? ": "+names : "")+".";
+}
+
+/** The outlets fed through each section, in the order they are listed. */
+function outletsFed({ audit }: Study): Outlet[][] {
+  const fed: Outlet[][] = audit.sections.map(() => []);
+  for (const h of audit.outlets) for (let i = h.section; i >= 0;) {
+    const section = audit.sections[i];
+    if (!section || section.parent >= i) throw Error("Incomplete path to " + h.id);
+    fed[i]?.push(h);
+    i = section.parent;
+  }
+  return fed;
 }
 
 const OUTLET_TYPE = "Outlet type: K and minimum pressure";
@@ -163,27 +190,28 @@ function outletRows(result: Study, u: Units): Row[] {
 }
 
 function fittingRows(model: Model, result: Study, u: Units): Row[] {
-  const cells = (f: { id:string; k:number; referenceIn:number; psi:number; markerId?:string }, flowGpm: number, kind: string, state: Cell, bore: string, by: string) => ({
+  const cells = (f: { id:string; k:number; referenceIn:number; psi:number; markerId?:string }, flowGpm: number, fed: readonly Outlet[], kind: string, state: Cell, bore: string, by: string) => ({
     id:word(f.id,"The fitting's stored id."),kind:word(kind,"The fitting's part in the study."),state,
-    factor:{ text:String(f.k),value:f.k,unit:"1" as const,basis:"The entered loss coefficient.",rests:f.markerId ? "stored" as const : "own" as const },
+    factor:{ text:String(f.k),value:f.k,unit:"1" as const,basis:"The entered loss coefficient.",rests:f.markerId ? "stored" as const : "own" as const,cite:by },
     bore:{ text:printed(u.bore(f.referenceIn),4),value:f.referenceIn,unit:"in" as const,basis:bore,rests:"stored" as const,...inUnit(u,u.bore(f.referenceIn),"mm") },
-    flow:gpm(u,flowGpm,"The solved flow through the reference pipe."),
-    loss:psi(u,f.psi,4,"K times 0.433 times velocity squared over 2g, at the reference pipe's bore and flow."),
-    by:{ ...word(sourceText(by),"Who or what the coefficient is cited to."),rests:f.markerId ? "stored" as const : "own" as const },
-  });
+    flow:gpm(u,flowGpm,"The solved flow through the reference pipe: "+flowBasis(fed),"fed"),
+    loss:psi(u,f.psi,4,"K times 0.433 times velocity squared over 2g, at the reference pipe's bore and flow. That flow is "+flowBasis(fed),"fed"),
+    by:{ ...word(sourceText(by),"Who or what the coefficient is cited to."),rests:f.markerId ? "stored" as const : "own" as const,cite:by },
+  }), fedBy = outletsFed(result);
   const bodies = result.rows.flatMap((row,section) => (row.fittings ?? []).map((f): Row => {
     const el = model.elements[f.id];
     if (el?.kind !== "run_fitting" || !el.coefficientOverride) throw Error("Missing K " + f.id);
     const { by } = el.coefficientOverride;
     const state = f.kind === "valve" ? word("open","The valve's stored position in this study.") : word("N/A","Only a valve has a position.");
-    return { ids:[f.id,row.runId],to:row.runId,section,cite:by,records:[{ id:f.id,role:"Fitting and its coefficient" },{ id:row.runId,role:"Reference pipe" }],
-      cells:cells(f,row.flowGpm,f.kind,state,"The listed bore of the pipe entering the fitting.",by) };
+    const fed = fedBy[section] ?? [];
+    return { ids:[f.id,row.runId],to:row.runId,section,fed,records:[{ id:f.id,role:"Fitting and its coefficient" },{ id:row.runId,role:"Reference pipe" }],
+      cells:cells(f,row.flowGpm,fed,f.kind,state,"The listed bore of the pipe entering the fitting.",by) };
   }));
   const tees = result.rows.flatMap((row,section): Row[] => {
-    const tee = row.teeLoss;
-    return tee ? [{ ids:[tee.id,row.runId,tee.markerId],to:row.runId,section,cite:tee.source,
+    const tee = row.teeLoss, fed = fedBy[section] ?? [];
+    return tee ? [{ ids:[tee.id,row.runId,tee.markerId],to:row.runId,section,fed,
       records:[{ id:tee.id,role:"Tee" },{ id:tee.markerId,role:"Tee loss record" },{ id:row.runId,role:"Reference pipe" }],
-      cells:cells(tee,row.flowGpm,"tee "+tee.role,word("N/A","Only a valve has a position."),"The listed bore of the pipe leaving the tee.",tee.source) }] : [];
+      cells:cells(tee,row.flowGpm,fed,"tee "+tee.role,word("N/A","Only a valve has a position."),"The listed bore of the pipe leaving the tee.",tee.source) }] : [];
   });
   return [...bodies,...tees];
 }
@@ -206,15 +234,20 @@ function cellSource(model: ModelState, result: Study, rows: Row[], ids: readonly
     return { to,steps };
   };
   const governing = new Set(audit.criticalPaths.map(p => p.headId)), setters = audit.outlets.filter(h => governing.has(h.id));
-  const paths = cell.rests === "path" ? [pathTo(row.to,row.section)] : cell.rests === "entry" ? setters.map(h => pathTo(h.id,h.section)) : [];
+  const paths = cell.rests === "path" || cell.rests === "fed" ? [pathTo(row.to,row.section)] : cell.rests === "entry" ? setters.map(h => pathTo(h.id,h.section)) : [];
   const records = new Map<string,{ id: string; role: string }>();
   const add = (id: string, role: string) => { if (!records.has(id)) records.set(id,{ id,role }); };
+  const solvedWith: { id: string; role: string }[] = [];
   if (cell.rests === "own" || cell.rests === "stored") {
     for (const r of row.records.slice(0,cell.rests === "own" ? 1 : undefined)) add(r.id,r.role);
   } else {
     add(result.systemId,"System: entry and pipe roughness");
     // Each solved value follows from the entry pressure, so what sets it is always named.
-    if (cell.rests === "path") for (const { id,role } of row.records) add(id,governing.has(id) ? role+", sets the entry pressure" : role);
+    if (cell.rests === "path" || cell.rests === "fed") for (const { id,role } of row.records) add(id,governing.has(id) ? role+", sets the entry pressure" : role);
+    if (cell.rests === "fed") for (const h of row.fed ?? []) {
+      add(h.id,governing.has(h.id) ? "Outlet fed through this pipe, sets the entry pressure" : "Outlet fed through this pipe");
+      add(h.typeId,OUTLET_TYPE);
+    }
     for (const h of cell.rests === "outlets" ? audit.outlets : setters) {
       add(h.id,governing.has(h.id) ? "Outlet, sets the entry pressure" : "Outlet");
       add(h.typeId,OUTLET_TYPE);
@@ -222,9 +255,17 @@ function cellSource(model: ModelState, result: Study, rows: Row[], ids: readonly
     for (const f of audit.fittings ?? []) if (sections.has(f.section)) add(f.id,f.kind === "valve" ? "Valve on the path" : "Reducer on the path");
     for (const t of audit.teeLosses ?? []) if (sections.has(t.section)) { add(t.id,"Tee on the path"); add(t.markerId,"Tee loss record"); }
     for (const j of audit.junctions) if (j.children.some(i => sections.has(i))) add(j.id,"Tee on the path, loss omitted");
+    // One solution balances the whole tree, so its other inputs may move this value too.
+    const named = new Set([...records.keys(),...paths.flatMap(p => p.steps.map(step => step.id))]);
+    const also = (id: string, role: string) => { if (!named.has(id)) { named.add(id); solvedWith.push({ id,role }); } };
+    for (const h of audit.outlets) { also(h.id,"Outlet"); also(h.typeId,OUTLET_TYPE); }
+    for (const { runId } of result.rows) also(runId,"Pipe");
+    for (const f of audit.fittings ?? []) also(f.id,f.kind === "valve" ? "Valve" : "Reducer");
+    for (const t of audit.teeLosses ?? []) { also(t.id,"Tee"); also(t.markerId,"Tee loss record"); }
+    for (const j of audit.junctions) also(j.id,"Tee, loss omitted");
   }
-  return { printed:cell.text,basis:cell.basis,value:cell.value,unit:cell.unit,...(cell.shown ? { shown:cell.shown } : {}),...(row.cite ? { cite:row.cite } : {}),
-    records:[...records.values()],paths,snapshot:result.receipt.snapshotDigest };
+  return { printed:cell.text,basis:cell.basis,value:cell.value,unit:cell.unit,...(cell.shown ? { shown:cell.shown } : {}),...(cell.cite ? { cite:cell.cite } : {}),
+    records:[...records.values()],...(solvedWith.length ? { solvedWith } : {}),paths,snapshot:result.receipt.snapshotDigest };
 }
 
 export const FP_BALANCED: FormScheduleDef = {
