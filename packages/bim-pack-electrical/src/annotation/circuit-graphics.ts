@@ -1865,7 +1865,7 @@ export function deriveCircuitGraphics(model: ModelState, view: ViewElement, show
     // Combine Multi-Wire Branch Circuits (MWBC, NEC 210.4) sharing a panel + `mwbcGroup` into one multi-arrowhead home run.
     const mwbcBuckets = new Map<string, { readonly idx: number; readonly g: CircuitGraphic; readonly link: ServiceLink }[]>();
     out.forEach((g, idx) => {
-      if (g.kind !== "circuit" || !g.linkId || g.key.includes("@") || !g.homeRun) return;
+      if (g.kind !== "circuit" || !g.linkId || g.key !== g.linkId || !g.homeRun) return;
       const grp = settings.hints[g.linkId]?.mwbcGroup?.trim();
       const link = model.elements[g.linkId];
       if (!grp || link?.kind !== "service_link") return;
@@ -2058,7 +2058,8 @@ export function circuitJoinsOnPaper(model: ModelState, rawView: ViewElement, sho
   const settings = resolveCircuitGraphics(view);
   const out: CircuitJoinOnPaper[] = [];
   for (const g of deriveCircuitGraphics(model, view, shown, scale)) {
-    if (g.key.includes("@")) continue;
+    // Only a repeated circuit has a different drawing key. Original link and switch ids may contain @.
+    if (g.kind === "circuit" && g.key !== g.linkId) continue;
     const hintKey = g.hintKey ?? g.linkId ?? g.key;
     const hint = settings.hints[hintKey];
     const link = g.linkId ? model.elements[g.linkId] : undefined;
@@ -2220,7 +2221,7 @@ export interface CircuitSwitchLegLabelOnPaper {
   readonly custom: boolean;
 }
 
-/** Every editable switch-leg label on a plan (excludes typical copies), on paper. */
+/** Every editable switch-leg label on a plan, on paper. */
 export function circuitSwitchLegLabelsOnPaper(
   model: ModelState,
   rawView: ViewElement,
@@ -2233,7 +2234,7 @@ export function circuitSwitchLegLabelsOnPaper(
   const symbolScale = view.props?.symbolScale ?? 1;
   const out: CircuitSwitchLegLabelOnPaper[] = [];
   for (const g of deriveCircuitGraphics(model, view, shown, scale, view.props?.detailLevel ?? "medium")) {
-    if (g.kind !== "switch_leg" || g.key.includes("@")) continue;
+    if (g.kind !== "switch_leg") continue;
     const hintKey = g.hintKey ?? g.key;
     const hint = settings.hints[hintKey];
     for (const num of g.numbers) {
