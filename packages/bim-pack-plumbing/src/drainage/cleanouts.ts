@@ -32,7 +32,7 @@ import {
   type UnitSystem,
 } from "@permitzip/bim-kernel";
 import { builtinPartType, executeCommand } from "@permitzip/bim-kernel";
-import { isPackRefusal } from "@permitzip/bim-kernel/packs";
+import { activePackSet, isPackRefusal, modelStatePackSet } from "@permitzip/bim-kernel/packs";
 import { sewerConnectionOf } from "./read";
 import { CLEANOUT_PROPOSAL_WORDS } from "../ui";
 import { projectPlumbingSettings } from "../routing/pipe/plumbing-catalog";
@@ -855,6 +855,15 @@ function placeGhosts(
   };
 }
 
+// Previewing a pitched drain can repeatedly try the same insertion while a
+// designer changes spacing. Keep only the latest few local trials
+// on this immutable snapshot. Accept still executes against the full model.
+const triedInserts = new WeakMap<ModelState, {
+  readonly reader: ReturnType<typeof activePackSet>;
+  readonly executor: ReturnType<typeof modelStatePackSet>;
+  readonly outcomes: Map<string, boolean>;
+}>();
+
 /**
  * Whether an insert plan on `seg` goes through (a plan can drag a run that a fixture holds). It is tried on the
  * pipe's own neighbourhood, a few joints each way with the levels, systems and part types they name, so the cost
@@ -863,6 +872,23 @@ function placeGhosts(
 function planRuns(model: Pick<ModelState, "elements" | "settings">, seg: RunSegment, typeId: string, plan: readonly Command[]): boolean {
   if (!("connections" in model) || !("revision" in model)) return true;
   const full = model as ModelState;
+  const reader = activePackSet();
+  const executor = modelStatePackSet(full);
+  let trials = triedInserts.get(full);
+  if (!trials || trials.reader !== reader || trials.executor !== executor) {
+    trials = { reader, executor, outcomes: new Map() };
+    triedInserts.set(full, trials);
+  }
+  const key = JSON.stringify([seg.id, typeId, plan]);
+  const previous = trials.outcomes.get(key);
+  if (previous !== undefined) return previous;
+  const ok = tryLocalInsert(full, seg, typeId, plan);
+  if (trials.outcomes.size >= 16) trials.outcomes.clear();
+  trials.outcomes.set(key, ok);
+  return ok;
+}
+
+function tryLocalInsert(full: ModelState, seg: RunSegment, typeId: string, plan: readonly Command[]): boolean {
   const near: Record<string, BimElement> = {};
   const take = (id: string) => {
     const el = full.elements[id];
