@@ -3,14 +3,14 @@
  * block that prints the numbers. Edit that block and the drawing follows, so
  * the two can't disagree.
  */
-import { defineChartSource, elementsOfKind, type ModelState } from "@permitzip/bim-kernel";
+import { defineChartSource, defineChartSpace, elementsOfKind, type ModelState } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import type { SailToGround } from "./ground";
 import { sailUnits, solveSailBlock } from "./ground-sheet";
-import { FABRIC_CHART_SOURCE, FABRIC_SHEET } from "./ids";
+import { FABRIC_CHART_SOURCE, FABRIC_CHART_SPACE, FABRIC_SHEET } from "./ids";
 import type { CableNetSolution, Vec3 } from "./solver";
 
-export const SAIL_LINES_DRAW = ["net", "masts", "stays", "ground"] as const;
+export const SAIL_LINES_DRAW = ["net", "masts", "stays", "ground", "pins"] as const;
 
 const paramsSchema = z.object({
   /** The calculation block that holds the sail. */
@@ -73,15 +73,38 @@ function rowsOf(g: SailToGround, draw: (typeof SAIL_LINES_DRAW)[number], force: 
     case "masts":
       return g.masts.flatMap((m): Row[] => [{ at: m.top_m, line: m.id }, { at: m.base_m, line: m.id }]);
     case "stays":
-// One stroke a mast: up one stay and down the other.
-      return g.masts.flatMap((m): Row[] => m.stays.flatMap((s, i): Row[] => {
-        const ends: Row[] = [{ at: s.ground_m, line: `${m.id} stays` }, { at: m.top_m, line: `${m.id} stays` }];
-        return i === 0 ? ends : ends.slice(0, 1);
-      }));
+      // Each from the top down, so stays that stand behind each other share their dashes.
+      return g.masts.flatMap((m) => m.stays.flatMap((s, i): Row[] => [{ at: m.top_m, line: `${m.id} stay ${i + 1}` }, { at: s.ground_m, line: `${m.id} stay ${i + 1}` }]));
+    case "pins":
+      return g.masts.map((m) => ({ at: m.top_m, line: "Pins" }));
     case "ground":
       return g.ground.map((p) => ({ at: p.at_m, line: "Ground", label: `${p.id}: ${force(Math.hypot(...p.force_kN))}` }));
   }
 }
+
+const windowSchema = z.tuple([z.number().finite(), z.number().finite()]).refine(([from, to]) => to > from, "a window runs from low to high");
+
+/**
+ * A fixed window onto the sail, given in metres and read in the model's own
+ * units. An ordinary chart fits each axis to its data, which would stretch the
+ * sail one way.
+ */
+export const FABRIC_SAIL_VIEW = defineChartSpace({
+  id: FABRIC_CHART_SPACE.sailView,
+  label: "Sail plan or elevation",
+  positions: [[{ id: "x", label: "Across", kind: "length" }, { id: "y", label: "Up", kind: "length" }]],
+  lineOrder: "rows",
+  options: z.object({ view: z.enum(["plan", "elevation"]), across_m: windowSchema, up_m: windowSchema }),
+  frame: ({ units }, { view, across_m, up_m }) => {
+    const axis = { kind: "length", ...(units === "metric" ? { unit: "m" as const } : {}) } as const;
+    return {
+      axes: {
+        x: { ...axis, label: "Across", min: across_m[0], max: across_m[1] },
+        y: { ...axis, label: view === "plan" ? "Along" : "Height", min: up_m[0], max: up_m[1] },
+      },
+    };
+  },
+});
 
 export const FABRIC_SAIL_LINES = defineChartSource({
   id: FABRIC_CHART_SOURCE.sailLines,

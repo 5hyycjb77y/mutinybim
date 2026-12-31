@@ -51,6 +51,8 @@ describe("FAB-002", () => {
     expect(svg).toContain(units === "metric" ? foot.toFixed(3) : (foot * 0.2248089431).toFixed(3));
     expect(svg).toMatch(units === "metric" ? /M1 foot: \d+\.\d\d kN/i : /M1 foot: \d+\.\d\d kip/i);
     expect(svg).not.toMatch(/refused:|labels? do(es)?n't fit|off the chart/i);
+    // The drawing reads in the same units as the table.
+    expect(/across \(m\)/i.test(svg)).toBe(units === "metric");
     const block = scene.itemBounds?.[FABRIC_SAIL_IDS.blockId];
     const note = (id: string) => {
       const found = (scene.textBlocks ?? []).find((b) => b.itemId === id);
@@ -72,7 +74,7 @@ describe("FAB-002", () => {
     const g = solve(FABRIC_SHOWCASE_SAIL);
     const drawn = (layer: string) => plan.drawing.series.filter((s) => s.layerId === layer);
     expect(drawn("masts")).toHaveLength(2);
-    expect(drawn("stays")).toHaveLength(2);
+    expect(drawn("stays")).toHaveLength(4);
     expect(drawn("ground")[0]?.points).toHaveLength(g.ground.length);
     const net = drawn("net")[0]?.points ?? [];
     for (const p of Object.values(g.net.nodes_m)) expect(net.some((q) => q && Math.hypot(q.x - p[0], q.y - p[1]) < 1e-9)).toBe(true);
@@ -89,11 +91,12 @@ describe("FAB-002", () => {
   });
 
   it("shows the reason and no old forces when the case is broken", () => {
-    const old = (solve(FABRIC_SHOWCASE_SAIL).masts[0]?.compression_kN ?? 0).toFixed(2);
-    expect(printed(seeded)).toContain(old);
+    const old = (solve(FABRIC_SHOWCASE_SAIL).masts[0]?.compression_kN ?? 0).toFixed(3);
+    const metric = showcaseInUnits(seeded, "metric");
+    expect(printed(metric)).toContain(old);
     const logged = jest.spyOn(console, "error").mockImplementation(() => undefined);
     try {
-      const broken = withSail(seeded, moveStay([1, 1.4, 0]));
+      const broken = withSail(metric, moveStay([1, 1.4, 0]));
       const plan = chartOf(broken, FABRIC_SAIL_IDS.planViewId);
       expect("refused" in plan && plan.refused).toMatch(/push/i);
       const svg = printed(broken);

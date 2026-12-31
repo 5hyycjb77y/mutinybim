@@ -25,6 +25,7 @@ This pack solves equilibrium shapes, branch tensions, 3D anchor pull vectors, no
 | Calc (`CALC_POINT`) | `fabric.sail_to_ground` | A whole net for one named load case: each mast's compression, each stay's tension, and the force on every mast foot, stay anchor and held corner, checked for force and moment |
 | Calc sheet (`CALC_SHEET_POINT`) | `fabric.sail_to_ground_calc` | The same, as a live block. A case it refuses prints the reason and no numbers |
 | Chart source (`CHART_SOURCE_POINT`) | `fabric.sail_lines` | The sail, masts, stays and ground points as lines in plan or elevation, solved from the block that prints the numbers |
+| Chart space (`CHART_SPACE_POINT`) | `fabric.sail_view` | The fixed window those lines are drawn in, in the model's own units |
 | Calc sheet (`CALC_SHEET_POINT`) | `fabric.cable_net_calc` | Live structural calculation block executing `fabric.force_density` in metric (`m`, `kN`) or US (`ft`, `kip`) units; refuses bad input with no numbers |
 | Pack read (`PACK_READ_POINT`) | `fabric.showcase_commands` | Builds opt-in Showcase sheet `FAB-001` comparing Saddle (3D curved) vs. Flat (level corners, flat warning) side by side, and `FAB-002`, one sail drawn and carried down to the ground |
 

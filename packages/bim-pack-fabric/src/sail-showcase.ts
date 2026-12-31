@@ -1,6 +1,6 @@
 /** Showcase sheet `FAB-002`: one sail drawn in plan and elevation, with the forces it puts into the ground. */
 import { sailSheetOptions } from "./ground-sheet";
-import { FABRIC_CHART_SOURCE, FABRIC_SHEET } from "./ids";
+import { FABRIC_CHART_SOURCE, FABRIC_CHART_SPACE, FABRIC_SHEET } from "./ids";
 import { FABRIC_SHOWCASE_SAIL } from "./sail-case";
 
 export const FABRIC_SAIL_SHEET_NUMBER = "FAB-002" as const;
@@ -28,9 +28,9 @@ export function sailShowcaseCommands(prefix = "fabric"): readonly Command[] {
     textSize,
     paragraphs: paragraphs.map((runs) => ({ runs })),
   });
-  const chart = (viewId: string, name: string, view: "plan" | "elevation", size: { x: number; y: number }, axes: Command, center: { x: number; y: number }): readonly Command[] => {
+  const chart = (viewId: string, name: string, view: "plan" | "elevation", size: { x: number; y: number }, window: Command, center: { x: number; y: number }): readonly Command[] => {
     const source = (draw: string) => ({ id: draw, source: FABRIC_CHART_SOURCE.sailLines, params: { block: ids.blockId, draw, view, ...(view === "elevation" ? { turn_deg: 45 } : {}) } });
-    const line = (id: string, style: Command) => ({ id, source: id, mark: "line", order: "rows", fields: { x: "across", y: "up", series: "line" }, style });
+    const line = (id: string, style: Command) => ({ id, source: id, mark: "line", fields: { x: "across", y: "up", series: "line" }, style });
     return [
       {
         type: "create_view",
@@ -41,16 +41,17 @@ export function sailShowcaseCommands(prefix = "fabric"): readonly Command[] {
           discipline: "structure",
           chart: {
             v: 1,
-            space: "xy",
+            space: FABRIC_CHART_SPACE.sailView,
+            spaceOptions: { view, ...window },
             size,
             legend: "none",
-            axes,
-            sources: ["net", "stays", "masts", "ground"].map(source),
-            // Circles are pins. The elevation leaves the names to the plan: stays stand behind each other in it.
+            sources: ["net", "stays", "masts", "pins", "ground"].map(source),
+            // The elevation leaves the names to the plan: stays stand behind each other in it.
             layers: [
               line("net", { pen: "thin", dash: "solid" }),
-              line("stays", { pen: "medium", dash: "dashed", symbol: "circle" }),
-              line("masts", { pen: "heavy", dash: "solid", symbol: "circle" }),
+              line("stays", { pen: "medium", dash: "dashed" }),
+              line("masts", { pen: "heavy", dash: "solid" }),
+              { id: "pins", source: "pins", mark: "scatter", fields: { x: "across", y: "up" }, style: { symbol: "circle" } },
               { id: "ground", source: "ground", mark: "scatter", fields: { x: "across", y: "up", ...(view === "plan" ? { label: "label" } : {}) }, style: { symbol: "square" } },
             ],
           },
@@ -71,7 +72,7 @@ export function sailShowcaseCommands(prefix = "fabric"): readonly Command[] {
     },
     note("title", 32, 30, 732, 5.5, [{ text: "ONE SAIL, DOWN TO THE GROUND", bold: true }]),
     note("subtitle", 32, 44, 732, 3.1, [
-      { text: "Made-up sail, 6 m square. The drawings and the table are worked out from one case each time they are drawn: move a corner or a stay in the table's case and the lines move with it. Heavy lines are masts, dashed lines are stays, thin lines are the cable net, circles are pins." },
+      { text: "Made-up sail. The drawings and the table are worked out from one case each time they are drawn: move a corner or a stay in the table's case and the lines move with it. Heavy lines are masts, dashed lines are stays, thin lines are the cable net, circles are the mast tops, squares are where the forces land." },
     ]),
     {
       type: "add_field_block",
@@ -86,8 +87,8 @@ export function sailShowcaseCommands(prefix = "fabric"): readonly Command[] {
         graphics: { maxWidthMm: 358, textSizeMm: 2.3, cellPaddingMm: 1.8 },
       },
     },
-    ...chart(ids.planViewId, "Sail plan", "plan", { x: 352, y: 354 }, { x: { unit: "m", min: -7, max: 7, step: 1 }, y: { unit: "m", min: -7, max: 7, step: 1 } }, { x: 208, y: 253 }),
-    ...chart(ids.elevationViewId, "Sail elevation, mast to mast", "elevation", { x: 358, y: 128 }, { x: { unit: "m", min: -9, max: 9, step: 1 }, y: { unit: "m", min: 0, max: 5, step: 1 } }, { x: 585, y: 285 }),
+    ...chart(ids.planViewId, "Sail plan", "plan", { x: 352, y: 354 }, { across_m: [-7, 7], up_m: [-7, 7] }, { x: 208, y: 253 }),
+    ...chart(ids.elevationViewId, "Sail elevation, mast to mast", "elevation", { x: 358, y: 128 }, { across_m: [-9, 9], up_m: [0, 5] }, { x: 585, y: 285 }),
     note(
       "try", 406, 385, 358, 3.1,
       [{ text: "THREE THINGS TO TRY", bold: true }],

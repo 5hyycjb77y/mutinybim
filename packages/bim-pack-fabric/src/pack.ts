@@ -1,10 +1,10 @@
 import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
-import { CALC_POINT, CHART_SOURCE_POINT, PACK_READ_POINT, contribute, definePack, type Pack } from "@permitzip/bim-pack/runtime";
+import { CALC_POINT, CHART_SOURCE_POINT, CHART_SPACE_POINT, PACK_READ_POINT, contribute, definePack, type Pack } from "@permitzip/bim-pack/runtime";
 import { FABRIC_FORCE_DENSITY_CALC } from "./calcs";
 import { FABRIC_SAIL_TO_GROUND_CALC } from "./ground-calc";
 import { FABRIC_MANIFEST } from "./ids";
 import { FABRIC_SAIL_TO_GROUND_SHEET } from "./ground-sheet";
-import { FABRIC_SAIL_LINES } from "./sail-lines";
+import { FABRIC_SAIL_LINES, FABRIC_SAIL_VIEW } from "./sail-lines";
 import { FABRIC_CABLE_NET_SHEET } from "./sheet";
 import { FABRIC_PACK_READS } from "./showcase";
 
@@ -22,5 +22,6 @@ export const FABRIC_PACK: Pack = definePack(FABRIC_MANIFEST, [
   contribute(CALC_POINT, FABRIC_CALCS),
   contribute(CALC_SHEET_POINT, [FABRIC_CABLE_NET_SHEET, FABRIC_SAIL_TO_GROUND_SHEET]),
   contribute(CHART_SOURCE_POINT, [FABRIC_SAIL_LINES]),
+  contribute(CHART_SPACE_POINT, [FABRIC_SAIL_VIEW]),
   contribute(PACK_READ_POINT, FABRIC_PACK_READS),
 ]);

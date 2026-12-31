@@ -25,6 +25,10 @@ export const FABRIC_CHART_SOURCE = {
   sailLines: "fabric.sail_lines",
 } as const;
 
+export const FABRIC_CHART_SPACE = {
+  sailView: "fabric.sail_view",
+} as const;
+
 export const FABRIC_READ = {
   showcaseCommands: "fabric.showcase_commands",
 } as const;

@@ -1,4 +1,4 @@
-export { FABRIC_PACK_ID, FABRIC_MANIFEST, FABRIC_CALC, FABRIC_CHART_SOURCE, FABRIC_SHEET, FABRIC_READ } from "./ids";
+export { FABRIC_PACK_ID, FABRIC_MANIFEST, FABRIC_CALC, FABRIC_CHART_SOURCE, FABRIC_CHART_SPACE, FABRIC_SHEET, FABRIC_READ } from "./ids";
 export {
   solveCableNet,
   checkEquilibrium,
@@ -42,7 +42,7 @@ export {
   type CableNetSheetOptions,
 } from "./sheet";
 export { FABRIC_SAIL_TO_GROUND_SHEET, sailSheetOptions } from "./ground-sheet";
-export { FABRIC_SAIL_LINES, traceNet } from "./sail-lines";
+export { FABRIC_SAIL_LINES, FABRIC_SAIL_VIEW, traceNet } from "./sail-lines";
 export { FABRIC_SAIL_IDS, FABRIC_SAIL_SHEET_NUMBER, sailShowcaseCommands } from "./sail-showcase";
 export {
   FABRIC_SHOWCASE_SHEET_NUMBER,
