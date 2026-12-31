@@ -250,7 +250,8 @@ const NO_TEMPERING = { tempering: null, fromF: null, toF: null } as const;
 /**
  * The flow rated on the exhaust collars of a unit that also has an outside air collar. The same air passes in at some
  * and out at others, so it is what leaves, added up, or else what comes in. Null when none is rated. `cfm` is null when
- * two rated collars don't say which way they flow, or one that does has no rating: then only the unit's own total tells.
+ * there are several and one doesn't say which way it flows, as it may let more air out, or when the ratings don't cover
+ * every collar that leaves or every one that comes in: then only the unit's own total tells.
  */
 function ratedExhaustCollars(part: PartInstance, def: PartTypeDefinition): { readonly cfm: number | null } | null {
   if (def.category !== "mechanical_equipment") return null;
@@ -260,16 +261,14 @@ function ratedExhaustCollars(part: PartInstance, def: PartTypeDefinition): { rea
   const flowOf = (c: ResolvedConnector): number | null => (c.flow !== undefined && Number.isFinite(c.flow) ? c.flow : null);
   const rated = collars.map(flowOf).filter((flow) => flow !== null);
   if (rated.length === 0) return null;
-  if (rated.every((flow) => flow === 0)) return { cfm: 0 };
-  const way = (c: ResolvedConnector) => (c.flowDirection === "in" || c.flowDirection === "out" ? c.flowDirection : null);
-  if (collars.every((c) => way(c) !== null)) {
-    for (const direction of ["out", "in"] as const) {
-      const flows = collars.filter((c) => way(c) === direction).map(flowOf);
-      if (flows.length > 0 && flows.every((flow) => flow !== null)) return { cfm: flows.reduce((total, flow) => total + flow, 0) };
-    }
-    return { cfm: null };
+  // One collar is all there is, and collars all rated 0 let nothing out, whichever way they flow.
+  if (collars.length === 1 || (rated.length === collars.length && rated.every((flow) => flow === 0))) return { cfm: rated[0] ?? null };
+  if (collars.some((c) => c.flowDirection !== "in" && c.flowDirection !== "out")) return { cfm: null };
+  for (const direction of ["out", "in"] as const) {
+    const flows = collars.filter((c) => c.flowDirection === direction).map(flowOf);
+    if (flows.length > 0 && flows.every((flow) => flow !== null)) return { cfm: flows.reduce((total, flow) => total + flow, 0) };
   }
-  return { cfm: rated.length === 1 ? rated[0] ?? null : null };
+  return { cfm: null };
 }
 
 /** The air a part takes out of the building: its stated exhaust, else an exhaust fan's own airflow or a mixed unit's rated exhaust collar. */
