@@ -1,3 +1,5 @@
+import { ratingKindRow } from "@permitzip/bim-kernel/rated-routes";
+import { AEC_LIBRARY } from "@permitzip/bim-library";
 import { geometryAt } from "@permitzip/bim-kernel";
 import {
   BUILDING_FALLBACK_CLASS_ID,
@@ -383,6 +385,9 @@ export interface IfcExportResult<Schema extends string = typeof IFC_SCHEMA> {
   readonly bytes: Uint8Array;
   readonly report: IfcExportReport<Schema>;
 }
+
+/** The standard set other tools look for a fire rating in, by the class an element is written as. */
+const FIRE_RATING_SETS: Readonly<Record<string, string>> = { IfcWall: "Pset_WallCommon", IfcDoor: "Pset_DoorCommon" };
 
 /** Records the exporter writes in their own way (spatial tree, groups, ports), and the note an import leaves, which it never writes or counts. */
 const STRUCTURE_KINDS = new Set(["organization", "site", "level", "space", "room", "zone", "mep_system", "service_link", "load_point", "ifc_import"]);
@@ -1116,6 +1121,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   }
   const parameterRegistry = withPackParameters(registry);
   const homes = new ParameterHomes([...(opts.parameterHomes ?? []), ...registryParameterHomes(parameterRegistry), ...baselineParameterHomes()]);
+  const ratingLabel = ratingKindRow("fire_resistance")?.sourceLabel;
   const parameterUnits = new Map<string, string>();
   // Build the active class lookup once alongside its units. A part then visits only its stored keys.
   const partPsetKeys = new Map<string, ReadonlySet<string>>();
@@ -1129,6 +1135,10 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       }
     }
     if (keys.size) partPsetKeys.set(cls.id, keys);
+  }
+  // The built-in library's own values (a wall's fire resistance, in hours) are not fields of a class registry.
+  for (const { key, storage, unit } of AEC_LIBRARY.fields ?? []) {
+    if (unit && storage?.kind === "values" && !parameterUnits.has(key)) parameterUnits.set(key, unit);
   }
   const warnings: string[] = [];
   const missingProxyClasses = new Map<string, number>();
@@ -1451,6 +1461,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         parameterValues(bag, { ...values, [pocketKey]: activePocket(element) }, undefined, entity);
       } else if (values) parameterValues(bag, values, undefined, entity);
     }
+    const ratingSet = entity ? FIRE_RATING_SETS[entity] : undefined;
+    const rating = ratingSet && element ? ratingLabel?.(element, els) : null;
+    if (ratingSet && rating) bag.set(ratingSet, { kind: "text", name: "FireRating", value: rating });
     // A door's own host side overrides its swing direction and handing, and has no property of its own. Where they
     // would give the other side, the swing direction written says the side it is on, as its placement does.
     if (element?.kind === "opening" && element.openingType === "door" && doorSide(element) !== statedDoorSide(element)) {
