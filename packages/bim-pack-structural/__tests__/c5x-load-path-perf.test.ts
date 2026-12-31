@@ -40,6 +40,14 @@ const equipmentLbf = (r: ReturnType<typeof structuralLoadPath>): number => r.foo
 // The time budget is `struct.load_path.one_edit.grid_20x20` in the BIM perf gate (plain node, 100 ms p50, unscaled on CI).
 // A clock here measured the Unit Tests job's CPU contention (106 ms median on CI against ~15 ms in plain node).
 describe("c5x load path on a 20 × 20 bay grid", () => {
+  it("counts the benchmark deck weight at the footings exactly once", () => {
+    const solve = (deckWeightPsf: number) => withPackSet(SET, () => structuralLoadPath(gridFrame(2, { elasticModulusKsi: 29_000, deckWeightPsf })));
+    const deadLbf = (r: ReturnType<typeof structuralLoadPath>) => r.footings.reduce((a, f) => a + to(f.load.dead, "lbf"), 0);
+    const loaded = solve(2);
+    expect(loaded.problems).toEqual([]);
+    expect(deadLbf(loaded) - deadLbf(solve(0))).toBeCloseTo(4 * 30 * 25 * 2, 5);
+  });
+
   it("re-totals the whole path after each one-unit edit", () => {
     let model = gridFrame(20);
     const first = withPackSet(SET, () => structuralLoadPath(model));
