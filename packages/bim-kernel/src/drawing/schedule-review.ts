@@ -3,8 +3,8 @@
  * Schedule review: does a printed schedule cell say what the model stores (#2149, #1762)?
  *
  * Each cell of a list schedule is read as the sheet prints it, then the value is looked up a second way: on the row's
- * element, then on its type, under the column's path or a namespaced key ending in it (`fire_rating` is found at
- * `arch.fire_rating`). Keys that only end in the same word aren't the column's, so a namespaced key counts as the source
+ * element, then on its type, under the column's path or a namespaced key ending in it (`finish` is found at
+ * `catalog.finish`). Keys that only end in the same word aren't the column's, so a namespaced key counts as the source
  * only when the column reads it: with that key left out, some row of the column prints something else. A cell with nothing
  * stored to hold it against, such as an area worked out from geometry, counts as unchecked and never as agreeing. Read-only.
  */
