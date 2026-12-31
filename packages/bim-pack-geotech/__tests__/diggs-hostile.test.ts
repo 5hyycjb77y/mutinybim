@@ -711,6 +711,27 @@ describe("coordinate systems on a position and on what holds it", () => {
       expect(stopped(text)).toBe("");
     }
   });
+  it.each([
+    ["EPSG:5498", "NAVD88", "m"], ["EPSG:5499", "NAVD88", "m"], ["EPSG:5500", "NAVD88", "m"],
+    ["EPSG:6349", "NAVD88", "m"], ["EPSG:7406", "NGVD29", "ftUS"],
+    ["EPSG:4269+5703", "NAVD88", "m"], ["urn:ogc:def:crs,crs:EPSG::4269,crs:EPSG::5703", "NAVD88", "m"],
+    ["http://www.opengis.net/def/crs/EPSG/0/4269_5703", "NAVD88", "m"],
+    ["http://www.opengis.net/def/crs-compound?1=http://www.opengis.net/def/crs/EPSG/0/4269&amp;2=http://www.opengis.net/def/crs/EPSG/0/5703", "NAVD88", "m"],
+  ])("reads the vertical component when %s is the only name supplied", (system, datum, unit) => {
+    const d = open(diggsFile().replaceAll(PLAIN, system).replaceAll(' uomLabels="dega dega ftUS"', ""));
+    expect(first(d).collar).toMatchObject({ datum, unit });
+    expect(make(d)).toMatchObject({ ok: true, log: { collar: { datum, unit } } });
+  });
+  it.each(["LOCAL:4326_5702", "#grid:4326_5702", "urn:ogc:def:crs,crs:LOCAL::4326,crs:EPSG::5702", "EPSG:5702_4326"])("does not infer an EPSG height from %s", (system) => {
+    const d = open(diggsFile().replaceAll(PLAIN, system));
+    expect(first(d).collar?.datum).toBeNull();
+    expect(isOk(d)).toBe(false);
+  });
+  it("refuses an explicit height unit that contradicts the compound code", () => {
+    const d = open(diggsFile().replaceAll(PLAIN, "EPSG:5498"));
+    expect(first(d).collar).toMatchObject({ datum: "NAVD88", unit: null });
+    expect(isOk(d)).toBe(false);
+  });
   const ogc = "https://www.opengis.net/def/crs/EPSG/0/";
   const compound = "https://www.opengis.net/def/crs-compound?";
   it.each([
