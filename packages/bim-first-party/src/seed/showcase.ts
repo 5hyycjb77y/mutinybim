@@ -169,7 +169,7 @@ import {
 } from "@permitzip/bim-pack-civil";
 import { unitAirPath } from "@permitzip/bim-pack-thermal";
 import { LIGHTING_FIXTURE_SCHEDULE, branchWireSettingsCommand, conduitFill, conduitFillReader, conduitInternalAreas, conduitOutsideDiameterMm, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modeledSupplyPaths } from "@permitzip/bim-pack-electrical";
-import { convert, measureIn, parseQuantity, PROFILE_METRIC_MM, to } from "@permitzip/bim-units";
+import { convert, measureIn, parseQuantity, PROFILE_METRIC_MM, qty, to } from "@permitzip/bim-units";
 import { officeReceptacleMinimum2020, SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
 import {
   AIR_DEVICE_SCHEDULE,
@@ -6948,6 +6948,10 @@ function buildShowcase(modelId: string): ModelState {
 
   // Solve live FHWA HEC-22 10-yr hydraulics on the Showcase storm network and generate live HGL/EGL profile overlays (Issue #316).
   const showcaseHydraulics = solveStormHydraulics(m.elements, { returnPeriodYr: 10, useIdf: true });
+  // The same pipes with rainfall depths given in place of the built-in table. These depths are made up too.
+  const givenDepths = [{ durationMin: 5, depthIn: 0.6 }, { durationMin: 10, depthIn: 0.95 }, { durationMin: 60, depthIn: 2.2 }];
+  const givenHydraulics = solveStormHydraulics(m.elements, { returnPeriodYr: 10, rainfallDepths: givenDepths.map((d) => ({ durationMin: d.durationMin, depth: qty("length", d.depthIn, "in") })) });
+  const outfallFlow = (solved: typeof showcaseHydraulics) => `${(solved.structures.find((s) => s.id === "of-1")?.accumQ ?? NaN).toFixed(2)} cfs`;
   const lineAHydraulicSeries = stormProfileHydraulicSeries(
     showcaseHydraulics,
     { "ci-1": Math.round(10 * FT), "smh-1": Math.round(64 * FT), "of-1": Math.round(82 * FT) },
@@ -7816,6 +7820,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: `VOLUME RESIDUAL: ${showcaseDetention.detail.routing.volumeBalanceResidualFt3.toExponential(2)} ft³   |   20 ft³ TEST BASIN: ${storageTrial}` }] },
         { runs: [{ text: `NEAR-DRY CHAMBER TEST (SEPARATE FROM SITE): PEAK STORAGE ${chamberControl.maxStorageFt3.toFixed(3)} ft³   |   PEAK FLOW ${chamberControl.peakOutflowCfs.toFixed(6)} cfs` }] },
         { runs: [{ text: `OUTFALL RIPRAP APRON (FHWA HEC-14, 18" RCP): L = ${showcaseApron.apronLengthFt.toFixed(1)} ft, W = ${showcaseApron.upstreamWidthFt.toFixed(1)}' to ${showcaseApron.downstreamWidthFt.toFixed(1)}', D50 = ${showcaseApron.d50In.toFixed(1)}" (${showcaseApron.riprapClass})` }] },
+        { runs: [{ text: `10-YR FLOW AT OF-1: ${outfallFlow(showcaseHydraulics)} FROM THE BUILT-IN RAINFALL TABLE   |   ${outfallFlow(givenHydraulics)} FROM GIVEN DEPTHS OF ${givenDepths.map((d) => `${d.depthIn.toFixed(2)} in / ${d.durationMin} MIN`).join(", ")} (BOTH MADE UP)` }] },
         { runs: [{ text: "NOTE: Preliminary hydraulic & detention calculations. Not for permit." }] },
       ],
     },
