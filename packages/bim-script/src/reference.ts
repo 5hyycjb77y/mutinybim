@@ -9550,6 +9550,11 @@ export interface Camera3dSpec {
   fovDeg?: number; orthoHeight?: Measure; projection?: "perspective" | "orthographic";
 }
 export interface View3dSpec extends Camera3dSpec {
+  /** Save a Walk photo in this model. Give a project fileId or a small inline picture uri. The pose supplies the perspective camera. */
+  walkPhoto?: {
+    image: { name: string; mime: "image/png" | "image/jpeg"; fileId?: string; uri?: string };
+    pose: { feetMm: { x: number; y: number; z: number }; eyeHeightMm: number; yawRad: number; pitchRad: number; fovDeg: number; behind: boolean; flying: boolean; crouched: boolean };
+  };
   name: string; fitElements?: readonly string[]; fitRegion?: { min: Point3Spec; max: Point3Spec };
   cropBox?: CropBox3dSpec; cropView?: boolean; showCropBox?: boolean; id?: string;
 }
