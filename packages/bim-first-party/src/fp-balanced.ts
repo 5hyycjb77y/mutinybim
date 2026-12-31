@@ -31,7 +31,7 @@ function runStudy(model: ModelState, systemId: string) {
   return report;
 }
 
-function requireColumns(def: FormScheduleDefinition, keys: string[]) {
+export function requireColumns(def: FormScheduleDefinition, keys: string[]) {
   const columns = forms.templateColumnKeys(def);
   for (const key of keys) {
     if (columns.filter(column => column === key.slice(1,-1)).length !== 1)
@@ -46,12 +46,12 @@ const fittingTitle = "FITTING LOSSES / SYNTHETIC WET TREE";
 const legacyOutlet = "Centreline lengths. Valve and transition losses included. Tee loss omitted. No supply assessment. Study only.";
 const legacyFitting = "Dimensionless body K at upstream bore. Tee losses omitted. Valve positions are study inputs.";
 
-function printed(value: number, places: number) {
+export function printed(value: number, places: number) {
   const fixed = value.toFixed(places);
   return value !== 0 && Number(fixed) === 0 ? value.toExponential(places) : fixed;
 }
 
-function verifyIds(ids: string[]) {
+export function verifyIds(ids: string[]) {
   const seen = new Map<string,string>();
   for (const id of ids) {
     const key = drawingCaps(id);
@@ -96,7 +96,7 @@ function withStudyNote(def: FormScheduleDefinition, title: string, result:Return
 }
 
 // Subject lists can use elements alone. Both calculations need the complete connection graph.
-const wetSubjects: NonNullable<FormScheduleDef["subjects"]> = ({ elements }) => elementsOfKind(elements,"mep_system")
+export const wetSubjects: NonNullable<FormScheduleDef["subjects"]> = ({ elements }) => elementsOfKind(elements,"mep_system")
     .filter(s => isLiveElement(s) && s.systemKind === "fire_protection_wet" && s.domain === "pipe")
     .map(s => ({ id:s.id, name:s.name }));
 
