@@ -150,6 +150,7 @@ questionsDocumentRefs = questions:document_refs
 questionsForwardPerson = questions:forward_person
 questionsThreads = questions:threads
 recordSchemaVersion = schema:record_version
+routingAnySlope = routing:any_slope
 routingConnectInto = routing:connect_into
 routingConnectIntoPoints = routing:connect_into_points
 routingDragGrade = routing:drag_grade
@@ -184,6 +185,7 @@ spacesNested = spaces:nested
 spacesOccupantsBasis = spaces:occupants_basis
 spacesParameterRates = spaces:parameter_rates
 spacesReferenceAreaDeductions = spaces:reference-area-deductions
+spacesReferenceDuplicates = spaces:reference-duplicates
 spacesReferenceMeasurements = spaces:reference-measurements
 spacesReferenceRegions = spaces:reference-regions
 spacesReferenceStretchedScale = spaces:reference-stretched-scale
@@ -197,6 +199,7 @@ tagsSlopeArrow = annotation:tag_slope_arrow
 tagsStructuralStyles = annotation:tag_structural_styles
 typicalsMirror = typicals:mirror
 underlaysCad3d = underlays:cad_3d_placement
+underlaysRevisionMetadata = underlays:revision_metadata
 underlaysVectorRecords = underlays:vector_records
 unknownMessageAck = ack:unknown_message
 validityReliance = validity:reliance
@@ -217,8 +220,11 @@ viewsAnnotated3d = views:annotated_3d
 viewsComponentFootprints = views:component_footprints
 viewsCutFill = views:cut_fill
 viewsEmbeddedBeyond = views:embedded_beyond
+viewsEquipmentBelowBottom = views:equipment_below_bottom
 viewsFloorUnderlay = views:floor_underlay
 viewsFlythrough = views:flythrough
+viewsFlythroughReveal = views:flythrough-reveal
+viewsFlythroughTheme = views:flythrough-theme
 viewsGridHeads = views:grid_heads
 viewsHalftoneElements = views:halftone_elements
 viewsHashMarks = views:hash_marks
@@ -230,6 +236,7 @@ viewsLinkedHiddenElements = views:linked_hidden_elements
 viewsMarkerLevel = views:marker_level
 viewsPartMarkFilter = views:part_mark_filter
 viewsRangeAndBrowser = views:range_and_browser
+viewsReferenceLabels = views:reference_labels
 viewsRunLabelMoves = views:run_label_moves
 viewsSiteImagery = views:site_imagery
 viewsSurfaceColors = views:surface_colors
@@ -396,6 +403,7 @@ questions:custody
 questions:document_refs
 questions:forward_person
 questions:threads
+routing:any_slope
 routing:connect_into
 routing:connect_into_points
 routing:drag_grade
@@ -430,6 +438,7 @@ spaces:nested
 spaces:occupants_basis
 spaces:parameter_rates
 spaces:reference-area-deductions
+spaces:reference-duplicates
 spaces:reference-measurements
 spaces:reference-regions
 spaces:reference-stretched-scale
@@ -438,6 +447,7 @@ submittals:divergence
 submittals:records
 typicals:mirror
 underlays:cad_3d_placement
+underlays:revision_metadata
 underlays:vector_records
 validity:reliance
 values:basis
@@ -447,8 +457,11 @@ views:chart
 views:component_footprints
 views:cut_fill
 views:embedded_beyond
+views:equipment_below_bottom
 views:floor_underlay
 views:flythrough
+views:flythrough-reveal
+views:flythrough-theme
 views:grid_heads
 views:halftone_elements
 views:hash_marks
@@ -463,6 +476,7 @@ views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:reference_labels
 views:run_label_moves
 views:site_imagery
 views:surface_colors
@@ -629,6 +643,7 @@ questions:custody
 questions:document_refs
 questions:forward_person
 questions:threads
+routing:any_slope
 routing:connect_into
 routing:connect_into_points
 routing:drag_grade
@@ -662,6 +677,7 @@ spaces:nested
 spaces:occupants_basis
 spaces:parameter_rates
 spaces:reference-area-deductions
+spaces:reference-duplicates
 spaces:reference-measurements
 spaces:reference-regions
 spaces:reference-stretched-scale
@@ -670,6 +686,7 @@ submittals:divergence
 submittals:records
 typicals:mirror
 underlays:cad_3d_placement
+underlays:revision_metadata
 underlays:vector_records
 validity:reliance
 values:basis
@@ -679,8 +696,11 @@ views:chart
 views:component_footprints
 views:cut_fill
 views:embedded_beyond
+views:equipment_below_bottom
 views:floor_underlay
 views:flythrough
+views:flythrough-reveal
+views:flythrough-theme
 views:grid_heads
 views:halftone_elements
 views:hash_marks
@@ -695,6 +715,7 @@ views:placements
 views:profile
 views:profile-band-elevation
 views:range_and_browser
+views:reference_labels
 views:run_label_moves
 views:site_imagery
 views:surface_colors
