@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { ELECTRICAL_SCRIPT_READS } from "@permitzip/bim-pack-electrical";
+import { ELECTRICAL_SCRIPT_READS, readPanel } from "@permitzip/bim-pack-electrical";
 import { referenceBuilding } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const b = referenceBuilding();
@@ -59,4 +59,12 @@ describe("the other electrical reads", () => {
     const input = id === "electrical.disconnect_plan" ? { action: "remove", equipment: "H1", notAnOption: 1 } : { notAnOption: 1 };
     expect(run(id, input).refused).toContain("notAnOption");
   });
+});
+
+it("a misspelled panel selector never falls through to uncircuited devices", () => {
+  const result = readPanel(b.head, { panle: "H1" });
+  expect(result).toMatchObject({ refused: expect.stringContaining("panle") });
+  expect(result).not.toHaveProperty("uncircuited_devices");
+  expect(readPanel(b.head, {})).toHaveProperty("uncircuited_devices");
+  expect(readPanel(b.head, { panel: "H1" })).toHaveProperty("circuits");
 });

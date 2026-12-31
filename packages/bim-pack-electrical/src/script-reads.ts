@@ -31,7 +31,7 @@ import { reviewSelectedLuminaireSources } from "./photometrics/parameters";
 import { exportRadianceScene } from "./photometrics/radiance-export";
 import { DaylightStudyError, evaluateDaylightStudy } from "./photometrics/daylight-study";
 import { AnnualDaylightStudyError, evaluateAnnualDaylightStudy } from "./photometrics/annual-daylight";
-import { ELECTRICAL_TOOL_ARGS, type ElectricalPackRead } from "./agent-tools";
+import { ELECTRICAL_TOOL_ARGS, electricalInputIssues as issuesIn, type ElectricalPackRead } from "./agent-tools";
 import { LOAD_SCENARIO_KINDS, loadScenarioScopeProblem, loadScenarios, loadScenariosSchema, scenarioPanelId } from "./load-scenarios";
 import { readRacewayProduct } from "./conduit/manufactured";
 import { CONDUIT_MAX_BENDS_DEG, CONDUIT_PRODUCTS, CONDUIT_TRADE_SIZES, conduitInternalAreas, conduitOutsideDiameterMm, racewayBendCodeCitation, racewayMinBendRadiusMm } from "./conduit/products";
@@ -255,8 +255,6 @@ const FEEDER_INPUT = z.strictObject({
   material: ELECTRICAL_TOOL_ARGS.bim_electrical_catalog.material,
   conduit: ELECTRICAL_TOOL_ARGS.bim_electrical_catalog.conduit,
 });
-
-const issuesIn = (error: z.ZodError) => ({ refused: `Those inputs don't fit: ${error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}` });
 
 /** The connection types, feeder types and room templates the model holds. */
 export function electricalCatalog(model: ModelState, kind: "all" | "connection_types" | "feeder_types" | "templates" | "demand_profiles" | "load_classes" = "all") {
