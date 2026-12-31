@@ -1712,6 +1712,7 @@ describe("createShowcaseDemoModel", () => {
     const note = model.elements["note-e204-demand-profiles"];
     const noteText = JSON.stringify(note);
     expect(noteText).toContain("All four schedules read panel HP-1");
+    expect(noteText).toContain("A misspelled option or profile field is refused by name.");
     expect(scene.primitives.some((p) => p.kind === "text" && p.text.includes("Inventory only"))).toBe(true);
     expect(scene.primitives.some((p) => p.kind === "text" && p.text.includes("INVENTORY SUBTOTAL"))).toBe(true);
     expect(noteText).not.toContain("Both schedules");
