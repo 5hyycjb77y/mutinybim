@@ -23894,6 +23894,7 @@ export interface TakeoffOptions {
   /** Total only these element ids. Default: all of ctx.model, as far as the script's reads go. */
   readonly only?: ReadonlySet<string>;
 }
+export interface AssumedQuantity { readonly basis: string; readonly elementCount: number }
 export interface TakeoffTotal {
   readonly key: string;
   readonly group: {
@@ -23909,6 +23910,8 @@ export interface TakeoffTotal {
   /** SI, in measure.unit (m, m2, m3, kg, ea). */
   readonly value: number;
   readonly elementCount: number;
+  /** Elements whose quantity rests on a value nobody stated ("no thickness stated, so 18 in. (457 mm) is assumed"). Absent: none. */
+  readonly assumed?: readonly AssumedQuantity[];
 }
 export interface HandoffAreaBasis {
   /** The net face-area takeoff line this pair is keyed by (pass it in rows). */
@@ -23947,6 +23950,8 @@ export interface PricedTakeoff {
   readonly breakdownTotals?: PricedBreakdownTotals; readonly breakdownGaps?: readonly RateBreakdownGap[];
   /** Objects one code prices by two measures, such as length and count. Both amounts are in the total. An object coded in two systems the book rates is in neither: unpriced names it, with its elementIds. */
   readonly pricedTwice?: readonly { readonly system: string; readonly code: string; readonly classId: string | null; readonly measures: readonly string[]; readonly elementIds: readonly string[]; readonly message: string }[];
+  /** Objects priced by a quantity that rests on a value nobody stated, such as a pad footing with no thickness. They are in the total and coverage counts them as priced: state the value to price the real quantity. */
+  readonly assumed?: readonly { readonly work?: "demolition"; readonly system: string; readonly code: string; readonly classId: string | null; readonly measure: string; readonly basis: string; readonly elementIds: readonly string[]; readonly message: string }[];
   readonly totalProvenance: Record<string, unknown>;
 }
 export type ProFormaColumnBy = "phase" | "stage" | "building" | "none";
@@ -24094,7 +24099,7 @@ export interface QuantityContributor {
   readonly elementId: string; readonly before: number; readonly after: number;
   readonly existsBefore: boolean; readonly existsAfter: boolean; readonly changedHostedIds: readonly string[];
 }
-export interface QuantityDeltaEvidence extends QuantityDelta { readonly contributors?: readonly QuantityContributor[] }
+export interface QuantityDeltaEvidence extends QuantityDelta { readonly contributors?: readonly QuantityContributor[]; readonly assumed?: readonly AssumedQuantity[] }
 export interface QuantityChangeSpec { readonly added: readonly string[] }
 /** Elements of one kind added, modified and removed. */
 export interface ScriptVersionKindCounts { readonly kind: string; readonly added: number; readonly modified: number; readonly removed: number }
@@ -24289,6 +24294,8 @@ export interface PricedDeltaLine {
   readonly work?: "demolition";
   readonly group: string; readonly classification?: { readonly system: string; readonly code: string }; readonly measure: string; readonly label: string;
   readonly quantity: number; readonly per: string; readonly unitRate: Money; readonly amount: Money;
+  /** From lines read with their contributors (cost.quantityChange, cost.versionDelta). */
+  readonly assumed?: readonly AssumedQuantity[];
 }
 export interface PricedDelta {
   readonly source: { readonly id: string; readonly party: CostParty; readonly basis: string; readonly currency: string; readonly effectiveDate: string };

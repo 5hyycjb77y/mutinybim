@@ -3205,7 +3205,7 @@ export default defineScript({
 
 ## cost.takeoff
 
-Compute native QTO totals from the working model grouped by classification code, stage, type/class, sizeGroup, and MEP system (`classId`, `systemId`, `systemKind` — separating e.g. domestic water vs refrigerant copper and sanitary vs condensate PVC). Pipe and duct fittings count by size and type (class `mep.run_fitting`, a `sizeGroup` such as `¾" copper Tee`); read `run_fitting`, `run_segment` and `mep_system` to get them. Electrical branch circuits also emit 3D Manhattan `qto.conductor_length` / `qto.ground_length` when explicit `lengthFt` is unset. Quantities only — never prices.
+Compute native QTO totals from the working model grouped by classification code, stage, type/class, sizeGroup, and MEP system (`classId`, `systemId`, `systemKind` — separating e.g. domestic water vs refrigerant copper and sanitary vs condensate PVC). Pipe and duct fittings count by size and type (class `mep.run_fitting`, a `sizeGroup` such as `¾" copper Tee`); read `run_fitting`, `run_segment` and `mep_system` to get them. Electrical branch circuits also emit 3D Manhattan `qto.conductor_length` / `qto.ground_length` when explicit `lengthFt` is unset. A line's `assumed` counts the elements whose quantity rests on a value nobody stated, and says what was assumed (a pad footing with no thickness is measured at 18 in.). Quantities only — never prices.
 
 ```ts
 takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]
