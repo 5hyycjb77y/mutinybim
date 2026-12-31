@@ -27,6 +27,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.inletCapacity`](#civilinletcapacity): Evaluates FHWA HEC-22 on-grade and sag grate, curb-opening, or combination inlet capture, bypass, gutter spread, and ponding depth (`civil.inlet_capacity`).
 - [`civil.designStorm`](#civildesignstorm): Builds a design storm hyetograph by alternating blocks from rainfall depths by duration, so every shorter duration inside it holds its published depth (`civil.design_storm`).
 - [`civil.detentionRouting`](#civildetentionrouting): Computes USDA NRCS TR-55 Curve Number runoff, unit hydrograph, and Modified Puls detention pond or underground chamber routing (`civil.detention_routing`).
+- [`civil.bioretentionBasin`](#civilbioretentionbasin): Sizes or checks a stormwater bioretention cell, rain garden, or infiltration basin (`civil.bioretention_basin`, v1.0.0) per CWP / Maryland & Virginia Stormwater Design Manuals and FHWA HEC-22.
+- [`civil.bioretentionBasinBlock`](#civilbioretentionbasinblock): Validates stormwater bioretention / rain garden / infiltration basin inputs and returns flat live calculation sheet block options (`template: "civil.bioretention_basin"`, `title`, `options`) ready for `documents.placeCalcBlock`.
 - [`civil.stormNetwork`](#civilstormnetwork): Reads per-pipe upstream and downstream inverts (mm), sump and orifice dimensions, chamber storage, storm runoff, Manning full-flow pipe capacity and upstream/downstream structure trace (`civil.storm_network`).
 - [`civil.siteDiagnostics`](#civilsitediagnostics): Reads storm pipe cover depths against grading surfaces and 3D utility crossing clearances (`civil.site_diagnostics`).
 - [`civil.utilityGroundProfile`](#civilutilitygroundprofile): Samples one grading surface above 1 to 16 straight pipes (`civil.utility_ground_profile`): at even stations, at most `spacing` apart with both ends included, it gives ground (null where the surface has no face), crown, invert and cover, plus how many stations had ground.
@@ -92,11 +94,14 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.clearVision`](#civilclearvision): What stands in a clear-vision (sight) triangle at a street corner or driveway, in the band of heights that must stay clear.
 - [`civil.pathReview`](#civilpathreview): Reviews a network of walks or paths against a grading surface.
 - [`civil.plantSpread`](#civilplantspread): Where plants' stored mature spreads (the Mature spread (ft) value) overlap each other or cross a parcel line, in mm, with the parcel sides crossed.
+- [`civil.areaGround`](#civilareaground): How a flat area, such as civil.groundcover or a paving slab, sits on a grading surface.
 - [`civil.siteCompliance`](#civilsitecompliance): Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.
 - [`civil.standardDetails`](#civilstandarddetails): Lists and filters the 12 built-in versioned, vector-clean parametric civil standard detail templates (`builtin:detail_assembly:civil_*`): asphalt pavement section, curb & gutter, sidewalk, dumpster pad/enclosure, bollard, ADA sign, fire hydrant & valve box, utility trench bedding, sanitary cleanout, and E&SC silt fence, construction entrance, and inlet protection.
 - [`civil.placeStandardDetail`](#civilplacestandarddetail): Places one parameterized, pure-vector civil standard detail (`builtin:detail_assembly:civil_pavement_section`, `civil_curb_and_gutter`, `civil_sidewalk_section`, `civil_dumpster_pad`, `civil_bollard`, `civil_ada_sign`, `civil_hydrant_valve_box`, `civil_utility_trench_bedding`, `civil_sanitary_cleanout`, `civil_esc_silt_fence`, `civil_esc_construction_entrance`, `civil_esc_inlet_protection`) onto a sheet at top-left paper position `at`.
 - [`civil.standardNarratives`](#civilstandardnarratives): Lists and filters reusable civil narrative and specification table templates (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`, `civil_esc_seeding_table`, `civil_certification_block`) with supported model quantity bindings.
 - [`civil.placeNarrativeBlock`](#civilplacenarrativeblock): Places a structured civil narrative (`civil_general_notes`, `civil_utility_notes`, `civil_esc_sequence`) or specification table (`civil_esc_seeding_table`, `civil_certification_block`) onto an Arch D sheet at top-left paper position `at`.
+- [`civil.sheetPileWall`](#civilsheetpilewall): USACE EM 1110-2-2504 / USS Steel Sheet Piling Design Manual cantilever and anchored (free-earth support) steel sheet pile wall design (`civil.sheet_pile_wall`).
+- [`civil.sheetPileWallBlock`](#civilsheetpilewallblock): Builds a live USACE EM 1110-2-2504 sheet pile wall calculation sheet block payload (`{ template: "civil.sheet_pile_wall", options }`) for `documents.placeCalcBlock`.
 
 ## civil.importLandXml
 
@@ -758,6 +763,62 @@ export default defineScript({
     ctx.report("Shifted chamber numerical control", shiftedChamber.ok
       ? { ok: true, values: shiftedChamber.run.values }
       : { ok: false, reason: shiftedChamber.reason });
+  },
+});
+```
+
+</details>
+
+## civil.bioretentionBasin
+
+Sizes or checks a stormwater bioretention cell, rain garden, or infiltration basin (`civil.bioretention_basin`, v1.0.0) per CWP / Maryland & Virginia Stormwater Design Manuals and FHWA HEC-22. Computes Simple Method Water Quality Volume (WQv = P·Rv·A/12), multi-layer surface ponding / engineered soil media / stone reservoir storage (with automatic bottom-area sizing when omitted), Modified Darcy required media filter area Af, surface and full-basin exfiltration draindown times, automatic underdrain requirement flag (fd < 0.50 in/h), perforated underdrain Manning capacity, optional sharp-crested emergency overflow weir capacity (Q = 3.33·L·H^1.5), and seasonal high groundwater separation (>= 2.0 ft). Read-only.
+
+```ts
+bioretentionBasin(ctx: ScriptContext, spec: CivilBioretentionBasinSpec): CivilBioretentionBasinCheckResult
+```
+
+Topics: civil, bioretention, rain garden, infiltration basin, water quality volume, wqv, darcy, darcy filter, exfiltration, subsoil infiltration, draindown, underdrain, perforated underdrain, overflow weir, groundwater separation, stormwater bmp, low impact development, lid, bioswale, planting media, civil.bioretention_basin
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const res = civil.bioretentionBasin(ctx, { mark: "BIO-1", facility_mode: "bioretention_full_infiltration", drainage_area_acres: 1.5, impervious_pct: 75, water_quality_rainfall_in: 1.2, basin_bottom_area_sf: 2700, subsoil_infiltration_in_per_hr: 2.4, water_table_depth_ft: 8.0 });
+    ctx.report("Bioretention basin", { status: res.status, wqvFt3: res.detail.requiredWqvFt3, providedFt3: res.detail.totalProvidedStorageFt3, drainHr: res.detail.totalDraindownHr });
+  },
+});
+```
+
+</details>
+
+## civil.bioretentionBasinBlock
+
+Validates stormwater bioretention / rain garden / infiltration basin inputs and returns flat live calculation sheet block options (`template: "civil.bioretention_basin"`, `title`, `options`) ready for `documents.placeCalcBlock`.
+
+```ts
+bioretentionBasinBlock(spec: CivilBioretentionBasinBlockSpec): CivilBioretentionBasinBlockResult
+```
+
+Topics: civil, bioretention, rain garden, infiltration basin, wqv, calc block, sheet block, stormwater bmp, civil.bioretention_basin, documents.placeCalcBlock
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-501", name: "BIORETENTION BASIN SIZING", discipline: "civil" });
+    const block = civil.bioretentionBasinBlock({ mark: "BIO-1", drainage_area_acres: 1.5, impervious_pct: 75, water_quality_rainfall_in: 1.2, basin_bottom_area_sf: 2700, subsoil_infiltration_in_per_hr: 2.4, water_table_depth_ft: 8.0 });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(22), y: units.mm(22) }, { title: block.title, options: block.options });
+    ctx.report("Placed bioretention block", { template: block.template, title: block.title });
   },
 });
 ```
@@ -4205,6 +4266,61 @@ export default defineScript({
 
 </details>
 
+## civil.areaGround
+
+How a flat area, such as civil.groundcover or a paving slab, sits on a grading surface. Gives the area in plan, the ground found under it in plan and on the slope (mm²), the part with no ground under it with its outline, and the lowest and highest the area's top and underside are above the ground in mm (below zero is under it). status: covered, partly_covered or no_ground. Missing ground is reported, never filled in, and the figures cover only the ground found. The area is cut by the surface's own triangles, not sampled. The area stays flat: nothing drapes or moves it. Not a plant count or a take-off of foliage. Changes nothing (civil.area_ground).
+
+```ts
+areaGround(ctx: ScriptContext, spec: CivilAreaGroundSpec): CivilAreaGroundReview
+```
+
+Topics: civil, landscape, ground cover on a slope, groundcover terrain, slope area, surface area on a slope, missing terrain, floating slab, buried slab, area against grade, mulch, paving
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Does a flat planting bed sit on the ground, float over it or run off the survey?
+ *
+ * Ground cover is drawn flat. `civil.areaGround` cuts the bed by the surface's own triangles and gives the ground under
+ * it in plan and on the slope, the part with no ground, and how far the bed is above or below. It moves nothing.
+ *
+ * Run it: `npm run example -- area-ground`.
+ */
+import { building, civil, defineScript, units } from "@permitzip/bim-script";
+
+const m = (v: number) => units.mm(v * 1000);
+
+/** One plane 8 m by 6 m that rises 3 in 4 toward the east, so each square metre in plan is 1.25 on the slope. LandXML is N, E, Z. */
+const SURFACE = `<LandXML version="1.2"><Units><Metric linearUnit="meter"/></Units><Surfaces>
+<Surface name="Bank"><Definition surfType="TIN"><Pnts>
+<P id="1">0 0 0</P><P id="2">0 8 6</P><P id="3">6 8 6</P><P id="4">6 0 0</P>
+</Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface></Surfaces></LandXML>`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Site", elevation: units.mm(0) });
+    ctx.edit({ type: "civil.import_landxml_surfaces", landXml: SURFACE, roles: { Bank: "existing" } });
+    const rect = (x0: number, y0: number, x1: number, y1: number) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x = 0, y = 0]) => ({ x: m(x), y: m(y) }));
+
+    const inside = civil.groundcover(ctx, { points: rect(1, 1, 5, 5), level, depth: units.mm(150), top: m(3), species: "Bank bed" });
+    const past = civil.groundcover(ctx, { points: rect(6, 1, 10, 5), level, depth: units.mm(150), top: m(6), species: "Bed past the survey" });
+
+    for (const [name, area] of [["Bank bed", inside], ["Bed past the survey", past]] as const) {
+      const { status, planMm2, ground, missing, top, underside } = civil.areaGround(ctx, { area, surface: "gs-bank" });
+      ctx.report(name, { status, planMm2, groundPlanMm2: ground.planMm2, groundSlopeMm2: ground.slopeMm2, missingMm2: missing.planMm2, top, underside });
+    }
+    ctx.label("Compare two flat beds with sloping ground");
+  },
+});
+```
+
+</details>
+
 ## civil.siteCompliance
 
 Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.
@@ -4346,6 +4462,81 @@ export default defineScript({
     const seq = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(25) }, "civil_esc_sequence", { width: units.mm(360), columns: 3 });
     const seed = civil.placeNarrativeBlock(ctx, sheet, { x: units.mm(25), y: units.mm(290) }, "civil_esc_seeding_table");
     ctx.report("Placed civil narratives", { seq, seed });
+  },
+});
+```
+
+</details>
+
+## civil.sheetPileWall
+
+USACE EM 1110-2-2504 / USS Steel Sheet Piling Design Manual cantilever and anchored (free-earth support) steel sheet pile wall design (`civil.sheet_pile_wall`). Computes Rankine (`wallFrictionDeg = 0`) or Coulomb (`wallFrictionDeg > 0`) active/passive coefficients (`Ka`, `Kp`, factored `Kp_design = Kp / passiveFs`), zero net lateral earth force depth `L3`, exact theoretical and design embedment (`+30%` cantilever, `+20%` anchored), total pile length, zero-shear depth, maximum bending moment `M_max` (kip-ft/ft), tieback anchor tension `T` and design tie-rod load (`1.25T`, anchored walls), required elastic section modulus `Sx` (`Fb = 0.65 Fy`), auto-selected lightest compliant standard PZ/PZC sheet pile (`PZC13`, `PZ22`, `PZ27`, `PZC18`, `PZC26`, `PZ35`, `PZ40`) or provided section/embedment pass-fail check, and simplified differential-head hydraulic piping screening. Read-only. Put `civil.sheet_pile_wall` in `reads.calc`.
+
+```ts
+sheetPileWall(ctx: ScriptContext, spec: CivilSheetPileWallSpec): RunResult
+```
+
+Topics: civil, geotechnical, sheet pile, sheet pile wall, sheet piling, bulkhead, cantilever, anchored, free earth support, tieback, embedment, rankine, coulomb, usace, em 1110-2-2504, pz22, pz27, pz35, pz40, pzc13, pzc18, pzc26, piping, civil.sheet_pile_wall
+
+Search phrases: sheet pile wall embedment depth USACE EM 1110-2-2504, cantilever sheet pile wall bending moment and section modulus, anchored bulkhead free earth support tieback force, size PZ27 or PZC26 steel sheet piling, sheet pile wall differential water head piping check
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { calc: ["civil.sheet_pile_wall"] },
+  parameters: {},
+  run(ctx) {
+    const res = civil.sheetPileWall(ctx, {
+      wallType: "anchored_free_earth",
+      retainedHeight: units.ft(22),
+      anchorDepth: units.ft(4),
+      waterTableDepth: units.ft(5),
+      frictionAngleDeg: 34,
+      soilUnitWeightPcf: 120,
+      saturatedUnitWeightPcf: 125,
+      providedSection: "PZ35",
+    });
+    if (res.ok) ctx.report("Sheet pile wall", res.run.values);
+  },
+});
+```
+
+</details>
+
+## civil.sheetPileWallBlock
+
+Builds a live USACE EM 1110-2-2504 sheet pile wall calculation sheet block payload (`{ template: "civil.sheet_pile_wall", options }`) for `documents.placeCalcBlock`. Validates geometry, soil, groundwater, and PZ/PZC section options upfront so sheet output matches `civil.sheetPileWall` identically. Hand the returned `{ template, options }` to `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.
+
+```ts
+sheetPileWallBlock(spec: CivilSheetPileWallBlockSpec): CivilSheetPileWallBlock
+```
+
+Topics: civil, sheet pile, sheet pile wall, calc block, live block, sheet, placeCalcBlock, usace, civil.sheet_pile_wall
+
+Search phrases: place sheet pile wall calc block on sheet, sheet pile calculation block USACE
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const sheet = documents.sheet(ctx, { number: "C-509", name: "SHEET PILE WALL DESIGN", discipline: "civil" });
+    const block = civil.sheetPileWallBlock({
+      wallType: "cantilever",
+      retainedHeight: units.ft(12),
+      frictionAngleDeg: 32,
+      soilUnitWeightPcf: 120,
+      surchargePsf: 200,
+      mark: "SPW-1",
+    });
+    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { options: block.options });
   },
 });
 ```
