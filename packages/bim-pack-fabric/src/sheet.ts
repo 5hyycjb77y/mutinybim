@@ -24,7 +24,7 @@ export type CableNetDisplayMode = "model" | "metric" | "imperial";
 
 export type CableNetSheetOptions = Readonly<Record<string, string | number | boolean>>;
 
-const FALLBACK_CALC_CRITERIA: CalcContext["criteria"] = {
+export const FALLBACK_CALC_CRITERIA: CalcContext["criteria"] = {
   id: "fabric-sheet-default",
   version: "1.0.0",
   title: "Cable-net calculation sheet criteria",
@@ -37,8 +37,8 @@ const FALLBACK_CALC_CRITERIA: CalcContext["criteria"] = {
   },
 };
 
-const M_TO_FT = to(qty("length", 1, "m"), "ft");
-const KN_TO_KIP = to(qty("force", 1, "kN"), "kip");
+export const M_TO_FT = to(qty("length", 1, "m"), "ft");
+export const KN_TO_KIP = to(qty("force", 1, "kN"), "kip");
 
 /** Encodes one cable-net case as flat block options (`<= 400` chars per value). */
 export function cableNetSheetOptions(
@@ -97,19 +97,19 @@ export function cableNetInputFromSheet(
   return { ok: true, caseTitle, display, rawInput: parsed };
 }
 
-function fmtNum(v: number, decimals = 3): string {
+export function fmtNum(v: number, decimals = 3): string {
   if (!Number.isFinite(v)) return "—";
   if (v !== 0 && Math.abs(v) < 1e-4) return v.toExponential(2);
   return v.toFixed(decimals);
 }
 
-function fmtResidual(v: number): string {
+export function fmtResidual(v: number): string {
   if (!Number.isFinite(v)) return "—";
   if (v === 0) return "0";
   return v.toExponential(2);
 }
 
-function roundForCalc(v: number, decimals = 4): number {
+export function roundForCalc(v: number, decimals = 4): number {
   if (!Number.isFinite(v)) return Number.NaN;
   const factor = Math.pow(10, decimals);
   return Math.round(v * factor) / factor;

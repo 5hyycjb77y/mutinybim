@@ -1,0 +1,103 @@
+/** Showcase sheet `FAB-002`: one sail drawn in plan and elevation, with the forces it puts into the ground. */
+import { sailSheetOptions } from "./ground-sheet";
+import { FABRIC_CHART_SOURCE, FABRIC_SHEET } from "./ids";
+import { FABRIC_SHOWCASE_SAIL } from "./sail-case";
+
+export const FABRIC_SAIL_SHEET_NUMBER = "FAB-002" as const;
+
+const idsFor = (prefix: string) => ({
+  sheetId: `${prefix}-sheet-fab002`,
+  blockId: `${prefix}-fab002-sail`,
+  planViewId: `${prefix}-fab002-plan`,
+  elevationViewId: `${prefix}-fab002-elevation`,
+});
+
+/** Ids under the default `"fabric"` prefix. */
+export const FABRIC_SAIL_IDS = idsFor("fabric");
+
+type Command = Readonly<Record<string, unknown>>;
+
+export function sailShowcaseCommands(prefix = "fabric"): readonly Command[] {
+  const ids = idsFor(prefix);
+  const note = (suffix: string, x: number, y: number, width: number, textSize: number, ...paragraphs: readonly (readonly { readonly text: string; readonly bold?: boolean }[])[]): Command => ({
+    type: "create_text_note",
+    itemId: `${prefix}-fab002-${suffix}`,
+    ownerId: ids.sheetId,
+    at: { x, y },
+    width,
+    textSize,
+    paragraphs: paragraphs.map((runs) => ({ runs })),
+  });
+  const chart = (viewId: string, name: string, view: "plan" | "elevation", size: { x: number; y: number }, axes: Command, center: { x: number; y: number }): readonly Command[] => {
+    const source = (draw: string) => ({ id: draw, source: FABRIC_CHART_SOURCE.sailLines, params: { block: ids.blockId, draw, view, ...(view === "elevation" ? { turn_deg: 45 } : {}) } });
+    const line = (id: string, style: Command) => ({ id, source: id, mark: "line", order: "rows", fields: { x: "across", y: "up", series: "line" }, style });
+    return [
+      {
+        type: "create_view",
+        viewId,
+        name,
+        viewType: "chart",
+        props: {
+          discipline: "structure",
+          chart: {
+            v: 1,
+            space: "xy",
+            size,
+            legend: "none",
+            axes,
+            sources: ["net", "stays", "masts", "ground"].map(source),
+            // Circles are pins. The elevation leaves the names to the plan: stays stand behind each other in it.
+            layers: [
+              line("net", { pen: "thin", dash: "solid" }),
+              line("stays", { pen: "medium", dash: "dashed", symbol: "circle" }),
+              line("masts", { pen: "heavy", dash: "solid", symbol: "circle" }),
+              { id: "ground", source: "ground", mark: "scatter", fields: { x: "across", y: "up", ...(view === "plan" ? { label: "label" } : {}) }, style: { symbol: "square" } },
+            ],
+          },
+        },
+      },
+      { type: "place_viewport", viewportId: `${viewId}-vp`, sheetId: ids.sheetId, viewId, center },
+    ];
+  };
+  return [
+    {
+      type: "create_sheet",
+      sheetId: ids.sheetId,
+      number: prefix === "fabric" ? FABRIC_SAIL_SHEET_NUMBER : `${FABRIC_SAIL_SHEET_NUMBER}-${prefix.toUpperCase()}`,
+      name: "ONE SAIL, DOWN TO THE GROUND",
+      discipline: "structure",
+      group: "Structural",
+      sortOrder: 891,
+    },
+    note("title", 32, 30, 732, 5.5, [{ text: "ONE SAIL, DOWN TO THE GROUND", bold: true }]),
+    note("subtitle", 32, 44, 732, 3.1, [
+      { text: "Made-up sail, 6 m square. The drawings and the table are worked out from one case each time they are drawn: move a corner or a stay in the table's case and the lines move with it. Heavy lines are masts, dashed lines are stays, thin lines are the cable net, circles are pins." },
+    ]),
+    {
+      type: "add_field_block",
+      itemId: ids.blockId,
+      sheetId: ids.sheetId,
+      at: { x: 406, y: 76 },
+      textSize: 2.3,
+      block: {
+        template: "Sail to ground",
+        title: "WHAT REACHES THE GROUND",
+        calc: { template: FABRIC_SHEET.sailToGround, options: sailSheetOptions(FABRIC_SHOWCASE_SAIL) },
+        graphics: { maxWidthMm: 358, textSizeMm: 2.3, cellPaddingMm: 1.8 },
+      },
+    },
+    ...chart(ids.planViewId, "Sail plan", "plan", { x: 352, y: 354 }, { x: { unit: "m", min: -7, max: 7, step: 1 }, y: { unit: "m", min: -7, max: 7, step: 1 } }, { x: 208, y: 253 }),
+    ...chart(ids.elevationViewId, "Sail elevation, mast to mast", "elevation", { x: 358, y: 128 }, { x: { unit: "m", min: -9, max: 9, step: 1 }, y: { unit: "m", min: 0, max: 5, step: 1 } }, { x: 585, y: 285 }),
+    note(
+      "try", 406, 385, 358, 3.1,
+      [{ text: "THREE THINGS TO TRY", bold: true }],
+      [{ text: "1. Move a stay's foot in toward its mast. The stay pulls harder and the mast is squeezed more." }],
+      [{ text: "2. Put a stay on the sail's side of the mast. The sheet refuses, because that stay would have to push." }],
+      [{ text: "3. Bring the high corners down level with the low ones. The net goes flat and has no curve left to carry wind." }],
+    ),
+    note("scope", 32, 530, 732, 3.1, [
+      { text: "WHAT THIS IS: ", bold: true },
+      { text: "A cable net, not cloth, under one load case with no load factors. Not checked: mast buckling, self-weight, stretch, wind, rain, the corner fittings, the ground anchors and the footings. Compare the forces with your own statics before using them." },
+    ]),
+  ];
+}

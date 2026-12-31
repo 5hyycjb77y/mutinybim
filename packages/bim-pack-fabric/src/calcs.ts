@@ -5,7 +5,7 @@ import { recordProblem, solveCableNet, type CableNetInput, type CableNetSolution
 
 type CalcCitation = CalcValue["cite"][number];
 
-const FDM_CITE: CalcCitation = {
+export const FDM_CITE: CalcCitation = {
   source: "method",
   code: "Schek (1974)",
   edition: null,
@@ -192,5 +192,3 @@ export const FABRIC_FORCE_DENSITY_CALC = defineCalc({
     };
   },
 });
-
-export const FABRIC_CALCS = [FABRIC_FORCE_DENSITY_CALC] as const;

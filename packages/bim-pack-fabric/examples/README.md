@@ -12,6 +12,14 @@ It runs two cases through MutinyBIM's real calc registry (`runPackCalc`):
 1. A 4-corner hyperbolic-paraboloid saddle (`A1..A4` -> `C`, `q = 2 kN/m`), reporting the center position, all three components of each anchor pull vector, and nodal equilibrium residuals.
 2. A tilted coplanar sail (`z = 0.25x + 0.5y`), demonstrating that `fabric.force_density` flags tilted flat nets as `planar: true` with a warning even though heights are unequal and equilibrium balances.
 
+## One sail down to the ground
+
+```bash
+node node_modules/tsx/dist/cli.mjs packages/bim-pack-fabric/examples/sail-to-ground.ts
+```
+
+Prints the force on every mast foot, stay anchor and held corner, then moves one stay to the wrong side and prints why it's refused. Change the corners and run it again: a sail you know makes a good case.
+
 ## Interactive HTML toy
 
 Zero external downloads, works by touch and mouse, all geometry in **metres** and forces in **kN**:

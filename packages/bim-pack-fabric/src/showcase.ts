@@ -9,6 +9,7 @@
 import { z } from "zod";
 import type { PackReadDef, PackRefusal } from "@permitzip/bim-pack/runtime";
 import { FABRIC_READ, FABRIC_SHEET } from "./ids";
+import { sailShowcaseCommands } from "./sail-showcase";
 import { cableNetSheetOptions } from "./sheet";
 import type { CableNetInput } from "./solver";
 
@@ -64,7 +65,7 @@ export const FABRIC_SHOWCASE_IDS = {
 
 /**
  * Builds the commands that add structural calc sheet `FAB-001` with the
- * Saddle and Flat cases side by side. Returns fresh plain objects each call.
+ * Saddle and Flat cases side by side, and `FAB-002` with one sail down to the ground. Returns fresh plain objects each call.
  */
 export function fabricShowcaseCommands(options: FabricShowcaseOptions): readonly Record<string, unknown>[] {
   const prefix = options.idPrefix ?? "fabric";
@@ -171,6 +172,7 @@ export function fabricShowcaseCommands(options: FabricShowcaseOptions): readonly
         },
       ],
     },
+    ...sailShowcaseCommands(prefix),
   ];
 }
 
@@ -185,7 +187,7 @@ const refuseRead = (refused: string): PackRefusal => ({ refused });
 export const FABRIC_PACK_READS: readonly PackReadDef[] = [
   {
     id: FABRIC_READ.showcaseCommands,
-    label: "Fabric: the commands that add structural calc sheet FAB-001 (Saddle vs. Flat cable-net comparison)",
+    label: "Fabric: the commands that add structural calc sheets FAB-001 (Saddle vs. Flat cable nets) and FAB-002 (one sail, down to the ground)",
     run(model, input) {
       const parsed = FABRIC_SHOWCASE_INPUT.safeParse(input);
       if (!parsed.success) {

@@ -8,15 +8,21 @@ export const FABRIC_MANIFEST: PackManifest = {
   version: "0.1.0",
   kernel: "^1.15.0",
   description:
-    "Cable-net form-finding by the linear Force Density Method (opt-in). Not a fabric membrane solver; does not model wind, stretch, or cutting patterns.",
+    "Cable-net form-finding by the linear Force Density Method, carried down masts and stays to the ground (opt-in). Not a fabric membrane solver; does not model wind, stretch, buckling, or cutting patterns.",
 };
 
 export const FABRIC_CALC = {
   forceDensity: "fabric.force_density",
+  sailToGround: "fabric.sail_to_ground",
 } as const;
 
 export const FABRIC_SHEET = {
   cableNet: "fabric.cable_net_calc",
+  sailToGround: "fabric.sail_to_ground_calc",
+} as const;
+
+export const FABRIC_CHART_SOURCE = {
+  sailLines: "fabric.sail_lines",
 } as const;
 
 export const FABRIC_READ = {
