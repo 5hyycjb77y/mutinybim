@@ -6,7 +6,7 @@ import { scheduleRowsOf, scheduleV1ToV2 } from "@permitzip/bim-kernel/schedules"
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, surfaceHoldsUp, type BodyRecord, type Surface } from "./index-state";
-import { clashComparisonKey, effectiveRuleParams, findingAccepted, findingId, groupFindingKeys, ruleInRuleset, ruleNotChecked, rulesFor, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
+import { clashComparisonKey, effectiveRuleParams, findingAccepted, findingId, groupFindingKeys, ruleInRuleset, ruleNotChecked, rulesFor, sharedGlobalIds, type SharedGlobalIds, type RuleContext, type RuleDef, type RuleNotChecked } from "./rules/registry";
 import { summarizeVerificationCoverage, type LintCoverageOptions, type VerificationCoverageItem, type VerificationCoverageReport } from "./coverage";
 import { effectiveLintConfig, ruleSettingSources, severitySetBy } from "./settings";
 import { activeLintRules } from "./rules";
@@ -938,6 +938,7 @@ export class LintEngine {
     // Resolve the emitted rule, including add-on rules, once per run. Version 1
     // keeps its legacy representation. An explicit finding version still wins.
     let versions: Map<string, string> | undefined;
+    let shared: SharedGlobalIds | undefined;
     const resolvedPolicy = policyForModel(opts.policy ?? modelPolicyFor(model.modelId), model.modelId);
     const ctx: RuleContext = {
       model,
@@ -996,7 +997,9 @@ export class LintEngine {
         const linked: LinkedRef[] | undefined = f.linked ? [...f.linked] : undefined;
         const { subject: said, group, ...rest } = f;
         const subject = said?.trim();
-        const keys = group ? groupFindingKeys(f.rule, group, linked, subject) : { id: findingId(f.rule, elementIds, linked ?? [], subject) };
+        const plain = group ? "" : findingId(f.rule, elementIds, linked ?? [], subject);
+        const own = !group && linked?.length ? findingId(f.rule, elementIds, linked, subject, shared ??= sharedGlobalIds(this.linkedModels)) : plain;
+        const keys = group ? groupFindingKeys(f.rule, group, linked, subject) : { id: own, ...(own !== plain ? { previousLinkedId: plain } : {}) };
         const { id } = keys;
         if (!versions) {
           versions = new Map();

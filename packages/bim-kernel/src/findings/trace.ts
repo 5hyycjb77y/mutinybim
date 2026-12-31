@@ -14,7 +14,7 @@ import { findingIdSubjects, findingSourceKindOf, type FindingRef } from "./ref";
 export { findingIdSubjects };
 import "./sources/builtin";
 import { FINDING_SOURCE_POINT, type FindingSourceRow } from "./sources/point";
-import { dispositionActionWords, dispositionInForce, dispositionStanding, MAIN_VIEW, type LineageView, type StandingOptions } from "./standing";
+import { dispositionActionWords, dispositionInForce, dispositionStanding, findingDispositionInForce, MAIN_VIEW, type LineageView, type StandingOptions } from "./standing";
 
 /**
  * The finding ledger as a trace (#2261): for some elements, each finding
@@ -83,7 +83,7 @@ export interface FindingTraceEntry {
   readonly rule: string | null;
   readonly severity: string | null;
   readonly words: string | null;
-  /** When linked files reuse a GlobalId, all clashes sharing this decision id, in check order. */
+  /** When several linked clashes still share this decision id, each one, in check order. */
   readonly linkedOccurrences?: readonly LinkedOccurrence[];
   /** What it is about: the finding's subjects, or the model ids its id names when only a decision is on file. */
   readonly subjects: readonly string[];
@@ -228,14 +228,14 @@ function byId(a: { readonly id: string }, b: { readonly id: string }): number {
 }
 
 /** The questions and determinations one finding links to, given the decision whose reason may cite them (the one in force, or the one taken back). */
-function linksFor(findingId: string, reason: string | null, links: LinkIndex): FindingTraceEntry["links"] {
+function linksFor(findingIds: readonly string[], reason: string | null, links: LinkIndex): FindingTraceEntry["links"] {
   const questions = new Map<string, FindingRecordLink>();
   const determinations = new Map<string, FindingRecordLink>();
   if (reason) {
     for (const q of links.questions) if (namesWord(reason, q.number) || namesWord(reason, q.id)) questions.set(q.id, questionLink(q, "cited"));
     for (const d of links.determinations) if (namesWord(reason, d.id)) determinations.set(d.id, determinationLink(d, "cited"));
   }
-  for (const r of links.toFinding.get(findingId) ?? []) {
+  for (const r of findingIds.flatMap((id) => links.toFinding.get(id) ?? [])) {
     if (r.kind === "question") {
       const q = links.questionById.get(r.id);
       if (q && !questions.has(q.id)) questions.set(q.id, questionLink(q, "linked"));
@@ -258,11 +258,12 @@ function decisionOf(d: FindingDisposition, inherited: boolean): FindingTraceDeci
 }
 
 function entryFor(findingId: string, ref: FindingRef | null, found: boolean | null, subjects: readonly string[], index: DispositionIndex, view: LineageView, options: StandingOptions, links: LinkIndex): FindingTraceEntry {
-  const inForce = dispositionInForce(findingId, index, view);
+  const named = { id: findingId, ...(ref?.previousId ? { previousId: ref.previousId } : {}) };
+  const inForce = findingDispositionInForce(named, index, view);
   const d = inForce?.held.disposition ?? null;
   // A decision on a finding nobody reported this run reads against its own version.
   const source = ref?.source ?? { kind: findingSourceKindOf(findingId), id: "", version: d?.sourceVersion ?? "" };
-  const s = dispositionStanding({ id: findingId, source }, index, view, options);
+  const s = dispositionStanding({ ...named, source }, index, view, options);
   const retracted = d && d.action === RETRACTED_ACTION ? { by: authorWords(d.by), at: d.at, reason: d.reason } : null;
   const standing = s.state === "open" ? "open" : s.state === "disposed" ? s.disposition.action : s.state;
   const standingWords = s.state === "open" ? (retracted ? "Open: the decision was taken back" : "Open") : s.state === "disposed" ? dispositionActionWords(s.disposition.action) : s.words;
@@ -278,7 +279,7 @@ function entryFor(findingId: string, ref: FindingRef | null, found: boolean | nu
     standingWords,
     decision: s.state === "open" ? null : decisionOf(s.disposition, s.state === "disposed" ? s.inherited : (inForce?.inherited ?? false)),
     retracted,
-    links: linksFor(findingId, d ? d.reason : null, links),
+    links: linksFor(ref?.previousId ? [findingId, ref.previousId] : [findingId], d ? d.reason : null, links),
   };
 }
 
@@ -306,8 +307,8 @@ export function findingTrace(model: ModelState, spec: FindingTraceSpec = {}): Fi
     }
     for (const f of found) refs.set(f.id, f);
   }
-  // The check distinguishes linked files, but the saved decision id only names
-  // their GlobalIds. Keep one standing and one set of links for that id.
+  // Findings that still share one decision id (two placements the host gave the
+  // same id) keep one standing and one set of links.
   const occurrences = new Map<string, LinkedOccurrence[]>();
   for (const f of spec.findings ?? []) {
     refs.set(f.id, f);
@@ -325,6 +326,7 @@ export function findingTrace(model: ModelState, spec: FindingTraceSpec = {}): Fi
   for (const f of refs.values()) {
     if (!about(f.subjects)) continue;
     seen.add(f.id);
+    if (f.previousId) seen.add(f.previousId);
     const entry = entryFor(f.id, f, true, f.subjects, index, view, options, links);
     const group = occurrences.get(f.id);
     entries.push(group && group.length > 1
@@ -446,8 +448,19 @@ export function decisionReach(model: ModelState, target: DecisionReachTarget, sp
   const listed = new Set(findings.map((f) => f.findingId));
   const read = new Set(trace.sourcesRead);
   const index = dispositionIndex(model.elements);
+  // A link to the id several linked files' findings used to share reaches each of them.
+  const since = new Map<string, FindingTraceEntry[]>();
+  for (const f of spec.findings ?? []) {
+    const entry = f.previousId ? reported.get(f.id) : undefined;
+    if (f.previousId && entry) since.set(f.previousId, [...(since.get(f.previousId) ?? []), entry]);
+  }
   for (const [findingId, from] of links.toFinding) {
     if (listed.has(findingId) || !from.some((r) => near.has(r.id))) continue;
+    const own = since.get(findingId);
+    if (own) {
+      for (const entry of own) if (!listed.has(entry.findingId)) { listed.add(entry.findingId); findings.push(entry); }
+      continue;
+    }
     const existing = reported.get(findingId);
     if (existing) {
       findings.push(existing);

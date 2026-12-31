@@ -30,10 +30,12 @@ export interface LinkedRef {
 }
 
 export interface Finding {
-  /** Stable: the rule, the sorted element ids and linked GlobalIds, then the subject when there is one. Acceptances suppress by it. */
+  /** Stable: the rule, the sorted element ids and linked GlobalIds (with the link in front when several linked files hold one), then the subject when there is one. Acceptances suppress by it. */
   readonly id: string;
   /** The exact key written before oversized group leads were marked, when different. */
   readonly previousGroupId?: string;
+  /** The id this finding shared with other linked files' findings before each was told apart. A decision saved under it still counts. */
+  readonly previousLinkedId?: string;
   readonly rule: string;
   readonly severity: Severity;
   /** Ours, sorted. */

@@ -186,7 +186,7 @@ describe("bim-script linked-IFC clash detection", () => {
     });
   });
 
-  it("keeps both linked clashes under one decision when two files reuse a GlobalId", async () => {
+  it("gives each linked file its own clash finding when two files reuse a GlobalId", async () => {
     const wall = (modelId: string, x: number, globalId = "shared"): LinkedSurfaceSource => ({
       modelId, label: modelId, discipline: "structure",
       elements: [{ globalId, name: modelId, ifcClass: "IfcWallStandardCase", kind: "wall", box: [x, 1300, 0, x + 200, 1700, 3000] }],
@@ -206,7 +206,7 @@ describe("bim-script linked-IFC clash detection", () => {
       },
     });
     const a = wall("East", 850), b = wall("West", 2150);
-    const id = "clash-hard:duct-s1|linked:shared";
+    const ids = ["East", "West"].map(link => `clash-hard:duct-s1|linked:${link}:shared`);
     for (const linkedSources of [[a, b], [b, a], [a, wall("West", 2150, "other")]]) {
       const slice = sliceModel(baseModel(), script.manifest.reads, [], serverProtocol().features, {}, { linkedSources });
       const result = await runScript(script, { slice, values: {}, scriptHash: "linked-trace" });
@@ -218,13 +218,10 @@ describe("bim-script linked-IFC clash detection", () => {
         expect(report.ledger).toHaveLength(2);
         continue;
       }
-      expect(report.clashes).toEqual([id, id]);
-      expect(report.ledger).toEqual([expect.objectContaining({
-        findingId: "lint_rule:" + id, standing: "open", found: true,
-        linkedOccurrences: ["East", "West"].map(modelId => ({
-          linked: [{ modelId, globalId: "shared" }], words: expect.stringContaining(modelId),
-        })),
-      })]);
+      expect((report.clashes as string[]).sort()).toEqual(ids);
+      expect(report.ledger).toEqual(["East", "West"].map((link, i) => expect.objectContaining({
+        findingId: "lint_rule:" + ids[i], standing: "open", found: true, words: expect.stringContaining(link),
+      })));
     }
   });
 
