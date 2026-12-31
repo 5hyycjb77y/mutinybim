@@ -108,3 +108,32 @@ it.each([1, -1] as const)('keeps track channel at its declared roller center and
   const offset = set(raised, 'door', { 'opening.fill_offset_mm': 50 * side });
   expect(span(offset)).toEqual([98.5, 173.5]);
 });
+
+it.each([1, -1] as const)("times first contact from the effective cut (side %s)", async (side) => {
+  const door = await garage(side);
+  const lifted = await check(set(door, "door", { "opening.cut_above_mm": 90 }));
+  expect(lifted.state).toBe("separated");
+  expect(lifted.ownWall).toMatchObject({ state: "hits", gapMm: -38.5, afterMm: 94 });
+});
+
+it.each([1, -1] as const)("clears a header above the full sweep (side %s)", async (side) => {
+  const raised = await check(set(await garage(side), "door", { "opening.cut_above_mm": 1000 }));
+  expect(raised.envelope?.panelTopBoundMm).toBe(3314);
+  expect(raised.ownWall).toMatchObject({ state: "clear", gapMm: null, afterMm: null });
+});
+
+it.each([1, -1] as const)("checks the opposite face of a finite wall (side %s)", async (side) => {
+  const outside = set(await garage(side, 2600), "door", { "opening.fill_offset_mm": -300 * side });
+  const result = await check(outside);
+  expect(result.state).toBe("separated");
+  expect(result.ownWall).toMatchObject({ state: "clear", gapMm: 87.5, afterMm: null });
+});
+
+it("does not extend a straight-track result through the bend", async () => {
+  const model = await garage();
+  const shifted = await check(set(model, "door", { "opening.fill_offset_mm": -300 }));
+  expect(shifted.state).toBe("separated");
+  expect(shifted.ownWall).toMatchObject({ state: "not_proven", afterMm: null });
+  const raised = await check(set(model, "door", { "opening.cut_above_mm": 600 }));
+  expect(raised.ownWall).toMatchObject({ state: "not_proven", afterMm: null });
+});

@@ -28,3 +28,19 @@ it("puts the top panel into the wall after 4 mm at 37.5 mm, and nowhere along th
   expect([3.9, 4.1, 100, 400].map((mm) => hits(37.5, mm))).toEqual([false, true, true, true]);
   expect([4.1, 100, 400, 700, 1500].map((mm) => hits(86, mm))).toEqual([false, false, false, false, false]);
 });
+
+it("checks the offset panels against the short header in every phase", () => {
+  const spec = { openingWidthMm: 3000, openingHeightMm: 2400, highLiftMm: 457, trackRadiusMm: 381, horizontalRunMm: 2400, sections: 6,
+    panelGapMm: 8, trackLineYMm: 100 + 37.5 - 300, rollerToPanelFaceMm: 25, panelThicknessMm: 51 };
+  const low: Body3 = { id: "low", frame: -1, shape: { kind: "box", center: [0, 0, 2.5], half: [1.5, 0.1, 0.1] } };
+  const phases = sectionalPhases(spec);
+  expect(phases).toHaveLength(14);
+  for (const phase of phases) {
+    // Independent point controls for the continuous bound in checkSectionalDuct.
+    const mid = (phase.sTop[0] + phase.sTop[1]) / 2;
+    const request = sectionalGraphRequest(spec, phase, { range: [mid, mid], obstacles: [low] });
+    expect(request.graph.pairs).toHaveLength(6);
+    const proof = auditGraph(solveGraph(request), request);
+    expect(proof).toMatchObject({ status: "ok", unpaired: [], hit: null, open: [], summary: { verdict: "clear" } });
+  }
+});

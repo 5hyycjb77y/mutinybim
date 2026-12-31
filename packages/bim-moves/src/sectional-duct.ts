@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { cutsStraightEnd, fittingBody, straightPiece, wallProfileStretch, elementLevel, elementTypeValue, fineLengthText, hostLineOf, isLiveElement, openingFillOffsetMm, openingSillMm, organizationOf, phasesCoexist, unitSystemOf, wallBaseAtMm, type BimElement, type ModelState, type RunPoint } from "@permitzip/bim-kernel";
+import { cutsStraightEnd, fittingBody, straightPiece, wallProfileStretch, elementLevel, elementTypeValue, fineLengthText, hostLineOf, isLiveElement, openingFillOffsetMm, openingHoleSpan, openingSillMm, organizationOf, phasesCoexist, unitSystemOf, wallBaseAtMm, type BimElement, type ModelState, type RunPoint } from "@permitzip/bim-kernel";
 import { solveGraph } from "./geometry/joint-graph";
 import { sectionalEnvelope } from "./geometry/sectional-envelope";
 import { auditGraph, type Body3 } from "./geometry/joint-graph-witness";
@@ -28,10 +28,10 @@ export interface SectionalDuctCheck {
 }
 
 export interface OwnWall {
-  readonly state: "hits" | "touches" | "clear";
-  /** From the wall's inside face to the panels' back while they rise straight. Below zero, they are that far into the wall. Null: no wall above the opening. */
+  readonly state: "hits" | "touches" | "clear" | "not_proven";
+  /** Signed gap to the nearer separating face during straight lift. Negative means lateral overlap. Null when no header can be reached. */
   readonly gapMm: number | null;
-  /** How far the door rises before its top panel is level with the wall above. Null when it stays clear. */
+  /** How far the door rises before its top panel is level with the wall above. Null when straight-lift contact is absent or unproven. */
   readonly afterMm: number | null;
   readonly reason: string;
 }
@@ -169,19 +169,38 @@ export function checkSectionalDuct(model: ModelState, doorId: string, ductId: st
   const spec = { openingWidthMm: door.width, openingHeightMm: door.height, sections, trackRadiusMm: radius,
     highLiftMm: lift, horizontalRunMm: door.height, trackLineYMm: line.widthMm / 2 + standoff,
     panelThicknessMm, rollerToPanelFaceMm, panelGapMm: track.panelGapMm };
-  // The wall and the opening are cut on the wall's own line; the door may sit off it. A panel rises straight up its
-  // vertical track before it bends, so its back stays one distance from the wall's face there.
-  const head = base + sill + door.height;
-  const above = wallProfileStretch(wall, door.offset - door.width / 2, door.offset + door.width / 2, wall.height)
-    .some((p) => Math.max(p.topMm, p.leftTopMm ?? p.topMm, p.rightTopMm ?? p.topMm) > head);
-  const gapMm = Math.round((standoff + side * across - rollerToPanelFaceMm - panelThicknessMm) * 1e6) / 1e6 + 0;
-  const afterMm = track.panelGapMm / 2;
-  const needs = dimension(rollerToPanelFaceMm + panelThicknessMm);
-  basis.ownWall = !above ? { state: "clear", gapMm: null, afterMm: null, reason: "The wall doesn't rise above the opening." }
-    : gapMm > 0 ? { state: "clear", gapMm, afterMm: null, reason: `The panels pass ${dimension(gapMm)} off the wall above the opening.` }
-    : { state: gapMm < 0 ? "hits" : "touches", gapMm, afterMm,
-      reason: `${gapMm < 0 ? `After ${dimension(afterMm)} of travel the top panel is ${dimension(-gapMm)} into the wall above the opening.` : "The panels touch the wall above the opening."} The rollers are ${dimension(standoff)} off the wall and these panels need more than ${needs}. Set the track stand-off on the door type from the manufacturer's track.` };
   basis.envelope = sectionalEnvelope(spec, a.z, size.height, base, sill, hypotheticalRaiseMm);
+  const header = openingHoleSpan(door, e).hi;
+  const profile = wallProfileStretch(wall, door.offset - door.width / 2, door.offset + door.width / 2, wall.height);
+  const above = profile.reduce((top, p) => Math.max(top, p.leftTopMm ?? p.topMm, p.rightTopMm ?? p.topMm), -Infinity);
+  const relativeTop = above - base - sill;
+  const firstRise = header - sill - door.height + track.panelGapMm / 2;
+  const offset = standoff + side * across;
+  const insideGap = offset - rollerToPanelFaceMm - panelThicknessMm;
+  const outsideGap = rollerToPanelFaceMm - offset - line.widthMm;
+  const gapMm = Math.max(insideGap, outsideGap);
+  const needs = dimension(rollerToPanelFaceMm + panelThicknessMm);
+
+  // At any panel point no higher than the wall, the upper roller is at most a
+  // chord length higher. The face offset moves points up and back. Before the
+  // crown, a roller's advance around the bend is R - sqrt(R² - rise²), bounded
+  // above by rise² / R. Clearance at the opposite face alone isn't sufficient.
+  const rise = Math.max(0, relativeTop + door.height / sections - door.height - lift);
+  const outsideClear = rise < radius && -line.widthMm - offset > rise * rise / radius + 1e-6;
+  const fullDepth = profile.some(p => Math.min(p.leftTopMm ?? p.topMm, p.rightTopMm ?? p.topMm) > base + header);
+  if (above <= base + header) {
+    basis.ownWall = { state: "clear", gapMm: null, afterMm: null, reason: "The wall doesn't rise above the opening cut." };
+  } else if (basis.envelope && header - sill > basis.envelope.panelTopBoundMm) {
+    basis.ownWall = { state: "clear", gapMm: null, afterMm: null, reason: "The header starts above the full panel sweep." };
+  } else if (insideGap > 0 || outsideClear) {
+    basis.ownWall = { state: "clear", gapMm, afterMm: null,
+      reason: outsideClear ? "The panels stay beyond the opposite wall face until above the wall." : `The panels pass ${dimension(gapMm)} off the wall above the opening.` };
+  } else if (outsideGap >= 0 || firstRise >= lift || !fullDepth) {
+    basis.ownWall = { state: "not_proven", gapMm, afterMm: null, reason: "The straight lift alone cannot establish contact or clearance. Check the header profile and track bend." };
+  } else {
+    basis.ownWall = { state: gapMm < 0 ? "hits" : "touches", gapMm, afterMm: firstRise,
+      reason: `${gapMm < 0 ? `After ${dimension(firstRise)} of travel the top panel runs into the wall above the opening.` : "The panels touch the wall above the opening."} These panels need the rollers more than ${needs} inside the wall face. Set the track stand-off on the door type from the manufacturer's track.` };
+  }
   const phases = sectionalPhases(spec);
   basis.phasesTotal = phases.length;
   // Height and axial bounds are independent sufficient checks across every phase.
