@@ -67,12 +67,14 @@ function diggsBorings(input: unknown): DiggsBorings | PackRefusal {
   if (!file.ok) return refused(file.refused);
   const strangers = Object.keys(holes).filter((id) => !file.holes.some((h) => h.id === id));
   if (strangers.length > 0) return refused(`The file has no borehole with the id ${strangers.join(", ")}.`);
+  const notes = [...file.notes];
   const borings = file.holes.map((hole): DiggsBoring => {
     const { id, name, line, position } = hole;
     const made = diggsBoringLog(hole, Object.hasOwn(holes, id) ? holes[id] : undefined);
+    notes.push(...made.notes);
     return { id, name, line, position, ...(made.ok ? { log: made.log, problems: [] } : { log: null, problems: made.problems }) };
   });
-  return { borings, notes: file.notes, notRead: file.notRead };
+  return { borings, notes: notes.sort((a, b) => a.line - b.line), notRead: file.notRead };
 }
 
 export const GEOTECH_PACK_READS: readonly PackReadDef[] = [

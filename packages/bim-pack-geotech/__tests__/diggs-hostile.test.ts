@@ -495,7 +495,15 @@ describe("a collar a person gives", () => {
     expect(why(read(deep), given(700.5))).toEqual([expect.stringMatching(/centre line starts at 705\.5 ftUS, but the collar given is 700\.5 ftUS/)]);
     expect(why(open(unnamed(diggsFile(deep))), given(700.5, "NAVD88"))).toEqual([expect.stringMatching(/starts at 705\.5.*700\.5/)]);
     expect(why(read(deep), given(10, "project"))).toEqual([expect.stringMatching(/starts at 705\.5.*700\.5/)]);
-    expect(why(read(), given(710))).toEqual([expect.stringMatching(/starts at 700\.5.*710/)]);
+    expect(why(open(swap(diggsFile(), REF, "")), given(710))).toEqual([expect.stringMatching(/starts at 700\.5.*710/)]);
+  });
+  it("corrects a collar that is wrong throughout the file, with a note of both", () => {
+    const typo = read({ position: "10.5 20.25 70.05", centreLine: "10.5 20.25 70.05 10.5 20.25 39.55" });
+    const made = make(typo, given(700.5));
+    expect(made).toMatchObject({ ok: true, log: { collar: { elevation: 700.5 } } });
+    expect(made.notes).toEqual([{ line: 5, message: expect.stringMatching(/X-1.*700\.5 ftUS in NGVD29.*70\.05 ftUS in NGVD29/) }]);
+    expect(make(typo).notes).toEqual([]);
+    expect(make(typo, given(70.05)).notes).toEqual([]);
   });
   it("settles it when it is where the centre line starts, straight or through its conversion", () => {
     expect(why(read(deep), given(705.5))).toEqual([]);
@@ -507,6 +515,22 @@ describe("a collar a person gives", () => {
   });
   it("comes with a note when the file has no collar to compare the centre line with", () => {
     expect(messages(open(swap(diggsFile(), REF, "")))).toMatch(/centre line starts at 700\.5.*no collar/);
+  });
+});
+
+describe("two units on one position", () => {
+  it("that disagree give no depth", () => {
+    const text = diggsFile().replaceAll('srsName="#lsr-1" srsDimension="1"', 'srsName="#lsr-1" srsDimension="1" uomLabels="ft" uom="m"');
+    expect(stopped(text)).toMatch(/is labelled "ft" and "m" at once/);
+    expect(stopped(text.replaceAll('uom="m"', 'uom="ft"'))).not.toMatch(/at once/);
+    expect(stopped(diggsFile().replaceAll('srsName="#lsr-1" srsDimension="1"', 'srsName="#lsr-1" srsDimension="1" uomLabels="ft" uom="ft"'))).toBe("");
+  });
+  it("that disagree give no height", () => {
+    const labels = 'uomLabels="dega dega ftUS"';
+    const d = open(diggsFile().replaceAll(labels, `${labels} uom="m"`));
+    expect(first(d).collar?.unit).toBeNull();
+    expect(messages(d)).toMatch(/labelled "dega dega ftUS" and "m" at once/);
+    expect(first(open(diggsFile().replaceAll(labels, `${labels} uom="ft[US]"`))).collar?.unit).toBe("ftUS");
   });
 });
 
@@ -534,6 +558,13 @@ describe("layers that belong to no hole", () => {
     const d = open(swap(diggsFile(), SET, SET.replace("#hole-1", "#cone-1")));
     expect(why(d)).toEqual([]);
     expect(messages(d)).toMatch(/X-1 has no layers in this file/);
+  });
+  it("are noted on a hole with a gap they may fill, and only there", () => {
+    const after = `<observation>${SET.replace("lith-1", "lith-2").replace("#hole-1", "#hole-01")}${LAYER(9, 20, "Clay")}</LithologySystem></observation>`;
+    const gap = read({ layers: `${LAYER(0, 9, "Sand")}${LAYER(20, 30.5, "Shale")}`, after });
+    expect(why(gap)).toEqual([]);
+    expect(messages(gap)).toMatch(/Borehole X-1 has a stretch with no layer, and the file has layers or observations tied to no hole \(line \d+\)/);
+    expect(messages(read({ after }))).not.toMatch(/has a stretch with no layer/);
   });
   it("are noted by hole when the file has none at all", () => {
     expect(messages(open(swap(diggsFile(), /<observation>[^]*?<\/observation>/, "")))).toMatch(/X-1 has no layers in this file/);
@@ -566,6 +597,30 @@ describe("what stands beside a part that is read", () => {
     expect(stopped(diggsFile({ water: reading('<status>Dry</status><waterDepth uom="ft">6</waterDepth>') }))).toMatch(/water reading on line \d+.*waterDepth/);
     expect(stopped(diggsFile({ water: `<strikeDepth uom="ft">6</strikeDepth>${reading("<status>Dry</status>")}` }))).toMatch(/water reading on line \d+.*strikeDepth/);
   });
+  const DRY = reading("<status>Dry</status>");
+  it.each([
+    ["a depth beside the reading", diggsFile({ water: DRY.replace("<postStrikeReading>", '<postStrikeReading><waterDepth uom="ft">6</waterDepth>') }), /comes with waterDepth/],
+    ["words beside the reading", diggsFile({ water: DRY.replace("<postStrikeReading>", "<postStrikeReading>wet after 24 h ") }), /comes with loose words/],
+    ["a depth beside a first reading", diggsFile({ water: DRY.replaceAll("postStrikeReading", "initialWaterStrikeReading").replace("<initialWaterStrikeReading>", "<initialWaterStrikeReading><waterDepth/>") }), /comes with waterDepth/],
+    ["a depth beside the strike", swap(diggsFile({ water: DRY }), "<waterStrike>", "<waterStrike><strikeDepth>6</strikeDepth>"), /comes with strikeDepth/],
+    ["words beside the strike", swap(diggsFile({ water: DRY }), "<waterStrike>", "<waterStrike>wet at 6 ft"), /comes with loose words/],
+    ["a description of the strike", diggsFile({ water: `<gml:description>Wet at 6</gml:description>${DRY}` }), /comes with description/],
+    ["a remark on the strike", diggsFile({ water: `<remark>Wet at 6</remark>${DRY}` }), /comes with remark/],
+  ])("blocks a dry reading with %s", (_what, text, problem) => {
+    expect(stopped(text)).toMatch(problem);
+  });
+  it("takes a dry reading whose strike or reading has a name and an identifier", () => {
+    expect(stopped(diggsFile({ water: `<gml:name>WS-1</gml:name><gml:identifier>1</gml:identifier>${DRY}` }))).toBe("");
+    expect(stopped(diggsFile({ water: reading("<gml:name>R-1</gml:name><status>Dry</status>") }))).toBe("");
+  });
+  it("looks through what a strike holds once, not once for each reading", () => {
+    const many = "<a/>".repeat(40_000);
+    const water = DRY.repeat(20_000);
+    const time = (text: string) => { const began = performance.now(); open(text); return performance.now() - began; };
+    // The same elements, outside the strike and then in it. Once for each reading was some fifty times slower.
+    const outside = time(diggsFile({ water, after: many }));
+    expect(time(diggsFile({ water: many + water }))).toBeLessThan(10 * outside + 500);
+  }, 120_000);
   it("blocks a depth scale that starts or is offset anywhere", () => {
     expect(stopped(swap(diggsFile(), "<glr:lrm>", "<glr:startValue>5</glr:startValue><glr:lrm>"))).toMatch(/where it starts/);
     expect(stopped(swap(diggsFile(), "</glr:units>", "</glr:units><glr:offset>5</glr:offset>"))).toMatch(/where it starts/);

@@ -187,6 +187,11 @@ describe("the read a script asks", () => {
     expect(ask({ diggs, holes: { "hole-1": { vertical: true, collar } } })).toMatchObject({ borings: [{ log: { collar }, problems: [] }] });
   });
 
+  it("adds a note when a collar given takes the place of the file's", () => {
+    const holes = { "hole-1": { collar: { elevation: 710, unit: "ftUS", datum: "NGVD29" } } };
+    expect(ask({ diggs: diggsFile(), holes })).toMatchObject({ borings: [{ problems: [], log: { collar: { elevation: 710 } } }], notes: expect.arrayContaining([{ line: 5, message: expect.stringMatching(/710 ftUS.*700\.5 ftUS/) }]) });
+  });
+
   it("refuses a broken file, an input it doesn't know and a hole that isn't in the file", () => {
     expect(ask({ diggs: "<Diggs>", fileName: "cut.xml" })).toEqual({ refused: expect.stringMatching(/^cut\.xml: .*isn't closed/) });
     expect(ask({ diggs: diggsFile(), hole: {} })).toEqual({ refused: expect.stringMatching(/hole/) });
