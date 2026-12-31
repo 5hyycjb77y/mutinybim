@@ -322,7 +322,7 @@ const faultCurrentRules: readonly RuleDef[] = [
         elementIds: [el.id],
         at: atOf(ctx, el.id),
         message: clip(`${node.name}: ${faultCurrentKA(node.ratingA)} kAIC is below the ${Math.round(node.availableA).toLocaleString("en-US")} A available (NEC 110.9): ${node.chain.join(" → ")}`),
-        fix: { tool: "bim_set_parameters", hint: clip(`raise ${node.name}'s interrupting rating (aic) to at least ${Math.ceil(node.availableA / 1000)} kA, or add impedance upstream`, 120) },
+        fix: { tool: "bim_run_script", hint: clip(`verify a device rated at least ${Math.ceil(node.availableA / 1000)} kA, then record electrical.device_interrupting_ka from its listing`, 120) },
       });
     },
   },
