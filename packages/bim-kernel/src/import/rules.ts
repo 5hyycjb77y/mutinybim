@@ -994,9 +994,10 @@ export const SLAB_OPENING_PART_WAY = "an opening the file cuts into it stops par
  * The holes the file's openings cut right through a flat slab, as the slab keeps its holes (plan corners, rounded,
  * clockwise): each opening one upright extrusion of straight edges (a box, an L, any polygon) reaching from the
  * slab's underside to its top or past them, so its plan outline is exactly the hole. Else, in words, why the slab
- * stays linked: an opening something fills, a recess, a round or sloped opening, or one that stops part way.
+ * stays linked: an opening something fills, a recess, a round or sloped opening, or one that stops part way. A flat
+ * roof reads its openings here too.
  */
-function slabOpeningHoles(p: ImportProduct, prism: HoledPrism | null): Vec2[][] | string {
+export function slabOpeningHoles(p: ImportProduct, prism: { readonly bottom: number; readonly top: number } | null): Vec2[][] | string {
   const empties = (p.features ?? []).filter((f) => f.kind === "empty");
   if (empties.length !== p.openings) return SLAB_OPENINGS_NOT_EMPTY;
   const holes: Vec2[][] = [];
