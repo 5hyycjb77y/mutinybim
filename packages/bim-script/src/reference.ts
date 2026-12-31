@@ -59,6 +59,13 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["service_catalog", "determination", "slab", "architecture.roof"] },\n  parameters: {},\n  run(ctx) {\n    const criteria = structural.loadCriteria(ctx);\n    ctx.report("Structural load criteria and recorded loading standard", criteria);\n  },\n});\n`,
   },
   {
+    name: "structural.serviceability",
+    summary: "Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`). Never ships copyrighted tables and explicitly distinguishes `unavailable_library`, `missing_table`, and `invalid_table` instead of silently passing. Declare `reads: { levels: true, kinds: [\"beam\", \"column\", \"slab\", \"component\", \"part\", \"part_type\", \"element_type\", \"organization\", \"determination\"] }`.",
+    topics: ["structural", "serviceability", "deflection", "deflection limit", "deflection limits", "policy context", "lookup_table", "struct.deflection_limits", "design_limit", "code_of_record.structural", "L/360", "L/240", "creep", "Kcr", "beam deflection", "span ratio", "unavailable_library", "missing_table", "invalid_table"],
+    signature: "serviceability(ctx: ScriptContext, spec?: StructuralServiceabilityInput): StructuralServiceabilityReadResult",
+    example: kitExampleSource("structural-serviceability-policy"),
+  },
+  {
     name: "structural.sheetSet",
     summary: "Lay out the structural drawing set in its reading order: general notes (S-001), a structure-only 3D view, plans (foundation S-100, next level S-110, up past the roof), frame elevations (S-201), foundation and concrete details (S-3xx), CMU then cold-formed steel (S-4xx), steel columns and base plates, connections, then framing sections from the lowest level up (S-5xx) and wood (S-601). Each level with structure on it gets a plan view on its sheet: architecture and MEP each in halftone or hidden (`background`; halftone when left out) with their labels off, view range for that level, one fitted scale for all plans, grid dimensions, and the plan's own beam, column and footing labels. Plans frame the largest group of structure; `notes` says what was left out. `materials` picks the detail series (steel, CMU and CFS when left out), `areas` repeats each plan sheet for named segments (those start empty). `levels` limits the levels, by live id or unambiguous name. A sheet whose number is taken keeps its saved number and title; an empty plan sheet with the planned title gets its plan. An unknown level or invalid sheet leaves the set unchanged. Elevation and detail sheets start empty. In the 3D view walls and decks show when their class is structural; ordinary slabs and site paving stay hidden. Declare `reads: { all: true }`.",
     topics: ["structural", "sheet set", "drawing set", "sheet order", "sheet index", "general notes", "foundation plan", "framing plan", "structural details", "base plate", "connection details", "CMU", "cold-formed steel", "overall 3D view"],
@@ -3474,6 +3481,61 @@ export interface StructuralLoadCriteriaReadResult {
   readonly orphaned: readonly {
     readonly levelId: string; readonly classification: "floor" | "roof"; readonly values: StructuralLoadCriteriaLevel["values"];
   }[];
+}
+export interface StructuralServiceabilityInput {
+  readonly beamId?: string;
+}
+export type ServiceabilityLoadCase = "live" | "total" | "dead_plus_live";
+export type ServiceabilityMissingDataState =
+  | "unavailable_library"
+  | "missing_table"
+  | "invalid_table"
+  | "missing_deflection_inputs"
+  | "missing_member_application"
+  | "missing_code_of_record"
+  | "no_matching_criterion"
+  | "missing_creep_factor";
+export interface ServiceabilityCriterionEvaluation {
+  readonly loadCase: ServiceabilityLoadCase;
+  readonly actualDeflectionIn: number;
+  readonly allowableDeflectionIn: number;
+  readonly actualRatio: string;
+  readonly allowableLabel: string;
+  readonly utilization: number;
+  readonly pass: boolean;
+  readonly source: string;
+  readonly citation: string | null;
+  readonly creepFactorUsed: number | null;
+}
+export interface BeamServiceabilityEvaluation {
+  readonly beamId: string;
+  readonly mark: string;
+  readonly memberApplication: string | null;
+  readonly status: "pass" | "fail" | "unevaluated";
+  readonly missingDataState: ServiceabilityMissingDataState | null;
+  readonly statusLabel: string;
+  readonly reason: string | null;
+  readonly governing: ServiceabilityCriterionEvaluation | null;
+  readonly checks: readonly ServiceabilityCriterionEvaluation[];
+  readonly tableStatus: "ok" | "unavailable_library" | "missing_table" | "invalid_table";
+  readonly tableName: string | null;
+  readonly tableLayer: "project" | "firm" | null;
+  readonly codeOfRecord: { readonly key: string; readonly instrument: string; readonly edition: string; readonly sourceReference?: string; readonly adoptedAs?: string } | null;
+  readonly policyScopeKey: string | null;
+  readonly policyRevision: string | null;
+}
+export interface StructuralServiceabilityReadResult {
+  readonly policyScopeKey: string | null;
+  readonly policyRevision: string | null;
+  readonly policyAvailability: "ready" | "unavailable" | "absent";
+  readonly tableStatus: "ok" | "unavailable_library" | "missing_table" | "invalid_table";
+  readonly tableSlot: "struct.deflection_limits";
+  readonly tableName: string | null;
+  readonly tableLayer: "project" | "firm" | null;
+  readonly tableCitation: string | null;
+  readonly tableReason: string | null;
+  readonly codeOfRecord: { readonly key: string; readonly instrument: string; readonly edition: string; readonly sourceReference?: string; readonly adoptedAs?: string } | null;
+  readonly beams: readonly BeamServiceabilityEvaluation[];
 }
 export interface EquipmentWeightInput {
   /** Operating mass. Exclude items counted below. */

@@ -994,6 +994,7 @@ function* scopedClashSteps(
   let edited: Set<string> | undefined;
   const raw = yield* engine.checkSteps({
     config, ...coverage,
+    ...(slice?.policy !== undefined ? { policy: slice.policy } : {}),
     linkedGap: options.includeLinked === false && resolvedLinked.length > 0 ? "left_out" : slice?.linkedIncomplete || options.linkedUnread?.length ? "not_read" : null,
     linkedUnread: options.linkedUnread ?? slice?.linkedUnread ?? [],
     ...(slice ? {

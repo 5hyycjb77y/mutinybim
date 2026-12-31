@@ -3460,7 +3460,11 @@ const readsPart = (slice: ModelSlice | undefined): boolean => slice !== undefine
 function openRows(model: ModelState, def: ScheduleDefinitionV2, viewId: string, slice?: ModelSlice, partial = readsPart(slice)) {
   let session: ReturnType<typeof openScheduleWithFallback>;
   try {
-    session = openScheduleWithFallback(model, def, { viewId, revision: model.revision });
+    session = openScheduleWithFallback(model, def, {
+      viewId,
+      revision: model.revision,
+      ...(slice?.policy !== undefined ? { policy: slice.policy } : {}),
+    });
   } catch (err) {
     if (err instanceof ScheduleDefinitionError) {
       const unread = partial && err.problems.some((p) => p.code === "unknown_field") ? " This script reads only part of the model: if elements already store that value, add their kind to reads." : "";
