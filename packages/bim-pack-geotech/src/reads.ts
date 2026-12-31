@@ -2,8 +2,11 @@ import type { ModelState } from "@permitzip/bim-kernel";
 import { elementKindTable } from "@permitzip/bim-kernel";
 import type { PackReadDef, PackReadScope, PackRefusal } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
+import { diggsBoringLog, readDiggs, type DiggsHole, type DiggsRead } from "./diggs";
 import { boringReadout, boringRecords, decodeBoring, type BoringReadout } from "./elements";
 import { GEOTECH_KIND, GEOTECH_READ } from "./ids";
+import type { BoringLog } from "./log";
+import { collarSchema } from "./schema";
 import { geotechShowcaseCommands } from "./showcase";
 
 const refused = (words: string): PackRefusal => ({ refused: words });
@@ -13,6 +16,13 @@ const showcaseInput = z.strictObject({
   levelId: z.string().trim().min(1),
   idPrefix: z.string().trim().min(1).optional(),
   origin: z.strictObject({ x: z.number().finite(), y: z.number().finite() }).optional(),
+});
+
+const diggsInput = z.strictObject({
+  diggs: z.string(),
+  fileName: z.string().trim().min(1).max(200).optional(),
+  /** What a person settles about a hole, by the borehole's id in the file. */
+  holes: z.record(z.string(), z.strictObject({ collar: collarSchema.optional(), vertical: z.literal(true).optional(), system: z.string().min(1).optional() })).optional(),
 });
 
 /** What a cut-down copy of the model leaves out that the answer would need, in words; null when nothing. */
@@ -42,6 +52,29 @@ export function readBorings(model: ModelState): BoringsRead {
   return { borings: borings.sort((a, b) => a.name.localeCompare(b.name)), unreadable };
 }
 
+export interface DiggsBoring extends Pick<DiggsHole, "id" | "name" | "line" | "position"> {
+  /** Null when something stops it, and `problems` says what. */
+  readonly log: BoringLog | null;
+  readonly problems: readonly string[];
+}
+export interface DiggsBorings extends Pick<DiggsRead, "notes" | "notRead"> { readonly borings: readonly DiggsBoring[] }
+
+function diggsBorings(input: unknown): DiggsBorings | PackRefusal {
+  const parsed = diggsInput.safeParse(input);
+  if (!parsed.success) return refused(`${GEOTECH_READ.diggsBorings} takes { diggs, fileName?, holes? }. ${parsed.error.issues.map((i) => (i.path.length > 0 ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ")}.`);
+  const { diggs, fileName, holes = {} } = parsed.data;
+  const file = readDiggs(diggs, fileName);
+  if (!file.ok) return refused(file.refused);
+  const strangers = Object.keys(holes).filter((id) => !file.holes.some((h) => h.id === id));
+  if (strangers.length > 0) return refused(`The file has no borehole with the id ${strangers.join(", ")}.`);
+  const borings = file.holes.map((hole): DiggsBoring => {
+    const { id, name, line, position } = hole;
+    const made = diggsBoringLog(hole, Object.hasOwn(holes, id) ? holes[id] : undefined);
+    return { id, name, line, position, ...(made.ok ? { log: made.log, problems: [] } : { log: null, problems: made.problems }) };
+  });
+  return { borings, notes: file.notes, notRead: file.notRead };
+}
+
 export const GEOTECH_PACK_READS: readonly PackReadDef[] = [
   {
     id: GEOTECH_READ.borings,
@@ -58,6 +91,11 @@ export const GEOTECH_PACK_READS: readonly PackReadDef[] = [
       const unreadable = all.unreadable.filter((b) => b.id === id);
       return borings.length + unreadable.length > 0 ? { borings, unreadable } : refused(`There is no boring ${id} in this model.`);
     },
+  },
+  {
+    id: GEOTECH_READ.diggsBorings,
+    label: "Boreholes in the text of a DIGGS file, each as a log to place or with what stops it, and what the file holds that wasn't read",
+    run: (_model, input) => diggsBorings(input),
   },
   {
     id: GEOTECH_READ.showcaseCommands,

@@ -6,7 +6,7 @@ import type { PlanPoint } from "./kit-building";
 import { levelOf } from "./levels";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 
-/** `civil.soilBoring` and `civil.reviseSoilBoring`: commands of the opt-in `@permitzip/bim-pack-geotech` add-on. */
+/** `civil.soilBoring`, `civil.reviseSoilBoring` and `civil.readDiggs`: commands and a read of the opt-in `@permitzip/bim-pack-geotech` add-on. */
 
 /** The unit a figure was logged in. "ftUS" is the US survey foot. */
 export type SoilLogUnit = "m" | "ft" | "ftUS";
@@ -53,8 +53,42 @@ export interface ReviseSoilBoringSpec {
   readonly log: SoilBoringLog;
 }
 
+/** The text of a DIGGS file, for civil.readDiggs. */
+export interface ReadDiggsSpec {
+  readonly diggs: string;
+  /** Named in each log's source. */
+  readonly fileName?: string;
+  /** What a person has settled about a hole, by the borehole's id in the file. */
+  readonly holes?: Readonly<Record<string, {
+    /** Used in place of the collar in the file. */
+    readonly collar?: SoilBoringLog["collar"];
+    /** The person knows the hole is vertical, and the file doesn't show it. A hole the file shows as sloped stays refused. */
+    readonly vertical?: true;
+    /** One set of layers by its id, when the file describes the hole more than once. */
+    readonly system?: string;
+  }>>;
+}
+
+export interface DiggsBoringsReport {
+  readonly borings: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly line: number;
+    /** As written, with the coordinate system the file names. It isn't turned into model coordinates. */
+    readonly position: { readonly coordinates: string; readonly crs: string | null; readonly line: number } | null;
+    /** For civil.soilBoring. Null when something stops it, and problems says what. */
+    readonly log: SoilBoringLog | null;
+    readonly problems: readonly string[];
+  }[];
+  /** What was left out or couldn't be settled. Show these to whoever places the borings. */
+  readonly notes: readonly { readonly line: number; readonly message: string }[];
+  /** Every element with no use here, as "parent/element". */
+  readonly notRead: readonly { readonly element: string; readonly lines: readonly number[] }[];
+}
+
 const PLACE_KEYS = knownOptionKeys<SoilBoringSpec>({ id: true, level: true, at: true, log: true });
 const REVISE_KEYS = knownOptionKeys<ReviseSoilBoringSpec>({ boring: true, log: true });
+const DIGGS_KEYS = knownOptionKeys<ReadDiggsSpec>({ diggs: true, fileName: true, holes: true });
 
 function mm(value: Measure, what: string): number {
   if (value?.kind !== "length") throw new ScriptRunError(`civil.soilBoring: ${what} must be a length, such as units.ft(4).`);
@@ -72,4 +106,10 @@ export function placeSoilBoring(ctx: ScriptContext, spec: SoilBoringSpec): strin
 export function reviseSoilBoring(ctx: ScriptContext, spec: ReviseSoilBoringSpec): void {
   assertKnownOptions(spec, REVISE_KEYS, "civil.reviseSoilBoring");
   ctx.edit({ type: "geotech.revise_boring", id: spec.boring, log: spec.log } as PackCommand);
+}
+
+/** The add-on reads the file, and refuses in words one it can't. */
+export function readDiggsBorings(ctx: ScriptContext, spec: ReadDiggsSpec): DiggsBoringsReport {
+  assertKnownOptions(spec, DIGGS_KEYS, "civil.readDiggs");
+  return ctx.read<DiggsBoringsReport>("geotech.diggs_borings", spec);
 }

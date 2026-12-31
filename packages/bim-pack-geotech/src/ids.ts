@@ -22,5 +22,6 @@ export const GEOTECH_LINT = { boringNotPlaced: "geotech.boring_not_placed", bori
 
 export const GEOTECH_READ = {
   borings: "geotech.borings",
+  diggsBorings: "geotech.diggs_borings",
   showcaseCommands: "geotech.showcase_commands",
 } as const;

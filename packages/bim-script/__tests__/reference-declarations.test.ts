@@ -339,7 +339,7 @@ describe("kit reference declarations and examples", () => {
       if (NEEDS_MODEL_CONTENT.has(e.name) || ("needsModelContent" in e && e.needsModelContent)) continue;
       // These entries are runnable examples for a host that selected the add-on.
       // Only this model gets its extra classes, during both recording and replay.
-      const addOn = e.name === "building.overheadDoor" ? OHDOOR_PACK : /^civil\.(revise)?soilBoring$/i.test(e.name) ? GEOTECH_PACK : undefined;
+      const addOn = e.name === "building.overheadDoor" ? OHDOOR_PACK : /^civil\.((revise)?soilBoring|readDiggs)$/i.test(e.name) ? GEOTECH_PACK : undefined;
       const packs = addOn && PackSet.create([...installedFirstPartyPacks(), addOn]);
       const model = packs ? { ...m, modelId: `kit-ref-guard-${addOn.manifest.id}` } : m;
       if (packs) bindModelPacks(model.modelId, packs);

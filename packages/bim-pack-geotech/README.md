@@ -31,7 +31,23 @@ Nothing is interpreted. There is no layer between holes, no chosen water level, 
 | Read | Input | Output |
 | --- | --- | --- |
 | `geotech.borings` | `{}` or `{ id }` | `{ borings, unreadable }`: intervals, contacts, water readings, elevations and cover |
+| `geotech.diggs_borings` (`civil.readDiggs`) | `{ diggs, fileName?, holes? }` | `{ borings, notes, notRead }`: each borehole in a DIGGS file as a log, or what stops it |
 | `geotech.showcase_commands` | `{ levelId, idPrefix?, origin? }` | `{ commands }`: two synthetic borings and a section through them |
+
+## Reading a DIGGS file
+
+A script passes the file's text to `civil.readDiggs`. Each borehole comes back as a log for `civil.soilBoring`, or with `log: null` and the problems that stop it. Nothing is placed by the read, and the file's coordinates aren't converted: you give each boring its place.
+
+- Units stay as written, and the collar and the depths each keep their own. A total depth in another unit than the other depths is converted to theirs, and a note says so.
+- EPSG 5702, 7968, 5703, 6360 and 8228 are read as NGVD29 or NAVD88. Any other vertical system keeps its code as the datum's name.
+- A depth counts only when it names the depth scale of its own borehole.
+- `notes` lists what was left out or couldn't be settled, and `notRead` every element with no use here. Both give line numbers. Show both to whoever places the borings: a log can be made while something is noted. Attributes with no use here, such as the `codeSpace` of a soil class, aren't listed.
+- "Dry" and "no water" count only when the status says nothing else but when that was, such as "Dry at completion". Any other wording is left to a person.
+- The whole file is refused for a document type declaration (so no outside entity is opened), more than 8 million characters or 200,000 elements, broken XML, or an id used twice where that leaves a reference unclear. An inline script holds 200,000 characters, so a file that goes in one must be smaller than that.
+- A borehole gives no log when it slopes, has an unknown unit or two total depths, has a layer or water reading that is empty or can't be read, has a water reading with no date, is called dry beside a measured depth, has a collar that disagrees with its centre line, or has layers that overlap.
+- `holes` settles by borehole id what the file leaves open: `collar`, `vertical: true`, or `system` for one set of layers when the file describes the hole more than once.
+
+Elements are matched by name, whatever namespace or version the file states. Files aren't validated against a DIGGS schema, and the tests use made-up files only.
 
 ## Example
 
@@ -43,4 +59,4 @@ It raises proposed grade by a metre over one synthetic boring, prints the contac
 
 ## Not here
 
-Reading borings from a file, cone soundings, wells, trial pits, lab tests, settlement, bearing and footing checks, sloped holes, water standing above the ground, 3D bodies and IFC. An IFC export lists borings among the records it left out.
+Borings from files other than DIGGS, writing DIGGS, cone soundings, wells, trial pits, lab tests, settlement, bearing and footing checks, sloped holes, water standing above the ground, 3D bodies and IFC. An IFC export lists borings among the records it left out.

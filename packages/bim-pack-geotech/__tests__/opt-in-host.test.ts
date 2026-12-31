@@ -77,8 +77,27 @@ describe("a tool server that lists the geotechnical add-on", () => {
     expect(model && withPackSet(PackSet.create([addOnPack]), () => readBorings(model)).borings.map((b) => b.name)).toEqual(["B-1", "B-2", "B-3"]);
   }, 120_000);
 
+  it("reads two borings from a DIGGS file in one script, places them and saves", async () => {
+    const source = OPT_IN_EXAMPLE_SOURCES["geotech-diggs-borings"] ?? "";
+    const preview = await call("bim_run_script", { model_id: MODEL, script: { reads: declaredReads(source), source } });
+    expect(preview).toMatchObject({ status: "previewed", report: [
+      { label: "Borings in the file", value: [{ name: "D-1", placed: true, problems: [] }, { name: "D-2", placed: true, problems: [] }] },
+      { label: "Notes", value: expect.arrayContaining([{ line: expect.any(Number), message: expect.stringMatching(/site grid.*doesn't name a vertical system/) }]) },
+      { label: "Not read" },
+    ] });
+    expect(await call("bim_apply_output", preview.apply_with?.args ?? {})).toMatchObject({ status: "saved" });
+    const model = await models.head(MODEL);
+    const saved = model && withPackSet(PackSet.create([addOnPack]), () => readBorings(model)).borings;
+    expect(saved?.filter((b) => b.name.startsWith("D-"))).toMatchObject([
+      { name: "D-1", collar: { elevation: 12, unit: "ft", datum: "NAVD88" }, depthUnit: "ft", totalDepth: 20, source: { document: expect.stringMatching(/^made-up\.xml, borehole D-1, line \d+$/) } },
+      { name: "D-2", collar: { elevation: 12, unit: "ft", datum: "NAVD88" }, totalDepth: 25 },
+    ]);
+  }, 120_000);
+
   it("offers the kit functions to someone looking for a boring log", async () => {
     const text = ANSWER.parse(await client.callTool({ name: "bim_script_reference", arguments: { search: "soil boring" } })).content[0]?.text ?? "";
     expect(text).toContain("civil.soilBoring");
+    const file = ANSWER.parse(await client.callTool({ name: "bim_script_reference", arguments: { search: "import borings from a DIGGS file" } })).content[0]?.text ?? "";
+    expect(file).toContain("civil.readDiggs");
   });
 });
