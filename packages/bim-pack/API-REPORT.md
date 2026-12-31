@@ -926,6 +926,7 @@ Contract version: **1.48.0**
 - `type SectionFrame3d`
 - `type SectionGraphic`
 - `type SectionGraphicsContext`
+- `type SectionGraphicsFrame`
 - `type SectionParameterInput`
 - `type SectionParameterResult`
 - `type SectionParameterRow`

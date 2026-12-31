@@ -35,11 +35,26 @@ export function holesOnSection(holes: readonly HoleOnCut[], cut: Cut): ReadonlyM
     const offset = from.x * cut.look.x + from.y * cut.look.y;
     return u < -ON_LINE_MM || u > (cut.cutLengthMm ?? Infinity) + ON_LINE_MM || offset < -ON_LINE_MM || offset > cut.depthMm + ON_LINE_MM ? [] : [{ hole, u, offset, behind: [] as Hidden[] }];
   }).sort((a, b) => Number(b.hole.placed) - Number(a.hole.placed) || a.offset - b.offset || (a.hole.id < b.hole.id ? -1 : 1));
+  // A printed column can only overlap a column in the same or an adjacent
+  // interval. If two qualify, preserve the earlier (nearer) representative.
+  const spacing = CROWDED * cut.scale;
+  const representatives = new Map<number, number>();
   const drawn: typeof seen = [];
   for (const next of seen) {
-    const front = drawn.find((d) => Math.abs(d.u - next.u) < CROWDED * cut.scale);
+    const slot = Math.floor(next.u / spacing);
+    let first = Infinity;
+    for (const neighbour of [slot - 1, slot, slot + 1]) {
+      const i = representatives.get(neighbour);
+      if (i === undefined || i >= first) continue;
+      const candidate = drawn[i];
+      if (candidate && Math.abs(candidate.u - next.u) < spacing) first = i;
+    }
+    const front = drawn[first];
     if (front) front.behind.push({ name: next.hole.name, offset: next.offset, placed: next.hole.placed });
-    else drawn.push(next);
+    else {
+      representatives.set(slot, drawn.length);
+      drawn.push(next);
+    }
   }
   return new Map(drawn.map(({ hole, u, offset, behind }) => [hole.id, { u, offset, behind }]));
 }

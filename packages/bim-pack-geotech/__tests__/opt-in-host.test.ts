@@ -43,8 +43,10 @@ describe("a tool server that lists the geotechnical add-on", () => {
         return mcp;
       },
     });
+    // Prepare the independent model while the runner bundles the add-on.
+    const campus = createShowcaseDemoModel(MODEL, { optIn: [addOnPack] });
     expect(await ready).toEqual({ ok: true });
-    await models.seed(createShowcaseDemoModel(MODEL, { optIn: [addOnPack] }));
+    await models.seed(campus);
   }, 120_000);
 
   afterAll(async () => {
