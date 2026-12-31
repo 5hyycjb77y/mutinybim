@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { drawingCaps, formScheduleSupport as forms, type FormScheduleDef, type ModelState } from "@permitzip/bim-kernel";
+import { drawingCaps, formatScheduleCell, formScheduleSupport as forms, type FormScheduleDef, type ModelState } from "@permitzip/bim-kernel";
 import { activePackSet, type PackReadDef } from "@permitzip/bim-kernel/packs";
 import { z } from "zod";
-import { printed, requireColumns, verifyIds, wetSubjects } from "./fp-balanced";
+import { printed, requireColumns, wetSubjects } from "./fp-balanced";
 import { formUnits } from "./fp-form-units";
 import { complete, snapshotDigestOf, snapshotDigestSchema, snapshotRequest, studyAt } from "./fp-schedule";
 
@@ -62,24 +62,36 @@ function solveSystems(model: ModelState) {
   return { snapshotDigest, rows: studyEach(model, systemIds, snapshotDigest) };
 }
 
+// A schedule cell can turn a link or a reference into its label. Some hosts resolve every reference, some none.
+const HOSTS = [{}, { resolveDocumentUrl: () => "https://example.invalid/" }];
+
+/** One ASCII line that the schedule renderer prints as written, with no link. */
+const printsAsWritten = (text: string) => /^[\x20-\x7e]+$/.test(text) && HOSTS.every(host => {
+  const shown = formatScheduleCell(text, host);
+  return shown.text === text && !shown.href;
+});
+
 /** IDs a drawing can print, and tell apart from every other one in the list. */
 function printableIds(ids: readonly string[]): ReadonlySet<string> {
   const drawn = new Map<string, number>();
   for (const id of ids) drawn.set(drawingCaps(id), (drawn.get(drawingCaps(id)) ?? 0) + 1);
-  return new Set(ids.filter(id => /^[\x21-\x7e]+$/.test(id) && drawn.get(drawingCaps(id)) === 1));
+  return new Set(ids.filter(id => !id.includes(" ") && printsAsWritten(id) && drawn.get(drawingCaps(id)) === 1));
 }
 
 /** One printed row. A system whose own answer can't be printed becomes a refused row, not a blank sheet. */
 function systemLine({ systemId, report, refused }: ReturnType<typeof studyEach>[number], row: number, printable: boolean, u: ReturnType<typeof formUnits>): Record<string, string> {
   // A printable ID has no space, so a row number can't be taken for one.
   const blank = (reason: string) => ({ system: printable ? systemId : "Row " + row, outlets: "-", governs: "-", entry: "-", flow: "-", margin: "-",
-    result: /^[\x20-\x7e]+$/.test(reason) ? reason : "REFUSED. Read plumbing.wetSystems for the reason." });
-  if (!printable) return blank("SYSTEM_ID Use a distinct, printable ASCII ID. plumbing.wetSystems still answers.");
+    result: printsAsWritten(reason) ? reason : "REFUSED. Read plumbing.wetSystems for the reason." });
+  if (!printable) return blank("SYSTEM_ID Use a distinct, printable ASCII ID that isn't a link. plumbing.wetSystems still answers.");
   if (!report) return blank(refused);
   try {
-    verifyIds(report.audit.outlets.map(h => h.id));
+    const outlets = printableIds(report.audit.outlets.map(h => h.id));
+    const heads = report.audit.criticalPaths.map(p => p.headId), governs = heads.join(", ");
+    if (!heads.every(id => outlets.has(id)) || !printsAsWritten(governs))
+      return blank("OUTLET_ID Use a distinct, printable ASCII ID that isn't a link for the governing sprinkler. plumbing.wetSystems still answers.");
     const curve = report.audit.supplyCurve;
-    return { system: systemId, outlets: String(report.audit.outlets.length), governs: report.audit.criticalPaths.map(p => p.headId).join(", "),
+    return { system: systemId, outlets: String(report.audit.outlets.length), governs,
       entry: printed(u.p(report.entryPsi), 3), flow: printed(u.q(report.totalGpm), 3),
       margin: !curve ? "No supply" : curve.marginPsi === null ? "Unknown" : printed(u.p(curve.marginPsi), 3), result: "Solved" };
   } catch (error) {

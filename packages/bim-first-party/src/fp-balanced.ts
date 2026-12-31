@@ -51,7 +51,7 @@ export function printed(value: number, places: number) {
   return value !== 0 && Number(fixed) === 0 ? value.toExponential(places) : fixed;
 }
 
-export function verifyIds(ids: string[]) {
+function verifyIds(ids: string[]) {
   const seen = new Map<string,string>();
   for (const id of ids) {
     const key = drawingCaps(id);

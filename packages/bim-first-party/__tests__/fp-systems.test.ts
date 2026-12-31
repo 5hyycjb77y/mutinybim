@@ -1,20 +1,20 @@
 /** @jest-environment node */
-import { asElementId, builtinFormTemplate, canonicalJson, contentDigestOfSync, evaluateFormSchedule, readModelSnapshot, utf8Bytes, validateModel, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, builtinFormTemplate, canonicalJson, contentDigestOfSync, evaluateFormSchedule, formatScheduleCell, readModelSnapshot, utf8Bytes, validateModel, type ModelState } from "@permitzip/bim-kernel";
 import { WHOLE_MODEL_READ_SCOPE as whole } from "@permitzip/bim-kernel/packs";
 import { reviewWetSystems } from "../src/fp-systems";
 import { fpSupplyCommand } from "../src/fp-supply";
 import { applyCommand as apply, fixture, pin, run } from "./fp-fixture";
 
 /** The fixture's tree with a second system on the same level that shares no pipe with it. */
-function twoSystems(second = "auxiliary"): ModelState {
+function twoSystems(second = "auxiliary", outlet = "aux-head"): ModelState {
   let m = fixture(16000);
   const edit = (command: unknown) => { m = apply(m, command); };
   edit({ type: "route_run", idPrefix: "aux", levelId: "deck", domain: "pipe", elevationMm: 15000,
     system: { id: second, kind: "fire_protection_wet", name: "Independent" },
     size: { shape: "pipe", nominalMm: 25.4, material: "black_steel", spec: "sch40" }, points: [{ x: 0, y: 10000 }, { x: 5000, y: 10000 }] });
   edit({ type: "set_system_design", systemId: second, design: { pipe: { hazenC: 120, frictionMethod: "hazen_williams" } } });
-  edit({ type: "place_part", partId: "aux-head", typeId: "QA-1-type", levelId: "deck", mark: "aux-head", position: { x: 5000, y: 10000 }, offsetMm: 15000 });
-  edit({ type: "connect_runs", a: { elementId: "aux-s1", port: "end" }, b: { elementId: "aux-head", port: "inlet" } });
+  edit({ type: "place_part", partId: outlet, typeId: "QA-1-type", levelId: "deck", mark: "aux-head", position: { x: 5000, y: 10000 }, offsetMm: 15000 });
+  edit({ type: "connect_runs", a: { elementId: "aux-s1", port: "end" }, b: { elementId: outlet, port: "inlet" } });
   return m;
 }
 
@@ -174,4 +174,49 @@ test("a system whose ID can't be printed gets its own refused row and leaves the
   const m = twoSystems("Aux"), named = m.elements["Aux"]!;
   const alike = form({ ...m, elements: { ...m.elements, aux: { ...named, id: asElementId("aux") } } });
   expect(alike.grid.rows).toEqual([refused("Row 1"), refused("Row 2"), solved]);
+});
+
+/** Every cell as the drawing prints it, on a host that turns references into addresses and on one that doesn't. */
+function printsAsWritten(shown: ReturnType<typeof form>) {
+  for (const resolver of [{}, { resolveDocumentUrl: () => "https://example.test/file" }])
+    for (const value of shown.grid.rows.flat()) expect(formatScheduleCell(value, resolver)).toEqual({ text: value });
+}
+
+test("an ID the drawing would read as a link refuses only its own row", () => {
+  const solved = form(twoSystems()).grid.rows[1]!;
+  for (const id of ["http://x.y/z", "https://x.y/z", "doc:zone-1", "document:abc", "cut-sheet:z1", "file:x", "javascript:x", "data:1",
+    "L1|https://x.y", "L1|doc:x", "L1|a.pdf", "L1|file:x", "L1|north", "[z](doc:b)"]) {
+    const m = twoSystems(id), shown = form(m), at = id < "s" ? 0 : 1;
+    expect([id, shown.problem, shown.grid.rows.length]).toEqual([id, null, 2]);
+    expect(shown.grid.rows[at]).toEqual(["Row " + (at + 1), "-", "-", "-", "-", "-", expect.stringMatching(/^SYSTEM_ID .*plumbing\.wetSystems/)]);
+    expect(shown.grid.rows[1 - at]).toEqual(solved);
+    expect(shown.grid.rowIds[at]).toEqual([id]);
+    printsAsWritten(shown);
+    expect(review(m, { systemIds: [id] }).rows[0]?.report?.entryPsi).toBeGreaterThan(0);
+  }
+  // Punctuation alone is not a link.
+  for (const id of ["Zone:1", "A/B", "a.pdf", "<b>", "=1+1", "[z]", "A,B"]) {
+    const shown = form(twoSystems(id));
+    expect(shown.grid.rows.map(r => r.at(-1))).toEqual(["Solved", "Solved"]);
+    printsAsWritten(shown);
+  }
+});
+
+test("a governing sprinkler or a reason the drawing would change refuses only its own row", () => {
+  const solved = form(twoSystems()).grid.rows[1]!;
+  for (const outlet of ["http://h.co/1", "doc:h1", "h|https://x.y", "h|north", "head 1", "t\u00eate"]) {
+    const m = twoSystems("auxiliary", outlet), shown = form(m);
+    expect([outlet, shown.problem]).toEqual([outlet, null]);
+    expect(shown.grid.rows).toEqual([["auxiliary", "-", "-", "-", "-", "-", expect.stringMatching(/^OUTLET_ID .*plumbing\.wetSystems/)], solved]);
+    printsAsWritten(shown);
+    expect(review(m).rows[1]?.report?.audit.criticalPaths.map(p => p.headId)).toEqual([outlet]);
+  }
+  for (const accessoryId of ["v|https://x.y", "v|doc:x", "v|north", "v\u00e9"]) {
+    const m = apply(twoSystems(), { type: "place_run_accessory", accessoryId, segmentId: "aux-s1", atMm: 1000, family: "pipe.valve.study_gate", params: { valve_state: "open" } });
+    const shown = form(m);
+    expect([accessoryId, shown.problem]).toEqual([accessoryId, null]);
+    expect(shown.grid.rows).toEqual([["auxiliary", "-", "-", "-", "-", "-", "REFUSED. Read plumbing.wetSystems for the reason."], solved]);
+    printsAsWritten(shown);
+    expect(review(m).rows[1]?.refused).toContain(accessoryId);
+  }
 });
