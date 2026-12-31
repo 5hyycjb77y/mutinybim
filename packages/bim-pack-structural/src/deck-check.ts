@@ -63,20 +63,21 @@ export interface DeckOverhang {
   readonly square: boolean;
   /** A piece of the deck, across an opening from these beams, has none under it. */
   readonly bare: boolean;
+  /** A tributary strip for a beam beyond the outline takes some of the reported overhang. */
+  readonly sharedWithOutside?: boolean;
 }
 
 /**
  * The deck's own edges across its span that run too far past their last beam to be a cantilever: more than an edge
  * detail, on top of half the next bay where there is one. They are read from the outline, so a notch or a step ends where
- * it is drawn. The tributary strips give that beam everything out to the edge. The load path reads no walls, so one may
- * hold the edge.
+ * it is drawn. Tributary strips still follow the full grid. The load path
+ * reads no walls, so one may hold the edge.
  */
 export function deckOverhangs(deck: Pick<FrameDeck, "outline" | "spanDirectionDeg">, supports: readonly { readonly id: string; readonly start: Vec2; readonly end: Vec2 }[]): DeckOverhang[] {
   const bands = [...deckBands(deck, supports)];
   const f = bands[0]?.f;
   if (!f) return [];
   const reaches = deckReaches(f, deck.outline);
-  const sides = [...new Set(reaches.flatMap((r) => [r.from, r.to]))];
   type Reach = (typeof reaches)[number];
   /** Where one of a strip's two edges is along the span, at `p` across it. */
   const edgeAt = (reach: Reach, edge: "first" | "last", p: number): number => reach[edge].atFrom + ((reach[edge].atTo - reach[edge].atFrom) * (p - reach.from)) / (reach.to - reach.from);
@@ -97,7 +98,7 @@ export function deckOverhangs(deck: Pick<FrameDeck, "outline" | "spanDirectionDe
       return to - from < 1e-6 ? [] : [{ band, reach, from, to }];
     });
   }));
-  interface Strip { readonly from: number; readonly to: number; readonly lo: number; readonly hi: number; readonly id: string; readonly pastMm: number; readonly square: boolean }
+  interface Strip { readonly reach: Reach; readonly beamAt?: number; readonly shared?: boolean; readonly from: number; readonly to: number; readonly lo: number; readonly hi: number; readonly id: string; readonly pastMm: number; readonly square: boolean }
   const out: DeckOverhang[] = [];
   // A deck with no beam to its span anywhere isn't one of these: walls may hold it all.
   const crossedSomewhere = bands.some((band) => band.lines.length > 0);
@@ -109,13 +110,13 @@ export function deckOverhangs(deck: Pick<FrameDeck, "outline" | "spanDirectionDe
       const mid = (from + to) / 2;
       const under = band.lines.filter((l) => l.t >= edgeAt(reach, "first", mid) - EDGE_TOLERANCE_MM && l.t <= edgeAt(reach, "last", mid) + EDGE_TOLERANCE_MM);
       if (edge === "uncrossed") {
-        if (crossedSomewhere && band.lines.length === 0) found.push({ from, to, lo, hi, id: "", pastMm: to - from, square: true });
+        if (crossedSomewhere && band.lines.length === 0) found.push({ reach, from, to, lo, hi, id: "", pastMm: to - from, square: true });
         continue;
       }
       if (edge === "bare") {
         const gap = (t: number) => Math.max(lo - t, t - hi);
         const near = under.length > 0 ? undefined : [...band.lines].sort((a, b) => gap(a.t) - gap(b.t))[0];
-        if (near) found.push({ from, to, lo, hi, id: near.support.id, pastMm: Math.max(hi - near.t, near.t - lo), square: true });
+        if (near) found.push({ reach, from, to, lo, hi, id: near.support.id, pastMm: Math.max(hi - near.t, near.t - lo), square: true });
         continue;
       }
       const lines = edge === "first" ? under : [...under].reverse();
@@ -126,7 +127,13 @@ export function deckOverhangs(deck: Pick<FrameDeck, "outline" | "spanDirectionDe
       const { square } = reach[edge];
       const past = (p: number) => (edge === "first" ? -1 : 1) * (edgeAt(reach, edge, p) - line.t);
       const pastMm = Math.max(past(from), past(to));
-      if (pastMm > allowed) found.push({ from, to, lo, hi, id: line.support.id, pastMm, square });
+      if (pastMm > allowed) {
+        // The calculated strip stops at the midpoint to the next beam even when that beam is outside this reach.
+        const i = band.lines.indexOf(line);
+        const outside = band.lines[i + (edge === "first" ? -1 : 1)];
+        const shared = outside !== undefined && pastMm > Math.abs(outside.t - line.t) / 2;
+        found.push({ reach, from, to, lo, hi, id: line.support.id, beamAt: line.t, pastMm, square, shared });
+      }
     }
     // A beam cut a little short of the deck's side still holds its edge, as in `deckSpans`. A step has a side too.
     const runs: Strip[][] = [];
@@ -138,9 +145,19 @@ export function deckOverhangs(deck: Pick<FrameDeck, "outline" | "spanDirectionDe
       if (run) run.push(strip);
       else runs.push([strip]);
     }
+    // A vertex elsewhere is not a side. At a step, only the portion past the last beam must end here.
+    const atSide = (strip: Strip, end: "from" | "to"): boolean => {
+      const p = strip.reach[end];
+      if (Math.abs(strip[end] - p) > SAME_LINE_MM) return false;
+      const lo = edge === "last" && strip.beamAt !== undefined ? strip.beamAt : edgeAt(strip.reach, "first", p);
+      const hi = edge === "first" && strip.beamAt !== undefined ? strip.beamAt : edgeAt(strip.reach, "last", p);
+      return !reaches.some((r) => Math.abs(r[end === "from" ? "to" : "from"] - p) < 1e-6 &&
+        Math.min(hi, edgeAt(r, "last", p)) - Math.max(lo, edgeAt(r, "first", p)) > 1e-6);
+    };
     const held = (run: readonly Strip[]): boolean => {
-      const from = run[0]?.from ?? 0, to = run[run.length - 1]?.to ?? 0;
-      return to - from <= EDGE_MM && f.pMax - f.pMin > EDGE_MM && sides.some((side) => Math.abs(side - from) <= SAME_LINE_MM || Math.abs(side - to) <= SAME_LINE_MM);
+      const first = run[0], last = run[run.length - 1];
+      if (!first || !last || last.to - first.from > EDGE_MM || f.pMax - f.pMin <= EDGE_MM) return false;
+      return atSide(first, "from") || atSide(last, "to");
     };
     if (edge === "uncrossed") {
       for (const run of runs) if (!held(run)) out.push({ beamIds: [], pastMm: (run[run.length - 1]?.to ?? 0) - (run[0]?.from ?? 0), square: true, bare: true });
@@ -149,7 +166,7 @@ export function deckOverhangs(deck: Pick<FrameDeck, "outline" | "spanDirectionDe
     const open = runs.filter((run) => !held(run)).flat();
     for (const square of [true, false]) {
       const strips = open.filter((strip) => strip.square === square);
-      if (strips.length > 0) out.push({ beamIds: [...new Set(strips.map((strip) => strip.id))], pastMm: Math.max(...strips.map((strip) => strip.pastMm)), square, bare: edge === "bare" });
+      if (strips.length > 0) out.push({ beamIds: [...new Set(strips.map((strip) => strip.id))], pastMm: Math.max(...strips.map((strip) => strip.pastMm)), square, bare: edge === "bare", ...(strips.some((strip) => strip.shared) ? { sharedWithOutside: true } : {}) });
     }
   }
   return out;

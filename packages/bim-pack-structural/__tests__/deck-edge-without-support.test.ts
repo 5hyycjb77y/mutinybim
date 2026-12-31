@@ -5,6 +5,7 @@ import type { Beam, BimElement, ModelState, Slab, Vec2 } from "@permitzip/bim-ke
 import { to } from "@permitzip/bim-units";
 import { structuralLoadPath } from "../src";
 import { deckOverhangs, deckSpans } from "../src/deck-check";
+import { tributaryStrips } from "../src/tributary";
 import { FT, twoBayFrame } from "./two-bay-frame";
 
 /** The two-bay roof (beams at 0, 25 and 50 ft, the deck spanning between them), with some beams taken out or changed. */
@@ -146,4 +147,36 @@ it("doesn't count a beam past an angled edge as under the deck", () => {
   const crossing = deckOverhangs({ outline, spanDirectionDeg: 0 }, [beam("edge", 0, 0, 30), beam("runs out", 25, 0, 30)]);
   expect(crossing.some((r) => r.bare)).toBe(false);
   expect(crossing.find((r) => r.beamIds.includes("edge"))).toMatchObject({ square: false, pastMm: expect.closeTo(25 * 304.8, -1) });
+});
+
+it("keeps the 200 mm internal gap at a redundant vertex and a step elsewhere", () => {
+  const mm = (x: number, y: number) => ({ x, y });
+  const supports = [0, 10000].flatMap((x) => [
+    { id: "a" + x, start: mm(x, 0), end: mm(x, 4800) },
+    { id: "b" + x, start: mm(x, 5000), end: mm(x, 10000) },
+  ]);
+  for (const step of [0, 1000]) {
+    const outline = [mm(0, 0), mm(10000, 0), mm(10000, 5000), ...(step ? [mm(10000 - step, 5000)] : []), mm(10000 - step, 10000), mm(0, 10000)];
+    for (const ring of [outline, [...outline].reverse()]) {
+      const deck = { outline: ring, spanDirectionDeg: 0 };
+      expect(deckSpans(deck, supports).unsupported).toBe(true);
+      expect(deckOverhangs(deck, supports)).toContainEqual({ beamIds: [], pastMm: 200, square: true, bare: true });
+    }
+  }
+});
+
+it("reports the beam grid split past the local edge of a stepped deck", () => {
+  const outline = [at(0, 0), at(30, 0), { x: 30 * FT, y: 4000 }, { x: 15 * FT, y: 4000 }, { x: 15 * FT, y: 6000 }, { x: 0, y: 6000 }];
+  const start = { x: 0, y: 6000 }, end = { x: 30 * FT, y: 6000 };
+  const zones = tributaryStrips({ id: "DECK-1", spanDirectionDeg: 90, outline }, [
+    { id: "B1", start: at(0, 0), end: at(30, 0) }, { id: "B2", start, end },
+  ]);
+  for (const id of ["B1", "B2"]) {
+    const strip = zones.get(id);
+    if (!strip) throw new Error("expected a tributary strip");
+    expect(to(strip.width, "mm")).toBeCloseTo(3000, 6);
+  }
+  const said = redrawn(outline, (els) => beamTo(els, "B2", start, end), ["B3"]);
+  expect(said).toEqual([expect.stringContaining("past B1 with no beam under that edge. The tributary strips follow the full beam grid")]);
+  expect(said.join(" ")).not.toContain("given all");
 });

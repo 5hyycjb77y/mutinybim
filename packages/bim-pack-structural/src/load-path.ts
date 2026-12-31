@@ -907,7 +907,7 @@ function readBeams(model: ModelState, frame: Frame, problems: string[], units: U
   }
   if (tributaryOn) {
     for (const deck of frame.decks) {
-      for (const { beamIds, pastMm, square, bare } of deckOverhangs(deck, frame.beamsByLevel.get(deck.levelId) ?? [])) {
+      for (const { beamIds, pastMm, square, bare, sharedWithOutside } of deckOverhangs(deck, frame.beamsByLevel.get(deck.levelId) ?? [])) {
         const labels = beamIds.map((id) => work.get(id)?.beam.label ?? id), one = labels.length === 1;
         const beams = labels.length > 3 ? `${labels.slice(0, 3).join(", ")} and ${labels.length - 3} more` : labels.join(", ");
         if (labels.length === 0) {
@@ -919,6 +919,11 @@ function readBeams(model: ModelState, frame: Frame, problems: string[], units: U
           continue;
         }
         const runs = `${deck.label} runs ${one ? "" : "up to "}${lengthText(pastMm, units)} past ${beams}`;
+        if (sharedWithOutside) {
+          const edge = square ? "with no beam under that edge" : "to an edge that isn't square to its span. A beam along that edge isn't read";
+          problems.push(`${runs} ${edge}. The tributary strips follow the full beam grid, so a beam beyond the outline gets part of this load. Check the load split and what holds the edge.`);
+          continue;
+        }
         if (!square) {
           problems.push(`${runs} to an edge that isn't square to its span. A beam along that edge isn't read, so ${one ? `${beams} is` : "they are"} given all of that part's load. Check what holds it.`);
           continue;
