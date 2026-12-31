@@ -233,7 +233,7 @@ export function fireHydraulicsSheetSpec(request: CalcSheetBuildRequest): CalcShe
     citations: [
       { section: "NFPA 13 28.2.2.1", edition: "2022", note: "Hazen-Williams p = 4.52 Q^1.85 / (C^1.85 d^4.87) psi/ft and supply curve N^1.85" },
       { section: "NFPA 13 Tables 28.2.3.1.1 & 28.2.3.2.1", edition: "2022", note: "Fitting equivalent lengths (C=120 base) with (C/120)^1.85 adjustment" },
-      { section: "NFPA 13 28.2.4 & 28.2.4.11", edition: "2022", note: "Remote branch K-factor balancing with 7.0 psi minimum head pressure floor" },
+      { section: "NFPA 13 28.2.4 & 28.2.4.11", edition: "2022", note: "Branch flows solved at each junction pressure with the specified minimum head pressure" },
       { section: "Scope", note: "Tree / remote-branch hydraulic demand; looped or gridded Hardy-Cross networks are out of scope." },
     ],
     sections,

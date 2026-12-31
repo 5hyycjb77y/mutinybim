@@ -99,7 +99,7 @@ describe("plumbing.fire_hydraulics engineering scenarios & edge cases", () => {
     expect(highDensity.remoteHead.flowGpm).toBeCloseTo(0.25 * 130, 6);
   });
 
-  it("supports cross-main K-factor balancing via add_equivalent_branch_lines and negative elevation drop", () => {
+  it("balances the added cross-main flow via add_equivalent_branch_lines and negative elevation drop", () => {
     const res = runFireHydraulics({
       hazard_class: "ordinary_1",
       design_density_gpm_sqft: 0.15,
@@ -121,7 +121,7 @@ describe("plumbing.fire_hydraulics engineering scenarios & edge cases", () => {
     const kBranch = res.branchSummary.branchKFactor;
     const pBeforeBay2 = res.mainSegments[0]!.endPressurePsi;
     const expectedAddedBranchFlow = kBranch * Math.sqrt(pBeforeBay2);
-    expect(res.mainSegments[1]!.addedBranchFlowGpm).toBeCloseTo(expectedAddedBranchFlow, 6);
+    expect(res.mainSegments[1]!.addedBranchFlowGpm).toBeGreaterThan(expectedAddedBranchFlow);
     expect(res.mainSegments[1]!.elevationLossPsi).toBeCloseTo(-5 * 0.433, 6);
     expect(res.totals.totalDeviceLossPsi).toBeCloseTo(8, 6);
     expect(res.supply.status).toBe("PASS");
@@ -267,14 +267,13 @@ describe("plumbing.fire_hydraulics overall answer when an added equivalent branc
     return `${placed.spec.title}\n${renderCalcSheet(placed.spec, placed.evaluation).text}`;
   };
 
-  it("fails a branch that joins at too low a pressure, and leaves flow and pressure as they were", () => {
+  it("fails a branch that joins at too low a pressure, and uses the solved flow in the main", () => {
     const { detail, steps } = runFireHydraulics(twoBranches(20));
     const added = detail.mainSegments[1]!;
     expect(detail.heads.every((h) => h.densityMet)).toBe(true);
     expect(detail.branchSummary.branchFlowGpm).toBeCloseTo(62.24, 1);
     expect(added.startPressurePsi).toBeLessThan(detail.branchSummary.crossMainPressurePsi);
-    expect(added.addedBranchFlowGpm).toBeCloseTo(detail.branchSummary.branchKFactor * Math.sqrt(added.startPressurePsi), 9);
-    expect(added.addedBranchFlowGpm).toBeCloseTo(44.55, 0);
+    expect(added.addedBranchFlowGpm).toBeLessThan(detail.branchSummary.branchKFactor * Math.sqrt(added.startPressurePsi));
     expect(detail.supply.status).toBe("PASS");
     expect(detail.status).toBe("FAIL");
     expect(detail.shortAddedBranches).toHaveLength(1);
@@ -292,6 +291,7 @@ describe("plumbing.fire_hydraulics overall answer when an added equivalent branc
       psi += nfpa13HazenWilliamsPsiPerFt(flow, seg.cFactor, seg.internalDiameterIn) * seg.totalLengthFt + seg.elevationLossPsi;
     }
     expect(psi).toBeCloseTo(added.startPressurePsi, 6);
+    expect(added.addedBranchFlowGpm).toBeCloseTo(flow, 8);
     expect(steps.at(-1)?.detail).toContain("XM + branch 2");
   });
 
@@ -369,10 +369,16 @@ describe("plumbing.fire_hydraulics flow of added branches whose heads are above 
     expect(arrivesAt(added.addedBranchFlowGpm / 6, -3)).toBeCloseTo(added.startPressurePsi, 6);
   });
 
-  it("keeps the K-factor flow of a level branch to the last digit", () => {
-    const { detail } = runFireHydraulics(system(0, THIN));
+  it("checks a level branch at the actual junction pressure on a marginal supply", () => {
+    // Scaling the remote K at the added junction predicts 163.704 gpm total and requires 30.790 psi static.
+    // Solving (Q / 5.6)^2 + 10 ft of branch friction = junction pressure needs 30.808 psi.
+    const { detail } = runFireHydraulics(system(0, 30.8));
     const added = detail.mainSegments[1]!;
-    expect(added.addedBranchFlowGpm).toBe(6 * detail.branchSummary.branchKFactor * Math.sqrt(added.startPressurePsi));
+    expect(arrivesAt(added.addedBranchFlowGpm / 6, 0)).toBeCloseTo(added.startPressurePsi, 8);
+    expect(detail.supply.totalFlowGpm).toBeCloseTo(163.855661, 5);
+    expect(detail.supply.demandPsi).toBeCloseTo(30.455813, 5);
+    expect([detail.supply.status, detail.status]).toEqual(["FAIL", "FAIL"]);
+    expect(runFireHydraulics(system(0, 30.82)).detail.status).toBe("PASS");
   });
 });
 

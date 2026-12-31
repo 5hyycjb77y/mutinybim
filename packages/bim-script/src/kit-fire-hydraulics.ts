@@ -77,7 +77,7 @@ export interface FireMainSegmentSpec {
   readonly fittings?: readonly FireFittingSpec[];
   /** Explicit additional flow (gpm) entering at the start of this segment. */
   readonly added_flow_gpm?: number;
-  /** Additional equivalent branch lines balanced via `count * K_branch * sqrt(P)` at this junction. */
+  /** Equivalent branch lines solved head by head at the pressure at this junction. */
   readonly add_equivalent_branch_lines?: number;
   /** Mark the riser segment to inject `inside_hose_gpm` so inside hose friction flows through riser and underground. */
   readonly add_inside_hose?: boolean;

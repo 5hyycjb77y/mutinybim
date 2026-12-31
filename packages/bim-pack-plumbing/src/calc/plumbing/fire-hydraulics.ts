@@ -13,7 +13,7 @@ import { FIRE_HYDRAULICS_REFERENCES } from "./fire-hydraulics-references";
  *     p = 4.52 * Q^1.85 / (C^1.85 * d^4.87)  [psi/ft]
  * - Fitting equivalent pipe lengths (NFPA 13 Table 28.2.3.1.1, C=120 base)
  *   with C-value multiplier (C / 120)^1.85 (NFPA 13 Table 28.2.3.2.1)
- * - Remote branch-line K-factor balancing from remote end head #1 back to the
+ * - Remote branch-line pressure balancing from remote end head #1 back to the
  *   cross main (NFPA 13 §28.2.4) with the 7.0 psi minimum operating pressure
  *   floor (§28.2.4.11)
  * - Cross main, feed main, riser, and underground pipe segments with static
@@ -720,20 +720,19 @@ function solveBranchAtJunction(
   junctionPsi: number,
   remoteJunctionPsi: number,
 ): readonly FireHydraulicsAddedBranchHead[] {
-  const march = (endHeadPsi: number) => {
+  const march = (endHeadPsi: number, out?: FireHydraulicsAddedBranchHead[]) => {
     let psi = endHeadPsi;
     let flow = 0;
-    const out: FireHydraulicsAddedBranchHead[] = [];
     for (const [i, h] of heads.entries()) {
       const seg = segments[i];
       if (!seg) break;
       const pressurePsi = Math.max(0, psi);
       const dischargeGpm = h.kFactor * Math.sqrt(pressurePsi);
-      out.push({ id: h.id, requiredDensityFlowGpm: h.requiredDensityFlowGpm, pressurePsi, dischargeGpm });
+      out?.push({ id: h.id, requiredDensityFlowGpm: h.requiredDensityFlowGpm, pressurePsi, dischargeGpm });
       flow += dischargeGpm;
       psi += nfpa13HazenWilliamsPsiPerFt(flow, seg.cFactor, seg.internalDiameterIn) * seg.totalLengthFt + seg.elevationLossPsi;
     }
-    return { junctionPsi: psi, heads: out };
+    return psi;
   };
   // Low end: no head flows and only elevation is left, so the branch arrives at or below junctionPsi.
   let rise = 0;
@@ -747,10 +746,13 @@ function solveBranchAtJunction(
   let high = (heads[0]?.pressurePsi ?? 0) + Math.max(0, junctionPsi - remoteJunctionPsi);
   for (let n = 0; n < 100; n += 1) {
     const mid = (low + high) / 2;
-    if (march(mid).junctionPsi < junctionPsi) low = mid;
+    if (mid === low || mid === high) break;
+    if (march(mid) < junctionPsi) low = mid;
     else high = mid;
   }
-  return march(high).heads;
+  const solved: FireHydraulicsAddedBranchHead[] = [];
+  march(high, solved);
+  return solved;
 }
 
 // ------------------------------------------------------------------ Core Engine
@@ -817,7 +819,7 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
     }
   };
 
-  // 1. Remote branch-line K-factor balancing (Head #1 -> Cross Main)
+  // 1. Remote branch-line pressure balancing (Head #1 -> Cross Main)
   for (const [i, h] of input.branch_heads.entries()) {
     const headId = h.id ?? `H${i + 1}`;
     const nextLabel = i + 1 < input.branch_heads.length ? (input.branch_heads[i + 1]?.id ?? `H${i + 2}`) : "Cross Main";
@@ -933,7 +935,16 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
   const crossMainPressurePsi = currentPressurePsi;
   const branchKFactor = branchFlowGpm / Math.sqrt(crossMainPressurePsi);
   let currentFlowGpm = branchFlowGpm * activeBranchLines;
-  const branchHasElevation = branchSegments.some((s) => s.elevationLossPsi !== 0);
+  // The equivalent K is exact only at its reference pressure. Pipe friction scales
+  // with Q^1.85 while nozzle pressure scales with Q², even in a level branch.
+  const byPressure = new Map<number, readonly FireHydraulicsAddedBranchHead[]>([[crossMainPressurePsi, heads]]);
+  function branchAt(psi: number): readonly FireHydraulicsAddedBranchHead[] {
+    const prior = byPressure.get(psi);
+    if (prior) return prior;
+    const solved = solveBranchAtJunction(heads, branchSegments, psi, crossMainPressurePsi);
+    byPressure.set(psi, solved);
+    return solved;
+  }
 
   steps.push({
     label: "Remote cross-main junction",
@@ -950,16 +961,8 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
     if (fit.usedTable && pipe.pipeSchedule && pipe.pipeSchedule !== "sch40_steel") anyNonSch40WithTableFittings = true;
 
     const addedBranchLines = m.add_equivalent_branch_lines ?? 0;
-    // K is fitted at the remote junction. Static head doesn't scale with flow, so with heads above or below the main
-    // K misreads the flow at any other pressure, and the branch is solved instead.
-    const solvesBranch = addedBranchLines > 0 && (branchHasElevation || currentPressurePsi < crossMainPressurePsi);
-    const solvedHeads = solvesBranch ? solveBranchAtJunction(heads, branchSegments, currentPressurePsi, crossMainPressurePsi) : [];
-    const addedBranchFlowGpm =
-      addedBranchLines === 0
-        ? 0
-        : branchHasElevation
-          ? addedBranchLines * solvedHeads.reduce((sum, h) => sum + h.dischargeGpm, 0)
-          : addedBranchLines * branchKFactor * Math.sqrt(currentPressurePsi);
+    const solvedHeads = addedBranchLines > 0 ? branchAt(currentPressurePsi) : [];
+    const addedBranchFlowGpm = addedBranchLines * solvedHeads.reduce((sum, h) => sum + h.dischargeGpm, 0);
     // An added branch is the remote branch again. At or above the remote junction pressure its heads get at least
     // what the remote heads get; below it, test each head at the pressure it really has.
     if (addedBranchLines > 0 && currentPressurePsi < crossMainPressurePsi) {
@@ -1032,7 +1035,7 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
 
     steps.push({
       label: `Main: ${m.name}`,
-      detail: `Q=${round(currentFlowGpm, 2)} gpm${addedBranchFlowGpm > 0 ? ` (+${round(addedBranchFlowGpm, 2)} gpm from ${addedBranchLines} eq. branch${branchHasElevation ? ", solved at the junction pressure" : ""})` : ""}${addedFlowGpm > 0 ? ` (+${round(addedFlowGpm, 2)} gpm added)` : ""}${addedInsideHoseGpm > 0 ? ` (+${round(addedInsideHoseGpm, 2)} gpm inside hose)` : ""}; ${pipe.sizeBasis}, C=${pipe.cFactor}, Ltot=${round(totalLengthFt, 2)} ft, p=${round(pPerFt, 4)} psi/ft, dPf=${round(frictionLossPsi, 3)} psi, dPe=${round(elevationLossPsi, 3)} psi${deviceLossPsi > 0 ? `, dPdev=${round(deviceLossPsi, 3)} psi` : ""} -> P_end=${round(endPressurePsi, 3)} psi (${round(velocityFps, 2)} ft/s)`,
+      detail: `Q=${round(currentFlowGpm, 2)} gpm${addedBranchFlowGpm > 0 ? ` (+${round(addedBranchFlowGpm, 2)} gpm from ${addedBranchLines} eq. branch, solved at the junction pressure)` : ""}${addedFlowGpm > 0 ? ` (+${round(addedFlowGpm, 2)} gpm added)` : ""}${addedInsideHoseGpm > 0 ? ` (+${round(addedInsideHoseGpm, 2)} gpm inside hose)` : ""}; ${pipe.sizeBasis}, C=${pipe.cFactor}, Ltot=${round(totalLengthFt, 2)} ft, p=${round(pPerFt, 4)} psi/ft, dPf=${round(frictionLossPsi, 3)} psi, dPe=${round(elevationLossPsi, 3)} psi${deviceLossPsi > 0 ? `, dPdev=${round(deviceLossPsi, 3)} psi` : ""} -> P_end=${round(endPressurePsi, 3)} psi (${round(velocityFps, 2)} ft/s)`,
       cite: [CITE_HAZEN, ...(fit.usedTable ? [CITE_FITTINGS] : []), ...(fit.usedCAdj ? [CITE_FITTING_C] : []), ...(elevationRiseFt !== 0 ? [CITE_ELEV] : []), ...(deviceLossPsi > 0 ? [CITE_FITTING_MFG] : [])],
     });
 
@@ -1254,7 +1257,7 @@ export const fireHydraulicsCalc = defineCalc({
   domain: "plumbing",
   title: "Fire sprinkler hydraulics (NFPA 13 Hazen-Williams)",
   summary:
-    "NFPA 13 (2022) Hazen-Williams remote branch-line K-factor balancing, fitting equivalent lengths with C-value adjustment, feed-main and riser friction/elevation losses, and water supply curve margin check for tree sprinkler systems. Passes only when the supply margin holds and every head, on the remote branch and on added equivalent branch lines, gets its design density and minimum pressure.",
+    "NFPA 13 (2022) Hazen-Williams branch flows solved at each junction pressure, fitting equivalent lengths with C-value adjustment, feed-main and riser friction/elevation losses, and water supply curve margin check for tree sprinkler systems. Passes only when the supply margin holds and every head, on the remote branch and on added equivalent branch lines, gets its design density and minimum pressure.",
   codeFamily: null,
   needsModel: false,
   input: fireHydraulicsInputSchema,
