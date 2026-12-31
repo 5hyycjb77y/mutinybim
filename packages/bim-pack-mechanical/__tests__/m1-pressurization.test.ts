@@ -197,13 +197,12 @@ describe("a unit with two air streams", () => {
     const collars = (more: (i: number) => Partial<PartTypeDefinition["connectors"][number]>) => one({ ...both, connectors: both.connectors.map((c, i) => ({ ...c, id: `${c.id}-${i}`, ...(c.systemKind === "exhaust_air" ? more(i) : {}) })) }, { outdoor_air_cfm: 730 });
     const inFrom = 1, outTo = 3;
     expect(net(collars((i) => ({ flowDirection: i === inFrom ? "in" : "out" })))).toBeCloseTo(-180);
-    // Rated only where the air comes in, or only on one collar.
+    // Rated only where the air comes in.
     expect(net(collars((i) => ({ flowDirection: i === inFrom ? "in" : "out", ...(i === outTo ? { flow: undefined } : {}) })))).toBeCloseTo(-180);
-    expect(net(collars((i) => (i === outTo ? { flow: undefined } : {})))).toBeCloseTo(-180);
     // Two that leave add up: 730 − (500 + 410).
     expect(net(collars((i) => ({ flowDirection: "out", flow: i === inFrom ? 500 : 410 })))).toBeCloseTo(-180);
-    // Two that don't say which way they flow could be one stream or two, and one with no rating leaves a gap: no net, and it says what to give.
-    for (const open of [collars(() => ({})), collars((i) => ({ flowDirection: "out", ...(i === outTo ? { flow: undefined } : {}) }))]) {
+    // Two that don't say which way they flow could be one stream or two, rated or not, and one that leaves with no rating leaves a gap: no net, and it says what to give.
+    for (const open of [collars(() => ({})), collars((i) => (i === outTo ? { flow: undefined } : {})), collars((i) => ({ flowDirection: "out", ...(i === outTo ? { flow: undefined } : {}) }))]) {
       expect(net(open)).toBeNull();
       expect(pressurizationOf(open.head.elements).contributors.find((c) => c.role === "exhaust")?.missing).toMatch(/don't say how much air leaves.*exhaust_cfm/);
     }
@@ -211,6 +210,14 @@ describe("a unit with two air streams", () => {
     expect(streams(one(four({ exhaust_air: 910 }, ["supply_air", "exhaust_air"]), { outdoor_air_cfm: 730 }))).toEqual([]);
   });
 
+  it("gives no net when another exhaust collar doesn't say which way it flows", () => {
+    const rated = (more: Partial<PartTypeDefinition["connectors"][number]>): PartTypeDefinition => ({
+      ...unit(["outdoor_air_cfm"], []),
+      connectors: [duct("outside_air", 0), { ...duct("exhaust_air", 1), id: "ea-a", flow: 500, flowDirection: "out" }, { ...duct("exhaust_air", 2), id: "ea-b", ...more }],
+    });
+    expect(net(one(rated({}), { outdoor_air_cfm: 730 }))).toBeNull();
+    expect(net(one(rated({ flowDirection: "in" }), { outdoor_air_cfm: 730 }))).toBeCloseTo(230);
+  });
   it("controls: one stated stream counts once, and a box with only a zone's share of outdoor air counts for nothing", () => {
     expect(streams(one(FAN, { exhaust_cfm: 910 }))).toEqual([["HRU-1", "exhaust", "out", -910]]);
     expect(streams(one(INTAKE, { outdoor_air_cfm: 730 }))).toEqual([["HRU-1", "outdoor_air", "in", 730]]);
