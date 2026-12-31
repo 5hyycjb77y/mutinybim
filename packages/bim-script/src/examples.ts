@@ -4361,9 +4361,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "fall-hazards",
-    title: "Fall-hazard review of slab and roof edges",
-    builds: "A small upper floor with a railing, a low parapet, an open edge, an open floor opening and a rooftop unit near the edge. Reports the unguarded runs, the opening and the unit nearby against a guard height and drop the script supplies. With the showcase option it reads the Showcase main building's floor, terrace and east roof instead and builds nothing.",
-    topics: ["fall hazard", "unguarded edge", "slab edge", "roof edge", "parapet", "guard", "railing", "floor opening", "roof hatch", "rooftop unit", "safety review"],
+    title: "Fall-hazard review of slab and roof edges, 4D stages and per-level plan sheets",
+    builds: "A small upper floor with a staged railing, a low parapet, an open edge, an open floor opening and a rooftop unit near the edge. Reports the unguarded runs, the opening, the unit nearby and the per-stage 4D exposure (byStage: true) against a guard height and drop the script supplies, runs the architecture.fall_hazard lint rule via checks.constructability, and creates a tagged per-level plan sheet with documents.fallHazardSheet. With the showcase option it reads the Showcase main building's floor, terrace and east roof (including per-stage 4D exposure) instead and builds nothing.",
+    topics: ["fall hazard", "unguarded edge", "slab edge", "roof edge", "parapet", "guard", "railing", "floor opening", "roof hatch", "rooftop unit", "safety review", "4d", "construction stage", "byStage", "constructability", "architecture.fall_hazard", "fall hazard sheet", "documents.fallHazardSheet"],
   },
   {
     name: "constructability-review",

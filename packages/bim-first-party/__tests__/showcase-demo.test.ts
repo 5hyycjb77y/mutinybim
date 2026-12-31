@@ -1759,6 +1759,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1077",
       "A-1080",
       "A-1081",
+      "A-1082",
       "A-109",
       "A-1090",
       "A-1093",
@@ -2779,13 +2780,21 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(20);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("IBC 2021 GEOMETRY CHECK");
       } else if (sh.number === "A-1081") {
-        // The Level 2 plan with its unguarded runs tagged, beside the printed fall-hazard review.
+        // The Level 2 plan with its unguarded runs tagged, beside the printed fall-hazard review and 4D stage exposure.
         expect(scene.primitives.length).toBeGreaterThan(100);
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("FALL-HAZARD DESIGN REVIEW");
         expect(text).toContain("FH-1");
         // The terrace guard goes up in a later stage, so its edges are open only during construction.
         expect(text).toContain("CONSTRUCTION ONLY");
+        expect(text).toContain("4D STAGE EXPOSURE");
+        expect(text).toContain("NOT A CODE COMPLIANCE CHECK");
+      } else if (sh.number === "A-1082") {
+        // Per-level fall-hazard plan for the upper Roof level.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("FALL-HAZARD DESIGN REVIEW: UPPER ROOF LEVEL");
+        expect(text).toContain("FH-1");
         expect(text).toContain("NOT A CODE COMPLIANCE CHECK");
       } else if (sh.number === "A-501") {
         // A small sample pavilion in plan and in a realistic 3D view beside the assemblies' printed R and U.

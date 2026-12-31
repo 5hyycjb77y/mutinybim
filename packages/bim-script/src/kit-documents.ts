@@ -1,5 +1,6 @@
 import { changedComponentFootprints } from "@permitzip/bim-pack-architecture";
 import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
+import { buildFallHazardSheet, type FallHazardSheetSpec, type FallHazardSheetsResult } from "./kit-fall-hazards";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
 import { runClashCheck } from "./kit-checks";
@@ -5010,6 +5011,16 @@ export const documents = {
     ctx.edit({ type: "create_sheet", sheetId, number, name, discipline: "general", group: "General" });
     for (const command of notes) ctx.edit(command);
     return { ...summary, sheetId, number, refreshed: false };
+  },
+
+  /**
+   * Create one tagged fall-hazard plan sheet per level (or for a single named level): crops a floor plan around the
+   * level's walked slabs and roofs, marks permanent unguarded runs dashed (`FH-n`), construction-only runs dotted,
+   * and openings (`FO-n`), and prints the edge table, openings, 4D per-stage exposure and guarded lengths beside it.
+   * `guardHeight` and `minDrop` are required (no height is assumed). Needs `reads: { all: true }`.
+   */
+  fallHazardSheet(ctx: ScriptContext, spec: FallHazardSheetSpec): FallHazardSheetsResult {
+    return buildFallHazardSheet(ctx, spec);
   },
 
   /**
