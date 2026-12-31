@@ -163,6 +163,9 @@ export type { DaylightGridPoint, DaylightRoom, DaylightRoomReason, DaylightSky, 
 export type { RoomConstraintsDoor, RoomConstraintsDoorLeaf, RoomConstraintsKeepOut, RoomConstraintsObstruction, RoomConstraintsResult, RoomConstraintsSpec, RoomConstraintsWindow } from "./kit-room-constraints";
 export type { TurningSpace, TurningSpaceLimit, TurningSpaceSpec } from "./kit-turning-space";
 export type {
+  BenchmarkTerrainCheckSpec,
+  BenchmarkTerrainReport,
+  BenchmarkTerrainRow,
   SurveyControlCsvDigest,
   SurveyControlFrame,
   SurveyControlPartCheck,
