@@ -262,6 +262,20 @@ describe("Phase 3 (#318) Exterior Site Photometrics (Electrical Pack)", () => {
       expect(lit(geometry, 6000)).toEqual(head);
     });
 
+    // A head as wide as the shaft below it, or narrower, is not a post on a footing.
+    const narrow = (from: number, to: number): Solid => ({ kind: "cylinder", axis: "z", center: [0, 0, (from + to) / 2], radius: 60, height: to - from });
+    test.each([
+      ["a bollard's head as wide as its body", [shaft(-900, -100), shaft(-100, 150)], 900],
+      ["a small cap on a bollard", [shaft(-900, 0), shaft(20, 60)], 900],
+      ["a post-top lantern as wide as its shaft", [shaft(-6000, -50), shaft(-50, 400)], 6000],
+      ["a post-top lantern narrower than its shaft", [shaft(-6000, -50), narrow(-50, 400)], 6000],
+      ["a tall lantern as wide as its shaft", [shaft(-6000, -50), shaft(-50, 700)], 6000],
+      ["a tall lantern narrower than its shaft", [shaft(-6000, -50), narrow(-50, 700)], 6000],
+      ["a photocell on a wider head", [shaft(-6000, -100), box(-100, 0), narrow(2, 60)], 6000],
+    ])("%s, drawn down from the light, is already at the light", (_, geometry, offsetMm) => {
+      expect(lit(geometry, offsetMm)).toEqual(lit([box(-5, 5)], offsetMm));
+    });
+
     // A short bollard on a footing deeper than the bollard is tall: more of it is below its insertion than above.
     const footing = (from: number, to: number): Solid => ({ kind: "cylinder", axis: "z", center: [0, 0, (from + to) / 2], radius: 200, height: to - from });
     test.each([
