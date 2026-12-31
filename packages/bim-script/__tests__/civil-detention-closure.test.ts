@@ -3,7 +3,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, gatedRecordFeatures, asRevision, type ModelState } from "@permitzip/bim-kernel";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
-import { runScript, sliceModel } from "../src";
+import { civil, defineScript, runScript, sliceModel, units } from "../src";
 import example from "../examples/civil-detention-closure";
 
 installFirstPartyAddOns();
@@ -22,5 +22,29 @@ test("detention example runs the actual script kit: valid signed residual and ex
       expect.objectContaining({ key: "peak_outflow_cfs", value: expect.closeTo(0.000131982547, 10) }),
       expect.objectContaining({ key: "volume_balance_residual_ft3", value: expect.closeTo(0, 8) }),
     ]) } },
+    { label: "Storm that falls over a day", value: { ok: true, steps: expect.arrayContaining([expect.stringContaining("Timed storm: 288 blocks of 5 min")]) } },
   ]);
+  const peak = (at: number) => (result.report?.[at]?.value as { values: { key: string; value: number }[] }).values.find((v) => v.key === "peak_inflow_cfs")!.value;
+  expect(peak(3)).toBeLessThan(peak(0) / 2);
+});
+
+test("civil.detentionRouting takes a storm's blocks, and refuses a mixed or misspelled storm", async () => {
+  const pond = { area: 2.5, curveNumber: 86, tcMin: 15, basin: { kind: "pond", stages: [{ stage_ft: 90, area_ft2: 4000 }, { stage_ft: 96, area_ft2: 13000 }] }, outlets: [{ kind: "orifice_circular", invert_ft: 90, diameter_ft: 0.75 }] };
+  const blocks = [{ startMin: 0, endMin: 5, depth: units.mm(25.4) }, { startMin: 5, endMin: 10, depth: 1 }];
+  const route = async (rain: object) => {
+    const script = defineScript({ kind: "report", reads: { calc: ["civil.detention_routing"] }, parameters: {}, run(ctx) {
+      const routed = civil.detentionRouting(ctx, { ...pond, ...rain });
+      if (!routed.ok) return ctx.report("route", routed);
+      // The hydrograph itself is longer than a report may be.
+      const detail = routed.run.detail as { rain: object; runoff: object };
+      ctx.report("route", { ok: true, rain: detail.rain, runoff: detail.runoff });
+    } });
+    const model: ModelState = { modelId: "synthetic-storm", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    const result = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "sha256:storm-blocks" });
+    return result.report?.[0]?.value;
+  };
+  expect(await route({ storm: { blocks } })).toMatchObject({ ok: true, rain: { pattern: "timed_storm", blockCount: 2 }, runoff: { rainfallIn: expect.closeTo(2, 9) } });
+  expect(await route({ storm: { blocks }, rainfallIn: 2 })).toMatchObject({ ok: false, reason: expect.stringContaining("give either storm or rainfall_in, not both") });
+  expect(await route({ storm: { blocks, durationMin: 10 } })).toMatchObject({ ok: false, reason: expect.stringContaining("give either blocks or duration_min") });
+  await expect(route({ storm: { durationMins: 10 } })).rejects.toThrow(/durationMin/);
 });

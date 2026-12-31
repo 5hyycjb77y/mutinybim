@@ -6,16 +6,16 @@ The calculations a script runs with `ctx.calc({ calc: "<id>", inputs })`. Each r
 
 ## Coverage by domain
 
-Reference case coverage: **39/142 calcs** (115 cases, 34 edge-of-range) — `civil`: 6/19 (16 cases, 6 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 7/27 (21 cases, 10 edge), `plumbing`: 6/18 (16 cases, 7 edge), `struct`: 15/65 (53 cases, 7 edge).
+Reference case coverage: **40/142 calcs** (116 cases, 34 edge-of-range) — `civil`: 7/19 (17 cases, 6 edge), `electrical`: 5/13 (9 cases, 4 edge), `mechanical`: 7/27 (21 cases, 10 edge), `plumbing`: 6/18 (16 cases, 7 edge), `struct`: 15/65 (53 cases, 7 edge).
 
 | Domain | Calcs covered | Reference cases | Edge-of-range cases |
 | --- | --- | --- | --- |
-| `civil` | 6 / 19 | 16 | 6 |
+| `civil` | 7 / 19 | 17 | 6 |
 | `electrical` | 5 / 13 | 9 | 4 |
 | `mechanical` | 7 / 27 | 21 | 10 |
 | `plumbing` | 6 / 18 | 16 | 7 |
 | `struct` | 15 / 65 | 53 | 7 |
-| **Total** | **39 / 142** | **115** | **34** |
+| **Total** | **40 / 142** | **116** | **34** |
 
 ## Calculations
 
@@ -23,7 +23,7 @@ Reference case coverage: **39/142 calcs** (115 cases, 34 edge-of-range) — `civ
 | --- | --- | --- | --- | --- |
 | `civil.bioretention_basin` | Stormwater bioretention & infiltration basin sizing (WQv & Darcy) | civil | Water Quality Volume (WQv, CWP Simple Method), multi-layer ponding/media/stone storage, Modified Darcy filter area & draindown, native subsoil exfiltration, perforated underdrain Manning capacity, emergency overflow weir, and seasonal groundwater separation check. | 4 (4 hand; 1 edge) |
 | `civil.design_storm` | Alternating-block design storm | civil | Builds a design storm hyetograph from rainfall depths by duration, so each shorter duration inside the storm holds its published depth. | none yet |
-| `civil.detention_routing` | TR-55 runoff and Modified Puls detention routing | civil | Computes USDA NRCS TR-55 Curve Number runoff depth, SCS dimensionless unit hydrograph, and Modified Puls stage-storage-discharge detention routing for open ponds or underground chamber vaults. Routing outside the modeled storage-indication range is refused; no overflow or emptying path is invented. | none yet |
+| `civil.detention_routing` | TR-55 runoff and Modified Puls detention routing | civil | Computes USDA NRCS TR-55 Curve Number runoff depth, SCS dimensionless unit hydrograph, and Modified Puls stage-storage-discharge detention routing for open ponds or underground chamber vaults. Give `storm` to let the rain fall over time, from a design storm's inputs or its blocks; `rainfall_in` is a single burst, whose peak reads far higher. Routing outside the modeled storage-indication range is refused; no overflow or emptying path is invented. | 1 (1 published) |
 | `civil.earthwork_balance` | Earthwork balance and subgrade takeoff | civil | Construction-grade earthwork balance between existing and proposed grading TINs: topsoil stripping, polygonal subgrade stratum deductions (pavement, sidewalk, slab), cut shrink and fill swell conversion, cut/fill depth bands, and per-zone summaries in cubic yards and cubic metres. | none yet |
 | `civil.esc_quantities` | Phased Erosion & Sediment Control (E&SC) quantity takeoff & soils summary | civil | Computes phase-filtered E&SC BMP quantities (LOD acres, silt fence/diversion dike LF, construction entrances, inlet protections, topsoil stockpile CY, temporary/permanent seeding & mulch acres), USDA soils summary, and inlet/perimeter compliance checks from construction_stage-tagged model elements. Preliminary: check it against the state's handbook and permit. | none yet |
 | `civil.fire_flow` | Needed fire flow and storage (ISO / IFC Appendix B) | civil | Computes ISO / IFC Appendix B needed fire flow F = 18·C·sqrt(A) rounded to nearest 250 gpm, applies optional sprinkler reduction (0–75%) and minimum floor, and returns required duration (2–4 hr) and storage volume (gal). | 2 (2 hand; 1 edge) |
