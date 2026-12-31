@@ -1,6 +1,7 @@
 import { isIpc2021Basis } from "@permitzip/bim-calc";
 import {
   add3,
+  articleFor,
   DEFAULT_UNIT_SYSTEM,
   elementsOfKind,
   insertPartOnRun,
@@ -1094,6 +1095,13 @@ export const CLEANOUT_PROPOSER: ProposerDef = {
   id: CLEANOUT_PROPOSER_ID,
   label: "Cleanouts",
   hosts: "drain pipes",
+  unfit: (el, elements) => {
+    if (el.kind !== "run_segment") return `is ${articleFor(el.kind)} ${el.kind.replace(/_/g, " ")}, not a drain pipe`;
+    const drain = drainPiece(elements, el.id);
+    if (!drain) return "isn't a drain pipe";
+    return upright(drain) ? "is an upright pipe, and cleanouts are proposed on level drains" : null;
+  },
+  modelKinds: ["run_segment", "run_fitting", "part", "part_type", "mep_system", "service_catalog"],
   propose: (model, request) => proposeCleanouts(model, request),
   acceptAt: () => null,
 };
