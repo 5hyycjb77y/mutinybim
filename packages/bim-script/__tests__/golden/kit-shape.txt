@@ -81,6 +81,7 @@ branches.checkout :: checkout(ctx: ScriptContext, spec: BranchCheckoutSpec): voi
 branches.claimWork :: claimWork(ctx: ScriptContext, spec: BranchClaimWorkSpec): void
 branches.close :: close(ctx: ScriptContext, spec: BranchCloseSpec): void
 branches.compareToBase :: compareToBase(ctx: ScriptContext, spec?: CompareToBaseSpec): CompareToBaseReviewResult
+branches.compareToBaseMetrics :: compareToBaseMetrics(ctx: ScriptContext, spec?: CompareToBaseMetricsSpec): CompareToBaseMetricsResult
 branches.confirmQuestionResolution :: confirmQuestionResolution(ctx: ScriptContext, spec: BranchConfirmQuestionResolutionSpec): void
 branches.coordination :: coordination(ctx: ScriptContext, filter?: BranchCoordinationFilter): SliceCoordination | null
 branches.coordinationPolicy :: coordinationPolicy(ctx: ScriptContext): CoordinationPolicy
@@ -102,6 +103,7 @@ branches.releaseWork :: releaseWork(ctx: ScriptContext, spec: BranchReleaseWorkS
 branches.removeDependency :: removeDependency(ctx: ScriptContext, spec: BranchRemoveDependencySpec): void
 branches.reopen :: reopen(ctx: ScriptContext, spec: BranchReopenSpec): void
 branches.reverseMerge :: reverseMerge(ctx: ScriptContext, spec: BranchReverseMergeSpec): void
+branches.savedVersionGuard :: savedVersionGuard(ctx: ScriptContext, spec?: SavedVersionGuardSpec): SliceSavedVersionGuard
 branches.setApprovals :: setApprovals(ctx: ScriptContext, spec: BranchApprovalsSpec): void
 branches.setCoordinationPolicy :: setCoordinationPolicy(ctx: ScriptContext, spec: BranchCoordinationPolicySpec): void
 branches.undo :: undo(ctx: ScriptContext, spec?: { readonly revision?: number }): number
