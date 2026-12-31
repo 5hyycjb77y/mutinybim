@@ -849,7 +849,7 @@ function primitiveKey(p: Primitive): string {
     case "circle":
       return `C:${p.at.x.toFixed(2)},${p.at.y.toFixed(2)},${p.r.toFixed(2)}`;
     case "text":
-      return `T:${p.at.x.toFixed(2)},${p.at.y.toFixed(2)},${p.size.toFixed(2)},${p.text}`;
+      return `T:${p.at.x.toFixed(2)},${p.at.y.toFixed(2)},${p.size.toFixed(2)},${p.provenance ? "" : p.text}`;
     case "fill":
       return `F:${p.points.length}:${p.grey.toFixed(2)}:${p.color ?? ""}:${(p.opacity ?? 1).toFixed(3)}:${p.points[0]?.x.toFixed(1) ?? 0},${p.points[0]?.y.toFixed(1) ?? 0}`;
     case "stroke":

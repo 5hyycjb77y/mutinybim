@@ -49,7 +49,11 @@ export function sheetDigests(model: ModelState, sheetIds: readonly string[], opt
     const sheet = model.elements[sheetId];
     const number = sheet?.kind === "sheet" ? sheet.number : sheetId;
     const scene = buildSheetSceneFor(steady, sheetId, opts);
-    return { sheetId, number, digest: createHash("sha256").update(canonicalJson(scene)).digest("hex") };
+    // A receipt names the model state it was solved from, so its words change with any edit anywhere.
+    const drawn = scene.primitives.some((p) => p.kind === "text" && p.provenance)
+      ? { ...scene, primitives: scene.primitives.map((p) => (p.kind === "text" && p.provenance ? { ...p, text: "" } : p)) }
+      : scene;
+    return { sheetId, number, digest: createHash("sha256").update(canonicalJson(drawn)).digest("hex") };
   });
 }
 
