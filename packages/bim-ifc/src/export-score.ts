@@ -189,22 +189,27 @@ export function representedStairFlights(step: StepFile): ReadonlySet<number> {
   return complete;
 }
 
-/** A stair with no body of its own is represented when every piece it is made of is: its flights tread by tread, its landings by a body. */
+/** A stair with no body of its own is represented when every piece it is made of is: its flights tread by tread, its landings by a body placed from the stair. A piece two owners claim counts for neither. */
 export function representedStairAssemblies(step: StepFile, flights = representedStairFlights(step)): ReadonlySet<number> {
   const geo = new GeometryReader(step, 1);
   const pieces = new Map<number, StepToken[]>();
+  const claims = new Map<number, number>();
   for (const rel of step.entities.values()) {
     if (rel.type !== "IFCRELAGGREGATES") continue;
+    for (const id of refIds(rel.args[5])) claims.set(id, (claims.get(id) ?? 0) + 1);
     const stair = geo.entity(rel.args[4]);
     if (stair?.type !== "IFCSTAIR" || stair.args[6]?.kind !== "null") continue;
     pieces.set(stair.id, [...(pieces.get(stair.id) ?? []), ...(rel.args[5]?.kind === "list" ? rel.args[5].items : [{ kind: "null" } as const])]);
   }
   const complete = new Set<number>();
   for (const [id, items] of pieces) {
+    const stair = step.entities.get(id);
     const all = items.map((item) => geo.entity(item));
     const drawn = (piece: ReadEntity | undefined | null): boolean => {
-      if (piece?.type === "IFCSTAIRFLIGHT") return flights.has(piece.id);
-      if (piece?.type !== "IFCSLAB" || enumOf(piece.args[8]) !== "LANDING" || !geo.readsLocalPlacement(piece.args[5])) return false;
+      if (!stair || !piece || claims.get(piece.id) !== 1) return false;
+      if (piece.type === "IFCSTAIRFLIGHT") return flights.has(piece.id);
+      if (piece.type !== "IFCSLAB" || enumOf(piece.args[8]) !== "LANDING" || !geo.readsLocalPlacement(piece.args[5]) || !geo.readsLocalPlacement(stair.args[5])) return false;
+      if (geo.entity(geo.entity(piece.args[5])?.args[0]) !== geo.entity(stair.args[5])) return false;
       const body = geo.bodyItems(piece.args[6]);
       return body.length > 0 && body.every((item) => geo.readsPolygonalExtrusion(item));
     };

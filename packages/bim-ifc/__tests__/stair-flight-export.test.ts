@@ -238,3 +238,20 @@ describe("stair form and flight metadata in IFC", () => {
   });
 
 });
+
+it("credits no stair whose landing is placed from a flight, or is claimed by two owners", () => {
+  const { file, stair, flights } = exported(building());
+  const landing = ofType(file, "IFCSLAB")[0]!;
+  const without = (...rows: ReadEntity[]) => {
+    const entities = new Map(file.entities);
+    for (const row of rows) entities.set(row.id, row);
+    return representedStairAssemblies({ ...file, entities });
+  };
+  expect(without()).toContain(stair.id);
+  const placement = get(file, ref(landing, 5));
+  expect(without({ ...placement, args: placement.args.map((a, i) => (i === 0 ? flights[1]!.args[5]! : a)) })).not.toContain(stair.id);
+  const aggregate = ofType(file, "IFCRELAGGREGATES").find((r) => ref(r, 4) === stair.id)!;
+  const storey = ofType(file, "IFCBUILDINGSTOREY")[0]!;
+  const other = { ...aggregate, id: Math.max(...file.entities.keys()) + 1, args: aggregate.args.map((a, i) => (i === 4 ? { kind: "ref" as const, id: storey.id } : a)) };
+  expect(without(other)).not.toContain(stair.id);
+});
