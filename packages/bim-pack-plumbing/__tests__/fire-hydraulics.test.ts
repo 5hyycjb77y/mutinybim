@@ -22,6 +22,7 @@ import {
   nfpa13HazenWilliamsPsiPerFt,
   pipeVelocityFps,
   runFireHydraulics,
+  type FireBranchHeadInput,
   type FireHydraulicsInput,
 } from "../src";
 
@@ -61,7 +62,7 @@ describe("plumbing.fire_hydraulics core equations", () => {
     expect(nfpa13AvailableSupplyPsi(65, 50, 500, 500)).toBeCloseTo(50, 10);
   });
 
-  it("ships 4 hand-worked reference cases pinned to version 1.0.0", () => {
+  it("ships 4 hand-worked reference cases pinned to the calc version", () => {
     expect(FIRE_HYDRAULICS_REFERENCES).toHaveLength(4);
     for (const ref of FIRE_HYDRAULICS_REFERENCES) {
       expect(ref.calc).toBe(FIRE_HYDRAULICS_CALC_ID);
@@ -189,6 +190,158 @@ describe("plumbing.fire_hydraulics engineering scenarios & edge cases", () => {
       inside_hose_gpm: 50,
     }).detail;
     expect(res.warnings.some((w) => w.includes("add_inside_hose"))).toBe(true);
+  });
+});
+
+describe("plumbing.fire_hydraulics overall answer when a head runs short", () => {
+  const [H1, H2, H3] = FIRE_HYDRAULICS_EXAMPLE.branch_heads as [FireBranchHeadInput, FireBranchHeadInput, FireBranchHeadInput];
+  /** H3 covers 180 ft2, so it needs 18 gpm and still gets 16.61. */
+  const SHORT_HEAD: FireHydraulicsInput = { ...FIRE_HYDRAULICS_EXAMPLE, branch_heads: [H1, H2, { ...H3, coverage_area_sqft: 180 }] };
+  const sheetOf = (input: FireHydraulicsInput) => {
+    const placed = placeCalcSheet(emptyModel(), FIRE_HYDRAULICS_SHEET_ID, { options: fireHydraulicsSheetOptions(input, { mark: "R-1" }) }, { tables: { table: () => null }, limits: {} });
+    if ("refused" in placed) throw new Error(placed.refused);
+    return { spec: placed.spec, text: renderCalcSheet(placed.spec, placed.evaluation).text };
+  };
+  const valueOf = (input: FireHydraulicsInput, key: string) => runFireHydraulics(input).values.find((v) => v.key === key)?.value;
+
+  it("fails overall and keeps the supply margin's own answer", () => {
+    const ok = runFireHydraulics(FIRE_HYDRAULICS_EXAMPLE).detail;
+    const short = runFireHydraulics(SHORT_HEAD).detail;
+    expect(short.heads.map((h) => h.densityMet)).toEqual([true, true, false]);
+    expect(short.heads[2]!.requiredDensityFlowGpm).toBeCloseTo(18, 6);
+    expect(short.heads[2]!.dischargeGpm).toBeCloseTo(16.608, 2);
+    expect(short.supply).toEqual(ok.supply);
+    expect(short.supply.status).toBe("PASS");
+    expect(short.status).toBe("FAIL");
+    expect(valueOf(SHORT_HEAD, "status")).toBe("FAIL");
+    expect(valueOf(SHORT_HEAD, "supply_status")).toBe("PASS");
+    expect(runFireHydraulics(SHORT_HEAD).steps.at(-1)?.detail).toBe("Supply margin PASS; heads short of water: H3 -> FAIL");
+  });
+
+  it("prints FAIL, and which head is short, everywhere the sheet shows the answer", () => {
+    const { spec, text } = sheetOf(SHORT_HEAD);
+    expect(spec.title).toContain("(FAIL)");
+    expect(spec.result?.label).toContain("(FAIL)");
+    expect(text).toContain("Hydraulic Status | FAIL");
+    expect(text).toContain("Heads Short of Water | H3 (16.61 of 18.00 gpm)");
+    expect(text).toContain("+44.37 psi");
+    expect(text).not.toContain("PASS");
+  });
+
+  it("fails overall when a head is under the minimum pressure, though it meets its density", () => {
+    const low: FireHydraulicsInput = { ...FIRE_HYDRAULICS_EXAMPLE, branch_heads: [{ ...H1, elevation_rise_ft: -5 }, H2, H3] };
+    const res = runFireHydraulics(low).detail;
+    expect(res.heads[1]!.pressurePsi).toBeLessThan(7);
+    expect(res.heads[1]!.dischargeGpm).toBeGreaterThan(res.heads[1]!.requiredDensityFlowGpm);
+    expect(res.supply.status).toBe("PASS");
+    expect(res.status).toBe("FAIL");
+    expect(sheetOf(low).text).toContain("H2 (5.73 of 7.00 psi)");
+  });
+
+  it("still passes when every head and the supply are enough, and still fails on the supply alone", () => {
+    const ok = runFireHydraulics(FIRE_HYDRAULICS_EXAMPLE).detail;
+    expect([ok.supply.status, ok.status]).toEqual(["PASS", "PASS"]);
+    expect(sheetOf(FIRE_HYDRAULICS_EXAMPLE).text).toContain("Heads Short of Water | None");
+    const weak = runFireHydraulics({ ...FIRE_HYDRAULICS_EXAMPLE, water_supply: { ...FIRE_HYDRAULICS_EXAMPLE.water_supply, safety_margin_psi: 50 } }).detail;
+    expect(weak.heads.every((h) => h.densityMet)).toBe(true);
+    expect([weak.supply.status, weak.status]).toEqual(["FAIL", "FAIL"]);
+  });
+});
+
+describe("plumbing.fire_hydraulics overall answer when an added equivalent branch line runs short", () => {
+  const heads = (areaSqft: number) => FIRE_HYDRAULICS_EXAMPLE.branch_heads.map((h) => ({ ...h, coverage_area_sqft: areaSqft }));
+  /** Each branch needs 3 x 19.6 = 58.8 gpm. Branch 2 joins the main `dropFt` below the remote branch's junction. */
+  const twoBranches = (dropFt: number, areaSqft = 196): FireHydraulicsInput => ({
+    ...FIRE_HYDRAULICS_EXAMPLE,
+    active_branch_lines: 1,
+    branch_heads: heads(areaSqft),
+    main_segments: [
+      { name: "XM drop", nominal_size_in: 3, length_ft: 10, elevation_rise_ft: -dropFt },
+      { name: "XM + branch 2", nominal_size_in: 3, length_ft: 10, add_equivalent_branch_lines: 1 },
+      { name: "Riser", nominal_size_in: 4, length_ft: 20, elevation_rise_ft: 35 },
+    ],
+  });
+  const textOf = (input: FireHydraulicsInput) => {
+    const placed = placeCalcSheet(emptyModel(), FIRE_HYDRAULICS_SHEET_ID, { options: fireHydraulicsSheetOptions(input) }, { tables: { table: () => null }, limits: {} });
+    if ("refused" in placed) throw new Error(placed.refused);
+    return `${placed.spec.title}\n${renderCalcSheet(placed.spec, placed.evaluation).text}`;
+  };
+
+  it("fails a branch that joins at too low a pressure, and leaves flow and pressure as they were", () => {
+    const { detail, steps } = runFireHydraulics(twoBranches(20));
+    const added = detail.mainSegments[1]!;
+    expect(detail.heads.every((h) => h.densityMet)).toBe(true);
+    expect(detail.branchSummary.branchFlowGpm).toBeCloseTo(62.24, 1);
+    expect(added.startPressurePsi).toBeLessThan(detail.branchSummary.crossMainPressurePsi);
+    expect(added.addedBranchFlowGpm).toBeCloseTo(detail.branchSummary.branchKFactor * Math.sqrt(added.startPressurePsi), 9);
+    expect(added.addedBranchFlowGpm).toBeCloseTo(44.55, 0);
+    expect(detail.supply.status).toBe("PASS");
+    expect(detail.status).toBe("FAIL");
+    expect(detail.shortAddedBranches).toHaveLength(1);
+    const short = detail.shortAddedBranches[0]!;
+    expect(short).toMatchObject({ segment: "XM + branch 2", branchLines: 1, junctionPressurePsi: added.startPressurePsi, neededJunctionPressurePsi: detail.branchSummary.crossMainPressurePsi });
+    expect(short.heads.map((h) => h.id)).toEqual(["H1", "H2", "H3"]);
+    // Walk the branch forward from the reported end-head pressure: it has to arrive at the pressure the main has there.
+    let psi = short.heads[0]!.pressurePsi;
+    let flow = 0;
+    for (const [i, seg] of detail.branchSegments.entries()) {
+      const q = detail.heads[i]!.kFactor * Math.sqrt(psi);
+      expect(short.heads[i]!.dischargeGpm).toBeCloseTo(q, 6);
+      expect(q).toBeLessThan(19.6);
+      flow += q;
+      psi += nfpa13HazenWilliamsPsiPerFt(flow, seg.cFactor, seg.internalDiameterIn) * seg.totalLengthFt + seg.elevationLossPsi;
+    }
+    expect(psi).toBeCloseTo(added.startPressurePsi, 6);
+    expect(steps.at(-1)?.detail).toContain("XM + branch 2");
+  });
+
+  it("names the branch in the warnings and on the sheet, and prints no PASS", () => {
+    const text = textOf(twoBranches(20));
+    expect(runFireHydraulics(twoBranches(20)).detail.warnings.join(" ")).toContain('Branch line added at "XM + branch 2"');
+    expect(text).toMatch(/Heads Short of Water \| XM \+ branch 2: 3 heads, most short H1 \(\d+\.\d\d of 19\.60 gpm\)/);
+    expect(text).toContain("Hydraulic Status | FAIL");
+    expect(text).not.toContain("PASS");
+  });
+
+  it("still passes an added branch that joins at the same pressure or a higher one", () => {
+    const joinsAtOnce: FireHydraulicsInput = { ...twoBranches(0), main_segments: twoBranches(0).main_segments!.slice(1) };
+    for (const input of [twoBranches(0), twoBranches(-3), joinsAtOnce]) {
+      const { detail } = runFireHydraulics(input);
+      expect(detail.mainSegments.some((s) => s.addedBranchFlowGpm > 0)).toBe(true);
+      expect([detail.supply.status, detail.status, detail.shortAddedBranches]).toEqual(["PASS", "PASS", []]);
+      expect(textOf(input)).toContain("Heads Short of Water | None");
+    }
+  });
+
+  it("fails an added branch whose end head is under the minimum pressure, though it meets its density", () => {
+    const { detail } = runFireHydraulics(twoBranches(3, 130));
+    expect(detail.status).toBe("FAIL");
+    const [end] = detail.shortAddedBranches[0]!.heads;
+    expect(end!.dischargeGpm).toBeGreaterThan(end!.requiredDensityFlowGpm);
+    expect(end!.pressurePsi).toBeLessThan(7);
+    expect(textOf(twoBranches(3, 130))).toMatch(/XM \+ branch 2: (\d heads, most short )?H1 \(\d\.\d\d of 7\.00 psi\)/);
+  });
+
+  it("reports no flow at a head the junction pressure cannot lift water to", () => {
+    const base = twoBranches(28);
+    const [h1, ...rest] = heads(130);
+    const { detail } = runFireHydraulics({ ...base, branch_heads: [{ ...h1!, elevation_rise_ft: 12 }, ...rest] });
+    const short = detail.shortAddedBranches[0]!;
+    expect(short.junctionPressurePsi).toBeLessThan(0.433 * 12);
+    expect(short.heads[0]).toMatchObject({ id: "H1", pressurePsi: 0, dischargeGpm: 0 });
+    expect(detail.status).toBe("FAIL");
+  });
+});
+
+describe("plumbing.fire_hydraulics short head figures", () => {
+  it("never prints the same number for what a short head gets and what it needs", () => {
+    const input: FireHydraulicsInput = { ...FIRE_HYDRAULICS_EXAMPLE, branch_heads: FIRE_HYDRAULICS_EXAMPLE.branch_heads.map((h) => (h.id === "H3" ? { ...h, coverage_area_sqft: 166.1 } : h)) };
+    const placed = placeCalcSheet(emptyModel(), FIRE_HYDRAULICS_SHEET_ID, { options: fireHydraulicsSheetOptions(input) }, { tables: { table: () => null }, limits: {} });
+    if ("refused" in placed) throw new Error(placed.refused);
+    const text = renderCalcSheet(placed.spec, placed.evaluation).text;
+    expect(text).toContain("Hydraulic Status | FAIL");
+    expect(text).toContain("H3 (16.608 of 16.610 gpm)");
+    expect(runFireHydraulics(input).detail.warnings.join(" ")).toContain("discharges 16.608 gpm");
   });
 });
 

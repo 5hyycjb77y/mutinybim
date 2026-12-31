@@ -5,9 +5,11 @@ import {
   FIRE_HYDRAULICS_SHEET_ID,
   FIRE_PIPE_SCHEDULE_LABELS,
   FireHydraulicsInputError,
+  fireHeadShortfallText,
   fireHydraulicsInputSchema,
   runFireHydraulics,
   type FireHydraulicsInput,
+  type FireHydraulicsShortAddedBranch,
   type FireHydraulicsSegmentResult,
 } from "../calc/plumbing/fire-hydraulics";
 
@@ -79,11 +81,18 @@ function fmt(n: number, digits = 2): string {
   return round(n, digits).toFixed(digits);
 }
 
+/** "XM + branch 2: 3 heads, most short H1 (13.50 of 19.60 gpm)". The Warnings table lists every head. */
+function shortBranchText(b: FireHydraulicsShortAddedBranch, minOperatingPsi: number): string {
+  const share = (h: (typeof b.heads)[number]): number => Math.min(h.dischargeGpm / h.requiredDensityFlowGpm, h.pressurePsi / minOperatingPsi);
+  const worst = b.heads.reduce((a, h) => (share(h) < share(a) ? h : a));
+  return `${b.segment}: ${b.heads.length > 1 ? `${b.heads.length} heads, most short ` : ""}${worst.id} (${fireHeadShortfallText(worst, minOperatingPsi)})`;
+}
+
 /**
  * Builds the live `plumbing.fire_hydraulics` calculation sheet block:
  * - Design Basis inputs (hazard/density, remote head, branch K-factor, hose allowances, totals)
  * - Branch & Main Segment Schedule (compact table, zero overlap)
- * - Water Supply Margin Summary (demand vs available, margin, utilization, PASS/FAIL)
+ * - Water Supply Margin Summary (demand vs available, margin, utilization, short heads, overall PASS/FAIL)
  */
 export function fireHydraulicsSheetSpec(request: CalcSheetBuildRequest): CalcSheetSpec | { readonly refused: string } {
   const decoded = fireHydraulicsInputFromOptions(request.options);
@@ -170,6 +179,11 @@ export function fireHydraulicsSheetSpec(request: CalcSheetBuildRequest): CalcShe
     fmt(seg.velocityFps, 1),
   ]);
 
+  const shortHeads = [
+    ...detail.heads.filter((h) => !h.densityMet).map((h) => `${h.id} (${fireHeadShortfallText(h, db.minOperatingPsi)})`),
+    ...detail.shortAddedBranches.map((b) => shortBranchText(b, db.minOperatingPsi)),
+  ];
+
   const supplyRows: readonly (readonly string[])[] = [
     ["Sprinkler + Inside Hose Flow", `${fmt(supply.sprinklerAndInsideFlowGpm, 2)} gpm`],
     ["Outside Hose Allowance", `${fmt(supply.outsideHoseGpm, 1)} gpm`],
@@ -178,7 +192,8 @@ export function fireHydraulicsSheetSpec(request: CalcSheetBuildRequest): CalcShe
     ["Available Supply Pressure at Q_total", `${fmt(supply.availablePsi, 2)} psi`],
     ["Pressure Margin (Available - Demand)", `${supply.marginPsi >= 0 ? "+" : ""}${fmt(supply.marginPsi, 2)} psi (req >= ${fmt(supply.safetyMarginPsi, 1)} psi)`],
     ["Supply Utilization (Demand / Available)", supply.utilization === null ? "N/A (exceeds Q_max)" : `${fmt(supply.utilization * 100, 1)}%`],
-    ["Hydraulic Status", supply.status],
+    ["Heads Short of Water", shortHeads.join(", ") || "None"],
+    ["Hydraulic Status", detail.status],
   ];
 
   const sections = [
@@ -205,7 +220,7 @@ export function fireHydraulicsSheetSpec(request: CalcSheetBuildRequest): CalcShe
 
   return {
     template: FIRE_HYDRAULICS_SHEET_ID,
-    title: `NFPA 13 Fire Sprinkler Hydraulics${decoded.mark ? ` - ${decoded.mark}` : ""} (${supply.status})`,
+    title: `NFPA 13 Fire Sprinkler Hydraulics${decoded.mark ? ` - ${decoded.mark}` : ""} (${detail.status})`,
     inputs,
     lookups: [],
     steps: [
@@ -219,7 +234,7 @@ export function fireHydraulicsSheetSpec(request: CalcSheetBuildRequest): CalcShe
       { section: "Scope", note: "Tree / remote-branch hydraulic demand; looped or gridded Hardy-Cross networks are out of scope." },
     ],
     sections,
-    result: { key: "margin_psi", label: `Pressure margin (${supply.status}) [psi]` },
+    result: { key: "margin_psi", label: `Pressure margin (${detail.status}) [psi]` },
   };
 }
 
