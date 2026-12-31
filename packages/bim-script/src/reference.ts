@@ -3861,7 +3861,7 @@ export interface RcBeamTorsionResult {
   readonly status: RcBeamTorsionStatus; readonly overall_pass: boolean; readonly failed_checks: readonly string[]; readonly mark: string | null;
   readonly section_type: RcBeamTorsionSectionType; readonly web_width_in: number; readonly total_depth_in: number; readonly effective_depth_in: number;
   readonly clear_cover_in: number; readonly stirrup_bar_dia_in: number; readonly flange_sides: number; readonly flange_thickness_in: number | null;
-  readonly flange_width_input_in: number | null; readonly effective_flange_overhang_in: number; readonly flange_overhang_limit_in: number | null; readonly flange_overhang_capped: boolean;
+  readonly flange_width_input_in: number | null; readonly effective_flange_overhang_in: number; readonly flange_overhang_limit_in: number | null; readonly flange_overhang_capped: boolean; readonly flange_neglected: boolean;
   readonly a_cp_in2: number; readonly p_cp_in: number; readonly x1_in: number; readonly y1_in: number; readonly a_oh_in2: number; readonly p_h_in: number; readonly a_o_in2: number;
   readonly fc_psi: number; readonly sqrt_fc_eff_psi: number; readonly sqrt_fc_capped: boolean; readonly lambda_concrete: number;
   readonly fyt_input_psi: number; readonly fyt_eff_psi: number; readonly fyt_capped: boolean; readonly fyl_input_psi: number; readonly fyl_eff_psi: number; readonly fyl_capped: boolean;
