@@ -32,9 +32,6 @@ const make = (d: DiggsRead, o?: DiggsLogOptions) => diggsBoringLog(first(d), o);
 const why = (d: DiggsRead, o?: DiggsLogOptions): readonly string[] => { const m = make(d, o); return m.ok ? [] : m.problems; };
 /** Everything the reader tells a person: notes, what it passed over, and why there is no log. */
 const told = (d: DiggsRead, o?: DiggsLogOptions) => [...d.notes.map((n) => n.message), ...d.notRead.map((n) => n.element), ...why(d, o)].join("\n");
-/** A log that is called good, with nothing said beyond what the untouched file already says. */
-const silent = (d: DiggsRead) => make(d).ok && told(d) === told(read());
-
 const reading = (inside: string) => `<postStrikeReading><WaterStrikeReading>${inside}<dateTime>2026-03-02</dateTime></WaterStrikeReading></postStrikeReading>`;
 const status = (words: string) => diggsFile({ water: reading(`<status>${words}</status>`) });
 /** Why the file's one hole gives no log. Empty when it gives one. */
@@ -51,15 +48,15 @@ const CENTRE_END = "</gml:posList></LinearExtent></centerLine>";
 describe("a file that could be read wrongly", () => {
   it("doesn't read a depth labelled in metres as feet", () => {
     const d = open(swap(diggsFile(), 'srsName="#lsr-1" srsDimension="1">9\n  20<', 'srsName="#lsr-1" srsDimension="1" uomLabels="m">9\n  20<'));
-    const wrong = first(d).layers.some((l) => l.top === 9 && l.bottom === 20) && !/\bm\b|label/i.test(said(d));
-    expect(wrong).toBe(false);
+    expect(why(d)).toEqual([expect.stringMatching(/a layer is missing.*is labelled "m", but its hole's depths are in ft/)]);
   });
 
   it("doesn't pass a collar in silence when one unit label stands for every axis and disagrees with the EPSG code", () => {
     const text = diggsFile().replaceAll('uomLabels="dega dega ftUS"', 'uomLabels="m"').replaceAll("4326_5702", "26917_6360");
     const d = open(text);
-    // EPSG 6360 is ftUS, the label says m. The two-labels case is refused as a conflict, so this one can't pass in silence.
-    expect({ unit: first(d).collar?.unit, noted: /labelled|label|"m"/.test(said(d)) }).not.toEqual({ unit: "ftUS", noted: false });
+    expect(first(d).collar?.unit).toBeNull();
+    expect(why(d)).toEqual([expect.stringMatching(/collar's elevation has no unit/)]);
+    expect(said(d)).toMatch(/labelled m, but EPSG 6360 is in ftUS/);
   });
 
   it("refuses a total depth that overflows", () => {
@@ -75,7 +72,8 @@ describe("a file that could be read wrongly", () => {
 
   it("says so when a hole has two collars", () => {
     const d = open(swap(diggsFile(), REF, point(700.5) + point(712)));
-    expect(said(d)).toMatch(/2 .*(position|collar|point)|712/i);
+    expect(first(d).collar).toBeNull();
+    expect(why(d)[0]).toMatch(/2 collar positions are given/);
   });
 
   it("says so when the centre line is in another datum than the collar", () => {
@@ -103,7 +101,8 @@ describe("a file that could be read wrongly", () => {
   it("doesn't pass a sloped centre line written as one pos for each point", () => {
     const line = `<centerLine><LinearExtent gml:id="cl-1"><gml:pos ${SRS}>10.5 20.25 700.5</gml:pos><gml:pos ${SRS}>10.6 20.35 680</gml:pos></LinearExtent></centerLine>`;
     const d = open(swap(diggsFile(), CENTRE, line));
-    expect({ shape: first(d).shape, noted: /centre line/.test(said(d)), ok: isOk(d, { vertical: true }) }).not.toEqual({ shape: "unknown", noted: false, ok: true });
+    expect(first(d).shape).toBe("sloped");
+    expect(why(d, { vertical: true })).toEqual([expect.stringMatching(/centre line slopes/)]);
   });
 
   it("doesn't call a rounding of three ten-thousandths of a foot a slope", () => {
@@ -126,29 +125,28 @@ describe("a file that could be read wrongly", () => {
     expect(isOk(d)).toBe(false);
   });
 
-  it("won't make a log with no layers when a scale's name lacks its #", () => {
+  it("reads layers when a scale's name lacks its #", () => {
     const d = read({ layers: LAYERS.replaceAll('srsName="#lsr-1"', 'srsName="lsr-1"') });
-    expect(first(d).layers.length === 0 && isOk(d)).toBe(false);
+    expect(first(d).layers).toHaveLength(3);
+    expect(why(d)).toEqual([]);
   });
 
-  it("reads or notes a layer's second stretch", () => {
+  it("reads a layer's second stretch", () => {
     const twice = LAYER(0, 9, "Loose silty sand", "SM").replace("</location>", '</location><location><LinearExtent><gml:posList srsName="#lsr-1" srsDimension="1">20 30.5</gml:posList></LinearExtent></location>');
     const d = read({ layers: `${twice}${LAYER(9, 20, "Stiff clay")}` });
-    expect(first(d).layers.length === 3 || /2 |location|20/.test(said(d))).toBe(true);
+    expect(first(d).layers.map((l) => [l.top, l.bottom])).toEqual([[0, 9], [20, 30.5], [9, 20]]);
   });
 
   it("keeps a soil class given in classificationCode", () => {
     const layers = LAYERS.replace('<classificationSymbol codeSpace="USCS">SM</classificationSymbol>', "<classificationCode>SM</classificationCode>");
     const d = read({ layers });
-    const kept = JSON.stringify(first(d).layers).includes('"SM"');
-    const told = d.notRead.some((n) => /classificationCode/.test(n.element)) || /SM|class/.test(said(d));
-    expect(kept || told).toBe(true);
+    expect(first(d).layers[0]?.code).toBe("SM");
   });
 
   it("doesn't say a layer has no description when the file gives details that aren't read", () => {
     const words = "<classificationCode/><lithDescription/><color><Color><colorName>brown</colorName></Color></color><constituent><Constituent><codeValue>silt and clay</codeValue></Constituent></constituent><fieldProperties><FieldProperties><consistency>hard</consistency></FieldProperties></fieldProperties>";
     const d = read({ layers: LAYERS.replace("<lithDescription>Weathered shale</lithDescription>", words) });
-    expect(first(d).layers.at(-1)?.description).not.toBe("No description in the file");
+    expect(first(d).layers.at(-1)?.description).toBe("No description in the file, only details that aren't read: color, constituent, fieldProperties");
   });
 
   it("notes a sample that names no known sampling activity", () => {
@@ -168,32 +166,29 @@ describe("a file that could be read wrongly", () => {
   it("keeps the words of a dry reading", () => {
     const water = "<initialWaterStrikeReading><WaterStrikeReading><status>Dry at completion</status><dateTime>2026-03-02</dateTime></WaterStrikeReading></initialWaterStrikeReading>";
     const d = read({ water });
-    expect(JSON.stringify(first(d).water) + said(d)).toMatch(/Dry at completion/);
+    expect(first(d).water).toMatchObject([{ depth: null, method: "Dry at completion" }]);
   });
 
   it("doesn't merge two sets of layers that share an id", () => {
     const after = `<observation><LithologySystem gml:id="lith-1"><samplingFeatureRef xlink:href="#hole-1"/>${LAYER(20, 30.5, "Another logger's shale")}</LithologySystem></observation>`;
     const text = diggsFile({ after, layers: `${LAYER(0, 9, "Sand")}${LAYER(9, 20, "Clay")}` });
-    const done = readDiggs(text);
-    const merged = done.ok && first(done).layers.length === 3 && isOk(done, { system: "lith-1" }) && !/lith-1/.test(said(done));
-    expect(merged).toBe(false);
+    expect(stopped(text)).toMatch(/the id lith-1 is used on lines/);
   });
 
   it("says so when a hole has two centre lines", () => {
     const other = `<centerLine><LinearExtent gml:id="cl-2"><gml:posList ${SRS}>10.5 20.25 700.5 10.9 20.25 680</gml:posList></LinearExtent></centerLine><linearReferencing>`;
-    expect(said(open(swap(diggsFile(), "<linearReferencing>", other)))).toMatch(/centre line/);
+    expect(why(open(swap(diggsFile(), "<linearReferencing>", other)), { vertical: true })[0]).toMatch(/2 centre lines are given/);
   });
 
   it("says so when one reading gives two water depths", () => {
     const more = '</waterLocation><waterLocation><PointLocation><gml:pos srsName="#lsr-1" srsDimension="1">11.25</gml:pos></PointLocation></waterLocation>';
     const d = read({ water: READING(6, "2026-03-02", "At time of drilling").replace("</waterLocation>", more) });
-    expect(first(d).water.some((w) => w.depth === 11.25) || /water/i.test(said(d))).toBe(true);
+    expect(why(d)[0]).toMatch(/2 water depths are given/);
   });
 
   it("says so when the depth scale starts somewhere other than the collar", () => {
     const text = swap(diggsFile(), '<glr:linearElement xlink:href="#cl-1"/>', '<glr:linearElement xlink:href="#cl-1"><glr:LinearElement><glr:startValue uom="ft">5</glr:startValue></glr:LinearElement></glr:linearElement>');
-    const d = open(text);
-    expect(/start/i.test(said(d)) || d.notRead.some((n) => /startValue|LinearElement/i.test(n.element))).toBe(true);
+    expect(why(open(text))).toEqual([expect.stringMatching(/where it starts \(startValue on line 7\)/)]);
   });
 
   it("takes a plunge of 90 degrees down as vertical", () => {
@@ -284,27 +279,24 @@ describe("files that are odd but sound, or plainly wrong", () => {
 });
 
 describe("a file with something missing or unread", () => {
-  it("a layer given by a link, not in place, must be noted or stop the log", () => {
+  it("a layer given by a link, not in place, stops the log", () => {
     const d = read({ layers: `${LAYER(0, 9, "Sand")}<lithologyObservation xlink:href="#lo-2"/>${LAYER(20, 30.5, "Shale")}` });
-    expect(silent(d)).toBe(false);
+    expect(why(d)).toEqual([expect.stringMatching(/a layer is missing.*only a link to #lo-2/)]);
   });
-  it("a water reading given by a link must be noted or stop the log", () => {
+  it("a water reading given by a link stops the log", () => {
     const d = read({ water: '<postStrikeReading xlink:href="#wsr-2"/>' });
-    expect(silent(d)).toBe(false);
+    expect(why(d)).toEqual([expect.stringMatching(/a water reading is missing.*only a link to #wsr-2/)]);
   });
-  it("a whole set of layers given by a link must be noted or stop the log", () => {
-    const d = open(swap(diggsFile(), /<observation>[^]*?<\/observation>/, '<observation xlink:href="#lith-1"/>'));
-    expect(silent(d)).toBe(false);
-  });
-  it("a second stretch inside one location must be read or noted", () => {
+  it("a second stretch inside one location is read", () => {
     const two = LAYER(0, 9, "Sand").replace("</LinearExtent></location>", '</LinearExtent><LinearExtent><gml:posList srsName="#lsr-1" srsDimension="1">20 30.5</gml:posList></LinearExtent></location>');
     const d = read({ layers: `${two}${LAYER(9, 20, "Clay")}` });
-    expect(silent(d) && first(d).layers.length === 2).toBe(false);
+    expect(first(d).layers.map((l) => [l.top, l.bottom])).toEqual([[0, 9], [20, 30.5], [9, 20]]);
   });
   it("a collar labelled in a length that isn't read must not take the EPSG code's unit in silence", () => {
     const text = diggsFile().replaceAll('uomLabels="dega dega ftUS"', 'uomLabels="feet"').replaceAll("4326_5702", "26917_5703");
     const d = open(text);
-    expect({ unit: first(d).collar?.unit, noted: /feet/.test(told(d)) }).not.toEqual({ unit: "m", noted: false });
+    expect(first(d).collar?.unit).toBeNull();
+    expect(why(d)).toEqual([expect.stringMatching(/collar's elevation has no unit/)]);
   });
   it("a reading with no depth, 'not dry' or in 'dry weather', must not become a hole with no water", () => {
     const water = (status: string) => first(read({ water: `<postStrikeReading><WaterStrikeReading><status>${status}</status><dateTime>2026-03-02</dateTime></WaterStrikeReading></postStrikeReading>` })).water;
@@ -320,11 +312,12 @@ describe("a file with something missing or unread", () => {
   });
   it("must not print 'No description in the file' on a layer whose description stands beside its lithology", () => {
     const d = read({ layers: LAYERS.replace("<primaryLithology><Lithology><lithDescription>Weathered shale</lithDescription></Lithology></primaryLithology>", "<gml:description>Weathered shale</gml:description>") });
-    expect(first(d).layers.at(-1)?.description).not.toBe("No description in the file");
+    expect(first(d).layers.at(-1)?.description).toBe("Weathered shale");
   });
-  it("layers whose reference to the hole lacks its # must not leave a good log with no layers", () => {
+  it("layers whose reference to the hole lacks its # are still read", () => {
     const d = open(swap(diggsFile(), /(<LithologySystem gml:id="lith-1"><samplingFeatureRef xlink:href=")#/, '<LithologySystem gml:id="lith-1"><samplingFeatureRef xlink:href="'));
-    expect(first(d).layers.length === 0 && make(d).ok).toBe(false);
+    expect(first(d).layers).toHaveLength(3);
+    expect(why(d)).toEqual([]);
   });
 });
 
@@ -446,5 +439,139 @@ describe("empty holders, dry holes and declared counts", () => {
     const counted = (n: string) => swap(diggsFile(), '<LinearExtent gml:id="cl-1"><gml:posList', `<LinearExtent gml:id="cl-1"><gml:posList count="${n}"`);
     expect(stopped(counted("2"))).toBe("");
     expect(stopped(counted("3"))).toMatch(/doesn't show that it is vertical/);
+  });
+});
+
+const messages = (d: DiggsRead) => d.notes.map((n) => n.message).join("\n");
+const listed = (d: DiggsRead) => d.notRead.map((n) => n.element);
+
+describe("text with other elements inside it", () => {
+  it.each([
+    ["a description", "<lithDescription>Loose silty sand", "<lithDescription>Soft clay, <i>not</i> suitable for bearing", /a layer is missing.*lithDescription on line \d+ has other elements inside it \(i\)/],
+    ["a class", ">SM<", ">S<b/>M<", /a layer is missing.*classificationSymbol on line/],
+    ["a layer's depths", ">0\n  9<", "><x>5</x>0 9<", /a layer is missing.*other elements inside it/],
+    ["a total depth", ">30.50<", ">30.50<uncertainty>9</uncertainty><", /totalMeasuredDepth on line/],
+    ["a water reading's status", "At time of drilling", "At time of drilling, <b>not</b> stable", /status on line/],
+    ["a date", "2026-03-02T00:00:00", "2026-03-02<TimeInstant/>", /dateTime on line/],
+    ["a water depth", ">6</gml:pos>", ">6<x>1</x></gml:pos>", /water reading on line \d+.*other elements inside it/],
+    ["the unit of the depths", "<glr:units>ft", "<glr:units>ft<x>US</x>", /units on line/],
+    ["the kind of depth scale", "<glr:type>absolute", "<glr:type>absolute<x/>", /type on line/],
+    ["a collar", "10.5 20.25 700.5</gml:pos>", "10.5 20.25 700.5<x/></gml:pos>", /no collar elevation that can be read/],
+    ["a centre line", "10.5 20.25 670<", "10.5 20.25 670<x/><", /doesn't show that it is vertical/],
+  ])("stops at %s", (_what, from, to, problem) => {
+    expect(stopped(swap(diggsFile(), from, to))).toMatch(problem);
+  });
+
+  it("doesn't take a dry reading from a status cut short", () => {
+    const text = status("Dry<b>, but wet after 24 hours</b>");
+    expect(stopped(text)).toMatch(/status on line \d+ has other elements inside it \(b\)/);
+    expect(first(open(text)).water).toEqual([]);
+  });
+
+  it("names a hole by its id, and says so, when its name can't be read", () => {
+    const d = open(swap(diggsFile(), "<gml:name>X-1", "<gml:name>X-1<b>A</b>"));
+    expect(first(d).name).toBe("hole-1");
+    expect(messages(d)).toMatch(/name on line 3 has other elements.*\n.*hole-1 is called by its id/);
+  });
+
+  it("leaves out how a sample was taken, and says so, rather than give half of it", () => {
+    const d = open(swap(diggsFile(), ">driven<", ">driven <b>casing</b><"));
+    expect(first(d).samples).toEqual([{ id: "SS-1", top: 1.5, bottom: 3, result: "recovery 1.1 ft" }]);
+    expect(messages(d)).toMatch(/samplerInsertionMethod on line/);
+  });
+
+  it("notes words that stand loose among the elements of a part that is read, and blocks a dry reading with them", () => {
+    expect(messages(open(swap(diggsFile(), "<Lithology>", "<Lithology>Peat below 4 ft")))).toMatch(/"Peat below 4 ft".*Lithology/);
+    expect(stopped(diggsFile({ water: reading("Wet later<status>Dry</status>") }))).toMatch(/water reading on line/);
+  });
+});
+
+describe("a collar a person gives", () => {
+  const deep = { centreLine: "10.5 20.25 705.5 10.5 20.25 675" };
+  const unnamed = (text: string) => text.replaceAll("urn:diggs:def:crs:DIGGS:0.1:4326_5702", "site grid");
+  const given = (elevation: number, datum = "NGVD29", more = {}) => ({ collar: { elevation, unit: "ftUS" as const, datum, ...more } });
+
+  it("doesn't hide depths that start somewhere else", () => {
+    expect(why(read(deep), given(700.5))).toEqual([expect.stringMatching(/centre line starts at 705\.5 ftUS, but the collar given is 700\.5 ftUS/)]);
+    expect(why(open(unnamed(diggsFile(deep))), given(700.5, "NAVD88"))).toEqual([expect.stringMatching(/starts at 705\.5.*700\.5/)]);
+    expect(why(read(deep), given(10, "project"))).toEqual([expect.stringMatching(/starts at 705\.5.*700\.5/)]);
+    expect(why(read(), given(710))).toEqual([expect.stringMatching(/starts at 700\.5.*710/)]);
+  });
+  it("settles it when it is where the centre line starts, straight or through its conversion", () => {
+    expect(why(read(deep), given(705.5))).toEqual([]);
+    expect(why(open(unnamed(diggsFile(deep))), given(705.5, "NAVD88"))).toEqual([]);
+    expect(why(read(deep), given(704.5, "NAVD88", { conversion: { to: "NGVD 29", add: 1, unit: "ftUS", source: "Made up" } }))).toEqual([]);
+  });
+  it("may be in another datum when the file's own collar and centre line agree", () => {
+    expect(why(read(), given(3, "project"))).toEqual([]);
+  });
+  it("comes with a note when the file has no collar to compare the centre line with", () => {
+    expect(messages(open(swap(diggsFile(), REF, "")))).toMatch(/centre line starts at 700\.5.*no collar/);
+  });
+});
+
+describe("the unit of a height", () => {
+  const labelled = (labels: string, vertical = "5773") => first(open(diggsFile().replaceAll('uomLabels="dega dega ftUS"', `uomLabels="${labels}"`).replaceAll("4326_5702", `2263_${vertical}`)));
+  it("isn't taken from the map's labels when the vertical system isn't known", () => {
+    expect(labelled("ftUS ftUS").collar).toMatchObject({ unit: null, datum: "EPSG:5773" });
+    expect(labelled("dega ftUS").collar?.unit).toBeNull();
+    expect(labelled("ftUS ftUS m").collar?.unit).toBe("m");
+    expect(labelled("m").collar?.unit).toBe("m");
+    expect(labelled("ftUS ftUS m m").collar?.unit).toBeNull();
+  });
+});
+
+describe("layers that belong to no hole", () => {
+  const SET = '<LithologySystem gml:id="lith-1"><samplingFeatureRef xlink:href="#hole-1"/>';
+  it.each([
+    ["names a hole that isn't there", swap(diggsFile(), SET, SET.replace("#hole-1", "#hole-01"))],
+    ["names a hole through a file", swap(diggsFile(), SET, SET.replace("#hole-1", "file.xml#hole-1"))],
+    ["is only a link", swap(diggsFile(), /<observation>[^]*?<\/observation>/, '<observation xlink:href="#lith-1"/>')],
+  ])("stop a hole with none when the set %s", (_what, text) => {
+    expect(why(open(text))).toEqual([expect.stringMatching(/it has no layers, and the file has layers or observations tied to no hole \(line \d+\)/)]);
+  });
+  it("don't stop it when they are a sounding's", () => {
+    const d = open(swap(diggsFile(), SET, SET.replace("#hole-1", "#cone-1")));
+    expect(why(d)).toEqual([]);
+    expect(messages(d)).toMatch(/X-1 has no layers in this file/);
+  });
+  it("are noted by hole when the file has none at all", () => {
+    expect(messages(open(swap(diggsFile(), /<observation>[^]*?<\/observation>/, "")))).toMatch(/X-1 has no layers in this file/);
+  });
+  it("two sets that don't overlap are read as one, with a note", () => {
+    const after = `<observation><LithologySystem gml:id="lith-2"><samplingFeatureRef xlink:href="#hole-1"/>${LAYER(9, 30.5, "Shale")}</LithologySystem></observation>`;
+    const d = read({ layers: LAYER(0, 9, "Sand"), after });
+    expect(make(d)).toMatchObject({ ok: true, log: { layers: { length: 2 } } });
+    expect(messages(d)).toMatch(/2 sets of layers for X-1 \(lith-1, lith-2\) are read as one log/);
+  });
+});
+
+describe("what stands beside a part that is read", () => {
+  it.each([
+    ["centerLine", "</centerLine>"], ["linearReferencing", "</linearReferencing>"], ["lrm", "</glr:lrm>"], ["samplingLocation", "</samplingLocation>"],
+    ["referencePoint", "</referencePoint>"], ["primaryLithology", "</primaryLithology>"], ["samplingFeatureRef", '<samplingFeatureRef xlink:href="#hole-1"/>'],
+  ])("is listed in %s", (holder, end) => {
+    const to = end.startsWith("</") ? `<Other/>${end}` : end.replace("/>", "><Other/></samplingFeatureRef>");
+    expect(listed(open(swap(diggsFile(), end, to)))).toContain(`${holder}/Other`);
+  });
+  it("loses a layer or a water reading when it may be another depth", () => {
+    const layer = open(swap(diggsFile(), "</location>", "<MultiCurve/></location>"));
+    expect(why(layer)).toEqual([expect.stringMatching(/a layer is missing.*MultiCurve/)]);
+    expect(listed(layer)).toContain("location/MultiCurve");
+    const water = open(swap(diggsFile(), "</waterLocation>", "<Other/></waterLocation>"));
+    expect(why(water)).toEqual([expect.stringMatching(/water reading on line \d+.*Other/)]);
+    expect(listed(water)).toContain("waterLocation/Other");
+  });
+  it("blocks a dry reading, in the reading or its strike", () => {
+    expect(stopped(diggsFile({ water: reading('<status>Dry</status><waterDepth uom="ft">6</waterDepth>') }))).toMatch(/water reading on line \d+.*waterDepth/);
+    expect(stopped(diggsFile({ water: `<strikeDepth uom="ft">6</strikeDepth>${reading("<status>Dry</status>")}` }))).toMatch(/water reading on line \d+.*strikeDepth/);
+  });
+  it("blocks a depth scale that starts or is offset anywhere", () => {
+    expect(stopped(swap(diggsFile(), "<glr:lrm>", "<glr:startValue>5</glr:startValue><glr:lrm>"))).toMatch(/where it starts/);
+    expect(stopped(swap(diggsFile(), "</glr:units>", "</glr:units><glr:offset>5</glr:offset>"))).toMatch(/where it starts/);
+    expect(stopped(swap(diggsFile(), "<glr:lrm>", "<glr:startValue>0</glr:startValue><glr:lrm>"))).toBe("");
+  });
+  it("reads a unit written as uom on the depths themselves", () => {
+    expect(stopped(diggsFile().replaceAll('srsName="#lsr-1" srsDimension="1"', 'srsName="#lsr-1" srsDimension="1" uom="m"'))).toMatch(/is labelled "m", but its hole's depths are in ft/);
   });
 });
