@@ -104,6 +104,7 @@ import {
   type ScriptVersionDelta,
   type ScriptAsBuiltDifferences,
   type ScriptStageAt,
+  type ScriptMetricsSeries,
   type SliceSavedVersionGuard,
   type ScriptRiskTrend,
   type SelfClashReport,
@@ -112,7 +113,7 @@ import {
   MAX_SLICE_AS_BUILT_DIFFERENCES,
 } from "@permitzip/bim-script";
 import { keepingShapes, KeptShapes, type Steps } from "@permitzip/bim-lint";
-import { PROTOCOL_FEATURES, readSavedAsBuiltDifferences, readSavedStageAt, readSavedVersionDelta, readSavedVersionEditGuard, type AgentSession } from "@permitzip/bim-sync";
+import { PROTOCOL_FEATURES, readSavedAsBuiltDifferences, readSavedMetricsSeries, readSavedStageAt, readSavedVersionDelta, readSavedVersionEditGuard, type AgentSession } from "@permitzip/bim-sync";
 import { readSavedRiskTrend } from "./saved-risk-trend";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
 import { interestOf, NO_AREA, withoutElements } from "../area";
@@ -1471,6 +1472,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const versionDelta = script.reads.versionDelta ? await readVersionDelta(session, script.reads.versionDelta, branchesAvailable) : undefined;
     const asBuiltDifferences = script.reads.asBuiltDifferences ? await readAsBuiltDifferences(session, script.reads.asBuiltDifferences, branchesAvailable) : undefined;
     const stageAt = script.reads.stageAt ? await readStageAt(session, script.reads.stageAt, branchesAvailable) : undefined;
+    const metricsSeries = script.reads.metricsSeries ? await readMetricsSeries(session, script.reads.metricsSeries, branchesAvailable) : undefined;
     const savedVersionGuard = script.reads.savedVersionGuard
       ? await readSavedVersionGuard(session, script.reads.savedVersionGuard, branchRef ?? session.branch?.() ?? null, branchesAvailable)
       : undefined;
@@ -1492,6 +1494,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
         ...(versionDelta ? { versionDelta } : {}),
         ...(asBuiltDifferences ? { asBuiltDifferences } : {}),
         ...(stageAt ? { stageAt } : {}),
+        ...(metricsSeries ? { metricsSeries } : {}),
         ...(savedVersionGuard ? { savedVersionGuard } : {}),
         ...(riskTrend ? { riskTrend } : {}),
         ...(pullRequests ? { pullRequests } : {}),
@@ -1600,6 +1603,26 @@ async function readStageAt(session: AgentSession, spec: NonNullable<ScriptReads[
     return await readSavedStageAt(session, spec);
   } catch (err) {
     return { refused: `The model server didn't answer the saved-revision read (${err instanceof Error ? err.message : String(err)}). Try again.` };
+  }
+}
+
+/**
+ * `reads.metricsSeries` (#2298): evaluate an agreed metric set across ordered
+ * saved versions of this session's model through `version_list`,
+ * `changed_between`, and `state_at`, or return the server's refusal in words.
+ */
+async function readMetricsSeries(
+  session: AgentSession,
+  spec: NonNullable<ScriptReads["metricsSeries"]>,
+  branchesAvailable: boolean,
+): Promise<ScriptMetricsSeries> {
+  if (!branchesAvailable || typeof session.request !== "function") {
+    return { refused: "This model server doesn't keep saved versions, so a saved-version metrics milestone series can't be read. Save versions on a model server with the Versions panel." };
+  }
+  try {
+    return await readSavedMetricsSeries(session, spec as Parameters<typeof readSavedMetricsSeries>[1]);
+  } catch (err) {
+    return { refused: `The model server didn't answer the saved-version metrics read (${err instanceof Error ? err.message : String(err)}). Try again.` };
   }
 }
 
