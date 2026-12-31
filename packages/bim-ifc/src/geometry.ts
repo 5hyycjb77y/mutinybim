@@ -40,6 +40,15 @@ export interface Block {
   readonly holes?: readonly (readonly Vec2[])[];
 }
 
+/** An upright block in its owner's frame as a piece placed in that frame holds it. */
+export function blockWithin(b: Block, placement: { readonly positionMm: Vec3; readonly rotationDeg?: number } | undefined): Block {
+  if (!placement) return b;
+  const { positionMm: at, rotationDeg = 0 } = placement;
+  const turn = (rotationDeg * Math.PI) / 180, cos = Math.cos(turn), sin = Math.sin(turn);
+  const into = (p: Vec2): Vec2 => ({ x: (p.x - at.x) * cos + (p.y - at.y) * sin, y: (p.y - at.y) * cos - (p.x - at.x) * sin });
+  return { ...b, outline: b.outline.map(into), ...(b.holes ? { holes: b.holes.map((h) => h.map(into)) } : {}), z0: b.z0 - at.z, z1: b.z1 - at.z };
+}
+
 interface LinearFrame {
   readonly origin: Vec3;
   readonly tangent: Vec3;

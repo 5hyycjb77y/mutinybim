@@ -153,7 +153,7 @@ import { SYSTEM_PIPE_PLAN_HEADINGS } from "./system-heading-evidence";
 import { beamDepthIsSquare, beamDepthScale, beamDimensions, beamSectionFromTop, beamSizeComponents, catalogueSectionOf, elementTypeOf, elementTypeValue, hasBeamEndCuts, hasSectionCatalogue, memberSectionHoleOutline, memberSectionOutline, rectangularBeamPrism, sectionOutlineBox, sectionProperties } from "@permitzip/bim-kernel/elements";
 import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, isUnitCode, toSI, unitAllowed, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
 import { exportRecordEvidenceIds, type ExportRecordEvidence, type ExportRecordEvidenceRow } from "@permitzip/bim-kernel/formats";
-import { GeometryWriter, linearPoint, type Section, type Vec3 } from "./geometry";
+import { blockWithin, GeometryWriter, linearPoint, type Block, type Section, type Vec3 } from "./geometry";
 import {
   type AlignmentProjection,
   stationedAlignment,
@@ -1715,7 +1715,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
 
   const writeElement = (el: BimElement, cls: ResolvedIfcClass, name: string | null, tag: string | null, placement: StepRef | null, body: StepRef | null, extra: Readonly<Record<string, number | StepValue>> = {}): Product => {
     // A part whose solids are shared out among pieces of its own has no body: the pieces carry it, as in a full export.
-    if (strictShapes && !body && !sharedSolids.has(el.id)) throw new IfcSelectionShapeError(el.id);
+    if (strictShapes && !body && !sharedSolids.has(el.id) && !sharedBlocks.has(el.id)) throw new IfcSelectionShapeError(el.id);
     const guid = guids.record(el);
     const tail = ownAttributes(cls.entity).map((a): StepValue => {
       if (a === "PredefinedType") return cls.predefinedType ? en(cls.predefinedType) : $;
@@ -1779,6 +1779,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
 
   /** The solids of each part whose pieces are written as objects of their own (`IfcSyntheticObject.ownerSolids`), by the part's id. */
   const sharedSolids = new Map<string, readonly ResolvedPrimitive[]>();
+  /** The same for a kind drawn as upright blocks (a stair's steps and landings), in the record's own frame. */
+  const sharedBlocks = new Map<string, readonly Block[]>();
   /** Whether a relation row shares a part's solids out among pieces, each solid once. */
   const sharesOut = (el: BimElement, count: number): boolean => ifcRelationRowsFor(el.kind).some((row) => {
     try {
@@ -2507,7 +2509,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
             // A body divided round its openings (a roof) is written as its whole plates, the openings as holes in their profiles.
             const blocks = shape.form !== "prisms" ? [shape] : shape.divided ? wholePlates(shape.blocks) : shape.blocks;
             const localBlocks = linear ? blocks : blocks.map((b) => ({ ...b, z0: b.z0 - floorMm, z1: b.z1 - floorMm }));
-            body = schema === IFC4_ARCHITECTURE_SCHEMA && isIfc4Terrain(el.kind)
+            if (!linear && shape.form === "prisms" && !shape.divided && shape.blocks.every((b) => !b.tilt0 && !b.tilt1) && sharesOut(el, localBlocks.length)) sharedBlocks.set(el.id, localBlocks);
+            else body = schema === IFC4_ARCHITECTURE_SCHEMA && isIfc4Terrain(el.kind)
               ? geo.blockMeshes(localBlocks, linear ?? undefined) : geo.blocks(localBlocks, linear ?? undefined);
             // One flat body (a flat roof): its layers are built down from its top face.
             const [first] = blocks;
@@ -2517,7 +2520,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
           console.error("[bim-ifc] a kind's body did not resolve; exported without a body", { elementId: el.id, kind: el.kind, err });
         }
         if (!body && line && !solidFace) approximate(el.id, "no_body", `${el.id}: no valid 3D path was available, so the record was written without a body. Check the path points and their elevations.`);
-        else if (!body) approximate(el.id, "no_body", `${el.id}: the model has no shape for this ${(kindRowOf(el.kind)?.label ?? el.kind).toLowerCase()}, so it has no body in the file. Open it in a 3D view: if it is missing there too, fix it in the model and export again`);
+        else if (!body && !sharedBlocks.has(el.id)) approximate(el.id, "no_body", `${el.id}: the model has no shape for this ${(kindRowOf(el.kind)?.label ?? el.kind).toLowerCase()}, so it has no body in the file. Open it in a 3D view: if it is missing there too, fix it in the model and export again`);
       } else if (el.kind === "component" && el.category === "footing" && el.size.x > 0 && el.size.y > 0) {
         // Use the same class body as sections and takeoff. Only the pad class
         // supplies a default depth. A fabricated depth becomes real concrete on re-import.
@@ -2855,7 +2858,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         const isVoid = o.entity === "IfcOpeningElement";
         const voidBox = isVoid && placement ? voidBoxes.get(el.id) : undefined;
         const solids = sharedSolids.get(el.id);
+        const blocks = sharedBlocks.get(el.id);
         const body = voidBox ? geo.box(voidBox.min, voidBox.max)
+          : blocks && o.ownerSolids && placement ? geo.blocks(o.ownerSolids.flatMap((i) => blocks[i] ?? []).map((b) => blockWithin(b, o.placement)))
           : solids && o.ownerSolids && placement ? geo.solids(o.ownerSolids.flatMap((i) => solids[i] ?? [])) : null;
         if (isVoid && !body) warn(`${el.id}: the model has no size for the hole it cuts, so its host is not cut there in the file. Check its width, its height and the thickness of what it is in, then export again`);
         const ref = g.add(o.entity.toUpperCase(), [str(guid), $, opt(o.name), $, $, placement ?? $, body ?? $, $, ...tail]);

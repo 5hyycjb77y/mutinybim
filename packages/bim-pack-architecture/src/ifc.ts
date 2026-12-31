@@ -1,11 +1,12 @@
-import { hostVoidsOf, IFC_RELATION_POINT, type IfcRelationRow } from "@permitzip/bim-kernel";
+import { hostVoidsOf, IFC_RELATION_POINT, type IfcRelationRow, type IfcSyntheticObject } from "@permitzip/bim-kernel";
 import { asStair, stairGeometry, stairLayout, ROOF_KIND, STAIR_KIND } from "./kinds";
 
 /**
  * The building in IFC beyond containment (`kernel.ifc_relation`): a filled
  * void writes an `IfcOpeningElement` that voids the host and is filled by
  * the door or window; a plain opening voids only. A roof aggregates its
- * `ROOF` slab part; a stair each flight with its own risers and treads.
+ * `ROOF` slab part; a stair each flight with its own risers, treads and steps, and
+ * each landing between them.
  */
 
 export const OPENING_IFC_RELATIONS: IfcRelationRow = {
@@ -36,7 +37,7 @@ export const ROOF_IFC_RELATIONS: IfcRelationRow = {
 
 export const STAIR_IFC_RELATIONS: IfcRelationRow = {
   id: "architecture.stair_flights",
-  label: "Stair flights",
+  label: "Stair flights and landings",
   kinds: [STAIR_KIND],
   relations(el, elements) {
     const s = asStair(el);
@@ -44,14 +45,25 @@ export const STAIR_IFC_RELATIONS: IfcRelationRow = {
     if (!s || !g) return { objects: [], relations: [] };
     // The parent's axes are the storey's axes, with its origin at the storey elevation.
     const layout = stairLayout(s, g, 0);
-    const objects = layout.flights.map((f, i) => ({
+    // The stair's body is its steps, flight by flight, then its landings (`STAIR_KIND_ROW.solid`). Each piece carries its own.
+    let block = 0;
+    const next = (count: number): number[] => Array.from({ length: count }, () => block++);
+    const flights = layout.flights.map((f, i): IfcSyntheticObject => ({
       // Retain the existing first-flight key, including for an unchanged straight stair.
       key: i === 0 ? `flight:${el.id}` : `additional-flight:${i + 1}:${el.id}`,
       entity: "IfcStairFlight",
       predefinedType: "STRAIGHT",
       placement: { positionMm: { ...f.start, z: f.z0 }, rotationDeg: Math.atan2(f.u.y, f.u.x) * 180 / Math.PI },
       attributes: { NumberOfRisers: f.risers, NumberOfTreads: f.treads, RiserHeight: f.riserMm, TreadLength: f.treadMm },
+      ownerSolids: next(f.treads),
     }));
+    const landings = layout.landings.map((_, i): IfcSyntheticObject => ({
+      key: i === 0 ? `landing:${el.id}` : `additional-landing:${i + 1}:${el.id}`,
+      entity: "IfcSlab",
+      predefinedType: "LANDING",
+      ownerSolids: next(1),
+    }));
+    const objects = [...flights, ...landings];
     return {
       objects,
       relations: [{ entity: "IfcRelAggregates", relating: el.id, related: objects.map((o) => ({ synthetic: o.key })) }],
