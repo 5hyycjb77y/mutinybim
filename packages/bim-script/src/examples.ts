@@ -1510,6 +1510,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["reference measurement", "PDF takeoff", "mixed scale", "detail scale", "region scale", "page region"],
   },
   {
+    name: "fit-scan-to-grid",
+    title: "Place a scanned plan from its grid intersections",
+    builds: "Fits a synthetic scan to four grid intersections with documents.fitUnderlay, finds the one that was read a grid line short, picks it again and calibrates the linked scan from the fit. Reports each fit's largest miss.",
+    topics: ["scan", "underlay", "fitUnderlay", "calibrateUnderlay", "grid intersection", "control points", "misread point"],
+  },
+  {
     name: "reference-stretched-scale",
     title: "Stretched scan calibration with independent X and Y scales",
     builds: "Links a synthetic scanned PDF stretched 4% vertically, calibrates X and Y axes separately with an independent diagonal check via documents.calibrateUnderlay, names a stretched detail inset via documents.calibrateReferenceRegion, and records a diagonal length and a floor area with a shaft deduction. Pending evidence only; model quantities are unchanged.",

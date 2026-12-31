@@ -681,6 +681,7 @@ documents.feedbackLogSchedule :: feedbackLogSchedule(ctx: ScriptContext, spec?: 
 documents.ffeSchedule :: ffeSchedule(ctx: ScriptContext, input?: FfeScheduleViewSpec): string
 documents.findUnderlayVectorMarks :: findUnderlayVectorMarks(ctx: ScriptContext, spec: VectorMarkSearchSpec): VectorMarkSearch
 documents.fitDiagram :: fitDiagram(ctx: ScriptContext, viewRef: string, panel: { width: Measure; height: Measure }): PrintedSize
+documents.fitUnderlay :: fitUnderlay(spec: UnderlayFitSpec): UnderlayFit
 documents.flipWireArc :: flipWireArc(ctx: ScriptContext, viewRef: string, hintKey: string, fromElementId: string, toElementId: string, flipped?: boolean): void
 documents.floorPlans :: floorPlans(ctx: ScriptContext, spec?: { levels?: readonly string[] }): { made: readonly { id: string; name: string; level: string }[]; passedOver: readonly { level: string; reason: string }[]; strays: number }
 documents.formKinds :: formKinds(ctx: ScriptContext): readonly { kind: string; boundToElement: boolean }[]

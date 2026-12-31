@@ -106,6 +106,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.recordReferenceMeasurement`](#documentsrecordreferencemeasurement): Records source points from a calibrated PDF as pending evidence.
 - [`documents.referenceMeasurement`](#documentsreferencemeasurement): Reads one reference measurement back from its linked PDF page: its quantity, and for an area with deductions the outlines' gross area and what the deductions took out, plus any named region and its X/Y scale.
 - [`documents.referenceMeasurements`](#documentsreferencemeasurements): Lists every reference measurement stored on a linked PDF page: each row's quantity, gross and deducted areas for areas with holes, outline and deduction counts, review state, and any governing named region and its X/Y scale.
+- [`documents.fitUnderlay`](#documentsfitunderlay): Fits a scanned or PDF sheet to three or more points whose place in the model is known, such as grid intersections, and says how far each one misses.
 - [`documents.calibrateReferenceRegion`](#documentscalibratereferenceregion): Names a rectangle of a calibrated, pinned PDF page that is drawn at its own scale, such as a 1:20 detail on a 1:100 plan, from two points inside it and the real distance between them. `rect`, `a` and `b` are PDF page points from the lower left.
 - [`documents.referenceRegions`](#documentsreferenceregions): Lists the named regions of a linked PDF page, each with its rectangle, its X scale (`mmPerUnit`) and optional Y scale (`mmPerUnitY`, null when uniform) in model mm per page point, the paper scale it works out to and the distance it was calibrated from.
 - [`documents.reviewReferenceMeasurement`](#documentsreviewreferencemeasurement): Accept, omit, or reopen a reference PDF measurement with a reason.
@@ -5624,6 +5625,39 @@ export default defineScript({
     };
     documents.recordReferenceMeasurement(ctx, measurement);
     ctx.report("PDF measurements", documents.referenceMeasurements(ctx, underlayId).map((r) => ({ id: r.id, label: r.label, quantity: r.quantity, region: r.region?.name ?? null })));
+  },
+});
+```
+
+</details>
+
+## documents.fitUnderlay
+
+Fits a scanned or PDF sheet to three or more points whose place in the model is known, such as grid intersections, and says how far each one misses. Two points always fit exactly, so a misread one goes unseen. `points` gives each miss in mm, `worst` the largest, `within` whether all are inside `tolerance`, and `suspect` the one point that was probably misread (from four points). A stretched or mirrored sheet shows as misses with no suspect; for a stretched scan use `calibrationY` on `documents.calibrateUnderlay`. Pass `calibration`, `modelAt` and `rotationDeg` to `documents.calibrateUnderlay` to place it. Refuses two points, points on one line and repeated labels. Writes nothing.
+
+```ts
+fitUnderlay(spec: UnderlayFitSpec): UnderlayFit
+```
+
+Topics: scan, underlay, calibrate underlay, grid intersection, control points, misread point, PDF
+
+Search phrases: place a scanned plan from grid intersections, check a scan against more than two points
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const at = (label: string, x: number, y: number, mx: number, my: number) => ({ label, sheet: { x, y }, modelMm: { x: mx, y: my } });
+    const fit = documents.fitUnderlay({
+      points: [at("A/1", 100, 100, 0, 0), at("A/4", 1060, 100, 24_000, 0), at("D/1", 100, 820, 0, 18_000), at("D/4", 1060, 820, 24_000, 18_000)],
+      tolerance: units.mm(50),
+    });
+    ctx.report("Scan fit", { worst: fit.worst, within: fit.within, misread: fit.suspect });
   },
 });
 ```
