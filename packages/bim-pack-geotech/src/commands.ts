@@ -58,6 +58,12 @@ function executeRevise(model: ModelState, command: PackCommand): ExecuteResult {
   const reader = new TrackedReader(model);
   const saved = decodeBoring(reader.find(own) ?? undefined);
   if (!saved.ok) refuse("element_not_found", `${own} isn't a boring that can be revised. ${saved.reason}`, [own]);
+  // The new log takes the old one's place, so anything only a newer version understands would be gone.
+  const known = boringLogSchema.safeParse(saved.boring.boring);
+  if (!known.success) {
+    const what = known.error.issues.map((i) => (i.code === "unrecognized_keys" ? [...i.path, i.keys.join(", ")] : i.path).join(".")).join("; ");
+    refuse("invalid_value", `The log of boring ${saved.boring.boring.name} was saved by a newer version of the geotechnical add-on, and revising it here would lose ${what}. Update the add-on, then revise it.`, [own]);
+  }
   checkLog(model, log, own);
   const working = draftElements(model.elements);
   working[own] = packElementRecord(GEOTECH_ELEMENT_KINDS, { ...saved.boring, version: saved.boring.version + 1, boring: log });
