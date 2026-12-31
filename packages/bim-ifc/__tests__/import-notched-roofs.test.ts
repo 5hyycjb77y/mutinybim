@@ -135,3 +135,12 @@ it("keeps layers linked when one is shifted sideways by more than a seam", () =>
   // Within the 0.1 mm a roof is stored to, they are one outline.
   expect(shifted(0.05).roofs).toHaveLength(1);
 });
+
+it("compares every layer with every other, not only with the lowest", () => {
+  const layers = (...shifts: number[]) => brought([{ ring: SQUARE, thick: 50 }, ...shifts.map((x, i) => ({ ring: rect(x, 0, 8000 + x, 8000), from: 50 * (i + 1), thick: 50 }))]);
+  // Each is within 0.1 mm of the lowest, and 0.2 mm from the other.
+  const apart = layers(0.1, -0.1);
+  expect(apart.roofs).toEqual([]);
+  expect(apart.linked).not.toHaveLength(0);
+  expect(layers(0.1, 0.1).roofs).toHaveLength(1);
+});

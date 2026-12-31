@@ -92,3 +92,12 @@ it("keeps the roof linked when an opening overlaps a hole its pieces leave but i
   expect(roofs).toEqual([]);
   expect(linked).not.toHaveLength(0);
 });
+
+it("takes one opening for a hole its pieces leave, and keeps the roof linked when two claim it", () => {
+  const ring = [rect(0, 0, 8000, 3000), rect(0, 5000, 8000, 8000), rect(0, 3000, 3000, 5000), rect(5000, 3000, 8000, 5000)];
+  const cut = (x: number) => ({ ring: rect(3000 + x, 3000, 5000 + x, 5000) });
+  expect(brought("IFCROOF", [cut(0.1)], ring).roofs).toHaveLength(1);
+  const two = brought("IFCROOF", [cut(-0.1), cut(0.1)], ring);
+  expect(two.roofs).toEqual([]);
+  expect(two.linked).not.toHaveLength(0);
+});

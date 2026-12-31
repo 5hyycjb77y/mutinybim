@@ -163,8 +163,11 @@ function flatRoofOf(extrusions: readonly ImportExtrusion[], blocks: readonly Blo
   layers.sort((a, b) => a.bottoms[0] - b.bottoms[0]);
   const [first, ...others] = layers.map((l) => joined(l.pieces));
   if (!first) return rest.length === 0 ? "its outline crosses or touches itself, or has no area" : PIECES_APART;
-  const alike = others.every((o) => o && sameOutline(o.outline, first.outline) && o.holes.length === first.holes.length
-    && o.holes.every((h) => first.holes.some((g) => sameOutline(h, g))));
+  const same = (a: NonNullable<typeof first>, b: NonNullable<typeof first>): boolean => sameOutline(a.outline, b.outline) && a.holes.length === b.holes.length
+    && a.holes.every((h) => b.holes.some((g) => sameOutline(h, g)));
+  // Every layer with every other: two that are each a step from the first can be two steps from one another.
+  const all = [first, ...others];
+  const alike = all.every((a, i) => a && all.slice(i + 1).every((b) => b && same(a, b)));
   // Between any piece and any other above it: small differences add up from one layer to the next.
   const touching = layers.every((l, i) => {
     const under = layers[i - 1];
@@ -179,10 +182,15 @@ function withOpenings(p: ImportProduct, roof: RoofRecord, bottom: number, top: n
   if ((p.openings ?? 0) === 0) return roof;
   const cut = slabOpeningHoles(p, { bottom, top });
   if (typeof cut === "string") return cut.replace(/\bslab\b/g, "roof");
-  // An opening the file also draws in the roof's own outline is that hole, once. One that only overlaps it is refused below:
-  // which of the two is cut isn't known.
+  // An opening the file also draws in the roof's own outline is that hole, and each hole is one opening. A second that
+  // claims it, or one that only overlaps it, is refused below: which of the two is cut isn't known.
   const own = roof.holes ?? [];
-  const holes = [...own, ...cut.filter((h) => !own.some((g) => sameOutline(h, g)))];
+  const unclaimed = [...own];
+  const holes = [...own, ...cut.filter((h) => {
+    const i = unclaimed.findIndex((g) => sameOutline(h, g));
+    if (i >= 0) unclaimed.splice(i, 1);
+    return i < 0;
+  })];
   const problem = areaRingsProblem(roof.outline, holes);
   return problem ? `the holes its openings cut can't be kept (${problem})` : { ...roof, holes };
 }
