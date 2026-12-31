@@ -285,6 +285,33 @@ function uplightOf(lums: readonly PlacedLuminaire[]): ExteriorUplight {
   return { status, marks, uncheckedMarks, ...(inconclusiveMarks.length ? { inconclusiveMarks } : {}) };
 }
 
+/** The most a post stands clear of its footing: grout, leveling nuts or a base plate. */
+const FOOTING_GAP_MM = 75;
+/** A solid on a footing is a post only when it reaches higher than this; shorter, it may be the head or cap of a pole drawn down from its light. */
+const SHORTEST_POST_MM = 450;
+/** A footing is at least this many times as wide as its post, both ways in plan. A shaft is seldom that much wider than its own lantern. */
+const FOOTING_TO_POST = 1.5;
+
+type SolidBounds = ReturnType<typeof localBounds>;
+
+/** Clearly more above the insertion than below it: by a tenth, so a centered housing a few millimeters off isn't a post. */
+const mostlyAbove = ({ min, max }: SolidBounds): boolean => max[2] > 1 && max[2] > -1.1 * min[2];
+
+/** Whether a floor body stands up from its insertion, rather than being placed at its light. */
+function standsOnInsertion(solids: Parameters<typeof localBounds>[0]): boolean {
+  // A shaft buried less than it stands still counts.
+  if (mostlyAbove(localBounds(solids))) return true;
+  // Footings and anchors can go deeper than the body is tall. Then look for a
+  // base resting on the insertion, give or take 1 mm, or a post on a clearly
+  // wider footing. A pole drawn down from its light can look alike, with its shaft as the
+  // footing and its head as the post, so a low head, or one about as wide as the shaft, doesn't count.
+  const all = solids.map((solid) => localBounds([solid]));
+  return all.some((post) => mostlyAbove(post) && (Math.abs(post.min[2]) < 1 || (post.max[2] > SHORTEST_POST_MM && all.some((footing) =>
+    footing.min[2] < 0 && footing.min[2] < post.min[2] && post.min[2] - footing.max[2] <= FOOTING_GAP_MM
+    && ([0, 1] as const).every((axis) => footing.min[axis] <= post.min[axis] + 1 && footing.max[axis] >= post.max[axis] - 1
+      && footing.max[axis] - footing.min[axis] >= FOOTING_TO_POST * (post.max[axis] - post.min[axis]))))));
+}
+
 /** The host determines how a fixture mounts. Only the site designation,
  * product evidence or location can establish that it belongs outside. */
 function exteriorEntry(model: ModelState, lum: PlacedLuminaire, buildingOutlines: readonly (readonly Vec2[])[]) {
@@ -317,14 +344,7 @@ function exteriorEntry(model: ModelState, lum: PlacedLuminaire, buildingOutlines
   // down from its head already places the source at the insertion.
   if (mountingKind !== "wall_pack" && partHosting(part.typeId, type.definition, part.mount)?.mode === "floor") {
     const solids = placedGeometry(type, part);
-    const { min, max } = localBounds(solids);
-    // Anchor rods can extend below the mounting plane. Look for a
-    // base resting on that plane even when the whole assembly spans it.
-    const hasBase = min[2] === 0 || (min[2] < 0 && solids.some(solid => {
-      const bounds = localBounds([solid]);
-      return bounds.min[2] === 0 && bounds.max[2] > 0;
-    }));
-    if (hasBase && max[2] > 0) lum = { ...lum, zMm: lum.zMm + max[2] };
+    if (standsOnInsertion(solids)) lum = { ...lum, zMm: lum.zMm + localBounds(solids).max[2] };
   }
   return { lum, mountingKind, familyName, typeName };
 }
@@ -412,7 +432,7 @@ export function evaluateExteriorSitePhotometrics(
     const lumens = Math.round(entry.lum.photo.normalLumens);
     const watts = roundNum(entry.lum.photo.watts, 1);
     const profileId = entry.lum.photo.profileId ?? "custom_ies";
-    const key = `${entry.familyName}|${entry.typeName}|${profileId}|${entry.mountingKind}|${mhFt}`;
+    const key = `${entry.familyName}|${entry.typeName}|${profileId}|${entry.mountingKind}|${mhFt}|${lumens}|${watts}`;
     totalExteriorWatts += watts;
     const prev = schedMap.get(key);
     if (prev) {
@@ -439,7 +459,7 @@ export function evaluateExteriorSitePhotometrics(
   }
   const luminaires: ExteriorLuminaireScheduleRow[] = [...schedMap.entries()]
     .map(([key, r]) => ({ key, ...r }))
-    .sort((a, b) => a.typeName.localeCompare(b.typeName));
+    .sort((a, b) => a.typeName.localeCompare(b.typeName) || a.key.localeCompare(b.key, "en", { numeric: true }));
 
   // Collect exterior calculation zones
   const targetZones: {
