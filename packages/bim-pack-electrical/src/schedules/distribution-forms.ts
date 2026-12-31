@@ -289,14 +289,11 @@ function evaluateFeeders(model: Pick<ModelState, "elements">, def: FormScheduleD
 }
 
 function partPseudo(elements: Elements, part: PartInstance, path: string): string | null {
+  if (path !== "designator" && path !== "connection" && path !== "type_description") return null;
   const type = typeOf(elements, part);
   if (!type) return null;
   const d = type.definition;
-  const values = { ...d.typeValues, ...part.values };
-  const text = (name: string) => {
-    const v = values[name];
-    return typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "";
-  };
+  const text = (name: string) => fieldText(elements, part.id, `param.${name}`).trim();
   switch (path) {
     case "designator":
       return text("type_mark") || text("designator") || d.typeName;
@@ -341,10 +338,13 @@ function evaluateParts(model: Pick<ModelState, "elements">, def: FormScheduleDef
     parts.sort((a, b) => COLLATOR.compare(a.mark, b.mark) || COLLATOR.compare(a.id, b.id));
     return listForm(model, def, parts.map((p) => ({ ids: [p.id], value: value(p, 1) })));
   }
-  // Connection types: one row per type and the loads it is set to.
+  // A shared family and demand do not imply the same outlet or designation.
+  // Group by the printed electrical distinctions before taking a representative.
+  const fields = formScheduleSupport.listGroupingFields(def.template.body.columns,
+    ["designator", "connection", "load", "voltage_phase", "poles", "load_class"], ["count"]);
   const groups = new Map<string, PartInstance[]>();
   for (const p of parts) {
-    const key = [p.typeId, fieldText(model.elements, p.id, "load", opts), fieldText(model.elements, p.id, "voltage_phase", opts), fieldText(model.elements, p.id, "load_class", opts)].join("|");
+    const key = JSON.stringify([p.typeId, ...fields.map(value(p, 1))]);
     const g = groups.get(key);
     if (g) g.push(p);
     else groups.set(key, [p]);
