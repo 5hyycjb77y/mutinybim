@@ -4688,6 +4688,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Runs ASHRAE TC 9.9 thermal envelope, containment airflow, Uptime Institute redundancy (N+1 and N+2), and ASHRAE 90.4 MLC/PUE sizing for an enterprise data hall (DH-1) and a high-density AI/HPC pod (DH-2), placing both live calculation blocks side-by-side on sheet M-510.",
     topics: ["data center", "data hall", "ashrae tc 9.9", "ashrae 90.4", "crac", "crah", "hot aisle containment", "in-row cooling", "pue", "mlc", "redundancy", "calc block", "mech.data_center_cooling"],
   },
+  {
+    name: "acid-neutralization-sizing",
+    title: "Laboratory acid waste neutralization basin sizing and live sheet blocks (IPC §803.2)",
+    builds: "Sizes and verifies two laboratory acid waste neutralization basins — ANT-1 (Teaching Chemistry Lab 500 gal central HDPE basin, PASS) and ANT-2 (High-Strength Research Lab 250 gal existing basin audit vs 1,500 gal required, FAIL) — via plumbing.acidNeutralizationBlock and places both live calculation blocks side-by-side on sheet P-512 with a Provenance Storybook note.",
+    topics: ["acid neutralization", "neutralization basin", "limestone chip", "lab acid waste", "corrosive waste", "ipc 803.2", "effluent ph", "hydraulic retention time", "calcium carbonate", "live block", "P-512"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));
