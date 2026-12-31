@@ -7,6 +7,7 @@ export * from "./underlay-alignment";
 export * from "./underlay-revision";
 export * from "./underlay-revisions";
 export * from "./underlay-opening";
+export * from "./opening-review";
 export * from "./underlay-vector-marks";
 export * from "./underlay-vector-mark-search";
 export * from "./underlay-cited-headings";
