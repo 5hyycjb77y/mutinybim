@@ -31,4 +31,6 @@ export const FABRIC_CHART_SPACE = {
 
 export const FABRIC_READ = {
   showcaseCommands: "fabric.showcase_commands",
+  fourCornerNet: "fabric.four_corner_net",
+  footingReaction: "fabric.footing_reaction",
 } as const;

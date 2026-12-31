@@ -84,3 +84,22 @@ The standalone four-corner sail example from the repository root:
 ```bash
 node node_modules/tsx/dist/cli.mjs packages/bim-pack-fabric/examples/run-example.ts
 ```
+
+## Build a net and pass a reaction to a footing in BIMScript
+
+With the fabric add-on enabled, search for `fabric.four_corner_net` and `fabric.footing_reaction`.
+Both reads are pure and require no model data. Give the corners in perimeter order, in metres.
+
+```ts
+const net = ctx.read("fabric.four_corner_net", {
+  corners_m: { A1: [3, 3, 4.5], A2: [-3, 3, 2.5], A3: [-3, -3, 4.5], A4: [3, -3, 2.5] },
+  divisions: 6, q_inside_kN_per_m: 1, q_edge_kN_per_m: 6,
+});
+const result = ctx.calc({ calc: "fabric.force_density", inputs: net });
+```
+
+Use this net with masts and held corners in `fabric.sail_to_ground`.
+For each ground force in the successful calculation's detail, call
+`ctx.read("fabric.footing_reaction", { ground, level: "service" })`.
+Choose `"strength"` for loads already factored for strength. The read keeps the case identifier
+and horizontal forces, and splits the vertical force into compression and uplift, all in kN.

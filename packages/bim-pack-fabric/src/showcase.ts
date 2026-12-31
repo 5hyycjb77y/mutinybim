@@ -9,6 +9,7 @@
 import { z } from "zod";
 import type { PackReadDef, PackRefusal } from "@permitzip/bim-pack/runtime";
 import { FABRIC_READ, FABRIC_SHEET } from "./ids";
+import { FABRIC_COMPOSITION_READS } from "./composition";
 import { sailShowcaseCommands } from "./sail-showcase";
 import { cableNetSheetOptions } from "./sheet";
 import type { CableNetInput } from "./solver";
@@ -185,6 +186,7 @@ const FABRIC_SHOWCASE_INPUT = z.strictObject({
 const refuseRead = (refused: string): PackRefusal => ({ refused });
 
 export const FABRIC_PACK_READS: readonly PackReadDef[] = [
+  ...FABRIC_COMPOSITION_READS,
   {
     id: FABRIC_READ.showcaseCommands,
     label: "Fabric: the commands that add structural calc sheets FAB-001 (Saddle vs. Flat cable nets) and FAB-002 (one sail, down to the ground)",

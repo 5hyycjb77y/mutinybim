@@ -14,7 +14,7 @@ export const FDM_CITE: CalcCitation = {
   text: "Schek (1974), The Force Density Method for Form Finding and Computation of General Networks, CMAME 3(1):115-134",
 };
 
-const vec3Schema = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+export const vec3Schema = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
 
 /**
  * Ids are kept as written. Trimming them would let "C" and "C " fall together,
