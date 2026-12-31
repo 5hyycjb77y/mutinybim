@@ -1176,6 +1176,36 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("reference-cross-sheet-duplicates detects overlapping PDF areas and lengths across registered sheets and applies human decisions in quantityHandoff", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["reference-cross-sheet-duplicates"] ?? "", { repoRoot: REPO_ROOT });
+    expect(result.report).toMatchObject([
+      {
+        label: "Duplicates before decision",
+        value: {
+          unresolvedCount: 2,
+          complete: true,
+          activeAreaM2: 38,
+          activeLengthM: 10,
+          pairs: expect.arrayContaining([
+            { kind: "area", overlap: 19, overlapRatio: 1, status: "unresolved" },
+            { kind: "length", overlap: 5, overlapRatio: 1, status: "unresolved" },
+          ]),
+        },
+      },
+      {
+        label: "Quantity handoff after decisions",
+        value: {
+          unresolvedCount: 0,
+          resolvedCount: 2,
+          activeAreaM2: 19,
+          activeLengthM: 10,
+          excludedCount: 1,
+          excludedAreaM2: 19,
+        },
+      },
+    ]);
+  }, 120_000);
+
   it("reference-revision-matchline aligns shifted/stretched revisions and verifies clean vs gapped adjacent match lines", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["reference-revision-matchline"] ?? "", { repoRoot: REPO_ROOT });
     expect(result.report).toMatchObject([

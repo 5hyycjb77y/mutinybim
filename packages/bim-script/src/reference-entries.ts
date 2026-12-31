@@ -5079,6 +5079,56 @@ export default defineScript({
     topics: ["PDF", "takeoff", "review reference measurement", "pending", "accepted", "omitted"],
   },
   {
+    name: "documents.referenceMeasurementDuplicates",
+    summary: "Detects overlapping area (multi-outline and deductions) and length reference measurements across different registered PDF underlays on the same model plane by projecting page points through each sheet's registration into shared model coordinates. Unregistered underlays, stale rows, and inset scale regions are listed explicitly instead of claiming zero duplicates. Never auto-drops a measurement or edits native model totals.",
+    signature: "referenceMeasurementDuplicates(ctx: ScriptContext, spec?: ReferenceDuplicatesSpec): ReferenceDuplicateReport",
+    example: layout(`    const report = documents.referenceMeasurementDuplicates(ctx, { lengthLateralTolerance: units.mm(150) });
+    ctx.report("Cross-sheet duplicates", {
+      unresolved: report.unresolvedCount,
+      resolved: report.resolvedCount,
+      stale: report.staleDecisionCount,
+      complete: report.complete,
+      unregistered: report.unregisteredUnderlays.length,
+    });`, "{ levels: true, kinds: [\"drawing_underlay\"] }"),
+    topics: ["PDF", "takeoff", "duplicates", "cross-sheet duplicates", "overlapping sheets", "enlarged plan", "overall plan", "registered PDF", "double count", "deduplicate"],
+    searchPhrases: ["detect duplicate pdf takeoff measurements across sheets", "find overlapping areas between overall plan and enlarged plan pdfs", "check registered pdf sheets for double counted measurements"],
+  },
+  {
+    name: "documents.decideReferenceDuplicate",
+    summary: "Records or reopens an explicit human decision (`\"count_primary\"`, `\"exclude_duplicate\"`, `\"keep_both\"`, or `\"reopen\"`) for two overlapping reference measurements on different registered PDF sheets, with a required reason and optional reviewer label, citation, and `expectedBasisDigest`. Persists across saves, invalidates automatically if either sheet's registration or measurement geometry changes, supports undo/redo, and omits the excluded side from active `quantityHandoff` PDF totals while preserving native model totals untouched.",
+    signature: "decideReferenceDuplicate(ctx: ScriptContext, input: DecideReferenceDuplicateInput): void",
+    example: layout(`    const report = documents.referenceMeasurementDuplicates(ctx);
+    const pair = report.pairs[0];
+    if (pair) {
+      documents.decideReferenceDuplicate(ctx, {
+        first: { underlayId: pair.first.underlayId, measurementId: pair.first.measurementId },
+        second: { underlayId: pair.second.underlayId, measurementId: pair.second.measurementId },
+        decision: "count_primary",
+        primary: { underlayId: pair.second.underlayId, measurementId: pair.second.measurementId },
+        reason: "Enlarged plan governs this room; exclude overall plan copy.",
+        decidedBy: "J. Reviewer",
+        expectedBasisDigest: pair.basisDigest,
+      });
+    } else {
+      ctx.report("Duplicates", { pairs: report.pairs.length });
+    }`, "{ levels: true, kinds: [\"drawing_underlay\"] }"),
+    topics: ["PDF", "takeoff", "duplicates", "decide duplicate", "exclude duplicate", "count primary", "keep both", "cross-sheet duplicates", "quantity handoff"],
+    searchPhrases: ["record human decision for overlapping pdf measurements", "exclude duplicate measurement on overall plan pdf", "resolve cross-sheet takeoff duplicate"],
+  },
+  {
+    name: "documents.quantityHandoff",
+    summary: "Reads the working quantity handoff snapshot for the current model state: native model quantities remain completely separate from PDF reference measurements, while `referenceDuplicates` and `referenceSummary` report unresolved cross-sheet overlap warnings, unregistered underlays, active PDF totals, and measurements explicitly excluded by current human duplicate decisions.",
+    signature: "quantityHandoff(ctx: ScriptContext, spec?: QuantityHandoffSpec): QuantityHandoffReport",
+    example: layout(`    const handoff = documents.quantityHandoff(ctx);
+    ctx.report("Quantity handoff", {
+      activeAreaM2: handoff.referenceSummary.active.areaM2,
+      excludedCount: handoff.referenceSummary.excludedByDuplicateDecision.count,
+      unresolvedDuplicates: handoff.referenceDuplicates.unresolvedCount,
+    });`, "{ levels: true, kinds: [\"drawing_underlay\"] }"),
+    topics: ["PDF", "takeoff", "quantity handoff", "duplicates", "reference summary", "active totals", "excluded duplicates"],
+    searchPhrases: ["read quantity handoff with cross-sheet duplicate decisions", "check pdf takeoff totals after excluding duplicates"],
+  },
+  {
     name: "documents.alignReferenceRevision",
     summary: "Aligns two revisions of a linked reference PDF or underlay from >= 2 corresponding landmark pairs (`{ base, revised, label? }` in page units or mm). Computes a deterministic rigid, similarity (default), or affine (>= 3 non-collinear landmarks) transform with scale X/Y, isotropic scale, rotation, translation, per-landmark residuals and RMS/max residual in mm, scale drift %, anisotropic stretch warnings, and pass/warn/fail status against explicit tolerances. Refuses degenerate, duplicate, zero-length, or collinear affine landmark sets cleanly. Pass `mapPoints`, `measurementIds`, or `includeMeasurements: true` to project points or existing reference measurement outlines onto the other revision without modifying stored measurements. Read-only.",
     signature: "alignReferenceRevision(ctx: ScriptContext, spec: AlignReferenceRevisionSpec): ReferenceRevisionAlignment",
