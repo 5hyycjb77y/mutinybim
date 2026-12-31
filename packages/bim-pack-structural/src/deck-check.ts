@@ -77,18 +77,37 @@ export function deckOverhangs(deck: Pick<FrameDeck, "outline" | "spanDirectionDe
   if (!f) return [];
   const reaches = deckReaches(f, deck.outline);
   const sides = [...new Set(reaches.flatMap((r) => [r.from, r.to]))];
+  type Reach = (typeof reaches)[number];
+  /** Where one of a strip's two edges is along the span, at `p` across it. */
+  const edgeAt = (reach: Reach, edge: "first" | "last", p: number): number => reach[edge].atFrom + ((reach[edge].atTo - reach[edge].atFrom) * (p - reach.from)) / (reach.to - reach.from);
+  // A beam that runs out from under an angled edge holds the deck only as far as that edge, so a new piece starts there.
+  const pieces = bands.flatMap((band) => reaches.flatMap((reach) => {
+    const start = Math.max(band.from, reach.from), stop = Math.min(band.to, reach.to);
+    if (stop - start < 1e-6) return [];
+    const leaves = band.lines.flatMap((l) => (["first", "last"] as const).flatMap((edge) => {
+      const { atFrom, atTo } = reach[edge];
+      if (Math.abs(atTo - atFrom) < 1e-6) return [];
+      const t = l.t + (edge === "first" ? EDGE_TOLERANCE_MM : -EDGE_TOLERANCE_MM);
+      const p = reach.from + ((t - atFrom) * (reach.to - reach.from)) / (atTo - atFrom);
+      return p > start && p < stop ? [p] : [];
+    }));
+    const cuts = [...new Set([start, ...leaves, stop])].sort((a, b) => a - b);
+    return cuts.slice(1).flatMap((to, i) => {
+      const from = cuts[i] ?? to;
+      return to - from < 1e-6 ? [] : [{ band, reach, from, to }];
+    });
+  }));
   interface Strip { readonly from: number; readonly to: number; readonly lo: number; readonly hi: number; readonly id: string; readonly pastMm: number; readonly square: boolean }
   const out: DeckOverhang[] = [];
   // A deck with no beam to its span anywhere isn't one of these: walls may hold it all.
   const crossedSomewhere = bands.some((band) => band.lines.length > 0);
   for (const edge of ["first", "last", "bare", "uncrossed"] as const) {
     const found: Strip[] = [];
-    for (const band of bands) for (const reach of reaches) {
-      const from = Math.max(band.from, reach.from), to = Math.min(band.to, reach.to);
-      if (to - from < 1e-6) continue;
-      const lo = Math.min(reach.first.atFrom, reach.first.atTo), hi = Math.max(reach.last.atFrom, reach.last.atTo);
-      // Only a beam under this piece of the deck holds it. One across an opening from it doesn't.
-      const under = band.lines.filter((l) => l.t >= lo - EDGE_TOLERANCE_MM && l.t <= hi + EDGE_TOLERANCE_MM);
+    for (const { band, reach, from, to } of pieces) {
+      const lo = Math.min(edgeAt(reach, "first", from), edgeAt(reach, "first", to)), hi = Math.max(edgeAt(reach, "last", from), edgeAt(reach, "last", to));
+      // Only a beam under this piece of the deck holds it. One across an opening from it, or past its angled edge, doesn't.
+      const mid = (from + to) / 2;
+      const under = band.lines.filter((l) => l.t >= edgeAt(reach, "first", mid) - EDGE_TOLERANCE_MM && l.t <= edgeAt(reach, "last", mid) + EDGE_TOLERANCE_MM);
       if (edge === "uncrossed") {
         if (crossedSomewhere && band.lines.length === 0) found.push({ from, to, lo, hi, id: "", pastMm: to - from, square: true });
         continue;
@@ -104,8 +123,8 @@ export function deckOverhangs(deck: Pick<FrameDeck, "outline" | "spanDirectionDe
       if (!line) continue;
       const next = lines.find((l) => Math.abs(l.t - line.t) > SAME_LINE_MM);
       const allowed = EDGE_MM + (next ? Math.abs(next.t - line.t) / 2 : 0);
-      const { atFrom, atTo, square } = reach[edge];
-      const past = (p: number) => (edge === "first" ? -1 : 1) * (atFrom + ((atTo - atFrom) * (p - reach.from)) / (reach.to - reach.from) - line.t);
+      const { square } = reach[edge];
+      const past = (p: number) => (edge === "first" ? -1 : 1) * (edgeAt(reach, edge, p) - line.t);
       const pastMm = Math.max(past(from), past(to));
       if (pastMm > allowed) found.push({ from, to, lo, hi, id: line.support.id, pastMm, square });
     }

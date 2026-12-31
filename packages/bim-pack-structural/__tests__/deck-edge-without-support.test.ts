@@ -4,7 +4,7 @@ import { installedFirstPartyPacks, PackSet, withPackSet } from "@permitzip/bim-p
 import type { Beam, BimElement, ModelState, Slab, Vec2 } from "@permitzip/bim-kernel/types";
 import { to } from "@permitzip/bim-units";
 import { structuralLoadPath } from "../src";
-import { deckSpans } from "../src/deck-check";
+import { deckOverhangs, deckSpans } from "../src/deck-check";
 import { FT, twoBayFrame } from "./two-bay-frame";
 
 /** The two-bay roof (beams at 0, 25 and 50 ft, the deck spanning between them), with some beams taken out or changed. */
@@ -135,4 +135,15 @@ it("reads each arm of a C-shaped deck on its own", () => {
   expect(redrawn(arms(1))).toEqual([]);
   // No beam at all under the far arm. The one across the opening doesn't hold it.
   expect(redrawn(arms(15), undefined, ["B3"])).toEqual(expect.arrayContaining([expect.stringMatching(/^Part of DECK-1 has no beam under it, so its load is given to beams beyond it, such as B2\./)]));
+});
+
+it("doesn't count a beam past an angled edge as under the deck", () => {
+  const outline = [at(0, 0), at(50, 0), at(0, 30)];
+  const beam = (id: string, x: number, from: number, to: number) => ({ id, start: at(x, from), end: at(x, to) });
+  const found = deckOverhangs({ outline, spanDirectionDeg: 0 }, [beam("real", 0, 0, 20), beam("outside1", 17, 20, 30), beam("outside2", 50, 20, 30)]);
+  expect(found.filter((r) => r.bare)).toHaveLength(1);
+  // Under the deck as far as its angled edge, and no further.
+  const crossing = deckOverhangs({ outline, spanDirectionDeg: 0 }, [beam("edge", 0, 0, 30), beam("runs out", 25, 0, 30)]);
+  expect(crossing.some((r) => r.bare)).toBe(false);
+  expect(crossing.find((r) => r.beamIds.includes("edge"))).toMatchObject({ square: false, pastMm: expect.closeTo(25 * 304.8, -1) });
 });
