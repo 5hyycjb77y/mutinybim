@@ -1663,21 +1663,34 @@ const MEETS_MM = 25;
  * for each tread of a stair), so it can say yes to a near miss: it picks what to name as not checked, never a clash.
  */
 export function drawnThrough(model: ModelState, asked: (el: BimElement) => boolean): (el: BimElement) => boolean {
-  let solids: readonly Aabb[] | null = null;
+  let solids: readonly ElementShape[] | null = null;
   const { elements } = model;
-  const solidsAsked = (): readonly Aabb[] => {
+  const solidsAsked = (): readonly ElementShape[] => {
     const lookup = levelLookupFor(elements);
     return elementValues(elements).flatMap((el) => {
-      const box = asked(el) ? elementShape(elements, el, lookup, () => undefined)?.box : undefined;
-      return box ? [box] : [];
+      const shape = asked(el) ? elementShape(elements, el, lookup, () => undefined) : null;
+      return shape ? [shape] : [];
     });
+  };
+  // By its pieces, so a stair climbing through the hole in a floor isn't in the floor. One that can't be split stays its whole box.
+  const split = new Map<ElementShape, readonly Aabb[]>();
+  const boxesOf = (shape: ElementShape): readonly Aabb[] => {
+    const had = split.get(shape);
+    if (had) return had;
+    let boxes: readonly Aabb[] = [shape.box];
+    try {
+      const pieces = shape.pieces();
+      if (pieces.length > 0) boxes = pieces.map((piece) => aabbOfPoints(piece.points));
+    } catch { /* not skipped: its whole box stands for it */ }
+    split.set(shape, boxes);
+    return boxes;
   };
   const deep = (a: Aabb, b: Aabb): boolean => (["x", "y", "z"] as const).every((k) => Math.min(a.max[k], b.max[k]) - Math.max(a.min[k], b.min[k]) > MEETS_MM);
   return (el) => {
     const body = sightBodyOf(model, el.id);
     const whole = body ? { min: body.min, max: body.max } : furnitureBox(elements, el);
     if (!whole) return false;
-    const near = (solids ??= solidsAsked()).filter((box) => deep(whole, box));
+    const near = (solids ??= solidsAsked()).filter(({ box }) => deep(whole, box)).flatMap(boxesOf).filter((box) => deep(whole, box));
     if (near.length === 0) return false;
     if (!body || body.triangles.length > 0) return true;
     return body.prisms.some(({ outline, bottomAt, topAt }) => {
