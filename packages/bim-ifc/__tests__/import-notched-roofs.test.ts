@@ -127,3 +127,11 @@ describe("a flat roof's outline from IFC", () => {
     expect(brought([{ ring: rect(0, 0, 4000, 8000) }, { ring: rect(4000, 0, 8000, 8000) }]).notes).toEqual([]);
   });
 });
+
+it("keeps layers linked when one is shifted sideways by more than a seam", () => {
+  const shifted = (by: number) => brought([{ ring: SQUARE, thick: 150 }, { ring: rect(by, 0, 8000 + by, 8000), from: 150, thick: 50 }]);
+  expect(shifted(0.5).roofs).toEqual([]);
+  expect(shifted(0.5).linked).not.toHaveLength(0);
+  // Within the 0.1 mm a roof is stored to, they are one outline.
+  expect(shifted(0.05).roofs).toHaveLength(1);
+});

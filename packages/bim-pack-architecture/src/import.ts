@@ -105,6 +105,8 @@ interface FlatRoof {
 
 /** A roof is stored to this, mm, so a seam or a step finer than it is none. A wider one is a gap the file leaves open. */
 const SEAM_MM = 0.1;
+/** Two outlines of a roof are one when each corner is stored in the same place, or one step of 0.1 mm away in x, in y or in both. */
+const sameOutline = (a: readonly Vec2[], b: readonly Vec2[]): boolean => sameLoop(a, b, SEAM_MM * 1.5);
 
 /** The pieces of a flat body at one height and of one thickness, with the lowest and highest of their undersides and of their tops. */
 interface Layer {
@@ -161,8 +163,8 @@ function flatRoofOf(extrusions: readonly ImportExtrusion[], blocks: readonly Blo
   layers.sort((a, b) => a.bottoms[0] - b.bottoms[0]);
   const [first, ...others] = layers.map((l) => joined(l.pieces));
   if (!first) return rest.length === 0 ? "its outline crosses or touches itself, or has no area" : PIECES_APART;
-  const alike = others.every((o) => o && sameLoop(o.outline, first.outline) && o.holes.length === first.holes.length
-    && o.holes.every((h) => first.holes.some((g) => sameLoop(h, g))));
+  const alike = others.every((o) => o && sameOutline(o.outline, first.outline) && o.holes.length === first.holes.length
+    && o.holes.every((h) => first.holes.some((g) => sameOutline(h, g))));
   // Between any piece and any other above it: small differences add up from one layer to the next.
   const touching = layers.every((l, i) => {
     const under = layers[i - 1];
@@ -177,9 +179,10 @@ function withOpenings(p: ImportProduct, roof: RoofRecord, bottom: number, top: n
   if ((p.openings ?? 0) === 0) return roof;
   const cut = slabOpeningHoles(p, { bottom, top });
   if (typeof cut === "string") return cut.replace(/\bslab\b/g, "roof");
-  // An opening the file also draws in the roof's own outline is that hole, once.
+  // An opening the file also draws in the roof's own outline is that hole, once. One that only overlaps it is refused below:
+  // which of the two is cut isn't known.
   const own = roof.holes ?? [];
-  const holes = [...own, ...cut.filter((h) => !own.some((g) => sameLoop(h, g)))];
+  const holes = [...own, ...cut.filter((h) => !own.some((g) => sameOutline(h, g)))];
   const problem = areaRingsProblem(roof.outline, holes);
   return problem ? `the holes its openings cut can't be kept (${problem})` : { ...roof, holes };
 }

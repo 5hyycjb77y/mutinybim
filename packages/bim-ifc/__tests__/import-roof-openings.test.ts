@@ -85,3 +85,10 @@ describe("a flat roof's separate openings from IFC", () => {
     expect(linked).toEqual([expect.stringContaining("edges lean")]);
   });
 });
+
+it("keeps the roof linked when an opening overlaps a hole its pieces leave but isn't that hole", () => {
+  const ring = [rect(0, 0, 8000, 3000), rect(0, 5000, 8000, 8000), rect(0, 3000, 3000, 5000), rect(5000, 3000, 8000, 5000)];
+  const { roofs, linked } = brought("IFCROOF", [{ ring: rect(3000.5, 3000, 5000.5, 5000) }], ring);
+  expect(roofs).toEqual([]);
+  expect(linked).not.toHaveLength(0);
+});
