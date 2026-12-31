@@ -308,3 +308,20 @@ it("refuses a partial read whichever end of the link the unread roof leader is",
     }
   }
 });
+
+it("refuses a partial read when the roof's pipe was read and its system wasn't, linked or joined", () => {
+  const joined = join(oneRoof(), "RL-s1", "MH1", C1);
+  const pipe = joined.elements["RL-s1"];
+  if (pipe?.kind !== "run_segment") throw new Error("expected a pipe");
+  // The same join with no service typed on it, so only the pipe's system says it is a roof's.
+  const { "handoff.from_system_kind": _typed, ...values } = pipe.values ?? {};
+  const untyped = { ...joined, elements: { ...joined.elements, "RL-s1": { ...pipe, values } } } as unknown as ModelState;
+  for (const model of [withLink(oneRoof()), joined, untyped]) {
+    expect((net(model).total("MH1") ?? 0) - (before().total("MH1") ?? 0)).toBeGreaterThan(0);
+    const { roof, ...rest } = model.elements;
+    expect(roof?.kind).toBe("mep_system");
+    for (const read of [CIVIL_STORM_NETWORK_READ, CIVIL_STORM_HYDRAULICS_READ]) {
+      expect(read.run({ ...model, elements: rest }, {}, { complete: false, holdsAll: (kind) => kind !== "mep_system" })).toMatchObject({ refused: expect.stringMatching(/roof.*mep_system/) });
+    }
+  }
+});

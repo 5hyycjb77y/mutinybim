@@ -33,11 +33,27 @@ export function roofScopeIssue(elements: Elements, { roofLeaders: leaders, site 
     const system = el?.kind === "run_segment" ? elements[el.systemId] : undefined;
     return structures.has(id) || (system?.kind === "mep_system" && system.systemKind === CIVIL_STORM_SERVICE);
   };
+  /** Whether what this script read doesn't tell which service `id` belongs to. */
+  const unresolved = (id: string): boolean => {
+    const el = elements[id];
+    if (el?.kind === "run_segment" || el?.kind === "run_fitting") return !elements[el.systemId];
+    if (el?.kind === "part") return !elements[el.typeId] || Object.values(el.links ?? {}).some((ref) => unresolvedRun(ref.elementId));
+    return !el;
+  };
+  const unresolvedRun = (id: string): boolean => {
+    const el = elements[id];
+    return !el || ((el.kind === "run_segment" || el.kind === "run_fitting") && !elements[el.systemId]);
+  };
+  const refusal = (how: string, id: string) => `${how} ${id} into this network, and this script didn't read ${elements[id] ? "all it takes to tell what it carries" : "it"}, so a roof there would go uncounted. Add ${ROOF_LEADER_KINDS.join(", ")} to reads.kinds.`;
+  for (const el of elementsOfKind(elements, "part", "run_segment")) {
+    const target = el.values?.["handoff.target_id"];
+    if (typeof target === "string" && isSiteStorm(target) && unresolved(el.id)) return refusal("A join pipes", el.id);
+  }
   // A handoff is read either way round, so the site's end can be the link's source or one of its members.
   for (const link of elementsOfKind(elements, "service_link")) {
     const source = link.source.elementId, members = link.members.map((m) => m.elementId);
-    const unread = isSiteStorm(source) ? members.find((id) => !elements[id]) : !elements[source] && members.some(isSiteStorm) ? source : undefined;
-    if (unread !== undefined) return `The link ${link.id} pipes ${unread} into this network, and this script didn't read it, so a roof there would go uncounted. Add ${ROOF_LEADER_KINDS.join(", ")} to reads.kinds.`;
+    const unread = isSiteStorm(source) ? members.find(unresolved) : unresolved(source) && members.some(isSiteStorm) ? source : undefined;
+    if (unread !== undefined) return refusal(`The link ${link.id} pipes`, unread);
   }
   // With no storm piping of a building's own there is no leader for a link to join.
   const piped = !scope.holdsAll("service_link") && elementsOfKind(elements, "mep_system").some((s) => s.systemKind === BUILDING_STORM);
