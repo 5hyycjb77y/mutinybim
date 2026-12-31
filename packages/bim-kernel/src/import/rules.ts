@@ -910,9 +910,9 @@ function gapsAreOpenings(run: PieceRun, record: Wall, openings: readonly ImportP
 
 const SLAB_LAYERS = "it is made of several solids that aren't layers of one footprint stacked one on the next";
 
-/** The same loop of corners, from any corner and either way round, within 1 mm. */
-function sameLoop(a: readonly Vec2[], b: readonly Vec2[]): boolean {
-  const near = (p: Vec2, q: Vec2): boolean => Math.hypot(p.x - q.x, p.y - q.y) <= 1;
+/** The same loop of corners, from any corner and either way round, each within `withinMm`. */
+export function sameLoop(a: readonly Vec2[], b: readonly Vec2[], withinMm = 1): boolean {
+  const near = (p: Vec2, q: Vec2): boolean => Math.hypot(p.x - q.x, p.y - q.y) <= withinMm;
   const start = b.findIndex((q) => near(a[0] as Vec2, q));
   if (a.length !== b.length || start < 0) return false;
   const at = (i: number, step: number) => b[(((start + i * step) % b.length) + b.length) % b.length] as Vec2;
@@ -996,9 +996,10 @@ export const SLAB_OPENING_PART_WAY = "an opening the file cuts into it stops par
  * The holes the file's openings cut right through a flat slab, as the slab keeps its holes (plan corners, rounded,
  * clockwise): each opening one upright extrusion of straight edges (a box, an L, any polygon) reaching from the
  * slab's underside to its top or past them, so its plan outline is exactly the hole. Else, in words, why the slab
- * stays linked: an opening something fills, a recess, a round or sloped opening, or one that stops part way.
+ * stays linked: an opening something fills, a recess, a round or sloped opening, or one that stops part way. A flat
+ * roof reads its openings here too.
  */
-function slabOpeningHoles(p: ImportProduct, prism: HoledPrism | null): Vec2[][] | string {
+export function slabOpeningHoles(p: ImportProduct, prism: { readonly bottom: number; readonly top: number } | null): Vec2[][] | string {
   const empties = (p.features ?? []).filter((f) => f.kind === "empty");
   if (empties.length !== p.openings) return SLAB_OPENINGS_NOT_EMPTY;
   const holes: Vec2[][] = [];
