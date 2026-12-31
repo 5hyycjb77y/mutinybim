@@ -61,7 +61,9 @@ it("reads only the surface asked for", () => {
 
 it("says so when it's pointed at something that isn't terrain", () => {
   const m = model("bt-8", { benchmarks: [mark("BM-1", 1000, 2000, 30)] }, ...tie());
-  expect(() => check(m, { surfaceId: "lvl" })).toThrow("lvl is a level, not a terrain surface. Give the id of the terrain to read.");
+  expect(() => check(m, { surfaceId: "lvl" })).toThrow("lvl isn't a terrain surface (its kind is level). Give the id of the terrain to read.");
+  const opening: ModelState = { ...m, elements: { ...m.elements, op: Object.assign({}, m.elements["lvl"], { id: "op", kind: "opening" }) } };
+  expect(() => check(opening, { surfaceId: "op" })).toThrow("op isn't a terrain surface (its kind is opening). Give the id of the terrain to read.");
 });
 
 it("says a deleted surface isn't in the model, whether its record is gone or only marked deleted", () => {
@@ -85,6 +87,13 @@ it("says where each height datum came from and what ties the terrain to it", () 
   expect(zero.basis).toContain("which the site puts at 0.000 m. A site nobody tied to NAVD88 reads the same, so check that it was.");
   const none = check(model("bt-11", { verticalDatum: null, benchmarks: [mark("BM-1", 0, 0, 0)] }), { terrainDatum: "EGM2008" });
   expect(none.basis).toMatch(/^The site has no saved height datum\. The terrain's, EGM2008, was stated/);
+});
+
+it.each([[0.3, "0.000", true], [-0.3, "0.000", true], [0.6, "0.001", false], [-0.6, "-0.001", false]])("cautions about project zero at %d mm by the figure it prints", (elevation, printed, cautions) => {
+  const got = check(model(`bt-zero-${elevation}`, { benchmarks: [mark("BM-1", 0, 0, 0)] }, { type: "set_project_origin", mode: "relocate_project", shared: { eastWest: 0, northSouth: 0, elevation } }));
+  expect(got.projectZeroMm).toBe(elevation);
+  expect(got.basis).toContain(`which the site puts at ${printed} m.`);
+  expect(got.basis.includes("A site nobody tied to NAVD88 reads the same, so check that it was.")).toBe(cautions);
 });
 
 it("says why a benchmark has nothing to compare: no position, or off the terrain", () => {

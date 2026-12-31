@@ -58,16 +58,18 @@ export function compareBenchmarksWithTerrain(model: Pick<ModelState, "elements">
   if (!(Number.isFinite(spec.toleranceMm) && spec.toleranceMm >= 0)) throw new Error("Give the tolerance as a length of 0 or more.");
   const surface = model.elements[spec.surfaceId];
   if (!isLiveElement(surface)) throw new Error(`There is no surface ${spec.surfaceId} in the model.`);
-  if (!terrainRecords(model.elements).some((el) => el.id === surface.id)) throw new Error(`${spec.surfaceId} is a ${surface.kind.replaceAll("_", " ")}, not a terrain surface. Give the id of the terrain to read.`);
+  if (!terrainRecords(model.elements).some((el) => el.id === surface.id)) throw new Error(`${spec.surfaceId} isn't a terrain surface (its kind is ${surface.kind.replaceAll("_", " ")}). Give the id of the terrain to read.`);
   const site = siteOf(model);
   const siteDatum = site.crs?.verticalDatum?.trim() || null;
   const read = layoutBasisOf(model);
   const projectZeroMm = modelToShared(site, { x: 0, y: 0, z: 0 }).elevation;
+  // To the millimetre, as printed, so the caution below goes by the figure a person reads. `+ 0` drops a minus on zero.
+  const printedZeroMm = Math.round(projectZeroMm) + 0;
   const basis = [
     siteDatum ? `The site's saved height datum is ${siteDatum}.` : "The site has no saved height datum.",
     `The terrain's, ${terrainDatum}, was stated for this check: a surface doesn't store one.`,
-    `Terrain heights are read from project zero, which the site puts at ${(projectZeroMm / 1000).toFixed(3)} m.`,
-    ...(projectZeroMm === 0 ? [`A site nobody tied to ${siteDatum ?? "a datum"} reads the same, so check that it was.`] : []),
+    `Terrain heights are read from project zero, which the site puts at ${(printedZeroMm / 1000).toFixed(3)} m.`,
+    ...(printedZeroMm === 0 ? [`A site nobody tied to ${siteDatum ?? "a datum"} reads the same, so check that it was.`] : []),
   ].join(" ");
   // A reason that holds for every benchmark, so nothing is compared.
   const whole = !siteDatum ? "The site has no saved height datum. Save it first (building.setSiteCrs)."
