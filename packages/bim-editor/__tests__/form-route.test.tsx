@@ -24,9 +24,9 @@ function routed(model: ModelState): FormRoute {
 const entry = (model: ModelState) => routed(model).marks.find((m) => m.kind === 'entry')!.note
 
 const show = jest.fn()
-function editor(model: ModelState, kind = OUTLETS) {
+function editor(model: ModelState, kind = OUTLETS, viewId = 'view') {
   const form = formOf(kind)
-  const view = { id: 'view', kind: 'view', viewType: 'schedule', name: 'Live form', props: { formSchedule: form } } as unknown as ViewElement
+  const view = { id: viewId, kind: 'view', viewType: 'schedule', name: 'Live form', props: { formSchedule: form } } as unknown as ViewElement
   return <TooltipProvider>
     <FormScheduleViewer model={model} view={view} form={form} submit={jest.fn()} editBlocked={null} onShowInModel={show} />
   </TooltipProvider>
@@ -127,6 +127,14 @@ describe('the drawing', () => {
   })
 })
 
+it('forgets the route selection when another schedule opens', () => {
+  const ui = render(editor(base))
+  fireEvent.click(within(live()).getByRole('button', { name: /^Outlet H1/ }))
+  expect(within(live()).getByRole('button', { name: /^Outlet H1/ })).toHaveAttribute('aria-pressed', 'true')
+  ui.rerender(editor(base, 'fp_loss_detail', 'other'))
+  expect(within(live()).getByRole('button', { name: /^Outlet H1/ })).toHaveAttribute('aria-pressed', 'false')
+})
+
 describe('a pinned result', () => {
   it('keeps what was pinned when the model changes, beside the live one', () => {
     const ui = render(editor(base))
@@ -215,6 +223,50 @@ describe('a pinned result', () => {
     pin()
     ui.rerender(editor(rougher))
     fireEvent.click(within(screen.getByTestId('form-schedule-row-1')).getByRole('button', { name: /^Entry psi/ }))
-    expect(screen.getByTestId('form-cell-source')).toHaveTextContent(new RegExp(`Pinned at revision ${base.revision}: `))
+    expect(kept()).toHaveTextContent(`Pinned at revision ${base.revision}`)
+  })
+
+  const kept = () => screen.getByTestId('form-cell-pinned')
+  const digest = (model: ModelState) => routed(model).snapshot.slice(0, 23)
+
+  it('is marked out of date beside a picked cell, even at the same revision', () => {
+    const swapped = { ...rougher, revision: base.revision }
+    const ui = render(editor(base))
+    pin()
+    fireEvent.click(within(screen.getByTestId('form-schedule-row-1')).getByRole('button', { name: /^Entry psi/ }))
+    expect(kept()).toHaveTextContent(/Same model snapshot/)
+    expect(kept()).not.toHaveTextContent(/Out of date/)
+    ui.rerender(editor(swapped))
+    expect(kept()).toHaveTextContent(/Out of date/)
+    expect(kept()).toHaveTextContent(digest(base))
+    expect(digest(swapped)).not.toBe(digest(base))
+    expect(screen.getByTestId('form-cell-source')).toHaveTextContent(digest(swapped))
+    // Its own value stays as it was pinned.
+    expect(kept()).toHaveTextContent(entry(base).split(' ')[0]!)
+    ui.rerender(editor({ ...base, partialRead: true }))
+    expect(kept()).toHaveTextContent(/No live result to compare/)
+    expect(kept()).toHaveTextContent(entry(base).split(' ')[0]!)
+    ui.rerender(editor(JSON.parse(JSON.stringify(base)) as ModelState))
+    expect(kept()).toHaveTextContent(/Same model snapshot/)
+  })
+
+  it('says it is out of date when the live schedule has lost the picked row', () => {
+    const two = wetMain(0, 6000, [{ at: 3000, side: 3000 }, { at: 4500, side: 2000 }])
+    const ui = render(editor(two))
+    pin()
+    fireEvent.click(within(screen.getByTestId('form-schedule-row-2')).getByRole('button', { name: /^Flow gpm/ }))
+    ui.rerender(editor(tied))
+    expect(screen.getByTestId('form-cell-source')).toHaveTextContent(/no longer in the schedule/)
+    expect(kept()).toHaveTextContent(/Out of date/)
+  })
+
+  it('keeps its own units beside a metric live value', () => {
+    const ui = render(editor(metric(base)))
+    pin()
+    fireEvent.click(within(screen.getByTestId('form-schedule-row-1')).getByRole('button', { name: /^Entry kPa/ }))
+    expect(kept()).toHaveTextContent(/before rounding [\d.]+ kPa/)
+    ui.rerender(editor(base))
+    expect(kept()).toHaveTextContent(/before rounding [\d.]+ kPa/)
+    expect(kept()).toHaveTextContent(/Out of date/)
   })
 })

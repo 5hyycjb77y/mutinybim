@@ -7,6 +7,13 @@ export interface PinnedRoute {
   readonly model: ModelState
 }
 
+/** How a pinned result stands beside the live one, in words. Snapshots are compared by content: two can share a revision. */
+export function pinnedStanding(pinned: PinnedRoute, live: FormRoute | null): string {
+  if (!live) return 'No live result to compare with. This is what was pinned.'
+  if (live.snapshot === pinned.route.snapshot) return 'Same model snapshot as the live result.'
+  return 'Out of date: pinned from a different snapshot of the model. It stays as it was pinned.'
+}
+
 // Held for the session, outside the schedule, because editing the model closes it.
 const pinned = new Map<string, PinnedRoute>()
 const listeners = new Set<() => void>()

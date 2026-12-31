@@ -7,7 +7,7 @@ import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
 import { ToggleGroup, ToggleGroupItem } from '../../ui/toggle-group'
 import { FormRouteView, type FormRouteViewOptions } from './FormRouteView'
-import { pinRoute, unpinRoute, type PinnedRoute } from './pinned-routes'
+import { pinnedStanding, pinRoute, unpinRoute, type PinnedRoute } from './pinned-routes'
 
 interface Props {
   readonly model: ModelState
@@ -105,7 +105,7 @@ export function FormRoutePanel({ model, form, pinned, selected, onSelect, onShow
               </Button>
             </div>
             <p role="status" className="font-medium">
-              {!live ? 'No live result to compare with. This is what was pinned.' : same ? 'Same model snapshot as the live result.' : 'Out of date: pinned from a different snapshot of the model. It stays as it was pinned.'}
+              {pinnedStanding(pinned, live)}
             </p>
             {!live && controls}
             <FormRouteView route={pinned.route} {...options} selected={selected} onPick={pick} />

@@ -202,15 +202,17 @@ export function FormScheduleViewer({
   )
   const traceable = formRow?.sourceOf !== undefined
   const [picked, pickCell] = useState<FormCellPick | null>(null)
+  const [routeId, selectOnRoute] = useState<string | null>(null)
   const sourceId = useId()
   const tableRef = useRef<HTMLDivElement>(null)
   const filterRef = useRef<HTMLInputElement>(null)
   const openerRef = useRef<HTMLElement | null>(null)
-  // A picked value belongs to the schedule it was picked in.
+  // A picked value, and its place on the route, belong to the schedule it was picked in.
   const [pickedIn, setPickedIn] = useState(view.id)
   if (pickedIn !== view.id) {
     setPickedIn(view.id)
     pickCell(null)
+    selectOnRoute(null)
   }
   const closeSource = () => {
     // Back to the value, found by what it is: an edit can move its row, and a filter can hide it.
@@ -219,7 +221,6 @@ export function FormScheduleViewer({
     ;(opened ?? opener ?? filterRef.current)?.focus()
     pickCell(null)
   }
-  const [routeId, selectOnRoute] = useState<string | null>(null)
   const pinned = usePinnedRoute(model.modelId, form.elementId)
   const viewport = useMemo(() => viewPlacement(documentIndex(model), view.id), [model, view.id])
   const sheet = useMemo(() => (viewport ? documentIndex(model).sheets.find((s) => s.id === viewport.sheetId) : undefined), [model, viewport])
@@ -474,7 +475,7 @@ export function FormScheduleViewer({
 
           {traceable && picked && <FormCellSourcePanel id={sourceId} model={model} form={form} pick={picked} pinned={pinned} onShowInModel={onShowInModel} onClose={closeSource} />}
 
-          {formRow?.routeOf && <FormRoutePanel model={model} form={form} pinned={pinned} selected={routeId} onSelect={selectOnRoute} onShowInModel={onShowInModel} />}
+          {formRow?.routeOf && <FormRoutePanel key={view.id} model={model} form={form} pinned={pinned} selected={routeId} onSelect={selectOnRoute} onShowInModel={onShowInModel} />}
 
           {(evaluated.summary || evaluated.totals.length > 0) && (
             <div className="grid gap-4 md:grid-cols-2">

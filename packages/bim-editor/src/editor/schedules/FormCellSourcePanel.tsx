@@ -2,10 +2,10 @@
 
 import { useEffect, useId, useMemo, useRef } from 'react'
 import { X } from 'lucide-react'
-import { traceFormCell, type FormCellPick, type FormScheduleDefinition, type ModelState } from '@permitzip/bim-kernel'
+import { formRoute, traceFormCell, type FormCellPick, type FormCellSource, type FormScheduleDefinition, type ModelState } from '@permitzip/bim-kernel'
 import { UNITS, type UnitCode } from '@permitzip/bim-units'
 import { Button } from '../../ui/button'
-import type { PinnedRoute } from './pinned-routes'
+import { pinnedStanding, type PinnedRoute } from './pinned-routes'
 
 interface Props {
   readonly id: string
@@ -24,6 +24,9 @@ export function exactText(value: number | string, unit: UnitCode | null): string
   return symbol ? `${value} ${symbol}` : String(value)
 }
 
+/** The unrounded value in the unit its cell prints. */
+const unrounded = ({ shown, value, unit }: FormCellSource) => (shown ? exactText(shown.value, shown.unit) : exactText(value, unit))
+
 /**
  * Where one value of a form schedule comes from, read again at every model
  * change. Shows why when it can't be shown. It opens below the table, so a new
@@ -32,6 +35,12 @@ export function exactText(value: number | string, unit: UnitCode | null): string
 export function FormCellSourcePanel({ id, model, form, pick, pinned = null, onShowInModel, onClose }: Props) {
   const trace = useMemo(() => traceFormCell(model, form, pick), [model, form, pick])
   const kept = useMemo(() => (pinned ? traceFormCell(pinned.model, form, pick) : null), [pinned, form, pick])
+  // Judged by the whole live result, so a row or value that has gone can't hide that the pin is old.
+  const standing = useMemo(() => {
+    if (!pinned) return null
+    const live = formRoute(model, form)
+    return pinnedStanding(pinned, 'route' in live ? live.route : null)
+  }, [pinned, model, form])
   const heading = useRef<HTMLHeadingElement>(null)
   const saysId = useId()
   // On a new pick only: a model change reads the source again and leaves focus alone.
@@ -73,10 +82,17 @@ export function FormCellSourcePanel({ id, model, form, pick, pinned = null, onSh
         </Button>
       </div>
       {pinned && kept && (
-        <p className="mb-2 rounded border border-dashed p-2" data-testid="form-cell-pinned">
-          Pinned at revision {pinned.model.revision}:{' '}
-          {'refused' in kept ? kept.refused : <span className="font-mono">{kept.source.printed || 'Blank'} ({exactText(kept.source.value, kept.source.unit)} before rounding)</span>}
-        </p>
+        <div className="mb-2 flex flex-col gap-1 rounded border border-dashed p-2" data-testid="form-cell-pinned">
+          <p className="font-medium">{standing}</p>
+          <p>
+            Pinned at revision {pinned.model.revision} · snapshot <span className="font-mono" title={pinned.route.snapshot}>{pinned.route.snapshot.slice(0, 23)}</span>
+          </p>
+          {'refused' in kept ? <p>{kept.refused}</p> : (
+            <p>
+              <span className="font-mono font-semibold">{kept.source.printed || 'Blank'}</span>, before rounding <span className="font-mono break-all">{unrounded(kept.source)}</span>
+            </p>
+          )}
+        </div>
       )}
       {'refused' in trace ? (
         <p id={saysId} role="status">{trace.refused}</p>
@@ -89,7 +105,7 @@ export function FormCellSourcePanel({ id, model, form, pick, pinned = null, onSh
             </div>
             <p>
               <span className="text-muted-foreground">Before rounding: </span>
-              <span className="font-mono break-all">{exactText((trace.source.shown ?? trace.source).value, (trace.source.shown ?? trace.source).unit)}</span>
+              <span className="font-mono break-all">{unrounded(trace.source)}</span>
             </p>
             {trace.source.shown && (
               <p>
