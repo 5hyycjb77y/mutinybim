@@ -1187,8 +1187,10 @@ export class GameWalkController {
       }
     } else {
       this.footY += dy;
-      // A jump beyond the edge of a model must not leave the walker falling forever.
-      if (!this.flying && this.footY < this.takeoff.y - MAX_GROUND_DROP_M) {
+      // Once below every collider there is nowhere left to land. Keep the
+      // distance limit for deep models and geometry with unknown bounds.
+      if (!this.flying && !rising && this.footY < this.takeoff.y &&
+          (this.footY < this.takeoff.y - MAX_GROUND_DROP_M || this.spatialIndex.belowModel(this.footY + RAY_EPS))) {
         position.copy(this.takeoff);
         this.jumpSoon = 0;
         this.footY = this.takeoff.y;
@@ -1462,9 +1464,12 @@ export class GameWalkController {
         if (this.airborne) continue;
         const support = this.hasSupport ? this.floorAt(camera.position, colliders)
           : resolveGroundHeight(camera.position, this.supportY, colliders, this.config.maxStepUpM, this.spatialIndex);
-        if (this.hasSupport && support === null) {
+        // A walk can begin without a slab. The first surface we meet must
+        // still be within step range, even if the ground ray reaches farther.
+        const drop = support !== null && support < this.supportY - this.config.maxStepUpM - RAY_EPS;
+        if (drop || (this.hasSupport && support === null)) {
           this.takeoff.set(oldX, this.supportY, oldZ);
-          if (this.perched(this.takeoff, safeDelta, colliders)) {
+          if (this.hasSupport && this.perched(this.takeoff, safeDelta, colliders)) {
             // No key would move them, so they come off instead of standing there for good.
             this.footY = this.supportY;
             this.airborne = true;
