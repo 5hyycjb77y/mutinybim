@@ -10080,6 +10080,98 @@ export interface CheckOperationsSpec {
   readonly tolerance?: Measure;
   readonly includeLinked?: boolean;
 }
+export type KnownOntologyNodeType = "part" | "sensor" | "run" | "system" | "zone" | "space" | "host" | "opening" | "requirement" | "question" | "decision" | "sheet" | "actor" | "edit" | "revision" | "evidence" | "model";
+export type OntologyNodeType = KnownOntologyNodeType | (string & {});
+export type KnownOntologyPredicate = "feeds" | "serves" | "contains" | "hosts" | "passes_through" | "part_of" | "measures_at" | "applies_to" | "references" | "answers" | "cites" | "shows" | "performed" | "generated" | "includes";
+export type OntologyPredicate = KnownOntologyPredicate | (string & {});
+export type OntologyDirection = "forward" | "reverse" | "both";
+export type OntologyEdgeProvenance = "recorded" | "derived";
+export type OntologyMappingFidelity = "exact" | "approximate" | "unmapped";
+export interface OntologyExternalMapping { readonly fidelity: OntologyMappingFidelity; readonly term: string | null; readonly note: string }
+export interface OntologyNodeTypeDef { readonly id: KnownOntologyNodeType; readonly label: string; readonly stableIdFormat: string; readonly nativeSources: readonly string[]; readonly units: string; readonly description: string }
+export interface OntologyPredicateDef {
+  readonly id: KnownOntologyPredicate; readonly inverse: string; readonly direction: "directed";
+  readonly domain: readonly KnownOntologyNodeType[]; readonly range: readonly KnownOntologyNodeType[];
+  readonly provenanceMode: "recorded" | "derived" | "recorded_or_derived";
+  readonly sourceFields: readonly string[]; readonly derivedRules: readonly string[];
+  readonly units: string; readonly description: string;
+  readonly mappings: { readonly brick: OntologyExternalMapping; readonly digitalBuildings: OntologyExternalMapping; readonly provO: OntologyExternalMapping };
+}
+export interface OntologyDerivedRuleDef { readonly id: string; readonly predicate: KnownOntologyPredicate; readonly description: string; readonly inputs: readonly string[]; readonly guarantees: string }
+export interface OntologySchemaTable {
+  readonly schemaVersion: "mutinybim.ontology/1"; readonly exportFormat: "mutinybim.ontology-graph/1"; readonly extensionPattern: string;
+  readonly nodeTypes: readonly OntologyNodeTypeDef[]; readonly predicates: readonly OntologyPredicateDef[]; readonly derivedRules: readonly OntologyDerivedRuleDef[];
+}
+export interface OntologyEvidenceRef {
+  readonly id: string; readonly kind: "record_field" | "derived_rule" | "document_anchor" | "changeset" | "sheet_view";
+  readonly elementId?: string; readonly field?: string; readonly rule?: string; readonly revision?: number;
+  readonly viewIds?: readonly string[]; readonly reasons?: readonly string[]; readonly assetRef?: string; readonly digest?: string; readonly summary: string;
+}
+export interface OntologyQuantity { readonly value: number | string | boolean | null; readonly unit?: string }
+export interface OntologyNode {
+  readonly id: string; readonly type: OntologyNodeType; readonly nativeId: string; readonly nativeKind: string;
+  readonly label: string; readonly aliases: readonly string[]; readonly status?: string; readonly quantity?: OntologyQuantity;
+  readonly reviewNote?: "candidate_for_review"; readonly humanApprovalProven?: false; readonly actorKind?: "human" | "agent";
+  readonly revision?: number; readonly commandType?: string; readonly publicNote?: string;
+}
+export interface OntologyEdge {
+  readonly id: string; readonly predicate: OntologyPredicate; readonly inverse: string; readonly from: string; readonly to: string;
+  readonly provenance: OntologyEdgeProvenance; readonly sourceField: string; readonly rule?: string; readonly unit?: string; readonly evidenceIds: readonly string[];
+}
+export interface OntologyPathStep {
+  readonly edgeId: string; readonly predicate: OntologyPredicate; readonly direction: "forward" | "reverse";
+  readonly from: string; readonly to: string; readonly provenance: OntologyEdgeProvenance; readonly rule?: string;
+}
+export interface OntologyPath { readonly startNodeId: string; readonly endNodeId: string; readonly hops: number; readonly steps: readonly OntologyPathStep[] }
+export interface OntologyUnsupportedItem { readonly predicate: string; readonly status: "unsupported"; readonly reason: string }
+export interface OntologyMissingLink { readonly nodeId: string; readonly nodeType: OntologyNodeType; readonly label: string; readonly expectedPredicate: OntologyPredicate; readonly direction: "outgoing" | "incoming"; readonly reason: string }
+export interface OntologyCoverage {
+  readonly recordedEdges: number; readonly derivedEdges: number; readonly totalNodes: number; readonly totalEdges: number;
+  readonly evaluatedRules: readonly string[]; readonly unsupported: readonly OntologyUnsupportedItem[]; readonly cyclesDetected: number;
+  readonly provenanceAvailable: boolean; readonly sheetsEvaluated: boolean; readonly requirementsEvaluated: boolean; readonly visibilityApplied: boolean;
+}
+export interface OntologyTruncation {
+  readonly truncated: boolean; readonly reasons: readonly ("max_depth" | "max_nodes" | "max_edges" | "max_paths")[];
+  readonly maxDepth: number; readonly maxNodes: number; readonly maxEdges: number; readonly maxPaths: number;
+  readonly omittedNodes: number; readonly omittedEdges: number; readonly omittedPaths: number;
+}
+export interface OntologyImpactItem {
+  readonly nodeId: string; readonly nativeId: string; readonly type: OntologyNodeType; readonly label: string;
+  readonly status?: string; readonly reviewNote?: "candidate_for_review"; readonly pathCount: number; readonly samplePath: readonly OntologyPathStep[];
+}
+export interface OntologyChangeImpactSummary {
+  readonly targetNodeIds: readonly string[]; readonly disconnectedTargetIds: readonly string[];
+  readonly affectedOpenings: readonly OntologyImpactItem[]; readonly affectedRuns: readonly OntologyImpactItem[];
+  readonly affectedEquipment: readonly OntologyImpactItem[]; readonly affectedSystems: readonly OntologyImpactItem[];
+  readonly affectedZones: readonly OntologyImpactItem[]; readonly affectedSpaces: readonly OntologyImpactItem[];
+  readonly affectedSensors: readonly OntologyImpactItem[]; readonly candidateRequirements: readonly OntologyImpactItem[];
+  readonly affectedQuestions: readonly OntologyImpactItem[]; readonly affectedDecisions: readonly OntologyImpactItem[];
+  readonly affectedSheets: readonly OntologyImpactItem[]; readonly provenanceChain: readonly OntologyImpactItem[];
+  readonly missingLinks: readonly OntologyMissingLink[];
+}
+export interface OntologyGraphExport {
+  readonly format: "mutinybim.ontology-graph/1"; readonly ontologyVersion: "mutinybim.ontology/1";
+  readonly model: { readonly modelId: string; readonly branchId: string | null; readonly branchName: string | null; readonly revision: number };
+  readonly query: {
+    readonly kind: "graph" | "change_impact"; readonly startIds: readonly string[]; readonly resolvedStartNodeIds: readonly string[];
+    readonly unresolvedStartIds: readonly string[]; readonly direction: OntologyDirection; readonly predicates: readonly string[] | null;
+    readonly maxDepth: number; readonly maxNodes: number; readonly maxEdges: number; readonly maxPaths: number;
+  };
+  readonly nodes: readonly OntologyNode[]; readonly edges: readonly OntologyEdge[]; readonly paths: readonly OntologyPath[];
+  readonly evidence: readonly OntologyEvidenceRef[]; readonly coverage: OntologyCoverage; readonly truncation: OntologyTruncation;
+  readonly impact?: OntologyChangeImpactSummary;
+}
+export interface OntologyGraphSpec {
+  readonly startIds?: readonly string[]; readonly direction?: OntologyDirection; readonly predicates?: readonly OntologyPredicate[];
+  readonly maxDepth?: number; readonly maxNodes?: number; readonly maxEdges?: number; readonly maxPaths?: number;
+  readonly includeSheets?: boolean; readonly includeRequirements?: boolean; readonly includeProvenance?: boolean;
+  readonly restrictedIds?: readonly string[]; readonly allowedDisciplines?: readonly string[];
+}
+export interface ChangeImpactSpec {
+  readonly targetIds: readonly string[]; readonly maxDepth?: number; readonly maxNodes?: number; readonly maxEdges?: number; readonly maxPaths?: number;
+  readonly includeSheets?: boolean; readonly includeRequirements?: boolean; readonly includeProvenance?: boolean;
+  readonly restrictedIds?: readonly string[]; readonly allowedDisciplines?: readonly string[];
+}
 export type SavedOperationStatus = "clear" | "blocked" | "unchecked";
 export interface SavedOperationBlocker {
   readonly elementId: string | null;

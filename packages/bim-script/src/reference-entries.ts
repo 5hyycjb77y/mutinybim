@@ -7077,6 +7077,30 @@ export default defineScript({
     topics: ["remove saved operation", "delete saved operation", "saved operation", "clear operation"],
   },
   {
+    name: "checks.ontologySchema",
+    summary:
+      "Return the versioned MutinyBIM engineering ontology schema table (`mutinybim.ontology/1`): 17 node types, 15 directed predicates (`feeds`, `serves`, `contains`, `hosts`, `passes_through`, `part_of`, `measures_at`, `applies_to`, `references`, `answers`, `cites`, `shows`, `performed`, `generated`, `includes`), inverses, source fields, named derivation rules, extension pattern, and exact/approximate/unmapped comparisons with Brick, Google Digital Buildings, and W3C PROV-O.",
+    signature: "ontologySchema(): OntologySchemaTable",
+    example: layout(`    const schema = checks.ontologySchema();\n    ctx.report("ontology schema", { version: schema.schemaVersion, format: schema.exportFormat, predicates: schema.predicates.map((p) => p.id) });`),
+    topics: ["ontology", "engineering ontology", "schema", "predicates", "Brick", "Digital Buildings", "PROV-O", "knowledge graph", "vocabulary", "provenance"],
+  },
+  {
+    name: "checks.ontologyGraph",
+    summary:
+      "Run a bounded, read-only engineering ontology graph query over authoritative native records (`mutinybim.ontology-graph/1`). Supports forward, reverse, or bidirectional traversal from native element IDs or exact recorded portable aliases (`ifc:*`, `linked:*`, `external:*`), applies fail-closed caller visibility before traversal, marks every edge as `recorded` or `derived` (with named rule), detects cycles, and returns paths, model/branch/revision, evidence references, coverage, and truncation metadata. Never guesses topology from display names or proximity.",
+    signature: "ontologyGraph(ctx: ScriptContext, spec?: OntologyGraphSpec): OntologyGraphExport",
+    example: layout(`    const wall = ctx.model.ofKind("wall")[0];\n    if (!wall) { ctx.report("ontology graph", "No walls in slice."); return; }\n    const g = checks.ontologyGraph(ctx, { startIds: [wall.id], direction: "both", maxDepth: 4, maxNodes: 40, maxEdges: 60, maxPaths: 20 });\n    ctx.report("ontology graph", { format: g.format, model: g.model, coverage: g.coverage, truncation: g.truncation, pathCount: g.paths.length });`, "{ all: true }"),
+    topics: ["ontology", "ontology graph", "BIM graph", "graph query", "portable JSON", "forward traversal", "reverse traversal", "provenance", "aliases", "evidence", "feeds", "serves", "passes_through", "Brick", "PROV-O", "visibility"],
+  },
+  {
+    name: "checks.changeImpact",
+    summary:
+      "Run a bounded, read-only change-impact query answering which openings, runs, equipment, systems, zones, spaces, sensors, candidate requirements, coordination questions, engineering decisions, and drawing sheets to check if target elements move or change, and how each link is known (`recorded` vs `derived` rule). Applies fail-closed caller visibility before traversal, matches `elementCoordinationTrace` and `coordinationRecordsForSheet` for affected sheets and decisions, surfaces missing links and disconnected targets, and returns portable `mutinybim.ontology-graph/1` JSON.",
+    signature: "changeImpact(ctx: ScriptContext, spec: ChangeImpactSpec): OntologyGraphExport",
+    example: layout(`    const op = ctx.model.ofKind("opening")[0];\n    const target = op && typeof op.hostId === "string" ? op.hostId : ctx.model.ofKind("wall")[0]?.id;\n    if (!target) { ctx.report("change impact", "No wall target in slice."); return; }\n    const report = checks.changeImpact(ctx, { targetIds: [target], maxDepth: 6, maxNodes: 40, maxEdges: 60, maxPaths: 20 });\n    ctx.report("change impact", { format: report.format, model: report.model, impact: report.impact, coverage: report.coverage, truncation: report.truncation });`, "{ all: true }"),
+    topics: ["change impact", "move wall", "impact analysis", "affected sheets", "affected decisions", "affected spaces", "affected ducts", "ontology", "provenance", "missing links", "traceability", "what breaks if I move"],
+  },
+  {
     name: "checks.orphanRuns",
     summary: "Segments and fittings that reach no equipment: by default no part joined to a run of `system`, directly (run_segment.links) or through a fitting port (run_fitting.ports[].link). Check this before deleting 'orphan' runs. Note: ctx.model.ofKind records are flat (mark, typeId, levelId, position, values, links on parts; shape, points, tag on drawing items) — there is no `facts` object as in bim_query_elements.",
     signature: "orphanRuns(ctx: ScriptContext, options?: OrphanRunsOptions): OrphanRunsReport",
