@@ -64,6 +64,17 @@ it("says so when it's pointed at something that isn't terrain", () => {
   expect(() => check(m, { surfaceId: "lvl" })).toThrow("lvl is a level, not a terrain surface. Give the id of the terrain to read.");
 });
 
+it("says a deleted surface isn't in the model, whether its record is gone or only marked deleted", () => {
+  const m = model("bt-12", { benchmarks: [mark("BM-1", 1000, 2000, 34.2)] }, ...tie(), ground("roof", 9));
+  const removed = commit(m, { type: "delete_elements", ids: ["dem"], policy: "cascade" });
+  const marked: ModelState = { ...m, elements: { ...m.elements, dem: Object.assign({}, m.elements["dem"], { deleted: true }) } };
+  for (const after of [removed, marked]) {
+    expect(() => check(after)).toThrow("There is no surface dem in the model.");
+    expect(check(after, { surfaceId: "roof" }).rows[0]).toMatchObject({ status: "differs", terrainMm: 43_200 });
+  }
+  expect(check(m).rows[0]).toMatchObject({ status: "agrees", terrainMm: 34_200 });
+});
+
 it("says where each height datum came from and what ties the terrain to it", () => {
   const tied = check(model("bt-9", { benchmarks: [mark("BM-1", 1000, 2000, 30)] }, ...tie()));
   expect(tied.projectZeroMm).toBe(34_200);

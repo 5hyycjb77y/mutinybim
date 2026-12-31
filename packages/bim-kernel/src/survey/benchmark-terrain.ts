@@ -2,6 +2,7 @@
 import { layoutBasisOf, layoutPointFromSite } from "../datums/layout-points";
 import { querySurfaceElevation, terrainRecords } from "../placement/terrain-query";
 import { modelToShared, siteElevationMm, siteOf } from "../site";
+import { isLiveElement } from "../store";
 import type { ModelState } from "../types";
 import { surveyUnitMm } from "./control-list";
 
@@ -56,7 +57,7 @@ export function compareBenchmarksWithTerrain(model: Pick<ModelState, "elements">
   if (!terrainDatum) throw new Error("Say which height datum the terrain is in, as its source states it.");
   if (!(Number.isFinite(spec.toleranceMm) && spec.toleranceMm >= 0)) throw new Error("Give the tolerance as a length of 0 or more.");
   const surface = model.elements[spec.surfaceId];
-  if (!surface) throw new Error(`There is no surface ${spec.surfaceId} in the model.`);
+  if (!isLiveElement(surface)) throw new Error(`There is no surface ${spec.surfaceId} in the model.`);
   if (!terrainRecords(model.elements).some((el) => el.id === surface.id)) throw new Error(`${spec.surfaceId} is a ${surface.kind.replaceAll("_", " ")}, not a terrain surface. Give the id of the terrain to read.`);
   const site = siteOf(model);
   const siteDatum = site.crs?.verticalDatum?.trim() || null;
