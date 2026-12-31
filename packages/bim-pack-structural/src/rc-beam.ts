@@ -49,7 +49,8 @@ import { RC_BEAM_REFERENCES } from "./rc-beam-references";
  * - §22.5 and Table 22.5.5.1 one-way shear Vc (both Av >= Av,min simplified
  *   Eq. (a) and Av < Av,min size-effect Eq. (c) with λs and 5λ√f'c cap,
  *   √f'c <= 100 psi per §22.5.3.1), Vs (§22.5.8.5.3), Vs,max (§22.5.1.2),
- *   Av,min (§9.6.3.4), and Table 9.7.6.2.2 maximum stirrup spacing smax.
+ *   Av,min (§9.6.3.1, §9.6.3.4), fyt <= 60,000 psi (Table 20.2.2.4(a)), and
+ *   Table 9.7.6.2.2 maximum stirrup spacing smax.
  */
 
 export { RC_BEAM_CALC_ID, RC_BEAM_CALC_VERSION } from "./rc-beam-id";
@@ -168,7 +169,9 @@ export type RcBeamParsed = z.output<typeof rcBeamInputSchema>;
 export type RcBeamSectionBehavior = "rectangular" | "rectangular_in_flange" | "t_beam";
 export type RcBeamDuctilityClass = "tension_controlled" | "transition" | "compression_controlled";
 export type RcBeamAsMinStatus = "PASS" | "RELIEVED_9_6_1_3" | "FAIL";
-export type RcBeamStatus = "PASS" | "FAIL";
+/** NOT_PROVEN: Av,min is missing and only a Table 9.6.3.1 exception these inputs can't show would excuse it. */
+export type RcBeamMinShearSteelStatus = "PASS" | "NOT_REQUIRED" | "NOT_PROVEN" | "FAIL";
+export type RcBeamStatus = "PASS" | "FAIL" | "INCOMPLETE";
 
 export interface RcBeamOutputItem<T extends number | string | boolean | null = number | string | boolean | null> {
   readonly value: T;
@@ -226,9 +229,12 @@ export interface RcBeamResult {
   readonly stirrupsLabel: string | null;
   readonly avIn2: number;
   readonly fytPsi: number | null;
+  readonly fytDesignPsi: number | null;
   readonly spacingIn: number | null;
   readonly avMinIn2: number | null;
   readonly hasMinShearReinf: boolean;
+  readonly minShearTriggerKip: number;
+  readonly minShearSteelStatus: RcBeamMinShearSteelStatus;
   readonly vcEquation: "Table 22.5.5.1(a)" | "Table 22.5.5.1(c)";
   readonly lambdaS: number;
   readonly lambdaSApplied: boolean;
@@ -282,7 +288,8 @@ const CITE_VS = aci("22.5.8.5.3", "shear strength provided by perpendicular stir
 const CITE_VS_MAX = aci("22.5.1.2", "maximum shear strength from shear reinforcement Vs,max = 8·√f'c·bw·d");
 const CITE_PHI_SHEAR = aci("Table 21.2.1", "strength reduction factor φ = 0.75 for shear");
 const CITE_S_MAX = aci("Table 9.7.6.2.2", "maximum stirrup spacing smax: min(d/2, 24 in) for Vs ≤ 4√f'c·bw·d, else min(d/4, 12 in)");
-const CITE_SHEAR_MIN_TRIGGER = aci("9.6.3.1", "minimum shear reinforcement required where Vu > 0.5·φ·Vc");
+const CITE_SHEAR_MIN_TRIGGER = aci("9.6.3.1", "minimum shear reinforcement required where Vu > φ·λ·√f'c·bw·d, or where Vu > φ·Vc for the Table 9.6.3.1 cases");
+const CITE_FYT_MAX = aci("Table 20.2.2.4(a)", "maximum design yield strength fyt of 60,000 psi for stirrups");
 const CITE_REBAR_TABLE: CalcCitation = {
   source: "code",
   code: "ASTM A615",
@@ -299,6 +306,10 @@ const CITE_GIVEN_DEMAND: CalcCitation = {
   detail: "factored bending moment Mu and shear force Vu supplied by the engineer",
   text: "Factored demands Mu and Vu as given (calc inputs)",
 };
+
+const FYT_MAX_PSI = 60_000;
+/** Table 9.6.3.1 excepts beams no deeper than this; its other cases need facts the inputs don't carry. */
+const SHALLOW_BEAM_H_IN = 10;
 
 function evaluateForces(
   c: number,
@@ -555,6 +566,7 @@ export function rcBeam(i: RcBeamParsed): RcBeamResult {
   const hasStirrups = i.stirrups !== undefined;
   let avIn2 = 0;
   let fytPsi: number | null = null;
+  let fytDesignPsi: number | null = null;
   let spacingIn: number | null = null;
   let avMinIn2: number | null = null;
   let stirrupsLabel: string | null = null;
@@ -564,7 +576,8 @@ export function rcBeam(i: RcBeamParsed): RcBeamResult {
     avIn2 = i.stirrups.legs * bar(i.stirrups.bar_size).area;
     spacingIn = i.stirrups.spacing_in;
     fytPsi = (i.stirrups.fyt_psi ?? i.fy_psi).value;
-    avMinIn2 = Math.max((0.75 * rootFcShearPsi * bw * spacingIn) / fytPsi, (50 * bw * spacingIn) / fytPsi);
+    fytDesignPsi = Math.min(fytPsi, FYT_MAX_PSI);
+    avMinIn2 = Math.max((0.75 * rootFcShearPsi * bw * spacingIn) / fytDesignPsi, (50 * bw * spacingIn) / fytDesignPsi);
     hasMinShearReinf = avIn2 >= avMinIn2 - 1e-9;
     stirrupsLabel = `${i.stirrups.legs}-leg ${i.stirrups.bar_size} @ ${i.stirrups.spacing_in} in`;
   }
@@ -582,7 +595,7 @@ export function rcBeam(i: RcBeamParsed): RcBeamResult {
     lambdaSApplied = true;
   }
 
-  const vsKip = hasStirrups && fytPsi !== null && spacingIn !== null ? (avIn2 * fytPsi * d) / (spacingIn * 1000) : 0;
+  const vsKip = hasStirrups && fytDesignPsi !== null && spacingIn !== null ? (avIn2 * fytDesignPsi * d) / (spacingIn * 1000) : 0;
   const vsMaxKip = (8 * rootFcShearPsi * bw * d) / 1000;
   const vsLimitOk = vsKip <= vsMaxKip + 1e-9;
 
@@ -598,15 +611,24 @@ export function rcBeam(i: RcBeamParsed): RcBeamResult {
   const spacingChecked = shearExceedsHalfPhiVc && spacingIn !== null;
   const spacingOk = !spacingChecked || (spacingIn !== null && spacingIn <= sMaxIn + 1e-9);
 
+  // §9.6.3.1: the Table 9.6.3.1 cases need Av,min only above φVc; every other beam needs it above the trigger.
+  const minShearTriggerKip = (PHI_SHEAR * lambda * rootFcShearPsi * bw * d) / 1000;
+  let minShearSteelStatus: RcBeamMinShearSteelStatus;
+  if (i.vu_kip <= minShearTriggerKip + 1e-9) minShearSteelStatus = "NOT_REQUIRED";
+  else if (hasMinShearReinf) minShearSteelStatus = "PASS";
+  else if (i.vu_kip > phiVcKip + 1e-9) minShearSteelStatus = "FAIL";
+  else minShearSteelStatus = h <= SHALLOW_BEAM_H_IN ? "NOT_REQUIRED" : "NOT_PROVEN";
+
   const failedChecks: string[] = [];
   if (!flexureOk) failedChecks.push("flexure_strength");
   if (!ductilityOk) failedChecks.push("ductility_9_3_3_1");
   if (!asMinOk) failedChecks.push("min_flexural_steel_9_6_1_2");
   if (!shearOk) failedChecks.push("shear_strength");
+  if (minShearSteelStatus === "FAIL") failedChecks.push("min_shear_steel_9_6_3_1");
   if (!vsLimitOk) failedChecks.push("max_shear_steel_22_5_1_2");
   if (!spacingOk) failedChecks.push("max_stirrup_spacing_9_7_6_2_2");
 
-  const status: RcBeamStatus = failedChecks.length === 0 ? "PASS" : "FAIL";
+  const status: RcBeamStatus = failedChecks.length > 0 ? "FAIL" : minShearSteelStatus === "NOT_PROVEN" ? "INCOMPLETE" : "PASS";
 
   const finiteNumbers = [
     beta1Val,
@@ -655,6 +677,7 @@ export function rcBeam(i: RcBeamParsed): RcBeamResult {
     as_min_status: { value: asMinStatus, unit: null, basis: `${CITE_AS_MIN.text}; ${CITE_AS_MIN_RELIEF.text}` },
     av_in2: { value: roundTo(avIn2, 3), unit: "in2", basis: stirrupsLabel ? `${CITE_REBAR_TABLE.text} (${stirrupsLabel})` : "No stirrups provided (Av = 0)" },
     av_min_in2: { value: avMinIn2 !== null ? roundTo(avMinIn2, 4) : null, unit: avMinIn2 !== null ? "in2" : null, basis: CITE_AV_MIN.text },
+    min_shear_steel_status: { value: minShearSteelStatus, unit: null, basis: `${CITE_SHEAR_MIN_TRIGGER.text}; ${CITE_AV_MIN.text}` },
     lambda_s: { value: roundTo(lambdaS, 4), unit: "1", basis: CITE_LAMBDA_S.text },
     vc_kip: { value: roundTo(vcKip, 2), unit: "kip", basis: vcBasis },
     vs_kip: { value: roundTo(vsKip, 2), unit: "kip", basis: CITE_VS.text },
@@ -663,7 +686,7 @@ export function rcBeam(i: RcBeamParsed): RcBeamResult {
     phi_vn_kip: { value: roundTo(phiVnKip, 2), unit: "kip", basis: `${CITE_PHI_SHEAR.text}; ${vcBasis}; ${CITE_VS.text}` },
     shear_utilization: { value: roundTo(shearUtilization, 3), unit: "ratio", basis: `${CITE_GIVEN_DEMAND.text}; ${CITE_PHI_SHEAR.text}` },
     s_max_in: { value: roundTo(sMaxIn, 2), unit: "in", basis: CITE_S_MAX.text },
-    status: { value: status, unit: null, basis: "Governing ACI 318-19 flexure, ductility, As,min, shear, Vs,max, and stirrup spacing checks" },
+    status: { value: status, unit: null, basis: "Governing ACI 318-19 flexure, ductility, As,min, shear, Av,min, Vs,max, and stirrup spacing checks" },
   };
 
   return {
@@ -716,9 +739,12 @@ export function rcBeam(i: RcBeamParsed): RcBeamResult {
     stirrupsLabel,
     avIn2,
     fytPsi,
+    fytDesignPsi,
     spacingIn,
     avMinIn2,
     hasMinShearReinf,
+    minShearTriggerKip,
+    minShearSteelStatus,
     vcEquation,
     lambdaS,
     lambdaSApplied,
@@ -788,17 +814,18 @@ export function runRcBeam(i: RcBeamParsed): Output {
       label: "Minimum stirrup area Av,min",
       value: r.avMinIn2 !== null ? roundTo(r.avMinIn2, 4) : null,
       unit: r.avMinIn2 !== null ? "in2" : null,
-      cite: fytCite ? [CITE_AV_MIN, fcCite, fytCite] : [CITE_AV_MIN],
+      cite: fytCite ? [CITE_AV_MIN, CITE_FYT_MAX, fcCite, fytCite] : [CITE_AV_MIN],
     },
+    { key: "min_shear_steel_status", label: "Minimum stirrups status", value: r.minShearSteelStatus, unit: null, cite: [CITE_SHEAR_MIN_TRIGGER, CITE_AV_MIN] },
     { key: "lambda_s", label: "Shear size effect factor λs", value: roundTo(r.lambdaS, 4), unit: "1", cite: [CITE_LAMBDA_S] },
     { key: "vc_kip", label: `Concrete shear strength Vc (${r.vcEquation})`, value: roundTo(r.vcKip, 2), unit: "kip", cite: [vcCite, CITE_ROOT_FC, fcCite] },
-    { key: "vs_kip", label: "Stirrup shear strength Vs", value: roundTo(r.vsKip, 2), unit: "kip", cite: fytCite ? [CITE_VS, fytCite] : [CITE_VS] },
+    { key: "vs_kip", label: "Stirrup shear strength Vs", value: roundTo(r.vsKip, 2), unit: "kip", cite: fytCite ? [CITE_VS, CITE_FYT_MAX, fytCite] : [CITE_VS] },
     { key: "vs_max_kip", label: "Maximum stirrup shear strength Vs,max", value: roundTo(r.vsMaxKip, 2), unit: "kip", cite: [CITE_VS_MAX, CITE_ROOT_FC, fcCite] },
     { key: "vn_kip", label: "Nominal shear strength Vn = Vc + Vs", value: roundTo(r.vnKip, 2), unit: "kip", cite: [vcCite, CITE_VS] },
     { key: "phi_vn_kip", label: "Design shear strength φVn", value: roundTo(r.phiVnKip, 2), unit: "kip", cite: [CITE_PHI_SHEAR, vcCite, CITE_VS] },
     { key: "shear_utilization", label: "Shear utilization Vu / φVn", value: roundTo(r.shearUtilization, 3), unit: "ratio", cite: [CITE_GIVEN_DEMAND, CITE_PHI_SHEAR] },
     { key: "s_max_in", label: "Maximum stirrup spacing smax", value: roundTo(r.sMaxIn, 2), unit: "in", cite: [CITE_S_MAX] },
-    { key: "status", label: "Governing beam check status", value: r.status, unit: null, cite: [CITE_FLEXURE, CITE_DUCTILITY, CITE_AS_MIN, vcCite, CITE_PHI_SHEAR, CITE_S_MAX] },
+    { key: "status", label: "Governing beam check status", value: r.status, unit: null, cite: [CITE_FLEXURE, CITE_DUCTILITY, CITE_AS_MIN, vcCite, CITE_PHI_SHEAR, CITE_SHEAR_MIN_TRIGGER, CITE_S_MAX] },
   ];
 
   const sectionDesc = r.hasFlange
@@ -848,6 +875,11 @@ export function runRcBeam(i: RcBeamParsed): Output {
           ? `Av = ${roundTo(r.avIn2, 3)} in² ≥ Av,min = ${roundTo(r.avMinIn2 ?? 0, 4)} in² → ${r.vcEquation}: Vc = 2·λ·√f'c·bw·d = ${roundTo(r.vcKip, 2)} kip (√f'c = ${roundTo(r.rootFcShearPsi, 2)} psi, Nu = 0)`
           : `${r.hasStirrups ? `Av = ${roundTo(r.avIn2, 3)} in² < Av,min = ${roundTo(r.avMinIn2 ?? 0, 4)} in²` : "No stirrups (Av = 0)"} → ${r.vcEquation}: λs = ${roundTo(r.lambdaS, 4)}, ρw = ${roundTo(r.rhoW, 5)}, Vc = ${roundTo(r.vcKip, 2)} kip (√f'c = ${roundTo(r.rootFcShearPsi, 2)} psi, Nu = 0)`,
       cite: [vcCite, CITE_ROOT_FC, ...(r.lambdaSApplied ? [CITE_LAMBDA_S] : [CITE_AV_MIN])],
+    },
+    {
+      label: "Minimum stirrups",
+      detail: `Vu = ${roundTo(r.vuKip, 2)} kip vs φ·λ·√f'c·bw·d = ${roundTo(r.minShearTriggerKip, 2)} kip and φVc = ${roundTo(r.phiVcKip, 2)} kip → ${r.minShearSteelStatus}`,
+      cite: [CITE_SHEAR_MIN_TRIGGER, CITE_AV_MIN],
     },
     {
       label: "Stirrup shear & spacing",
@@ -906,21 +938,36 @@ export function runRcBeam(i: RcBeamParsed): Output {
     issues.push({
       severity: "error",
       message: `Stirrup spacing FAIL (ACI 318-19 Table 9.7.6.2.2): provided spacing s = ${r.spacingIn} in exceeds smax = ${roundTo(r.sMaxIn, 2)} in while Vu = ${roundTo(r.vuKip, 2)} kip > 0.5·φVc = ${roundTo(0.5 * r.phiVcKip, 2)} kip.`,
-      cite: [CITE_S_MAX, CITE_SHEAR_MIN_TRIGGER],
+      cite: [CITE_S_MAX],
     });
   }
-  if (r.shearExceedsHalfPhiVc && !r.hasMinShearReinf) {
+  const stirrupsProvided = r.hasStirrups
+    ? `the stirrups given (Av = ${roundTo(r.avIn2, 3)} in²) are below Av,min = ${roundTo(r.avMinIn2 ?? 0, 4)} in²`
+    : "there are no stirrups";
+  if (r.minShearSteelStatus === "FAIL") {
+    issues.push({
+      severity: "error",
+      message: `Minimum stirrups FAIL (ACI 318-19 §9.6.3.1): Vu = ${roundTo(r.vuKip, 2)} kip is above φVc = ${roundTo(r.phiVcKip, 2)} kip, so every beam needs at least Av,min, and ${stirrupsProvided}.`,
+      cite: [CITE_SHEAR_MIN_TRIGGER, CITE_AV_MIN],
+    });
+  } else if (r.minShearSteelStatus === "NOT_PROVEN") {
     issues.push({
       severity: "warning",
-      message: `Shear exceeds 0.5·φVc (${roundTo(0.5 * r.phiVcKip, 2)} kip) without minimum shear reinforcement Av,min (ACI 318-19 §9.6.3.1); Vc uses Table 22.5.5.1(c) with size effect λs = ${roundTo(r.lambdaS, 4)}.`,
-      cite: [CITE_SHEAR_MIN_TRIGGER, CITE_VC_C, CITE_LAMBDA_S],
+      message: `Minimum stirrups not proven (ACI 318-19 §9.6.3.1): Vu = ${roundTo(r.vuKip, 2)} kip is above φ·λ·√f'c·bw·d = ${roundTo(r.minShearTriggerKip, 2)} kip, and ${stirrupsProvided}. Table 9.6.3.1 excuses a few kinds of beam, such as joists and shallow beams cast with a slab, and these inputs can't show that this is one. Provide Av,min, or check that table by hand.`,
+      cite: [CITE_SHEAR_MIN_TRIGGER, CITE_AV_MIN],
+    });
+  } else if (!r.hasMinShearReinf && r.vuKip > r.minShearTriggerKip + 1e-9) {
+    issues.push({
+      severity: "info",
+      message: `Minimum stirrups not required (ACI 318-19 Table 9.6.3.1): h = ${r.hIn} in is no more than ${SHALLOW_BEAM_H_IN} in and Vu is no more than φVc = ${roundTo(r.phiVcKip, 2)} kip.`,
+      cite: [CITE_SHEAR_MIN_TRIGGER],
     });
   }
-  if (r.fytPsi !== null && r.fytPsi > 60_000) {
+  if (r.fytPsi !== null && r.fytPsi > FYT_MAX_PSI) {
     issues.push({
       severity: "warning",
-      message: `Stirrup fyt = ${r.fytPsi} psi exceeds 60,000 psi: ACI 318-19 Table 20.2.2.4(a) limits fyt to 60,000 psi for deformed stirrups (80,000 psi only for welded deformed wire reinforcement).`,
-      cite: [aci("Table 20.2.2.4(a)", "maximum design yield strength fyt for shear reinforcement")],
+      message: `Stirrup fyt = ${r.fytPsi} psi is above the 60,000 psi that ACI 318-19 Table 20.2.2.4(a) allows for stirrups; 60,000 psi was used for Vs and Av,min.`,
+      cite: [CITE_FYT_MAX],
     });
   }
   if (Math.sqrt(r.fcPsi) > 100) {
@@ -956,7 +1003,7 @@ export const RC_BEAM_CALC = defineCalc({
   domain: "struct",
   title: "ACI 318-19 RC beam flexure, one-way shear & reinforcement limits",
   summary:
-    "Reinforced concrete rectangular and flanged T-beam flexure (Whitney stress block / strain compatibility, Table 21.2.2 φ, §9.3.3.1 ductility, §9.6.1.2 As,min with §9.6.1.3 4/3 relief) and one-way shear (Table 22.5.5.1 Vc with λs size effect when Av < Av,min, Vs, §22.5.1.2 Vs,max, Table 9.7.6.2.2 smax).",
+    "Reinforced concrete rectangular and flanged T-beam flexure (Whitney stress block / strain compatibility, Table 21.2.2 φ, §9.3.3.1 ductility, §9.6.1.2 As,min with §9.6.1.3 4/3 relief) and one-way shear (Table 22.5.5.1 Vc with λs size effect when Av < Av,min, Vs with fyt up to 60,000 psi, §9.6.3.1 minimum stirrups, §22.5.1.2 Vs,max, Table 9.7.6.2.2 smax). INCOMPLETE means minimum stirrups are missing and the inputs can't show that ACI excuses the beam.",
   codeFamily: null,
   needsModel: false,
   input: rcBeamInputSchema,

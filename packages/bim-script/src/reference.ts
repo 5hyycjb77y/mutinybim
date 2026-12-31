@@ -3810,7 +3810,8 @@ export type RcBeamBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#1
 export type RcBeamSectionBehavior = "rectangular" | "rectangular_in_flange" | "t_beam";
 export type RcBeamDuctilityClass = "tension_controlled" | "transition" | "compression_controlled";
 export type RcBeamAsMinStatus = "PASS" | "RELIEVED_9_6_1_3" | "FAIL";
-export type RcBeamStatus = "PASS" | "FAIL";
+export type RcBeamMinShearSteelStatus = "PASS" | "NOT_REQUIRED" | "NOT_PROVEN" | "FAIL";
+export type RcBeamStatus = "PASS" | "FAIL" | "INCOMPLETE";
 export interface RcBeamSourcedValue { readonly value: number; readonly source: string }
 export interface RcBeamTensionBarsSpec { readonly count: number; readonly bar_size: RcBeamBarSize }
 export interface RcBeamStirrupsSpec { readonly legs: number; readonly bar_size: RcBeamBarSize; readonly spacing_in: number; readonly fyt_psi?: RcBeamSourcedValue }
@@ -3835,7 +3836,8 @@ export interface RcBeamResult {
   readonly mnKipFt: number; readonly phiMnKipFt: number; readonly muKipFt: number; readonly flexureUtilization: number; readonly flexureOk: boolean;
   readonly asMinIn2: number; readonly asReqIn2: number | null; readonly fourThirdsAsReqIn2: number | null; readonly asMinStatus: RcBeamAsMinStatus; readonly asMinOk: boolean;
   readonly rootFcShearPsi: number; readonly hasStirrups: boolean; readonly stirrupsLabel: string | null;
-  readonly avIn2: number; readonly fytPsi: number | null; readonly spacingIn: number | null; readonly avMinIn2: number | null; readonly hasMinShearReinf: boolean;
+  readonly avIn2: number; readonly fytPsi: number | null; readonly fytDesignPsi: number | null; readonly spacingIn: number | null; readonly avMinIn2: number | null; readonly hasMinShearReinf: boolean;
+  readonly minShearTriggerKip: number; readonly minShearSteelStatus: RcBeamMinShearSteelStatus;
   readonly vcEquation: "Table 22.5.5.1(a)" | "Table 22.5.5.1(c)"; readonly lambdaS: number; readonly lambdaSApplied: boolean; readonly rhoW: number;
   readonly vcKip: number; readonly vsKip: number; readonly vsMaxKip: number; readonly vsLimitOk: boolean;
   readonly vnKip: number; readonly phiShear: number; readonly phiVcKip: number; readonly phiVnKip: number;

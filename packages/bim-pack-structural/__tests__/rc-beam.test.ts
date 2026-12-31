@@ -40,12 +40,12 @@ const BASE_INPUT: RcBeamInput = {
 const parseAndRun = (input: RcBeamInput) => runRcBeam(rcBeamInputSchema.parse(input));
 
 describe("struct.rc_beam reference cases & calc contract", () => {
-  it("defines 4 hand-worked reference cases pinned to 1.0.0 that match runRcBeam", () => {
+  it("defines 4 hand-worked reference cases pinned to the calc version that match runRcBeam", () => {
     expect(RC_BEAM_CALC.info.id).toBe(RC_BEAM_CALC_ID);
-    expect(RC_BEAM_CALC.info.version).toBe("1.0.0");
+    expect(RC_BEAM_CALC.info.version).toBe("1.1.0");
     expect(RC_BEAM_CALC.references).toHaveLength(4);
     for (const refCase of RC_BEAM_REFERENCES) {
-      expect(refCase.version).toBe("1.0.0");
+      expect(refCase.version).toBe(RC_BEAM_CALC.info.version);
       const out = runRcBeam(rcBeamInputSchema.parse(refCase.inputs));
       for (const [key, expected] of Object.entries(refCase.expect)) {
         const found = out.values.find((v) => v.key === key);
@@ -219,14 +219,99 @@ describe("struct.rc_beam ACI 318-19 one-way shear & stirrup limits", () => {
     expect(hsc.detail.vcKip).toBeCloseTo((2 * 1 * 100 * 14 * 21.5) / 1000, 3);
   });
 
-  it("uses custom stirrups.fyt_psi and warns when fyt > 60,000 psi", () => {
+  it("caps stirrup fyt at 60,000 psi in Vs and Av,min, and says so", () => {
+    // Table 20.2.2.4(a) stops at 60,000 psi for stirrups, so 75,000 psi steel adds the same shear as 60,000.
     const out = parseAndRun({
       ...BASE_INPUT,
       stirrups: { legs: 2, bar_size: "#3", spacing_in: 8, fyt_psi: s(75000) },
     });
     expect(out.detail.fytPsi).toBe(75_000);
-    expect(out.detail.vsKip).toBeCloseTo((0.22 * 75_000 * 21.5) / (8 * 1000), 3);
-    expect(out.issues.some((i) => i.severity === "warning" && i.message.includes("Table 20.2.2.4(a)"))).toBe(true);
+    expect(out.detail.fytDesignPsi).toBe(60_000);
+    expect(out.detail.vsKip).toBeCloseTo((0.22 * 60_000 * 21.5) / (8 * 1000), 3);
+    expect(out.detail.avMinIn2).toBeCloseTo((50 * 14 * 8) / 60_000, 6);
+    expect(out.issues.some((i) => i.severity === "warning" && i.message.includes("Table 20.2.2.4(a)") && i.message.includes("60,000 psi was used"))).toBe(true);
+    // Lower-strength stirrups keep their own value, with no warning.
+    const low = parseAndRun({ ...BASE_INPUT, stirrups: { legs: 2, bar_size: "#3", spacing_in: 8, fyt_psi: s(40000) } });
+    expect(low.detail.fytDesignPsi).toBe(40_000);
+    expect(low.detail.vsKip).toBeCloseTo((0.22 * 40_000 * 21.5) / (8 * 1000), 3);
+    expect(low.issues.some((i) => i.message.includes("Table 20.2.2.4(a)"))).toBe(false);
+  });
+
+  it("gives stronger stirrups no extra shear, whether fyt is typed or taken from fy", () => {
+    const stirrups = { legs: 2, bar_size: "#3", spacing_in: 8 } as const;
+    const grade60 = parseAndRun({ ...BASE_INPUT, vu_kip: 60 }).detail;
+    const typed = parseAndRun({ ...BASE_INPUT, vu_kip: 60, stirrups: { ...stirrups, fyt_psi: s(80000) } }).detail;
+    const fromFy = parseAndRun({ ...BASE_INPUT, vu_kip: 60, fy_psi: s(100000), stirrups }).detail;
+    expect(grade60.status).toBe("FAIL");
+    for (const r of [typed, fromFy]) {
+      expect(r.vsKip).toBeCloseTo(grade60.vsKip, 9);
+      expect(r.phiVnKip).toBeCloseTo(grade60.phiVnKip, 9);
+      expect(r.shearOk).toBe(false);
+      expect(r.status).toBe("FAIL");
+    }
+  });
+
+  describe("minimum stirrups (§9.6.3.1)", () => {
+    // 14 x 24, d 21.5, f'c 4,000: φλ√f'c·bw·d = 0.75 x 63.246 x 14 x 21.5 = 14.28 kip, and φVc with no stirrups is 19.58 kip.
+    const bare: RcBeamInput = { ...BASE_INPUT, tension_bars: undefined, as_in2: 3, stirrups: undefined, mu_kip_ft: 100, vu_kip: 18 };
+    const minimum = (input: RcBeamInput) => {
+      const out = parseAndRun(input);
+      const said = out.issues.filter((i) => i.message.startsWith("Minimum stirrups"));
+      return { status: out.detail.status, min: out.detail.minShearSteelStatus, failed: out.detail.failedChecks, severities: said.map((i) => i.severity), said: said.map((i) => i.message).join(" ") };
+    };
+
+    it("passes just below the trigger and withholds the pass just above it", () => {
+      expect(parseAndRun(bare).detail.minShearTriggerKip).toBeCloseTo((0.75 * Math.sqrt(4000) * 14 * 21.5) / 1000, 9);
+      expect(minimum({ ...bare, vu_kip: 14.27 })).toMatchObject({ status: "PASS", min: "NOT_REQUIRED", failed: [], severities: [] });
+      expect(minimum({ ...bare, vu_kip: 14.29 })).toMatchObject({ status: "INCOMPLETE", min: "NOT_PROVEN", failed: [], severities: ["warning"] });
+      const mid = minimum(bare);
+      expect(mid).toMatchObject({ status: "INCOMPLETE", min: "NOT_PROVEN", failed: [], severities: ["warning"] });
+      expect(mid.said).toContain("not proven");
+      expect(mid.said).toContain("Table 9.6.3.1");
+    });
+
+    it("fails above φVc, where even the excepted beams need them", () => {
+      const r = minimum({ ...bare, vu_kip: 20 });
+      expect(r).toMatchObject({ status: "FAIL", min: "FAIL", severities: ["error"] });
+      expect(r.failed).toEqual(["shear_strength", "min_shear_steel_9_6_3_1"]);
+    });
+
+    it("treats stirrups below Av,min like missing ones, and passes them at Av,min", () => {
+      // 30 in wide: Av,min at 10 in is 50 x 30 x 10 / 60,000 = 0.25 in² against 0.22 for two #3 legs.
+      const wide: RcBeamInput = { ...bare, bw_in: 30, as_in2: 6, stirrups: { legs: 2, bar_size: "#3", spacing_in: 10 } };
+      expect(minimum({ ...wide, vu_kip: 30 })).toMatchObject({ status: "PASS", min: "NOT_REQUIRED" });
+      expect(minimum({ ...wide, vu_kip: 35 })).toMatchObject({ status: "INCOMPLETE", min: "NOT_PROVEN", failed: [] });
+      expect(minimum({ ...wide, vu_kip: 50 })).toMatchObject({ status: "FAIL", min: "FAIL", failed: ["min_shear_steel_9_6_3_1"] });
+      expect(minimum({ ...wide, vu_kip: 50, stirrups: { legs: 2, bar_size: "#3", spacing_in: 8.5 } })).toMatchObject({ status: "PASS", min: "PASS", failed: [] });
+    });
+
+    it("applies the 10 in depth exception it can read, up to φVc", () => {
+      // 14 x 10, d 7.5: the trigger is 4.98 kip and φVc is 8.45 kip.
+      const shallow: RcBeamInput = { ...bare, h_in: 10, d_in: 7.5, as_in2: 1, mu_kip_ft: 20, vu_kip: 7 };
+      expect(minimum(shallow)).toMatchObject({ status: "PASS", min: "NOT_REQUIRED", severities: ["info"] });
+      expect(minimum({ ...shallow, vu_kip: 9 })).toMatchObject({ status: "FAIL", min: "FAIL" });
+      expect(minimum({ ...shallow, h_in: 10.1 })).toMatchObject({ status: "INCOMPLETE", min: "NOT_PROVEN" });
+    });
+
+    it("prints not proven on the sheet, never all checks satisfied", () => {
+      const sheet = (input: RcBeamInput) => {
+        const flat = rcBeamSheetOptions(input);
+        if ("refused" in flat) throw new Error(flat.refused);
+        const spec = rcBeamSheetSpec({ options: flat.options });
+        if ("refused" in spec) throw new Error(spec.refused);
+        const rows = (spec.sections ?? []).flatMap((x) => x.rows);
+        return { min: rows.find((r) => r[0] === "Min stirrups (9.6.3.1)"), governing: rows.at(-1), result: spec.result.label, vs: spec.inputs.find((x) => x.key === "vs")?.basis };
+      };
+      const open = sheet(bare);
+      expect(open.min?.at(-1)).toBe("NOT PROVEN");
+      expect(open.governing?.slice(-2)).toEqual(["Minimum stirrups are missing (9.6.3.1)", "NOT PROVEN"]);
+      expect(open.result).toContain("NOT PROVEN");
+      expect(sheet({ ...bare, vu_kip: 20 }).min?.at(-1)).toBe("FAIL");
+      const good = sheet(BASE_INPUT);
+      expect(good.min?.at(-1)).toBe("PASS");
+      expect(good.governing?.slice(-2)).toEqual(["All checks satisfied", "PASS"]);
+      expect(sheet({ ...BASE_INPUT, stirrups: { legs: 2, bar_size: "#3", spacing_in: 8, fyt_psi: s(75000) } }).vs).toContain("fyt 60,000 psi used (75,000 given)");
+    });
   });
 
   it("flags Vs > Vs,max (§22.5.1.2) and s > smax (Table 9.7.6.2.2) when Vu > 0.5 φVc", () => {
