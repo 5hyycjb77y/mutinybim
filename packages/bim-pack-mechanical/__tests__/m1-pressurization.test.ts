@@ -189,9 +189,15 @@ describe("a unit with two air streams", () => {
     const rated = one(four({ exhaust_air: 910 }), { outdoor_air_cfm: 730 });
     expect(streams(rated)).toEqual([["HRU-1", "outdoor_air", "in", 730], ["HRU-1", "exhaust", "out", -910]]);
     expect(net(rated)).toBeCloseTo(-180);
-    // A rated 0 is an answer. A flow on the return or supply collar isn't exhaust.
+    // A rated 0 is an answer. A flow on the return or supply collar isn't exhaust, and doesn't say that none leaves at the exhaust collar.
     expect(net(one(four({ exhaust_air: 0 }), { outdoor_air_cfm: 730 }))).toBeCloseTo(730);
-    expect(streams(one(four({ return_air: 910, supply_air: 730 }), { outdoor_air_cfm: 730 }))).toEqual([["HRU-1", "outdoor_air", "in", 730]]);
+    const unrated = one(four({ return_air: 910, supply_air: 730 }), { outdoor_air_cfm: 730 });
+    expect(streams(unrated)).toEqual([["HRU-1", "outdoor_air", "in", 730], ["HRU-1", "exhaust", "out", null]]);
+    expect(net(unrated)).toBeNull();
+    expect(pressurizationOf(unrated.head.elements).building.text).toMatch(/don't say how much air leaves.*exhaust_cfm, 0 if none leaves/);
+    // With no exhaust collar there is one stream, and a typed 0 settles it.
+    expect(net(one(four({}, ["outside_air", "return_air", "supply_air"]), { outdoor_air_cfm: 730 }))).toBeCloseTo(730);
+    expect(net(one(unit(["outdoor_air_cfm", "exhaust_cfm"], ["outside_air", "return_air", "supply_air", "exhaust_air"]), { outdoor_air_cfm: 730, exhaust_cfm: 0 }))).toBeCloseTo(730);
     // The same air in at one exhaust collar and out at the other counts once.
     const both = four({ exhaust_air: 910 }, ["outside_air", "exhaust_air", "supply_air", "exhaust_air"]);
     const collars = (more: (i: number) => Partial<PartTypeDefinition["connectors"][number]>) => one({ ...both, connectors: both.connectors.map((c, i) => ({ ...c, id: `${c.id}-${i}`, ...(c.systemKind === "exhaust_air" ? more(i) : {}) })) }, { outdoor_air_cfm: 730 });

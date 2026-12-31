@@ -249,8 +249,8 @@ const NO_TEMPERING = { tempering: null, fromF: null, toF: null } as const;
 
 /**
  * The flow rated on the exhaust collars of a unit that also has an outside air collar. The same air passes in at some
- * and out at others, so it is what leaves, added up, or else what comes in. Null when none is rated. `cfm` is null when
- * there are several and one doesn't say which way it flows, as it may let more air out, or when the ratings don't cover
+ * and out at others, so it is what leaves, added up, or else what comes in. Null when it has none. `cfm` is null when
+ * none is rated, when there are several and one doesn't say which way it flows, as it may let more air out, or when the ratings don't cover
  * every collar that leaves or every one that comes in: then only the unit's own total tells.
  */
 function ratedExhaustCollars(part: PartInstance, def: PartTypeDefinition): { readonly cfm: number | null } | null {
@@ -260,7 +260,9 @@ function ratedExhaustCollars(part: PartInstance, def: PartTypeDefinition): { rea
   const collars = ducts.filter((c) => c.systemKind === "exhaust_air");
   const flowOf = (c: ResolvedConnector): number | null => (c.flow !== undefined && Number.isFinite(c.flow) ? c.flow : null);
   const rated = collars.map(flowOf).filter((flow) => flow !== null);
-  if (rated.length === 0) return null;
+  if (collars.length === 0) return null;
+  // A collar is drawn for air to leave by. No rating isn't a rating of 0.
+  if (rated.length === 0) return { cfm: null };
   // One collar is all there is, and collars all rated 0 let nothing out, whichever way they flow.
   if (collars.length === 1 || (rated.length === collars.length && rated.every((flow) => flow === 0))) return { cfm: rated[0] ?? null };
   if (collars.some((c) => c.flowDirection !== "in" && c.flowDirection !== "out")) return { cfm: null };
@@ -278,7 +280,7 @@ function exhaustStream(part: PartInstance, def: PartTypeDefinition): PartAir | n
   if (stated) return { role: "exhaust", cfm: stated.value, via: stated.name, missing: stated.value === null ? noValue(mark, "exhaust airflow", stated.name) : null, ...NO_TEMPERING };
   if (!isExhaustFanType(def)) {
     const rated = ratedExhaustCollars(part, def);
-    return rated && { role: "exhaust", cfm: rated.cfm, via: "exhaust collar airflow", missing: rated.cfm === null ? `${mark}'s exhaust collars don't say how much air leaves. Give each one a flow and a direction, or give the unit an exhaust airflow (exhaust_cfm).` : null, ...NO_TEMPERING };
+    return rated && { role: "exhaust", cfm: rated.cfm, via: "exhaust collar airflow", missing: rated.cfm === null ? `${mark}'s exhaust collars don't say how much air leaves. Give each one a flow and a direction, or give the unit an exhaust airflow (exhaust_cfm, 0 if none leaves).` : null, ...NO_TEMPERING };
   }
   const duct = connectorsOf(def, part.values).find((c) => c.domain === "duct" && c.flow !== undefined && Number.isFinite(c.flow));
   const cfm = duct?.flow ?? readNumber(def, part.values, "airflow");
