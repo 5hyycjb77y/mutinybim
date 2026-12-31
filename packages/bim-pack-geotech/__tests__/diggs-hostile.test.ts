@@ -711,6 +711,24 @@ describe("coordinate systems on a position and on what holds it", () => {
       expect(stopped(text)).toBe("");
     }
   });
+  const ogc = "https://www.opengis.net/def/crs/EPSG/0/";
+  const compound = "https://www.opengis.net/def/crs-compound?";
+  it.each([
+    "EPSG:7406", "EPSG:4267+5702", "urn:ogc:def:crs,crs:EPSG::4267,crs:EPSG::5702",
+    `${compound}1=${ogc}4267&amp;2=${ogc}5702`, `${compound}2=${ogc}5702&amp;1=${ogc}4267`,
+  ])("reads the vertical component even when the position alone declares %s", (name) => {
+    const read = open(diggsFile().replaceAll(PLAIN, name));
+    expect(first(read).collar).toMatchObject({ datum: "NGVD29", unit: "ftUS" });
+    expect(why(read)).toEqual([]);
+  });
+  it.each([
+    "EPSG:4267", "LOCAL:4267_5702", `${compound}1=${ogc}4267&amp;1=${ogc}5702`,
+    `${compound}1=${ogc}5702&amp;2=${ogc}4267`, `${compound}1=${ogc}4267&amp;2=LOCAL:5702`,
+  ])("does not guess a datum from %s", (name) => {
+    const read = open(diggsFile().replaceAll(PLAIN, name));
+    expect(first(read).collar?.datum).toBeNull();
+    expect(why(read).length).toBeGreaterThan(0);
+  });
   it("read the fuller name when the position gives only a part of the holder's", () => {
     const d = open(collarIn(PLAIN, "EPSG:4326"));
     expect(first(d)).toMatchObject({ collar: { datum: "NGVD29" }, position: { crs: PLAIN } });

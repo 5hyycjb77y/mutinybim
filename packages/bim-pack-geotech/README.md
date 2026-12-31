@@ -39,6 +39,7 @@ Nothing is interpreted. There is no layer between holes, no chosen water level, 
 A script passes the file's text to `civil.readDiggs`. Each borehole comes back as a log for `civil.soilBoring`, or with `log: null` and the problems that stop it. Nothing is placed by the read, and the file's coordinates aren't converted: you give each boring its place.
 
 - Units stay as written, and the collar and the depths each keep their own. A total depth in another unit than the other depths is converted to theirs, and a note says so.
+- Coordinates are read from their labels. The reader understands the DIGGS map/height pair, OGC two-part URNs and `crs-compound` URLs with two numbered EPSG identifiers, and EPSG 5498, 5499, 5500, 6349 and 7406. No network lookup or map conversion is made.
 - EPSG 5702, 7968, 5703, 6360 and 8228 are read as NGVD29 or NAVD88. Any other vertical system keeps its code as the datum's name.
 - A depth counts only when it names the depth scale of its own borehole.
 - `notes` lists what was left out or couldn't be settled, and `notRead` every element with no use here. Both give line numbers. Show both to whoever places the borings: a log can be made while something is noted. Attributes with no use here, such as the `codeSpace` of a soil class, aren't listed.

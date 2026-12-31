@@ -883,6 +883,7 @@ Contract version: **1.48.0**
 - `resolveElementFaceMaterials`
 - `resolveElementMaterial`
 - `resolvePackPins`
+- `resolveProvisionSet`
 - `resolveServiceHandoffs`
 - `resolveStructuralEdition`
 - `type Responsibility`

@@ -1,4 +1,4 @@
-import { parseXml, XML_LIMITS, type XmlElement } from "@permitzip/bim-kernel";
+import { epsgCodeOf, parseXml, XML_LIMITS, type XmlElement } from "@permitzip/bim-kernel";
 import { boringLogProblems, datumKey, inLogUnit, logMm, logStretches, plainNumber, type BoringCollar, type BoringLog, type BoringSample, type LogUnit } from "./log";
 import { boringLogSchema, MAX_LOG_NAME } from "./schema";
 
@@ -207,14 +207,24 @@ function twoUnits(holder: XmlElement | undefined, pos: XmlElement): string | nul
 const COMPOUND: ReadonlyMap<string, readonly string[]> = new Map([
   ["5498", ["4269", "5703"]], ["5499", ["4152", "5703"]], ["5500", ["4759", "5703"]], ["6349", ["6318", "5703"]], ["7406", ["4267", "5702"]],
 ]);
-const PAIR = /:\d+_(\d+)$/;
-/** The codes in a coordinate system's name, however it is written: `EPSG:4326`, a URN, a web address, or two joined. */
+/** Read identifiers, never query a remote service. DIGGS also writes EPSG parts as 4326_5702. */
 function codesIn(name: string): readonly string[] {
-  const pair = /[:/#](\d+)[_+](\d+)$/.exec(name);
-  const codes = pair ? pair.slice(1) : [...name.matchAll(/(?:EPSG(?:\.xml#|[:/](?:[\d.]*[:/])?)|DIGGS:[\d.]*:)(\d+)(?=$|,)/gi)].map((m) => m[1] ?? "");
-  // A joined name with a part that isn't a code says more than its codes do.
-  if (codes.length < name.split(",").length - 1) return [];
-  return codes.flatMap((c) => COMPOUND.get(c) ?? [c]);
+  if (name.length > 1024) return [];
+  const pair = /^(?:(?:urn:(?:diggs:)?def:crs:)?DIGGS:[\d.]*:|EPSG:|urn:ogc:def:crs:EPSG:[\d.]*:|https?:\/\/www\.opengis\.net\/def\/crs\/EPSG\/[\d.]+\/)(\d+)[_+](\d+)$/i.exec(name);
+  if (pair) return pair.slice(1);
+  const urn = /^urn:ogc:def:crs,crs:EPSG:[\d.]*:(\d+),crs:EPSG:[\d.]*:(\d+)$/i.exec(name);
+  if (urn) return urn.slice(1);
+  const query = /^https?:\/\/www\.opengis\.net\/def\/crs-compound\?([12])=([^&]+)&([12])=([^&]+)$/i.exec(name);
+  if (query) {
+    if (query[1] === query[3]) return [];
+    const a = epsgCodeOf(query[2])?.slice(5);
+    const b = epsgCodeOf(query[4])?.slice(5);
+    if (!a || !b) return [];
+    return query[1] === "1" ? [a, b] : [b, a];
+  }
+  const code = epsgCodeOf(name)?.slice(5)
+    ?? /^(?:https?:\/\/www\.opengis\.net\/gml\/srs\/epsg\.xml#|urn:(?:diggs:)?def:crs:DIGGS:[\d.]*:)(\d+)$/i.exec(name)?.[1];
+  return code === undefined ? [] : (COMPOUND.get(code) ?? [code]);
 }
 
 /**
@@ -228,7 +238,8 @@ function systemOf(holder: XmlElement | undefined, pos: XmlElement): { readonly n
   if (!inner || !outer || inner.toLowerCase() === outer.toLowerCase()) return { name: inner ?? outer ?? null };
   const [a, b] = [codesIn(inner), codesIn(outer)];
   const holds = (all: readonly string[], part: readonly string[]) => part.length > 0 && part.every((c) => all.includes(c));
-  if (holds(a, b) && (a.length > b.length || PAIR.test(inner) || !PAIR.test(outer))) return { name: inner };
+  if (a.length === b.length && a.some((code, index) => code !== b[index])) return { name: null, both: [inner, outer] };
+  if (holds(a, b)) return { name: inner };
   return holds(b, a) ? { name: outer } : { name: null, both: [inner, outer] };
 }
 
@@ -281,7 +292,9 @@ function heightIn(r: Reader, holder: XmlElement | undefined, pos: XmlElement): H
     r.note(pos, `The position "${words(pos)?.slice(0, 80) ?? ""}" isn't read as two coordinates and a height.`);
     return null;
   }
-  const code = PAIR.exec(crs)?.[1];
+  const codes = codesIn(crs);
+  // The second component owns height. A lone map code never supplies a vertical datum.
+  const code = codes.length === 2 && !VERTICAL.has(codes[0] ?? "") ? codes[1] : undefined;
   const vertical = code === undefined ? undefined : VERTICAL.get(code);
   // Two labels don't say which axis they are for. One that is a length is only good for a check against a vertical system that is known.
   const labels = unitsOn(holder, pos)?.split(/\s+/) ?? [];
