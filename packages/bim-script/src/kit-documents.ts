@@ -667,6 +667,7 @@ import { installSequenceRead, installSheet, proposeInstallSequenceRead } from ".
 import { designMetricsChangeOf, designMetricsRead, designMetricsSchedule } from "./kit-design-metrics";
 import { checkedMetricSections, checkedMetricSet, metricsPackageRead, metricsSeriesRead, verifySignedMetricsPackageRead, type DesignValueMetricsExportSpec } from "./kit-metrics-package";
 import { metricsPackageSeriesIntact, type MetricSet, type MetricsPackageSeries, type MetricsSectionRequest } from "@permitzip/bim-kernel";
+import { anonymisedFactsRead } from "./kit-anonymised-facts";
 export type {
   DrawingTag,
   DrawingTagRead,
@@ -7873,6 +7874,10 @@ export const documents = {
    * people sign on the host.
    */
   verifySignedMetricsPackage: verifySignedMetricsPackageRead,
+  /**
+   * Generate a strictly local, read-only anonymised model fact sheet (#2299, first slice).
+   */
+  anonymisedFacts: anonymisedFactsRead,
   /**
    * What a BCF 3.0 file would do to this model, topic by topic, without changing it (#2273). `file` is the file's
    * bytes, its base64, or a `data:` URI with base64 (at most 8 MB). Each topic maps to an existing question by its
