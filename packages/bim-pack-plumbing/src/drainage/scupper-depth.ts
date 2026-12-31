@@ -175,12 +175,19 @@ function crossings(p: Vec2, q: Vec2, facet: readonly Vec2[]): Vec2[] {
 /** A named scupper's clear opening. The cut is a little larger than the part that lines it, so the part's own size wins. */
 export function scupperOpening(model: ModelState, opening: Opening, wall: Wall, wallTopMm: number | null, levelMm: number, roofMm: number, mark: string, sizeOf: (part: PartInstance, key: string) => unknown): ScupperOpening {
   const { elements } = model;
-  const sillMm = levelMm + openingBottomOffsetMm(opening, elements);
+  const bottom = openingBottomOffsetMm(opening, elements);
+  const sillMm = levelMm + bottom;
   const lining = liningOf(model, opening, wall, sillMm, sizeOf);
+  // Permission to cut above a parapet can survive a change in its height. The cut must
+  // actually reach the top at both faces and along its full width to be an open notch.
+  const half = opening.width / 2;
+  const notch = !lining && openingRunsPastTop(opening) &&
+    wallProfileStretch(wall, opening.offset - half, opening.offset + half, wall.height)
+      .every((point) => wallPointTopMm(point, "max") <= bottom + opening.height);
   return {
     id: opening.id, mark, roofMm, sizedBy: lining?.id ?? opening.id, sillMm: lining?.sillMm ?? sillMm, widthMm: lining?.widthMm ?? opening.width,
     // A notch cut through the top of the wall never fills, so it stays a weir.
-    heightMm: lining?.heightMm ?? (openingRunsPastTop(opening) ? Infinity : opening.height),
+    heightMm: lining?.heightMm ?? (notch ? Infinity : opening.height),
     wallTopMm,
     plain: opening.openingType === "opening" && elementTypeValue(elements, opening, OPENING_SHAPE_KEY) !== "round",
   };

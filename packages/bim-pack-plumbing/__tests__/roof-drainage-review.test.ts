@@ -5,12 +5,12 @@
  * One roof's drains against the roof. Worked by hand: a 40 × 30 ft roof is 1,200 sq ft. At 3 in/h that is
  * 1,200 × 3 / 96.23 = 37.41 gpm.
  */
-import { asElementId, builtinPartType, DEFAULT_SETTINGS, OPENING_SHAPE_KEY, OPENING_SILL_KEY, planCommit, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, builtinPartType, DEFAULT_SETTINGS, OPENING_PAST_TOP_KEY, OPENING_SHAPE_KEY, OPENING_SILL_KEY, planCommit, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { measure, measureIn } from "@permitzip/bim-units";
 import { reviewRoofDrainage, ROOF_DRAINAGE_TEMPLATE, roofDrainageSpec, type PipeSystemSizing, type RoofDrainageReview } from "../src";
-import { lowestRimMm, standingWater } from "../src/drainage/scupper-depth";
+import { lowestRimMm, scupperOpening, standingWater } from "../src/drainage/scupper-depth";
 
 beforeAll(() => installFirstPartyAddOns());
 
@@ -317,6 +317,39 @@ describe("water standing at a scupper", () => {
     r.head = { ...r.head, elements: { ...r.head.elements, parapet: { ...wall, bodyProfile: tops.map(([atMm, up]) => ({ atMm, baseMm: 0, topMm: TOP + up })) } } };
     return r;
   };
+  const permittedCut = () => flat().ok({
+    type: "create_hosted", elementId: "OS", kind: "opening", openingType: "opening", hostId: "parapet", s: 5000, side: 1,
+    size: { widthMm: 12 * IN, heightMm: 6 * IN }, mark: "OS", values: { [OPENING_SILL_KEY]: TOP + 50, [OPENING_PAST_TOP_KEY]: true },
+  } as Command);
+
+  it("keeps the head of a closed scupper even when it may cut past the wall top", () => {
+    // 900 gpm fills the opening: H = 6/2 + (900 / (4.3 × 12 × 6))² = 11.4505 in. above the sill.
+    const spec = { scuppers: ["OS"], rainfallInPerHr: 900 * 96.23 * 0.09290304 / 400 };
+    const result = water(permittedCut(), spec);
+    expect(result).toEqual(water(cut(flat(), "OS", 5000, 12 * IN, 6 * IN), spec));
+    expect(result).toMatchObject({
+      depth: measure("length", 340.8, "mm"), load: measure("area_load", 3343, "Pa"),
+      scuppers: [{ runs: "orifice", aboveSill: measure("length", 290.8, "mm") }],
+    });
+    // A false weir would stand only 272.1 mm deep and miss the spill at 300 mm.
+    expect(found(permittedCut(), { ...spec, parapetHeight: measure("length", 300, "mm") })).toContain("over_parapet");
+  });
+
+  it("checks the whole cut across a stepped wall before treating it as an open notch", () => {
+    const r = permittedCut();
+    const height = () => {
+      const { OS, parapet } = r.head.elements;
+      if (OS?.kind !== "opening" || parapet?.kind !== "wall") throw new Error("No hosted scupper");
+      return scupperOpening(r.head, OS, parapet, TOP + 170, 0, TOP, "OS", () => undefined).heightMm;
+    };
+    // The adjacent 900 mm parapet outside the 304.8 mm cut does not enclose it.
+    topped(r, [[0, 900], [4800, 900], [4800, 170], [5200, 170], [5200, 900], [20000, 900]]);
+    expect(height()).toBe(Infinity);
+    // A raised part between the centre and the right jamb still bridges the opening.
+    topped(r, [[0, 170], [5050, 170], [5050, 300], [5100, 300], [5100, 170], [20000, 170]]);
+    expect(height()).toBeCloseTo(6 * IN);
+  });
+
   it("finds the lowest top along the whole roof, not only at the scupper", () => {
     const stepped = water(topped(cut(flat(), "OS", 5000, 12 * IN, 6 * IN), [[0, 900], [10000, 900], [10000, 100], [20000, 100]]), { scuppers: ["OS"] });
     expect(stepped).toMatchObject({ depth: measure("length", 100, "mm"), heldBy: "parapet" });
