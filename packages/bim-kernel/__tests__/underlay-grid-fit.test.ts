@@ -57,3 +57,14 @@ it("refuses points that can't show a mistake", () => {
   expect(fitUnderlayPoints(picks(), 0)).toMatch(/tolerance/);
   expect(fitUnderlayPoints(picks().map((p) => ({ ...p, sheet: { x: NaN, y: 0 } })), 50)).toMatch(/finite/);
 });
+
+it("doesn't blame the one point off the line when the sheet is mirrored", () => {
+  const points = picks({ "A/1": { x: 0, y: 0 }, "A/2": { x: 8000, y: 0 }, "A/4": { x: 24000, y: 0 }, "D/1": { x: 0, y: 18000 } })
+    .map((p) => ({ ...p, sheet: { x: p.modelMm.x / 25, y: -p.modelMm.y / 25 } }));
+  expect(fitted(points)).toMatchObject({ within: false, suspect: null });
+});
+
+it("names no suspect when two corners are misread", () => {
+  const wrong: Record<string, { x: number; y: number }> = { "A/1": { x: 3000, y: 4000 }, "D/4": { x: 17000, y: 15000 } };
+  expect(fitted(picks(CORNERS).map((p) => (wrong[p.label] ? { ...p, sheet: onSheet(wrong[p.label]!) } : p)))).toMatchObject({ within: false, suspect: null });
+});

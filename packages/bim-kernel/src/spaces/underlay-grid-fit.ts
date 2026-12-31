@@ -22,7 +22,8 @@ export interface UnderlayFit {
   readonly within: boolean;
   /**
    * The one point that, left out, brings every other within tolerance: probably misread. Needs four points. Null when
-   * they all fit, or when leaving out no single point (or more than one) would do it, as on a stretched scan.
+   * they all fit, when leaving out no single point (or more than one) would do it, as on a stretched scan, or when the
+   * others are all on one line, which can't tell a misread point from a mirrored sheet.
    */
   readonly suspect: string | null;
 }
@@ -86,6 +87,8 @@ export function fitUnderlayPoints(points: readonly UnderlayFitPoint[], tolerance
   if (!within && points.length >= 4) {
     const clears = points.filter((out) => {
       const rest = points.filter((p) => p !== out);
+      // Points on one line fit a mirrored sheet too, so they can't clear the one left out.
+      if (offLine(rest.map((p) => p.modelMm)) <= toleranceMm) return false;
       const without = similarity(rest);
       return without !== null && rest.every((p) => missOf(without, p) <= toleranceMm);
     });
