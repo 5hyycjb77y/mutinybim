@@ -20,6 +20,6 @@ test("a script compares unsaved cases and only draws the tree as modeled", async
   const edits = result.batches.flatMap(b => b.commands);
   expect(edits.filter(c => c.type === "place_part").map(c => c.partType?.typeValues.fp_min_psi).filter(psi => psi !== undefined).sort()).toEqual([10, 7]);
   expect(edits).toContainEqual(expect.objectContaining({ type: "create_view", props: expect.objectContaining({
-    formSchedule: expect.objectContaining({ kind: "fire_protection.minimum_cases", elementId: "ex-fp612" }),
+    formSchedule: expect.objectContaining({ kind: "fire_protection.minimum_cases", elementId: "ex-fp615" }),
   }) }));
 });

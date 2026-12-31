@@ -8,7 +8,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name:"Level 1", elevation:units.mm(0) });
-    const system = {id:"ex-fp612",name:"Synthetic FP-612 tree",kind:"fire_protection_wet"} as const;
+    const system = {id:"ex-fp615",name:"Synthetic FP-615 tree",kind:"fire_protection_wet"} as const;
     const pipe = {type:"route_run",levelId,domain:"pipe",system,elevationMm:2500,
       size:{shape:"pipe",nominalMm:25.4,material:"black_steel",spec:"sch40"}} as const;
     const x = 321000, y = 289000;
@@ -18,7 +18,7 @@ export default defineScript({
     ctx.edit({type:"set_system_design",systemId:system.id,design:{pipe:{hazenC:120,frictionMethod:"hazen_williams"}}});
     for (const arm of [false,true]) {
       const id = arm ? "T612-B" : "T612-A";
-      const head = parts.part("FP-612 sprinkler",{category:"pipe_accessory",type:id});
+      const head = parts.part("FP-615 sprinkler",{category:"pipe_accessory",type:id});
       head.cylinder({diameter:units.mm(40),height:units.mm(50)});
       head.connectorAt({id:"inlet",label:"Inlet",domain:"pipe",systemKind:system.kind,shape:"round",diameter:units.in(1),
         at:[units.mm(0),units.mm(0),units.mm(50)],facing:arm ? [0,-1,0] : [-1,0,0],flowDirection:"in",role:"load"});
@@ -39,7 +39,7 @@ export default defineScript({
       label:row.label,entryPsi:row.report.entryPsi,marginPsi:row.report.audit.supplyCurve?.marginPsi ?? null,
       change:row.delta,perPsi:row.sensitivity,withheld:row.withheld,snapshot:row.report.receipt.snapshotDigest,
     }));
-    const sheet = documents.sheet(ctx,{id:"sheet-fp612",number:"FP-612",name:"WET PRESSURE CASES",
+    const sheet = documents.sheet(ctx,{id:"sheet-fp615",number:"FP-615",name:"WET PRESSURE CASES",
       titleBlock:"ansi_b_mutinybim",discipline:"fire_protection",group:"Fire protection"});
     const view = documents.formSchedule(ctx,{kind:"fire_protection.minimum_cases",element:system.id});
     documents.place(ctx,sheet,view,{x:units.mm(176),y:units.mm(100)},1,"none");

@@ -3205,8 +3205,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "fp-compare-cases",
     title: "What a higher sprinkler minimum does to a wet tree",
-    builds: "Solves a synthetic wet tree with other minimum pressures on unsaved copies, reports the change in entry pressure, flow and supply margin, and places the live one-psi-higher schedule on FP-612.",
-    topics: ["plumbing.compareWetCases", "compare cases", "scenario", "sensitivity", "FP-612", "wet sprinkler"],
+    builds: "Solves a synthetic wet tree with other minimum pressures on unsaved copies, reports the change in entry pressure, flow and supply margin, and places the live one-psi-higher schedule on FP-615.",
+    topics: ["plumbing.compareWetCases", "compare cases", "scenario", "sensitivity", "FP-615", "wet sprinkler"],
   },
   {
     name: "fp-supply-study",

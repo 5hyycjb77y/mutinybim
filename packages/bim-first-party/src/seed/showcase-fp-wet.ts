@@ -146,14 +146,14 @@ export function showcaseReviewerSheet(model: ModelState): Command[] {
   return commands;
 }
 
-/** FP-612: the FP-606 tree solved again with each sprinkler type one psi higher. */
+/** FP-615: the FP-606 tree solved again with each sprinkler type one psi higher. */
 export function showcaseWetCasesSheet(): Command[] {
   const { system } = sample("fp606");
-  const sheetId = "sheet-fp612", viewId = "fp612-cases";
+  const sheetId = "sheet-fp615", viewId = "fp615-cases";
   return [
-    {type:"create_sheet",sheetId,number:"FP-612",name:"WET PRESSURE CASES",discipline:"fire_protection",
+    {type:"create_sheet",sheetId,number:"FP-615",name:"WET PRESSURE CASES",discipline:"fire_protection",
       group:"Fire protection",titleBlock:"ansi_b_mutinybim"},
-    {type:"create_view",viewId,name:"FP-612 "+FP_MINIMUM_CASES.label,viewType:"schedule",
+    {type:"create_view",viewId,name:"FP-615 "+FP_MINIMUM_CASES.label,viewType:"schedule",
       props:{discipline:"fire_protection",formSchedule:{kind:FP_MINIMUM_CASES.kind,elementId:system.id,
         template:builtinFormTemplate(FP_MINIMUM_CASES.kind),textSizeMm:2.5}}},
     {type:"place_viewport",viewportId:"vp-"+viewId,sheetId,viewId,center:{x:176,y:100},title:"none"},
