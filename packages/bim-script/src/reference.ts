@@ -12327,6 +12327,38 @@ export interface MoveAnswer {
   coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
 }
+/** Lowest and highest. Equal where one value was given. */
+export type DutyRange = readonly [low: number, high: number];
+export interface LiftDutySpec {
+  /** The lift, as checks.move takes a slide. */
+  readonly lift: { partId: string; kind: "slide"; localAxis: readonly [number, number, number]; from: Measure; to: Measure; restsOn?: readonly string[] };
+  /** Everything that goes up, with the platform if it rises too. */
+  readonly mass: Measure | readonly [low: Measure, high: Measure];
+  /** How long the whole lift takes. Left out, no power is known. */
+  readonly time?: Measure;
+  /** Fractions above 0 through 1. */
+  readonly motorEfficiency?: number | readonly [low: number, high: number];
+  readonly driveEfficiency?: number | readonly [low: number, high: number];
+}
+export interface LiftDuty {
+  readonly riseMm: number;
+  /** Along the way it travels, against its weight alone. */
+  readonly forceN: DutyRange;
+  /** Held by the raised load. Not heat. */
+  readonly storedJ: DutyRange;
+  readonly shaftW: DutyRange | null;
+  readonly electricalW: DutyRange | null;
+  readonly motorHeatW: DutyRange | null;
+  readonly driveHeatW: DutyRange | null;
+  /** What isn't known and why, and what the numbers leave out. */
+  readonly notes: readonly string[];
+}
+export interface LiftDutyAnswer {
+  /** Whether the way up is clear, as checks.move says. The duty doesn't prove it. */
+  readonly state: MoveAnswer["state"]; readonly move: MoveAnswer;
+  /** Null when the lift is blocked, or the load doesn't go up. reason says which. */
+  readonly duty: LiftDuty | null; readonly reason: string | null;
+}
 /** One thing people can use on a placed part, or one of its clear spaces, to be tried where the part stands. */
 export type CordBand = readonly [number, number];
 export type CordTriple = readonly [number, number, number];

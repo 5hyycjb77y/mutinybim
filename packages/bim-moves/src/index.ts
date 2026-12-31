@@ -66,3 +66,4 @@ export { proveMomentBalance, readMomentBalanceWitness, type MomentBalanceInput, 
 // Declared guided blind/shade section; no model inventory read.
 export { flexBlindFixture, flexShadeFixture, proveFlexPave, type FlexPaveInput, type FlexBox } from "./geometry/flex-pave";
 export { checkDeclaredFlexPaveWitness, type FlexPaveCheck } from "./geometry/flex-pave-witness";
+export { liftDuty, riseShare, type DutyRange, type LiftDuty, type LiftLoad } from "./lift-duty";

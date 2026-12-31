@@ -20,6 +20,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.trailerHitch`](#checkstrailerhitch): Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock.
 - [`checks.drivenMotion`](#checksdrivenmotion): Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees.
 - [`checks.safetyZones`](#checkssafetyzones): Checks a move (steered vehicle, straight slide, turn/slew, or polyline path) or a standing position against live operational site-safety zones (`exclusion`, `pedestrian_route`, `swing_sector`, `fall_zone`, `reversing_path`) created with `civil.createSafetyZone`.
+- [`checks.liftDuty`](#checksliftduty): Turn a straight lift into force, work, shaft watts, electrical watts, motor heat and the energy the raised load holds.
 - [`checks.move`](#checksmove): Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes.
 - [`checks.dockLeveller`](#checksdockleveller): Check declared synthetic dock leveller deck/lip motion and simultaneous distinct seat reactions using the joint graph.
 - [`checks.routedTension`](#checksroutedtension): Check a cord through eyes or rollers, or an open belt, over declared motion.
@@ -748,6 +749,66 @@ export default defineScript({
       activeTriggers: ["slewing"],
     });
     ctx.report("Tail-swing check", { state: check.state, breaches: check.breaches.map((b) => b.summary) });
+  },
+});
+```
+
+</details>
+
+## checks.liftDuty
+
+Turn a straight lift into force, work, shaft watts, electrical watts, motor heat and the energy the raised load holds. Give the slide as checks.move takes it, the mass that goes up, and the time and efficiencies you have. A mass or an efficiency can be a lowest and highest, and every answer is then a range. Without a time no power is given. `state` says whether the way up is clear, as checks.move does: a duty beside `not-proven` is right for the load, and says nothing about the way. A blocked lift gives no duty. Pass `shaftW` to thermal.motorHeatBalance, and never count `storedJ` as heat in the room. One steady speed: no starting current, friction or duty cycle. Requires reads: { all: true }.
+
+```ts
+liftDuty(ctx: ScriptContext, spec: LiftDutySpec): Promise<LiftDutyAnswer>
+```
+
+Topics: lift duty, hoist, shaft power, motor size, lifting power, work, motor heat, checks.liftDuty
+
+Search phrases: how big a motor to lift, power to raise a load, lift motor watts, hoist power
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A made-up block raised straight up, and the motor that takes. Compare the
+ * watts with the hoist maker's figures before choosing one.
+ * Run it: npm run example -- check-lift-duty
+ */
+import { building, checks, defineScript, equipment, parts, thermal, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Work out the power to raise a block, and whether the way up is clear." },
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const { mm } = units;
+    const level = building.level(ctx, { name: "Lift study", elevation: mm(0) });
+    const block = parts.part("Block to raise", { type: "1 m cube", category: "generic" });
+    block.box({ length: mm(1000), width: mm(1000), height: mm(1000) });
+    const beam = parts.part("Low beam", { type: "200 mm square", category: "generic" });
+    beam.box({ length: mm(2000), width: mm(200), height: mm(200) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.lift-block", definition: block.build() }, { typeId: "example.lift-beam", definition: beam.build() }] });
+    const free = equipment.place(ctx, { level, type: "example.lift-block", mark: "BLOCK-1", at: { x: mm(0), y: mm(0) }, height: mm(0) });
+    const under = equipment.place(ctx, { level, type: "example.lift-block", mark: "BLOCK-2", at: { x: mm(5000), y: mm(0) }, height: mm(0) });
+    equipment.place(ctx, { level, type: "example.lift-beam", mark: "BEAM-1", at: { x: mm(5000), y: mm(0) }, height: mm(1800) });
+
+    const load = { mass: units.of("mass", 500, "kg"), time: units.of("time", 20, "s"), motorEfficiency: 0.9 };
+    const up = (partId: string) => ({ partId, kind: "slide", localAxis: [0, 0, 1], from: mm(0), to: mm(1200) }) as const;
+    const raised = await checks.liftDuty(ctx, { lift: up(free.id), ...load });
+    const { duty } = raised;
+    ctx.report("Raise BLOCK-1", { way: raised.state, ...duty });
+    if (duty?.shaftW) {
+      // The work goes into the raised block, so only the motor's own loss warms the room.
+      ctx.report("Heat in the hoist room", thermal.motorHeatBalance({
+        equipmentId: "HOIST-1", source: "checks.liftDuty, BLOCK-1", interval: "While it lifts",
+        shaftW: duty.shaftW[1], efficiency: load.motorEfficiency, roomId: "hoist room", casingTo: "hoist room", shaftTo: "raised block",
+      }));
+    }
+    const blocked = await checks.liftDuty(ctx, { lift: up(under.id), ...load });
+    ctx.report("Raise BLOCK-2 under the beam", { way: blocked.state, reason: blocked.reason });
   },
 });
 ```
