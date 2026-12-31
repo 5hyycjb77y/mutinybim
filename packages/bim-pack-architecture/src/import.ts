@@ -1,4 +1,4 @@
-import { areaRingsProblem, asElementId, IFC_IMPORT_RULE_POINT, isConvexRing, isMeshOnlyBody, joinPlanPieces, rectangleAxis, roundPlan, sameLoop, OUTLINE_WITH_HOLES, OUTSIDE_EDGE_ONLY, signedPolygonArea, verticalPrism, withoutPointsOnEdges, type BimElement, type ImportExtrusion, type ImportProduct, type ImportRuleContext, type ImportRuleDef, type ImportRuleResult, type Level, type Vec2 } from "@permitzip/bim-kernel";
+import { areaRingsProblem, asElementId, IFC_IMPORT_RULE_POINT, isConvexRing, isMeshOnlyBody, joinPlanPieces, rectangleAxis, roundPlan, sameLoop, slabOpeningHoles, OUTLINE_WITH_HOLES, OUTSIDE_EDGE_ONLY, signedPolygonArea, verticalPrism, withoutPointsOnEdges, type BimElement, type ImportExtrusion, type ImportProduct, type ImportRuleContext, type ImportRuleDef, type ImportRuleResult, type Level, type Vec2 } from "@permitzip/bim-kernel";
 import { measureIn } from "@permitzip/bim-units";
 import type { ImportSource } from "@permitzip/bim-kernel";
 import { RAILING_KIND } from "./railing";
@@ -156,6 +156,18 @@ function flatRoofOf(extrusions: readonly ImportExtrusion[], blocks: readonly Blo
   const touching = layers.every((l, i) => i === 0 || Math.abs(l.bottom - (layers[i - 1] as Layer).top) <= FLAT_MM);
   if (!alike || !touching) return PIECES_APART;
   return { ...first, bottom: (layers[0] as Layer).bottom, top: (layers.at(-1) as Layer).top };
+}
+
+/** A flat roof with the holes the file's separate openings cut right through it, by the rule a floor keeps them by, or why it stays linked. */
+function withOpenings(p: ImportProduct, roof: RoofRecord, bottom: number, top: number): RoofRecord | string {
+  if ((p.openings ?? 0) === 0) return roof;
+  const cut = slabOpeningHoles(p, { bottom, top });
+  if (typeof cut === "string") return cut.replace(/\bslab\b/g, "roof");
+  // An opening the file also draws in the roof's own outline is that hole, once.
+  const own = roof.holes ?? [];
+  const holes = [...own, ...cut.filter((h) => !own.some((g) => sameLoop(h, g)))];
+  const problem = areaRingsProblem(roof.outline, holes);
+  return problem ? `the holes its openings cut can't be kept (${problem})` : { ...roof, holes };
 }
 
 /** A plate's edges count as plumb when its far face moves this little across, mm. */
@@ -460,14 +472,21 @@ export const ROOF_IMPORT_RULE: ImportRuleDef = {
       if (!roof) return fail(sloped ? "its sloped plates aren't one shed, gable or hip roof here" : "its plates have openings through them and aren't one roof here");
       const actualForm = roof.form ?? "flat";
       if (said !== null && ROOF_FORM_OF[said] !== actualForm) return fail(`the file calls it ${said}, but its body makes ${ROOF_FORM_WORDS[actualForm]}`);
-      return { ok: true, records: [{ ...base(ctx, p, level), ...roof, id: asElementId(roof.id) }] };
+      if ((p.openings ?? 0) > 0 && actualForm !== "flat") return fail(SLOPED_OPENING);
+      const bottom = level.elevationMm + roof.baseOffsetMm;
+      const whole = withOpenings(p, roof, bottom, bottom + roof.thicknessMm);
+      if (typeof whole === "string") return fail(whole);
+      return { ok: true, records: [{ ...base(ctx, p, level), ...whole, id: asElementId(whole.id) }] };
     }
     if (said !== null && ROOF_FORM_OF[said] !== "flat") return fail(`the file calls it ${said}, but its body makes a flat roof`);
     const flat = flatRoofOf(p.geometry.extrusions, blocks);
     if (typeof flat === "string") return fail(flat);
     const { outline, holes, bottom, top } = flat;
     const roof: RoofRecord = { id: ctx.idFor(p.sourceId), kind: ROOF_KIND, levelId: level.id, outline, ...(holes.length > 0 ? { holes } : {}), thicknessMm: round(top - bottom), baseOffsetMm: round(bottom - level.elevationMm) };
-    return { ok: true, records: [{ ...base(ctx, p, level), ...roof, id: asElementId(roof.id) }] };
+    if ((p.openings ?? 0) > 0 && p.geometry.extrusions.some((x) => Math.hypot(x.along.x, x.along.y) > PLUMB_MM)) return fail("the file cuts openings in it separately, and its edges lean, so where they come out can't be placed");
+    const whole = withOpenings(p, roof, bottom, top);
+    if (typeof whole === "string") return fail(whole);
+    return { ok: true, records: [{ ...base(ctx, p, level), ...whole, id: asElementId(whole.id) }] };
   },
 };
 
