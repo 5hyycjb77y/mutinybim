@@ -3321,7 +3321,7 @@ export interface SiteSummaryOptionRow {
   readonly energy?: { readonly siteEuiKbtuPerFt2Yr: number; readonly siteEuiKwhPerM2Yr: number; readonly annualSiteKwh: number; readonly peakCoolingW: number; readonly source: string };
   readonly quantities?: readonly { readonly label: string }[];
   readonly cost?: { readonly sourceId: string; readonly currency: string; readonly totalMinor: number; readonly deltaMinor: number; readonly unpriced: readonly string[] };
-  readonly carbon?: SiteSummaryCarbonRead;
+  readonly carbon?: Omit<SiteSummaryCarbonRead, "factoredAreaM2" | "totalAreaM2">;
   readonly notCompared: readonly { readonly metric: string; readonly reason: string }[];
 }
 export interface SiteSummaryOptionsRead {
