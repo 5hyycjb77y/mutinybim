@@ -118,6 +118,8 @@ const PUMP_POINTS = defineChartSource({
 - `rowsAre` names the rows in notes ("doors"). Without it they are "rows".
 - `notes` prints under the chart: say what the numbers rest on ("Quick estimate,
   not EnergyPlus").
+- `belongsTo` names the one thing every row was worked out for, such as a load
+  case. A chart refuses sources that name the same `what` with different ids.
 - When there is nothing to draw, return `{ refused, reads }` with a sentence
   that says what to do. It prints in place of the chart.
 - Don't walk every element in `read`. It runs on each print. Use the model's

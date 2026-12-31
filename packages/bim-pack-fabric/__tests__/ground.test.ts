@@ -94,6 +94,49 @@ describe("a whole sail", () => {
     expect(new Set(g.ground.map((p) => p.id)).size).toBe(g.ground.length);
   });
 
+  it("gives two places that read the same their own ids and labels, through the calc and a save", () => {
+    const rename = (id: string) => (id === "A2" ? "M1 foot" : id);
+    const net = FABRIC_SHOWCASE_SAIL.net;
+    const input: SailToGroundInput = {
+      ...FABRIC_SHOWCASE_SAIL,
+      net: { ...net, anchors_m: Object.fromEntries(Object.entries(net.anchors_m).map(([id, p]) => [rename(id), p])), branches: net.branches.map((b) => ({ ...b, from: rename(b.from), to: rename(b.to) })) },
+      masts: FABRIC_SHOWCASE_SAIL.masts.map((m, i) => (i === 0 ? { ...m, id: "Corner M1" } : m)),
+      held_corners: ["M1 foot", "A4"],
+    };
+    const res = runPackCalc(PackSet.create([...installedFirstPartyPacks(), addOnPack]), { calc: FABRIC_CALC.sailToGround, inputs: JSON.parse(JSON.stringify(input)) as SailToGroundInput });
+    if (!res.ok) throw new Error(res.reason);
+    const { ground } = JSON.parse(JSON.stringify(res.run.detail)) as SailToGround;
+    expect(ground).toHaveLength(8);
+    expect(new Set(ground.map((p) => p.id)).size).toBe(8);
+    expect(new Set(ground.map((p) => p.label)).size).toBe(8);
+    expect(ground.find((p) => p.id === "foot/Corner M1")).toMatchObject({ kind: "mast_foot", label: "Corner M1 foot (mast foot)" });
+    expect(ground.find((p) => p.id === "held/M1 foot")).toMatchObject({ kind: "held", label: "Corner M1 foot (held corner)" });
+  });
+
+  it("keeps ids apart when a name holds the id's own separator", () => {
+    const [first, second] = FABRIC_SHOWCASE_SAIL.masts;
+    if (!first || !second) throw new Error("no masts");
+    const ids = solved({ ...FABRIC_SHOWCASE_SAIL, masts: [{ ...first, id: "M/1" }, { ...second, id: "M%2F1" }] }).ground.map((p) => p.id);
+    expect(ids).toEqual(expect.arrayContaining(["stay/M%2F1/1", "stay/M%252F1/1"]));
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("marks a case by its inputs: the same however it is written, different when anything in it changes", () => {
+    const mark = (input: SailToGroundInput) => solved(input).case_mark;
+    const start = mark(FABRIC_SHOWCASE_SAIL);
+    expect(start).toMatch(/^[0-9A-F]{8}$/);
+    expect(mark(Object.fromEntries(Object.entries(FABRIC_SHOWCASE_SAIL).reverse()) as unknown as SailToGroundInput)).toBe(start);
+    const net = FABRIC_SHOWCASE_SAIL.net;
+    const others: SailToGroundInput[] = [
+      { ...FABRIC_SHOWCASE_SAIL, load_case: "Another name" },
+      { ...FABRIC_SHOWCASE_SAIL, net: { ...net, loads_kN: { N_3_3: [0, 0, -5] } } },
+      { ...FABRIC_SHOWCASE_SAIL, net: { ...net, branches: net.branches.map((b, i) => (i === 0 ? { ...b, q_kN_per_m: b.q_kN_per_m * 1.01 } : b)) } },
+      { ...FABRIC_SHOWCASE_SAIL, masts: FABRIC_SHOWCASE_SAIL.masts.map((m, i) => (i === 0 ? { ...m, stays_m: [...m.stays_m].reverse() } : m)) },
+    ];
+    expect(new Set([start, ...others.map(mark)]).size).toBe(5);
+    for (const p of solved(FABRIC_SHOWCASE_SAIL).ground) expect([p.load_case, p.case_mark]).toEqual([FABRIC_SHOWCASE_SAIL.load_case, start]);
+  });
+
   it("carries a load on the net down too: the ground gets exactly that load", () => {
     const load: Vec3 = [0.3, -0.2, -1.5];
     const middle = "N_3_3";
@@ -132,8 +175,9 @@ describe("handing over to a footing", () => {
   const set = PackSet.create([...installedFirstPartyPacks(), addOnPack]);
 
   it("turns each ground force into one reaction set, with no moment", () => {
-    expect(footingReaction({ id: "M1 foot", kind: "mast_foot", at_m: [0, 0, 0], force_kN: [1, -2, -4] }, "service")).toEqual({ id: "M1 foot", level: "service", compression: 4, uplift: 0, vx: 1, vy: -2 });
-    expect(footingReaction({ id: "M1 stay 1", kind: "stay", at_m: [0, 0, 0], force_kN: [3, 0, 4] }, "strength")).toEqual({ id: "M1 stay 1", level: "strength", compression: 0, uplift: 4, vx: 3, vy: 0 });
+    const of = { load_case: "Pre-tension only", case_mark: "0A1B2C3D" };
+    expect(footingReaction({ ...of, id: "foot/M1", label: "M1 foot", kind: "mast_foot", at_m: [0, 0, 0], force_kN: [1, -2, -4] }, "service")).toEqual({ id: "foot/M1@0A1B2C3D", label: "M1 foot, Pre-tension only", level: "service", compression: 4, uplift: 0, vx: 1, vy: -2 });
+    expect(footingReaction({ ...of, id: "stay/M1/1", label: "M1 stay 1", kind: "stay", at_m: [0, 0, 0], force_kN: [3, 0, 4] }, "strength")).toEqual({ id: "stay/M1/1@0A1B2C3D", label: "M1 stay 1, Pre-tension only", level: "strength", compression: 0, uplift: 4, vx: 3, vy: 0 });
   });
 
   it("runs as a registered calc, and Main's pad footing calc reads the mast foot as given", () => {

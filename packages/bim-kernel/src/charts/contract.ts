@@ -41,6 +41,18 @@ export interface ChartRows {
   readonly elementIds?: readonly (string | null)[];
   /** What the numbers rest on, printed under the chart ("Quick estimate, not EnergyPlus"). */
   readonly notes?: readonly string[];
+  /**
+   * The one thing every row was worked out for, when mixing two would mislead
+   * (forces from two load cases). A chart refuses sources that name the same
+   * `what` with different ids.
+   */
+  readonly belongsTo?: {
+    /** In the singular, as the refusal prints it ("load case"). */
+    readonly what: string;
+    readonly id: string;
+    /** What a person knows this one by. */
+    readonly label: string;
+  };
 }
 
 /**

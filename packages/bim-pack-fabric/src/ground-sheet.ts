@@ -63,16 +63,18 @@ function sailSheetSpec(model: ModelState, g: SailToGround): CalcSheetSpec {
     steps: [],
     checks: [],
     citations: [{ section: "Schek (1974)", note: "Net by the force density method, then statics at the top of each mast. No load factors, buckling, self-weight, stretch or wind." }],
+    // A table of its own, because a block's title replaces this sheet's.
     sections: [
+      { title: "Every number here is from this one case", headers: ["Load case", "Case mark"], rows: [[g.load_case, g.case_mark]] },
       {
         title: "Masts and stays",
         headers: ["Mast", "Corner", `Length (${u.lengthUnit})`, `Compression (${u.forceUnit})`, `Stay 1 (${u.forceUnit})`, `Stay 2 (${u.forceUnit})`],
         rows: g.masts.map((m) => [m.id, m.corner, fmtNum(u.length(m.length_m), 3), force(m.compression_kN), ...[0, 1].map((i) => (m.stays[i] ? force(m.stays[i].tension_kN) : "—"))]),
       },
       {
-        title: "Force on the ground, all from this one load case",
+        title: "Force on the ground",
         headers: ["Place", "What it is", `At x, y, z (${u.lengthUnit})`, `Fx (${u.forceUnit})`, `Fy (${u.forceUnit})`, `Fz (${u.forceUnit})`],
-        rows: g.ground.map((p) => [p.id, what[p.kind], place(p.at_m), ...p.force_kN.map(force)]),
+        rows: g.ground.map((p) => [p.label, what[p.kind], place(p.at_m), ...p.force_kN.map(force)]),
       },
       {
         title: "Shape and balance",

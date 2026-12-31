@@ -72,7 +72,7 @@ export function sailShowcaseCommands(prefix = "fabric"): readonly Command[] {
     },
     note("title", 32, 30, 732, 5.5, [{ text: "ONE SAIL, DOWN TO THE GROUND", bold: true }]),
     note("subtitle", 32, 44, 732, 3.1, [
-      { text: "Made-up sail. The drawings and the table are worked out from one case each time they are drawn: move a corner or a stay in the table's case and the lines move with it. Heavy lines are masts, dashed lines are stays, thin lines are the cable net, circles are the mast tops, squares are where the forces land." },
+      { text: "Made-up sail. The drawings and the table are worked out from one case each time they are drawn: move a corner or a stay in the table's case and the lines move with it. Each prints its load case and a mark made from the inputs, so a drawing from another case shows. Heavy lines are masts, dashed lines are stays, thin lines are the cable net, circles are the mast tops, squares are where the forces land." },
     ]),
     {
       type: "add_field_block",
@@ -88,9 +88,9 @@ export function sailShowcaseCommands(prefix = "fabric"): readonly Command[] {
       },
     },
     ...chart(ids.planViewId, "Sail plan", "plan", { x: 352, y: 354 }, { across_m: [-7, 7], up_m: [-7, 7] }, { x: 208, y: 253 }),
-    ...chart(ids.elevationViewId, "Sail elevation, mast to mast", "elevation", { x: 358, y: 128 }, { across_m: [-9, 9], up_m: [0, 5] }, { x: 585, y: 285 }),
+    ...chart(ids.elevationViewId, "Sail elevation, mast to mast", "elevation", { x: 358, y: 128 }, { across_m: [-9, 9], up_m: [0, 5] }, { x: 585, y: 307 }),
     note(
-      "try", 406, 385, 358, 3.1,
+      "try", 406, 407, 358, 3.1,
       [{ text: "THREE THINGS TO TRY", bold: true }],
       [{ text: "1. Move a stay's foot in toward its mast. The stay pulls harder and the mast is squeezed more." }],
       [{ text: "2. Put a stay on the sail's side of the mast. The sheet refuses, because that stay would have to push." }],

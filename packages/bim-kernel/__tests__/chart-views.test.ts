@@ -774,3 +774,29 @@ describe("sources and axes from an add-on, with no kernel edit", () => {
     expect(unlisted).not.toMatch(/SAVED|approved|certified|sealed/i);
   });
 });
+
+describe("sources that belong to one thing", () => {
+  it("draws together when they agree or don't say, and refuses when they differ", () => {
+    const set = PackSet.create([definePack({ id: "acme", version: "1.0.0", kernel: "^1.0.0", name: "Acme" }, [contribute(CHART_SOURCE_POINT, [defineChartSource({
+      id: "acme.forces", label: "Forces", params: z.object({ run: z.string().optional(), what: z.string().optional() }),
+      read: (_model, { run, what }) => ({
+        rowCount: 2,
+        columns: [{ id: "x", label: "X", values: { type: "quantity", kind: "dimensionless", values: Float64Array.of(1, 2) } }, { id: "y", label: "Y", values: { type: "quantity", kind: "dimensionless", values: Float64Array.of(3, 4) } }],
+        ...(run ? { belongsTo: { what: what ?? "load case", id: run, label: `Run ${run}` } } : {}),
+        status: { kind: "live" }, reads: { ids: [run ?? "none"] },
+      }),
+    })])])]);
+    const pair = (a: object, b: object) => withPackSet(set, () => evaluateChart(emptyModel(), chart({
+      sources: [{ id: "a", source: "acme.forces", params: { ...a } }, { id: "b", source: "acme.forces", params: { ...b } }],
+      layers: [{ id: "la", source: "a", mark: "line", fields: { x: "x", y: "y" } }, { id: "lb", source: "b", mark: "line", fields: { x: "x", y: "y" } }],
+    })));
+    const refusal = (r: ReturnType<typeof evaluateChart>) => ("refused" in r ? r.refused : null);
+    expect(refusal(pair({ run: "A" }, { run: "A" }))).toBeNull();
+    expect(refusal(pair({ run: "A" }, {}))).toBeNull();
+    expect(refusal(pair({ run: "A" }, { run: "B", what: "season" }))).toBeNull();
+    const mixed = pair({ run: "A" }, { run: "B" });
+    expect(refusal(mixed)).toBe("This chart mixes more than one load case: Run A, and Run B. Point all of it at one");
+    // It has to redraw when either is put right.
+    expect(mixed.reads.ids).toEqual(expect.arrayContaining(["A", "B"]));
+  });
+});

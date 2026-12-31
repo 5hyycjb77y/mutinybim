@@ -659,6 +659,13 @@ function evaluate(model: ModelState, def: ChartDefinition): ChartResult {
     }
     // Read every source first: the chart must redraw when any of them comes right.
     if (refused !== null) refuse(refused);
+    const owners = new Map<string, NonNullable<ChartRows["belongsTo"]>>();
+    for (const { belongsTo: mine } of sources.values()) {
+      if (!mine) continue;
+      const first = owners.get(mine.what);
+      if (first && first.id !== mine.id) refuse(`This chart mixes more than one ${mine.what}: ${first.label}, and ${mine.label}. Point all of it at one`);
+      owners.set(mine.what, mine);
+    }
     const layers = def.layers.map((layer) => {
       const rows = sources.get(layer.source) ?? refuse(`${layerName(layer)} reads "${layer.source}", which isn't one of this chart's sources`);
       const l = readLayer(layer, space, rows);

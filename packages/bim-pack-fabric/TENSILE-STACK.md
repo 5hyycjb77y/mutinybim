@@ -48,6 +48,11 @@ flowchart LR
 the force on every place that touches the ground. Showcase sheet `FAB-002` draws it
 in plan and elevation and prints the forces, all from one case.
 
+![FAB-002: one sail in plan and elevation, with a table of the forces it puts into the ground](../../docs/review/tensile/fab-002-metric.png)
+
+Each drawing and table prints its load case and a mark made from the inputs. A
+drawing that reads two cases is refused.
+
 It is a cable net, not cloth. It knows nothing yet about stretch, wind, rain,
 buckling or load factors, and says so on the sheet.
 

@@ -88,6 +88,7 @@ export const FABRIC_SAIL_TO_GROUND_CALC = defineCalc({
     return {
       values: [
         { key: "load_case", label: "Load case", value: g.load_case, unit: null, cite },
+        { key: "case_mark", label: "Case mark, made from the inputs", value: g.case_mark, unit: null, cite },
         { key: "max_compression_kN", label: "Most compression in a mast", value: most(g.masts.map((m) => m.compression_kN)), unit: "kN", cite },
         { key: "max_stay_tension_kN", label: "Most tension in a stay", value: most(stays.map((s) => s.tension_kN)), unit: "kN", cite },
         { key: "max_uplift_kN", label: "Most uplift on one place in the ground", value: most(g.ground.map((p) => p.force_kN[2])), unit: "kN", cite },

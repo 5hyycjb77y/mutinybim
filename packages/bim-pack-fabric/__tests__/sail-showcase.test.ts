@@ -51,6 +51,9 @@ describe("FAB-002", () => {
     expect(svg).toContain(units === "metric" ? foot.toFixed(3) : (foot * 0.2248089431).toFixed(3));
     expect(svg).toMatch(units === "metric" ? /M1 foot: \d+\.\d\d kN/i : /M1 foot: \d+\.\d\d kip/i);
     expect(svg).not.toMatch(/refused:|labels? do(es)?n't fit|off the chart/i);
+    // The case and its mark: once in the table, once under each drawing.
+    expect(svg.split(g.case_mark)).toHaveLength(4);
+    expect(svg.match(/Pre-tension only/gi)?.length).toBeGreaterThanOrEqual(3);
     // The drawing reads in the same units as the table.
     expect(/across \(m\)/i.test(svg)).toBe(units === "metric");
     const block = scene.itemBounds?.[FABRIC_SAIL_IDS.blockId];
@@ -61,9 +64,9 @@ describe("FAB-002", () => {
     };
     const tryIt = note("fabric-fab002-try");
     if (!block) throw new Error("no table");
-    // The elevation's frame runs from 221 to 349 mm: the table ends above it and the notes start below.
-    expect(block.y + block.h).toBeLessThan(220);
-    expect(tryIt.top).toBeGreaterThan(360);
+    // The elevation's frame runs from 243 to 371 mm: the table ends above it and the notes start below.
+    expect(block.y + block.h).toBeLessThan(242);
+    expect(tryIt.top).toBeGreaterThan(385);
     expect(tryIt.bottom).toBeLessThan(note("fabric-fab002-scope").top);
     expect(block.x + block.w).toBeLessThan(scene.paper.x - 110);
   });
@@ -119,6 +122,66 @@ describe("FAB-002", () => {
     const level = { ...FABRIC_SHOWCASE_SAIL, net: { ...FABRIC_SHOWCASE_SAIL.net, anchors_m: Object.fromEntries(Object.entries(FABRIC_SHOWCASE_SAIL.net.anchors_m).map(([id, p]) => [id, [p[0], p[1], 2.5] as const])) } };
     expect(solve(level).net.planar).toBe(true);
     expect(printed(withSail(seeded, level))).toMatch(/WARNING: FLAT/i);
+  });
+});
+
+describe("two cases never share a drawing", () => {
+  const metric = showcaseInUnits(seeded, "metric");
+  const heavier = (load_case: string): SailToGroundInput => ({ ...FABRIC_SHOWCASE_SAIL, load_case, net: { ...FABRIC_SHOWCASE_SAIL.net, loads_kN: { N_3_3: [0, 0, -5] } } });
+  const run = (model: ModelState, ...commands: readonly object[]): ModelState =>
+    commands.reduce<ModelState>((m, command) => {
+      const r = withPackSet(packs, () => withUpgradePolicy(() => true, () => executeCommand(m, command as Parameters<typeof executeCommand>[1])));
+      if (!r.ok) throw new Error(JSON.stringify(r));
+      return JSON.parse(JSON.stringify(r.model)) as ModelState;
+    }, model);
+  const secondBlock = (sail: SailToGroundInput) => [
+    { type: "create_sheet", sheetId: "other-sheet", number: "FAB-B", name: "Other case", discipline: "structure" },
+    { type: "add_field_block", itemId: "other-block", sheetId: "other-sheet", at: { x: 80, y: 80 }, block: { template: "Sail to ground", title: "Other", calc: { template: FABRIC_SHEET.sailToGround, options: sailSheetOptions(sail) } } },
+  ];
+  /** The sheet's plan drawn again with some of its parts reading the second block, in place of the first. */
+  const redrawn = (model: ModelState, parts: readonly string[], block = "other-block") => {
+    const view = model.elements[FABRIC_SAIL_IDS.planViewId];
+    if (view?.kind !== "view" || !view.props?.chart) throw new Error("no plan");
+    const chart = { ...view.props.chart, sources: view.props.chart.sources.map((s) => (parts.includes(s.id) ? { ...s, params: { ...s.params, block } } : s)) };
+    return run(
+      model,
+      { type: "remove_viewport", viewportId: `${FABRIC_SAIL_IDS.planViewId}-vp` },
+      { type: "create_view", viewId: "other-plan", name: "Other plan", viewType: "chart", props: { discipline: "structure", chart } },
+      { type: "place_viewport", viewportId: "other-plan-vp", sheetId: FABRIC_SAIL_IDS.sheetId, viewId: "other-plan", center: { x: 208, y: 253 } },
+    );
+  };
+  const footLabel = (sail: SailToGroundInput) => `M1 foot: ${Math.hypot(...(solve(sail).ground[0]?.force_kN ?? [0, 0, 0])).toFixed(2)} kN`.toUpperCase();
+  const all = ["net", "stays", "masts", "pins", "ground"];
+
+  it.each(["ANOTHER CASE", FABRIC_SHOWCASE_SAIL.load_case])("refuses one drawing that reads two blocks, the second named %s", (name) => {
+    const sail = heavier(name);
+    const model = redrawn(run(metric, ...secondBlock(sail)), ["ground"]);
+    const plan = chartOf(model, "other-plan");
+    expect("refused" in plan && plan.refused).toMatch(/mixes more than one load case/);
+    expect("refused" in plan && plan.refused).toContain(solve(sail).case_mark);
+    expect(plan.reads.ids).toEqual(expect.arrayContaining([FABRIC_SAIL_IDS.blockId, "other-block"]));
+    const svg = printed(model).toUpperCase();
+    expect(svg).not.toContain(footLabel(sail));
+    expect(svg).toContain("MIXES MORE THAN ONE LOAD CASE");
+  });
+
+  it("refuses two blocks even while they hold the same sail, since either can be edited", () => {
+    const plan = chartOf(redrawn(run(metric, ...secondBlock(FABRIC_SHOWCASE_SAIL)), ["ground"]), "other-plan");
+    expect("refused" in plan && plan.refused).toMatch(/mixes more than one load case/);
+  });
+
+  it("prints the other mark under a whole drawing of another case, even with the same name", () => {
+    const sail = heavier(FABRIC_SHOWCASE_SAIL.load_case);
+    const svg = printed(redrawn(run(metric, ...secondBlock(sail)), all)).toUpperCase();
+    expect(svg).toContain(footLabel(sail));
+    // The table and the elevation still carry the first case's mark.
+    expect(svg.split(solve(sail).case_mark)).toHaveLength(2);
+    expect(svg.split(solve(FABRIC_SHOWCASE_SAIL).case_mark)).toHaveLength(3);
+  });
+
+  it("refuses a drawing whose block isn't there", () => {
+    const plan = chartOf(redrawn(metric, ["ground"], "gone"), "other-plan");
+    expect("refused" in plan && plan.refused).toMatch(/isn't there/);
   });
 });
 

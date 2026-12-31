@@ -29,8 +29,8 @@ function show(title: string, input: SailToGroundInput): void {
     console.log(`  Refused. ${result.reason}`);
     return;
   }
-  console.log(`  Force on the ground in kN, load case "${result.ground.load_case}"`);
-  for (const p of result.ground.ground) console.log(`  ${p.id.padEnd(12)} ${p.force_kN.map((f) => f.toFixed(3).padStart(9)).join(" ")}`);
+  console.log(`  Force on the ground in kN, load case "${result.ground.load_case}", mark ${result.ground.case_mark}`);
+  for (const p of result.ground.ground) console.log(`  ${p.label.padEnd(12)} ${p.force_kN.map((f) => f.toFixed(3).padStart(9)).join(" ")}`);
   console.log(`  Left over: ${result.ground.maxForceError_kN.toExponential(1)} kN`);
 }
 

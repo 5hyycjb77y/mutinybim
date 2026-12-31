@@ -51,7 +51,13 @@ export interface MastResult {
 
 /** One place the structure pulls or pushes on something else. */
 export interface GroundForce {
+  /** Made from the kind and the mast's or corner's own name, so no two places share one: `foot/M1`, `stay/M1/2`, `held/A2`. */
   readonly id: string;
+  /** What a person reads ("M1 foot"). */
+  readonly label: string;
+  /** The case this force came from, and its mark. */
+  readonly load_case: string;
+  readonly case_mark: string;
   readonly kind: "mast_foot" | "stay" | "held";
   readonly at_m: Vec3;
   /** The force the structure puts ON the ground (or on whatever holds the corner). Reverse all three for the reaction. */
@@ -60,6 +66,8 @@ export interface GroundForce {
 
 export interface SailToGround {
   readonly load_case: string;
+  /** Eight characters worked out from the whole input, so two cases with one name still read apart. */
+  readonly case_mark: string;
   readonly net: CableNetSolution;
   readonly masts: readonly MastResult[];
   readonly ground: readonly GroundForce[];
@@ -85,6 +93,22 @@ const size = (a: Vec3): number => Math.hypot(...a);
 const largest = (a: Vec3): number => Math.max(...a.map(Math.abs));
 
 const isPoint = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n));
+
+/** The same whatever order an object's keys were written in. */
+const inOrder = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(inOrder) : v && typeof v === "object" ? Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, inOrder(x)]) : v;
+
+/** FNV-1a over the input. It tells cases apart for a reader; it is not a security check. */
+function markOf(input: SailToGroundInput, load_case: string): string {
+  const { net, masts, held_corners } = input;
+  const text = JSON.stringify(inOrder({ load_case, anchors: net.anchors_m, branches: net.branches, loads: net.loads_kN ?? {}, masts, held: held_corners ?? [] }));
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16).toUpperCase().padStart(8, "0");
+}
+
+/** A name inside a ground id, with the id's own separator written out. */
+const inId = (name: string): string => name.replace(/[%/]/g, (c) => (c === "%" ? "%25" : "%2F"));
 
 /**
  * One mast: splits the net's pull on its top between the mast and its stays.
@@ -163,6 +187,8 @@ export function sailToGround(input: SailToGroundInput): SailToGroundResult {
   if (!solved.ok) return no(solved.reason);
   const net = solved.solution;
 
+  const case_mark = markOf(input, load_case);
+
   const heldBy = new Map<string, string>();
   const claim = (corner: string, by: string): string | null => {
     if (!Object.hasOwn(net.anchors_m, corner)) return `${by} holds corner ${corner}, which isn't an anchor of the net.`;
@@ -189,16 +215,22 @@ export function sailToGround(input: SailToGroundInput): SailToGroundResult {
     if (!carried.ok) return no(carried.reason);
     const mast = { ...carried.mast, corner: m.corner };
     masts.push(mast);
-    ground.push({ id: `${id} foot`, kind: "mast_foot", at_m: mast.base_m, force_kN: mast.force_on_foot_kN });
-    mast.stays.forEach((s, i) => ground.push({ id: `${id} stay ${i + 1}`, kind: "stay", at_m: s.ground_m, force_kN: s.force_on_ground_kN }));
+    ground.push({ id: `foot/${inId(id)}`, label: `${id} foot`, load_case, case_mark, kind: "mast_foot", at_m: mast.base_m, force_kN: mast.force_on_foot_kN });
+    mast.stays.forEach((s, i) => ground.push({ id: `stay/${inId(id)}/${i + 1}`, label: `${id} stay ${i + 1}`, load_case, case_mark, kind: "stay", at_m: s.ground_m, force_kN: s.force_on_ground_kN }));
   }
   for (const corner of input.held_corners ?? []) {
     const problem = claim(corner, "something else");
     if (problem) return no(problem);
-    ground.push({ id: `Corner ${corner}`, kind: "held", at_m: net.anchors_m[corner] ?? [0, 0, 0], force_kN: net.pull_on_anchor_kN[corner] ?? [0, 0, 0] });
+    ground.push({ id: `held/${inId(corner)}`, label: `Corner ${corner}`, load_case, case_mark, kind: "held", at_m: net.anchors_m[corner] ?? [0, 0, 0], force_kN: net.pull_on_anchor_kN[corner] ?? [0, 0, 0] });
   }
   const loose = Object.keys(net.anchors_m).filter((id) => !heldBy.has(id) && !net.unusedAnchors.includes(id));
   if (loose.length) return no(`Nothing holds corner ${loose.join(", ")}. Give it a mast, or list it in held_corners if something else holds it.`);
+
+  // A corner may be called "M1 foot". Say what each one is when two read the same.
+  const seen = new Map<string, number>();
+  for (const g of ground) seen.set(g.label, (seen.get(g.label) ?? 0) + 1);
+  const places = ground.map((g): GroundForce => ((seen.get(g.label) ?? 0) > 1 ? { ...g, label: `${g.label} (${{ mast_foot: "mast foot", stay: "stay anchor", held: "held corner" }[g.kind]})` } : g));
+  if (new Set(ground.map((g) => g.id)).size !== ground.length) return no("Two places on the ground came out with the same id. Rename a mast or a corner.");
 
   // Check the whole thing from outside, without using how it was split.
   const corners = [...heldBy.keys()].map((id): Vec3 => net.anchors_m[id] ?? [0, 0, 0]);
@@ -221,12 +253,13 @@ export function sailToGround(input: SailToGroundInput): SailToGroundResult {
   if (!Number.isFinite(maxForceError_kN) || !Number.isFinite(maxMomentError_kNm)) return no("These sizes or forces are beyond what a number can hold.");
   const balanced = maxForceError_kN <= most * TOLERANCE && maxMomentError_kNm <= most * reach * TOLERANCE;
   if (!balanced) return no(`The forces on the ground don't balance the sail: ${maxForceError_kN.toExponential(2)} kN and ${maxMomentError_kNm.toExponential(2)} kN·m are left over.`);
-  return { ok: true, ground: { load_case, net, masts, ground, maxForceError_kN, maxMomentError_kNm, balanced } };
+  return { ok: true, ground: { load_case, case_mark, net, masts, ground: places, maxForceError_kN, maxMomentError_kNm, balanced } };
 }
 
 /** One reaction set in kN, as `struct.pad_footing_assembly` takes it with `units: "si"`. */
 export interface FootingReaction {
   readonly id: string;
+  readonly label: string;
   readonly level: "service" | "strength";
   readonly compression: number;
   readonly uplift: number;
@@ -237,8 +270,9 @@ export interface FootingReaction {
 /**
  * A force on the ground as a footing calc reads it. You say whether the load
  * case was a service or a strength one: nothing here applies a load factor.
+ * The id carries the case's mark, so one foot can hand over several cases.
  */
 export function footingReaction(g: GroundForce, level: "service" | "strength"): FootingReaction {
   const [vx, vy, fz] = g.force_kN;
-  return { id: g.id, level, compression: Math.max(0, -fz), uplift: Math.max(0, fz), vx, vy };
+  return { id: `${g.id}@${g.case_mark}`, label: `${g.label}, ${g.load_case}`.slice(0, 160), level, compression: Math.max(0, -fz), uplift: Math.max(0, fz), vx, vy };
 }

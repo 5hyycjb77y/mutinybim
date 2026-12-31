@@ -1,7 +1,7 @@
 /**
  * The sail as lines on a chart (`fabric.sail_lines`), solved from the same
- * block that prints the numbers. Edit that block and the drawing follows, so
- * the two can't disagree.
+ * block that prints the numbers. Edit that block and the drawing follows. A
+ * chart that reads two blocks is refused, and every drawing prints its case.
  */
 import { defineChartSource, defineChartSpace, elementsOfKind, type ModelState } from "@permitzip/bim-kernel";
 import { z } from "zod";
@@ -78,7 +78,7 @@ function rowsOf(g: SailToGround, draw: (typeof SAIL_LINES_DRAW)[number], force: 
     case "pins":
       return g.masts.map((m) => ({ at: m.top_m, line: "Pins" }));
     case "ground":
-      return g.ground.map((p) => ({ at: p.at_m, line: "Ground", label: `${p.id}: ${force(Math.hypot(...p.force_kN))}` }));
+      return g.ground.map((p) => ({ at: p.at_m, line: "Ground", label: `${p.label}: ${force(Math.hypot(...p.force_kN))}` }));
   }
 }
 
@@ -134,6 +134,9 @@ export const FABRIC_SAIL_LINES = defineChartSource({
         { id: "line", label: "Line", values: { type: "text" as const, values: rows.map((r) => r.line) } },
         { id: "label", label: "Label", values: { type: "text" as const, values: rows.map((r) => r.label ?? null) } },
       ],
+      notes: [`Load case: ${g.load_case}. Case mark ${g.case_mark}`],
+      // The block, not the case's name: two blocks can use one name for different sails.
+      belongsTo: { what: "load case", id: block, label: `${g.load_case} (mark ${g.case_mark})` },
       status: { kind: "live" as const },
       reads,
     };
