@@ -1123,6 +1123,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("check-site-readings finds the wall 12 mm short and won't compare a door leaf with its hole", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-site-readings"] ?? "", { repoRoot: REPO_ROOT });
+    expect(result.report).toMatchObject([{ label: "Site readings", value: {
+      wall: { status: "differs", differenceMm: -12 }, wallAgain: { status: "agrees", differenceMm: -3 },
+      roughOpening: { status: "agrees", differenceMm: -2 }, leaf: { status: "not_comparable", differenceMm: null },
+    } }]);
+  }, 120_000);
+
   it("fit-scan-to-grid names the misread grid point and calibrates the scan from the four", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["fit-scan-to-grid"] ?? "", { repoRoot: REPO_ROOT });
     expect(result.report).toMatchObject([{ label: "Scan fit", value: {

@@ -285,6 +285,7 @@ import { sunHours } from "./kit-sun-hours";
 import { ffeFinishLegend, ffeSchedule, ffeValues } from "./kit-ffe";
 import { roomProgramComparison, spaceAdjacency } from "./kit-room-program";
 import { turningSpace } from "./kit-turning-space";
+import { compareReading } from "./kit-field-reading";
 import { addSurveyBenchmark, reviewSurveyControl } from "./kit-survey-control";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
 export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyResult } from "./kit-level-copy";
@@ -2578,6 +2579,8 @@ export const building = {
   reviewSurveyControl,
   /** Stages one benchmark from a new_point row of reviewSurveyControl, keeping the site's frame and other benchmarks. */
   addSurveyBenchmark,
+  /** Compares one length measured on site with the same length in the model: agrees, differs, or not_comparable with the reason. Read only. */
+  compareReading,
   /** Reads the project site's projected CRS, datum, grid scale factor, and benchmarks (`null` if unset). */
   siteCrs(ctx: ScriptContext): SiteCrs | null {
     return onWorking(ctx, "building.siteCrs", (model) => siteOf(model).crs ?? null);

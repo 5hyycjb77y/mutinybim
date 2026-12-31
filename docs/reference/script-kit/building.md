@@ -222,6 +222,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.siteCrs`](#buildingsitecrs): Reads the project site's projected CRS, horizontal/vertical datum, grid scale factor, and benchmarks (`null` when unset).
 - [`building.reviewSurveyControl`](#buildingreviewsurveycontrol): Checks a received survey control list (CSV text, header `id,easting,northing,elevation`, optionally `,unit` per row) against the site's saved benchmarks, by id.
 - [`building.addSurveyBenchmark`](#buildingaddsurveybenchmark): Stages one site benchmark from a `new_point` row of `building.reviewSurveyControl`, through the normal preview and approval.
+- [`building.compareReading`](#buildingcomparereading): Compare one length measured on site (a tape or laser reading) with the same length in the model.
 - [`building.surfaceElevation`](#buildingsurfaceelevation): Samples elevation and slope at plan coordinates `(x, y)` on registered terrain/grading surfaces (`null` outside coverage).
 - [`building.room`](#buildingroom): Draw a room on a level for schedules, receptacle spacing and circuit templates.
 - [`building.surfacesAt`](#buildingsurfacesat): The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm).
@@ -10349,6 +10350,36 @@ export default defineScript({
       csv: "id,easting,northing,elevation\nCP-9,1620.000,455.000,97.400", tolerance: { horizontal: units.mm(10), vertical: units.mm(5) } });
     const fresh = review.points.find((p) => p.status === "new_point");
     if (fresh) building.addSurveyBenchmark(ctx, fresh);
+  },
+});
+```
+
+</details>
+
+## building.compareReading
+
+Compare one length measured on site (a tape or laser reading) with the same length in the model. Say what was measured and between what: a wall's length along its `centerline`, a door or window's `rough_opening` (the hole in the wall, not the door), or the height between two levels. `agrees` is within the reading's own tolerance, `differs` gives `differenceMm` (reading minus model), and `not_comparable` says why, such as a door leaf against a rough opening. Read only: the reading isn't stored.
+
+```ts
+compareReading(ctx: ScriptContext, spec: FieldReadingSpec): FieldReadingComparison
+```
+
+Topics: tape measure, laser measure, field measurement, site measurement, site reading, field verify, as-built, existing conditions, wall length, rough opening, floor to floor, tolerance, compareReading
+
+Search phrases: compare a tape measurement with the model, check a site dimension
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const check = building.compareReading(ctx, { target: { of: "wall_length", elementId: walls.element(1), basis: "centerline" }, reading: units.mm(5988), tolerance: units.mm(5) });
+    ctx.report("Tape check", check);
   },
 });
 ```
