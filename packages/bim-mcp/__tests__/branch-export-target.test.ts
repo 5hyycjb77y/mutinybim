@@ -26,8 +26,12 @@ import {
 } from "@permitzip/bim-mcp/local";
 import { runConnectedScript } from "../src/examples";
 import { exportScriptRequests } from "../src/scripts/export-files";
-import { BRANCH_REBASED } from "../src/branches";
-import { confirmedExportModel, exportSourceArgs, writeScriptExports } from "../src/scripts/deferred-export";
+import type { Revision } from "@permitzip/bim-kernel";
+import { exportTargets } from "@permitzip/bim-kernel/formats";
+import type { AgentSession } from "@permitzip/bim-sync";
+import type { ScriptToolHost } from "../src/host";
+import { BRANCH_REBASED, branchStartAtRead } from "../src/branches";
+import { confirmedExportModel, exportSourceArgs, exportsAfterSave, writeScriptExports } from "../src/scripts/deferred-export";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
 
@@ -78,6 +82,38 @@ describe("exportSourceArgs", () => {
     expect(() => exportSourceArgs({ project_id: "p" }, "demo~opt1")).toThrow(/saved model/);
     expect(() => exportSourceArgs({ project_id: "p", model_id: "demo", branch: "main" }, "demo~opt1")).toThrow(/source/);
     expect(() => exportSourceArgs({ project_id: "p", model_id: "demo" }, "other~opt1")).toThrow(/source/);
+  });
+});
+
+describe("a rebase while reading the branch list", () => {
+  const ref = { branchId: "child", modelId: "demo~child", baseModelId: "demo", baseRevision: 4, name: "Child", state: "open" as const, createdAt: "2026-01-01", createdBy: "sam" };
+  const moved = { ...ref, baseRevision: 5 };
+
+  it("refuses a newer session or a newer list even when the model revision is unchanged", () => {
+    expect(branchStartAtRead(ref, [{ ...ref, parentBranchId: "parent" }], ref)).toBe("parent@4");
+    expect(branchStartAtRead(ref, [ref], moved)).toBeUndefined();
+    expect(branchStartAtRead(ref, [moved], ref)).toBeUndefined();
+    expect(branchStartAtRead(ref, [ref], null)).toBeUndefined();
+  });
+
+  it("stops a stale batch before the host can write any registered format", async () => {
+    installFirstPartyAddOns();
+    const requests = exportTargets().map(({ id, label }) => ({ target: id, label, scope: { kind: "model" as const } }));
+    expect(requests.map((r) => r.target)).toContain("glb");
+    const exportFiles = jest.fn();
+    const session = {
+      model: () => ({ modelId: ref.modelId, revision: 5 }), branch: () => ref,
+      branchesAvailable: () => true, request: async () => ({ type: "branches", branches: [moved] }),
+    } as unknown as AgentSession;
+    const host = {
+      withModel: async <T>(_extra: unknown, _args: unknown, work: (s: AgentSession) => Promise<T>) => work(session),
+      exportFiles,
+    } as unknown as ScriptToolHost;
+    const afterSave = exportsAfterSave(host, {}, { project_id: "local", model_id: ref.modelId },
+      { modelId: ref.modelId, revision: 4 as Revision }, "main@4", requests, async () => {});
+    const result = await afterSave!({ status: "saved", revision: 5, rebased: false, changedIds: [] });
+    expect(result.export_note).toContain(BRANCH_REBASED);
+    expect(exportFiles).not.toHaveBeenCalled();
   });
 });
 

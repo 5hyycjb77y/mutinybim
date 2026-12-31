@@ -145,6 +145,7 @@ import {
   resolveBranchTarget,
   resolveCloseTarget,
   BRANCH_REBASED,
+  branchStartAtRead,
   branchStartOf,
   sessionBranchActions,
   sessionBranchStart,
@@ -1451,6 +1452,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
   });
   return helpers.withModel(extra, modelArgs, async (session) => {
     const head = session.model();
+    const branchAtRead = session.branch?.() ?? null;
     const refused = pin && checkAssistantSelection(pin, args.project_id, head);
     if (refused) throw new ScriptToolRefusal(refused.message, refused.code);
     const policy = session.upgradePolicy();
@@ -1468,9 +1470,10 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       throw new ScriptToolRefusal("The preview read this model's internal notes, and you can't read them now. Run bim_run_script again with your current access.");
     }
     const branchesAvailable = typeof session.branchesAvailable === "function" && session.branchesAvailable();
-    const branchRef = branchesAvailable ? (session.branch?.() ?? null) : null;
+    const branchRef = branchesAvailable ? branchAtRead : null;
     const liveBranches = branchesAvailable ? await listSessionBranches(session) : [];
-    const branchStart = branchStartOf(session.branch?.() ?? null, liveBranches);
+    const branchStart = branchStartAtRead(branchAtRead, liveBranches, session.branch?.() ?? null);
+    if (branchStart === undefined) throw new ScriptToolRefusal(BRANCH_REBASED, "branch_rebased");
     pinApplyAccess({ modelId: head.modelId, branch: branchRef?.branchId ?? null, branchStart, script: true, privateNotes: includePrivateNotes });
     const mergeAvailable = branchesAvailable && typeof session.mergeAvailable === "function" && session.mergeAvailable();
     let linkedSources: readonly LinkedSurfaceSource[] | undefined;
@@ -1642,7 +1645,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       slice: slice.complete ? { ...slice, exportProjectId: exportProjectIdFor(helpers, args, head) } : slice,
       head,
       readSurfaces,
-      branch: branchRef?.branchId ?? session.branch?.()?.branchId,
+      branch: branchAtRead?.branchId,
       branchRef,
       branchStart,
       branches: liveBranches,
