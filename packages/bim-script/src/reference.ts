@@ -10016,18 +10016,73 @@ export interface PathTrace {
 export interface ReachableFromOptions { readonly seeds: readonly string[]; readonly system?: string; }
 /** Every part, segment and fitting the seeds reach (part.links, run_fitting.ports[].link, run_fitting.host, run_segment.links and branches, both ways), and the segments and fittings none reaches. Ids sorted. */
 export interface RunReachability { readonly system: string | null; readonly seeds: readonly string[]; readonly reachable: readonly string[]; readonly unreachable: readonly string[]; }
-/** routes.anchorPoints: which supports, and how close to an edge, opening or beam face a hole is flagged (default 6 in.). */
-export interface AnchorPointsOptions { readonly levels?: readonly string[]; readonly supports?: readonly string[]; readonly edgeZone?: Measure; readonly beamZone?: Measure; }
+/** routes.anchorPoints: which supports, edge/beam/cover zones (geometric slab-thickness check, default 6 in. edge/beam and 0 cover), and optional caller-supplied max support spacing along runs. */
+export interface AnchorPointsOptions {
+  readonly levels?: readonly string[];
+  readonly supports?: readonly string[];
+  readonly edgeZone?: Measure;
+  readonly beamZone?: Measure;
+  readonly minSlabCover?: Measure;
+  readonly maxSpacing?: Measure;
+  readonly maxSpacingByRun?: Readonly<Record<string, Measure>>;
+  readonly maxEndDistance?: Measure;
+}
 /** Why a hole needs a second look before drilling. */
-export type AnchorFlag = "on_beam" | "near_beam" | "slab_edge" | "opening";
-/** One hole for a support's rod: model mm (z is the drill elevation) and the site's shared coordinates, mm. Distances are plan mm; null when there is no beam or opening to measure to. */
-export interface AnchorPoint { readonly id: string; readonly code: "anchor"; readonly supportId: string; readonly mark: string; readonly runId: string | null; readonly source: "rod" | "insertion"; readonly hostSlabId: string; readonly beamId: string | null; readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly site: { readonly eastWest: number; readonly northSouth: number; readonly elevation: number }; readonly dropMm: number; readonly edgeDistanceMm: number; readonly beamDistanceMm: number | null; readonly openingDistanceMm: number | null; readonly flags: readonly AnchorFlag[]; }
+export type AnchorFlag = "on_beam" | "near_beam" | "slab_edge" | "opening" | "over_embedment";
+/** One hole for a support's rod: model mm (z is the drill elevation), modeled slab thickness, optional anchorType/embedment from the support or its type (omitted when unstated), and site coordinates, mm. Distances are plan mm; null when there is no beam or opening to measure to. */
+export interface AnchorPoint {
+  readonly id: string;
+  readonly code: "anchor";
+  readonly supportId: string;
+  readonly mark: string;
+  readonly runId: string | null;
+  readonly source: "rod" | "insertion";
+  readonly hostSlabId: string;
+  readonly hostSlabThicknessMm: number;
+  readonly beamId: string | null;
+  readonly at: { readonly x: number; readonly y: number; readonly z: number };
+  readonly site: { readonly eastWest: number; readonly northSouth: number; readonly elevation: number };
+  readonly dropMm: number;
+  readonly edgeDistanceMm: number;
+  readonly beamDistanceMm: number | null;
+  readonly openingDistanceMm: number | null;
+  readonly anchorType?: string;
+  readonly embedmentMm?: number;
+  readonly embedment?: Measure;
+  readonly embedmentWarning?: string;
+  readonly flags: readonly AnchorFlag[];
+}
 /** A rod point with no slab or deck above it: reported, never exported. */
 export interface UnhostedAnchor { readonly id: string; readonly supportId: string; readonly mark: string; readonly runId: string | null; readonly at: { readonly x: number; readonly y: number }; readonly reason: string; }
-/** routes.anchorPoints: the holes, the points with nothing above, the parts that give none, and whether the model has a site (else shared coordinates are model coordinates). */
-export interface AnchorPointSet { readonly points: readonly AnchorPoint[]; readonly unhosted: readonly UnhostedAnchor[]; readonly skipped: readonly { readonly supportId: string; readonly reason: string }[]; readonly siteDefined: boolean; readonly edgeZoneMm: number; readonly beamZoneMm: number; }
+export interface RunSupportStation { readonly supportId: string; readonly mark: string; readonly stationMm: number; }
+export interface RunSupportGap { readonly fromSupportId: string; readonly toSupportId: string; readonly fromStationMm: number; readonly toStationMm: number; readonly distanceMm: number; }
+export type RunSpacingFindingKind = "between_supports" | "from_start" | "from_end" | "no_supports";
+export interface RunSpacingFinding { readonly kind: RunSpacingFindingKind; readonly supportIds: readonly string[]; readonly distanceMm: number; readonly limitMm: number; readonly message: string; }
+export interface RunSupportSpacing {
+  readonly segmentId: string;
+  readonly segmentLengthMm: number;
+  readonly supportCount: number;
+  readonly supports: readonly RunSupportStation[];
+  readonly gaps: readonly RunSupportGap[];
+  readonly maxGapMm: number | null;
+  readonly endGaps: { readonly startMm: number; readonly endMm: number } | null;
+  readonly maxSpacingMm?: number;
+  readonly maxEndDistanceMm?: number;
+  readonly overMaxSpacing: readonly RunSpacingFinding[];
+}
+/** routes.anchorPoints: the holes, unhosted rods, skipped parts, siteDefined flag, and per-run support spacing. */
+export interface AnchorPointSet {
+  readonly points: readonly AnchorPoint[];
+  readonly unhosted: readonly UnhostedAnchor[];
+  readonly skipped: readonly { readonly supportId: string; readonly reason: string }[];
+  readonly siteDefined: boolean;
+  readonly edgeZoneMm: number;
+  readonly beamZoneMm: number;
+  readonly minSlabCoverMm: number;
+  readonly runSpacing: readonly RunSupportSpacing[];
+}
 /** routes.placeAnchorPoints: the support whose holes a live block lists, the sheet and the block's top-left corner (paper mm), and optionally a floor or ceiling plan view that rings them too. */
-export interface PlaceAnchorPointsSpec extends Pick<AnchorPointsOptions, "edgeZone" | "beamZone"> { readonly support: string; readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure }; readonly view?: string; readonly title?: string; readonly textSize?: Measure; readonly id?: string; }
+export interface PlaceAnchorPointsSpec extends Pick<AnchorPointsOptions, "edgeZone" | "beamZone" | "minSlabCover"> { readonly support: string; readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure }; readonly view?: string; readonly title?: string; readonly textSize?: Measure; readonly id?: string; }
 /** One row of a fabricator's fitting take-out table (typed lengths). At least family or fittingType is required. */
 export interface SpoolTakeoutEntryInput { readonly family?: string; readonly fittingType?: "elbow" | "tee" | "wye" | "transition" | "cap" | "accessory" | "tap"; readonly nominal?: Measure; readonly branchNominal?: Measure; readonly takeout: Measure; readonly runHalf?: Measure; readonly branchTakeout?: Measure; readonly portTakeouts?: Readonly<Record<string, Measure>>; }
 /** Explicit fabricator take-out override table for spool cut lengths. */
@@ -12357,14 +12412,17 @@ export interface ScriptExportRequest {
   /** Raster options for a saved sheet or view PNG export (\`target: "png"\`). */
   readonly image?: ScriptPngExportOptions;
 }
-/** One point of a layout point file, model millimetres. */
-export interface ScriptLayoutPoint { readonly name: string; readonly code: string; readonly x: number; readonly y: number; readonly z: number }
-/** \`documents.layoutPoints\`: one point, \`local\` in model millimetres, \`site\` in the saved CRS unit (null without a survey basis). */
+/** One point of a layout point file, model millimetres, with optional anchor metadata (\`code: "anchor"\`). */
+export interface ScriptLayoutPoint { readonly name: string; readonly code: string; readonly x: number; readonly y: number; readonly z: number; readonly anchorType?: string; readonly embedmentMm?: number }
+/** \`documents.layoutPoints\`: one point, \`local\` in model millimetres, \`site\` in the saved CRS unit (null without a survey basis), plus optional anchorType/embedment when recorded on a support. */
 export interface LayoutPointRow {
   readonly name: string;
   readonly code: string;
   readonly local: { readonly x: number; readonly y: number; readonly z: number };
   readonly site: { readonly northing: number; readonly easting: number; readonly elevation: number } | null;
+  readonly anchorType?: string;
+  readonly embedmentMm?: number;
+  readonly embedment?: Measure;
 }
 /** One zone of a site zone file: outlines in model millimetres (counter-clockwise), floor range as project elevations in mm (topMm null: open above). */
 export interface ScriptSiteZone {
