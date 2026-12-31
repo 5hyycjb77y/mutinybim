@@ -61,9 +61,15 @@ function mm(value: Measure, what: string): number {
   return measureIn(value, "mm");
 }
 
+function requireAddOn(ctx: ScriptContext, helper: string): void {
+  if (!ctx.reads().some((read) => read.id === "geotech.borings")) throw new ScriptRunError(`${helper}: this model doesn't have the geotechnical add-on, @permitzip/bim-pack-geotech. Turn it on first.`);
+}
+
 /** The add-on checks the log itself, and names the part at fault. */
 export function placeSoilBoring(ctx: ScriptContext, spec: SoilBoringSpec): string {
   assertKnownOptions(spec, PLACE_KEYS, "civil.soilBoring");
+  requireAddOn(ctx, "civil.soilBoring");
+  if (!spec.at) throw new ScriptRunError("civil.soilBoring: give at, the collar's place in plan.");
   const id = spec.id ?? ctx.id("soil-boring");
   ctx.edit({ type: "geotech.place_boring", id, levelId: levelOf(ctx, spec.level), position: { x: mm(spec.at.x, "at x"), y: mm(spec.at.y, "at y") }, log: spec.log } as PackCommand);
   return id;
@@ -71,5 +77,6 @@ export function placeSoilBoring(ctx: ScriptContext, spec: SoilBoringSpec): strin
 
 export function reviseSoilBoring(ctx: ScriptContext, spec: ReviseSoilBoringSpec): void {
   assertKnownOptions(spec, REVISE_KEYS, "civil.reviseSoilBoring");
+  requireAddOn(ctx, "civil.reviseSoilBoring");
   ctx.edit({ type: "geotech.revise_boring", id: spec.boring, log: spec.log } as PackCommand);
 }

@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { commandSchema } from "@permitzip/bim-kernel";
+import { commandSchema, executeCommand, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { runPackConformance, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { isPackRefusal, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { defineScript, runScript, sliceModel } from "@permitzip/bim-script";
@@ -7,6 +7,7 @@ import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { addOnPack, GEOTECH_COMMAND, GEOTECH_LINT, GEOTECH_PACK_READS, GEOTECH_READ, geotechKit, readBorings, type BoringsRead } from "../src";
 import { LOG, M, SET, Site } from "./fixtures/site";
 
+const commandSchemaIn = (command: object) => withPackSet(SET, () => commandSchema.parse(command));
 const read = (id: string) => GEOTECH_PACK_READS.find((r) => r.id === id)!;
 
 it("conforms to the add-on contract", () => {
@@ -96,6 +97,12 @@ describe("a log written by a newer version", () => {
 
   it("is still refused in a command, where an unknown name is a mistake", () => {
     expect(site.refusal({ type: GEOTECH_COMMAND.reviseBoring, id: "b1", log: newer })).toMatch(/drillRig|casing_stuck|reason/);
+  });
+
+  it("isn't revised here, which would lose what this version doesn't know", () => {
+    const ordinary = commandSchemaIn({ type: GEOTECH_COMMAND.reviseBoring, id: "b1", log: LOG });
+    const revised = withPackSet(SET, () => withUpgradePolicy(() => true, () => executeCommand(model, ordinary)));
+    expect(revised).toMatchObject({ ok: false, error: { message: expect.stringMatching(/B-1.*newer version.*drillRig/) } });
   });
 
   it("a stored log with a part missing says so", () => {

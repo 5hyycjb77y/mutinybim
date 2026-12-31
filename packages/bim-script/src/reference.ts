@@ -21133,7 +21133,6 @@ export interface PoolFeatureSpec {
   readonly material?: string;
 }
 
-/** One pool, for civil.pool. */
 /** The unit a figure was logged in. "ftUS" is the US survey foot. */
 export type SoilLogUnit = "m" | "ft" | "ftUS";
 
@@ -21178,6 +21177,7 @@ export interface ReviseSoilBoringSpec {
   /** The whole log, which takes the place of the old one. */
   readonly log: SoilBoringLog;
 }
+/** One pool, for civil.pool. */
 export interface PoolSpec {
   readonly name: string;
   readonly id?: string;
