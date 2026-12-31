@@ -86,8 +86,8 @@ const windowSchema = z.tuple([z.number().finite(), z.number().finite()]).refine(
 
 /**
  * A fixed window onto the sail, given in metres and read in the model's own
- * units. An ordinary chart fits each axis to its data, which would stretch the
- * sail one way.
+ * units, at one scale both ways. An ordinary chart fits each axis to its data,
+ * which would stretch the sail one way.
  */
 export const FABRIC_SAIL_VIEW = defineChartSpace({
   id: FABRIC_CHART_SPACE.sailView,
@@ -98,6 +98,7 @@ export const FABRIC_SAIL_VIEW = defineChartSpace({
   frame: ({ units }, { view, across_m, up_m }) => {
     const axis = { kind: "length", ...(units === "metric" ? { unit: "m" as const } : {}) } as const;
     return {
+      equalScale: true,
       axes: {
         x: { ...axis, label: "Across", min: across_m[0], max: across_m[1] },
         y: { ...axis, label: view === "plan" ? "Along" : "Height", min: up_m[0], max: up_m[1] },

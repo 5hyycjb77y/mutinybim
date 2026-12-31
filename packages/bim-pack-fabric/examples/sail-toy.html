@@ -2110,10 +2110,22 @@
     document.getElementById("qEdgeVal").textContent = `${state.qEdge.toFixed(1)} kN/m`;
     document.getElementById("loadZVal").textContent = `${state.loadZ.toFixed(1)} kN`;
     document.getElementById("qEdgeRow").style.display = state.mode === "grid" ? "flex" : "none";
+    for (const id of ANCHOR_IDS) {
+      anchorDom[id].slider.value = String(state.anchors_m[id][2]);
+      anchorDom[id].zval.textContent = `${state.anchors_m[id][2].toFixed(2)} m`;
+    }
 
     if (!lastResult || !lastResult.ok) {
       statusPill.className = "status-pill is-error";
       statusText.textContent = `REFUSED · ${lastResult ? lastResult.reason : "Invalid net"}`;
+      // The numbers on screen are the last sail's. Take them down.
+      for (const id of ["meshStats", "diagOop", "diagRes", "diagMaxT", "diagGlob"]) document.getElementById(id).textContent = "–";
+      document.getElementById("diagOop").className = "v";
+      for (const id of ANCHOR_IDS) {
+        anchorDom[id].mag.textContent = "–";
+        anchorDom[id].vec.textContent = "–";
+        anchorDom[id].bar.style.width = "0%";
+      }
       return;
     }
 
@@ -2139,8 +2151,6 @@
       dom.vec.innerHTML =
         `<span>Fx ${pull[0].toFixed(2)}</span><span>Fy ${pull[1].toFixed(2)}</span><span>Fz ${pull[2].toFixed(2)}</span>`;
       dom.bar.style.width = `${Math.min(100, (mag / Math.max(12, maxPull)) * 100)}%`;
-      dom.slider.value = String(state.anchors_m[id][2]);
-      dom.zval.textContent = `${state.anchors_m[id][2].toFixed(2)} m`;
     }
 
     const diagOop = document.getElementById("diagOop");

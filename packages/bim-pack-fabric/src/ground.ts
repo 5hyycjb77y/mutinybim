@@ -182,7 +182,9 @@ export function sailToGround(input: SailToGroundInput): SailToGroundResult {
   if (!input || typeof input !== "object") return no("Give a sail: its load case, net and masts.");
   const load_case = typeof input.load_case === "string" ? input.load_case.trim() : "";
   if (!load_case) return no("Name the load case. Every force on the ground belongs to one.");
-  if (!Array.isArray(input.masts)) return no("Give the masts as a list.");
+  // Checked as `unknown`: narrowing the list itself would turn every mast into `any`.
+  const listed: unknown = input.masts;
+  if (!Array.isArray(listed)) return no("Give the masts as a list.");
   const solved = solveCableNet(input.net);
   if (!solved.ok) return no(solved.reason);
   const net = solved.solution;

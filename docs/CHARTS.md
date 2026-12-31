@@ -134,6 +134,10 @@ the region that means anything, and `place`, which turns a row's fields into axi
 values or `null` when they are impossible. `guides` names other curves a
 reference line can follow, and the frame's `guide` returns one at a value.
 
+For a plan or an elevation, set the frame's `equalScale`. One metre then prints
+as long up the paper as across it, whatever shape the chart is, so angles read
+true. Both axes must be in the same unit.
+
 A space never draws. The kernel lays out every chart, so a new one prints like
 the others with no kernel change. The test
 [chart-views.test.ts](../packages/bim-kernel/__tests__/chart-views.test.ts) adds

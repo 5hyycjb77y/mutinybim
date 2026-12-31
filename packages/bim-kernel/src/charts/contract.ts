@@ -182,6 +182,12 @@ export interface ChartGridLine {
 export interface ChartFrame {
   /** Absent: the axes fit the data, as an x–y chart's do. */
   readonly axes?: { readonly x: ChartSpaceAxis; readonly y: ChartSpaceAxis };
+  /**
+   * Both axes print at one scale, so lengths and angles read true (a plan, an
+   * elevation). The plot takes the largest size that fits and leaves the rest
+   * of the chart empty. Only with `axes`, both in the same unit.
+   */
+  readonly equalScale?: true;
   readonly grid?: readonly ChartGridLine[];
   /** The part of the plot that means anything, a closed outline in axis values. Marks outside it are left off and counted. */
   readonly region?: readonly Vec2[];
