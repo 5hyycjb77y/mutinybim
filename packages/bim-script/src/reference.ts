@@ -16414,6 +16414,25 @@ export interface SurveyControlReview {
   readonly partChecks: readonly SurveyControlPartCheck[];
   readonly partCounts: Readonly<Record<SurveyControlPartStatus, number>>;
 }
+export interface BenchmarkTerrainCheckSpec {
+  readonly surface: string;
+  /** The height datum the terrain's source states. A surface doesn't store its own. */
+  readonly terrainDatum: string;
+  readonly tolerance: Measure;
+}
+export interface BenchmarkTerrainRow {
+  readonly benchmarkId: string; readonly name: string;
+  readonly status: "agrees" | "differs" | "not_comparable";
+  /** Heights above the site's datum. differenceMm is terrain minus benchmark. */
+  readonly benchmarkMm: number; readonly terrainMm: number | null; readonly differenceMm: number | null;
+  readonly reason: string | null;
+}
+export interface BenchmarkTerrainReport {
+  readonly surfaceId: string; readonly siteDatum: string | null; readonly terrainDatum: string; readonly toleranceMm: number;
+  readonly rows: readonly BenchmarkTerrainRow[];
+  readonly counts: Readonly<Record<"agrees" | "differs" | "not_comparable", number>>;
+  readonly note: string;
+}
 export interface SurfaceElevationSpec {
   readonly x: Measure; readonly y: Measure;
   /** Sample this surface only. */
