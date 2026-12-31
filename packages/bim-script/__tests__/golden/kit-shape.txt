@@ -1567,6 +1567,7 @@ thermal.planRoomExchange :: planRoomExchange(ctx: ScriptContext, spec: RoomExcha
 thermal.planSensorCoverage :: planSensorCoverage(spec: PlanSensorCoverageSpec): PlanSensorCoverageResult
 thermal.pvBatteryHeatPump :: pvBatteryHeatPump(ctx: ScriptContext, options?: PvBatteryHeatPumpOptions): PvBatteryHeatPumpResult
 thermal.pvGenerationBenchmark :: pvGenerationBenchmark(spec: PvBenchmarkSpec): PvBatteryHeatPumpResult
+thermal.rackHeatBalance :: rackHeatBalance(spec: RackHeatBalanceSpec): RackHeatBalanceResult
 thermal.rankReturnSites :: rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResult
 thermal.rankSupplyLayouts :: rankSupplyLayouts(spec: RankSupplyLayoutsSpec): RankSupplyLayoutsResult
 thermal.rankThermostats :: rankThermostats(spec: RankThermostatsSpec): RankThermostatsResult
