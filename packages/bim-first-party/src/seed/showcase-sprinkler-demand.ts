@@ -18,8 +18,8 @@ const block = (itemId: string, x: number, title: string, input: FireHydraulicsIn
 export function showcaseSprinklerDemand(): readonly Command[] {
   return [
     { type: "create_sheet", sheetId: SHEET, number: "FP-614", name: "SPRINKLER DEMAND CHECK", discipline: "fire_protection", group: "Fire protection", titleBlock: "ansi_b_mutinybim" },
-    block("calc-fp614-met", 20, "EVERY HEAD AT 130 SF (LIVE)", FIRE_HYDRAULICS_EXAMPLE),
-    block("calc-fp614-short", 176, "HEAD H3 AT 180 SF (LIVE)", WIDER),
+    block("calc-fp614-met", 20, "EQUAL HEAD COVERAGE (LIVE)", FIRE_HYDRAULICS_EXAMPLE),
+    block("calc-fp614-short", 176, "LARGER AREA AT H3 (LIVE)", WIDER),
     { type: "create_text_note", itemId: "note-fp614", ownerId: SHEET, at: { x: 20, y: 208 }, width: 306, textSize: 2.2,
       paragraphs: [
         { runs: [{ text: "A GOOD SUPPLY MARGIN DOES NOT PASS A SHORT HEAD", bold: true }] },

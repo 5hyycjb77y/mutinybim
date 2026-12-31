@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { convert } from "@permitzip/bim-units";
 import { z } from "zod";
 import { defineCalc, round, type CalcIssue, type CalcOutput, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
 import { FIRE_HYDRAULICS_CALC_ID, FIRE_HYDRAULICS_CALC_VERSION } from "./fire-hydraulics-id";
@@ -702,11 +703,27 @@ const headMet = (h: HeadSupply, minOperatingPsi: number): boolean => !densitySho
 /** Added branch lines named one by one on the sheet and in the warnings; the rest are counted. */
 export const FIRE_SHORT_BRANCHES_LISTED = 3;
 
+/** Calculation inputs and results stay in the published US units. Convert only at
+ * the reporting boundary, before rounding shortfalls, warning text and sheet cells. */
+export function fireReportUnits(metric = false) {
+  return {
+    flow: metric ? "L/min" : "gpm",
+    pressure: metric ? "kPa" : "psi",
+    velocity: metric ? "m/s" : "ft/s",
+    length: metric ? "m" : "ft",
+    q: (n: number) => metric ? convert(n, "gpm", "L/min") : n,
+    p: (n: number) => metric ? convert(n, "psi", "kPa") : n,
+    v: (n: number) => metric ? convert(n, "ft/s", "m/s") : n,
+    l: (n: number) => metric ? convert(n, "ft", "m") : n,
+    k: (n: number) => metric ? convert(n, "gpm/psi^0.5", "L/min/bar^0.5") : n,
+  };
+}
+
 /** What a short head gets of what it needs: flow when it misses its density, pressure otherwise. */
-export function fireHeadShortfallText(h: HeadSupply, minOperatingPsi: number): string {
+export function fireHeadShortfallText(h: HeadSupply, minOperatingPsi: number, u = fireReportUnits()): string {
   return densityShort(h)
-    ? `${shortfall(h.dischargeGpm, h.requiredDensityFlowGpm).join(" of ")} gpm`
-    : `${shortfall(h.pressurePsi, minOperatingPsi).join(" of ")} psi`;
+    ? `${shortfall(u.q(h.dischargeGpm), u.q(h.requiredDensityFlowGpm)).join(" of ")} ${u.flow}`
+    : `${shortfall(u.p(h.pressurePsi), u.p(minOperatingPsi)).join(" of ")} ${u.pressure}`;
 }
 
 /**
@@ -758,7 +775,7 @@ function solveBranchAtJunction(
 // ------------------------------------------------------------------ Core Engine
 
 /** Pure, deterministic NFPA 13 (2022) fire sprinkler hydraulic solver. */
-export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<FireHydraulicsDetail> {
+export function runFireHydraulics(rawInput: FireHydraulicsInput, u = fireReportUnits()): CalcOutput<FireHydraulicsDetail> {
   const input = fireHydraulicsInputSchema.parse(rawInput);
 
   const hazardClass: FireHazardClass = input.hazard_class ?? "custom";
@@ -809,11 +826,11 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
       maxVelocitySegment = segName;
     }
     if (velocityFps > NFPA13_VELOCITY_HIGH_FPS) {
-      const msg = `High velocity (${round(velocityFps, 2)} ft/s > ${NFPA13_VELOCITY_HIGH_FPS} ft/s) in ${segName}: increase pipe size to limit excessive friction and erosion.`;
+      const msg = `High velocity (${round(u.v(velocityFps), 2)} ${u.velocity} > ${round(u.v(NFPA13_VELOCITY_HIGH_FPS), 4)} ${u.velocity}) in ${segName}: increase pipe size to limit excessive friction and erosion.`;
       warnings.push(msg);
       issues.push({ severity: "warning", message: msg, cite: [CITE_VELOCITY] });
     } else if (velocityFps > NFPA13_VELOCITY_ELEVATED_FPS) {
-      const msg = `Elevated velocity (${round(velocityFps, 2)} ft/s > ${NFPA13_VELOCITY_ELEVATED_FPS} ft/s) in ${segName}: verify pipe sizing per NFPA 13 best practice.`;
+      const msg = `Elevated velocity (${round(u.v(velocityFps), 2)} ${u.velocity} > ${round(u.v(NFPA13_VELOCITY_ELEVATED_FPS), 4)} ${u.velocity}) in ${segName}: verify pipe sizing per NFPA 13 best practice.`;
       warnings.push(msg);
       issues.push({ severity: "warning", message: msg, cite: [CITE_VELOCITY] });
     }
@@ -838,16 +855,16 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
 
     if (headPressurePsi <= 0) {
       throw new FireHydraulicsInputError(
-        `Calculated pressure at ${headId} is non-positive (${round(headPressurePsi, 3)} psi) due to negative elevation change; re-select the hydraulically most remote sprinkler.`,
+        `Calculated pressure at ${headId} is non-positive (${round(u.p(headPressurePsi), 3)} ${u.pressure}) due to negative elevation change; re-select the hydraulically most remote sprinkler.`,
       );
     }
 
     const dischargeGpm = h.k_factor * Math.sqrt(headPressurePsi);
     const densityMet = headMet({ requiredDensityFlowGpm: reqDensityQ, pressurePsi: headPressurePsi, dischargeGpm }, minOperatingPsi);
     if (!densityMet) {
-      const [gotGpm, needGpm] = shortfall(dischargeGpm, reqDensityQ);
-      const [gotPsi, needPsi] = shortfall(headPressurePsi, minOperatingPsi);
-      const msg = `Head ${headId} discharges ${gotGpm} gpm at ${gotPsi} psi, below required ${needGpm} gpm or ${needPsi} psi floor; re-select remote head.`;
+      const [gotGpm, needGpm] = shortfall(u.q(dischargeGpm), u.q(reqDensityQ));
+      const [gotPsi, needPsi] = shortfall(u.p(headPressurePsi), u.p(minOperatingPsi));
+      const msg = `Head ${headId} discharges ${gotGpm} ${u.flow} at ${gotPsi} ${u.pressure}, below required ${needGpm} ${u.flow} or ${needPsi} ${u.pressure} floor; re-select remote head.`;
       warnings.push(msg);
       issues.push({ severity: "warning", message: msg, cite: [CITE_BRANCH, CITE_MIN_P] });
     }
@@ -886,7 +903,7 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
 
     if (endPressurePsi <= 0) {
       throw new FireHydraulicsInputError(
-        `Pressure after branch segment ${segName} became non-positive (${round(endPressurePsi, 3)} psi); verify elevation_rise_ft sign convention (positive = head higher than supply).`,
+        `Pressure after branch segment ${segName} became non-positive (${round(u.p(endPressurePsi), 3)} ${u.pressure}); verify elevation_rise_ft sign convention (positive = head higher than supply).`,
       );
     }
 
@@ -971,8 +988,8 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
         shortAddedBranches.push({ segment: m.name, branchLines: addedBranchLines, junctionPressurePsi: currentPressurePsi, neededJunctionPressurePsi: crossMainPressurePsi, heads: short });
       }
       if (short.length > 0 && shortAddedBranches.length <= FIRE_SHORT_BRANCHES_LISTED) {
-        const [gotPsi, needPsi] = shortfall(currentPressurePsi, crossMainPressurePsi);
-        const msg = `Branch line added at "${m.name}" joins the main at ${gotPsi} psi, below the ${needPsi} psi the remote branch needs at its junction. Solved at that pressure, these heads run short: ${short.map((h) => `${h.id} (${fireHeadShortfallText(h, minOperatingPsi)})`).join(", ")}. Make it the remote branch, or raise the pressure where it joins.`;
+        const [gotPsi, needPsi] = shortfall(u.p(currentPressurePsi), u.p(crossMainPressurePsi));
+        const msg = `Branch line added at "${m.name}" joins the main at ${gotPsi} ${u.pressure}, below the ${needPsi} ${u.pressure} the remote branch needs at its junction. Solved at that pressure, these heads run short: ${short.map((h) => `${h.id} (${fireHeadShortfallText(h, minOperatingPsi, u)})`).join(", ")}. Make it the remote branch, or raise the pressure where it joins.`;
         warnings.push(msg);
         issues.push({ severity: "warning", message: msg, cite: [CITE_BRANCH, CITE_MIN_P] });
       }
@@ -996,7 +1013,7 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
 
     if (endPressurePsi <= 0) {
       throw new FireHydraulicsInputError(
-        `Pressure after main segment "${m.name}" became non-positive (${round(endPressurePsi, 3)} psi); check elevation_rise_ft.`,
+        `Pressure after main segment "${m.name}" became non-positive (${round(u.p(endPressurePsi), 3)} ${u.pressure}); check elevation_rise_ft.`,
       );
     }
 
@@ -1030,7 +1047,7 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
       velocityFps,
       startPressurePsi,
       endPressurePsi,
-      basis: `${pipe.sizeBasis}, ${pipe.cBasis}, L=${m.length_ft} ft + Le=${round(fit.equivalentLengthFt, 2)} ft (${fit.summary})${deviceLossPsi > 0 ? `, device=${deviceLossPsi} psi (${deviceLabel})` : ""}`,
+      basis: `${pipe.sizeBasis}, ${pipe.cBasis}, L=${m.length_ft} ft + Le=${round(fit.equivalentLengthFt, 2)} ft (${fit.summary})${deviceLossPsi > 0 ? `, device=${round(u.p(deviceLossPsi), 4)} ${u.pressure} (${deviceLabel})` : ""}`,
     });
 
     steps.push({
@@ -1052,7 +1069,7 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
   // Apply inside hose at POC if not injected on a specific riser segment
   if (insideHoseGpm > 0 && !insideHoseApplied) {
     currentFlowGpm += insideHoseGpm;
-    const msg = `Inside hose allowance (${insideHoseGpm} gpm) was added at POC because no main_segments entry set add_inside_hose: true; mark the riser segment with add_inside_hose: true to include inside hose friction through riser and underground.`;
+    const msg = `Inside hose allowance (${round(u.q(insideHoseGpm), 4)} ${u.flow}) was added at POC because no main_segments entry set add_inside_hose: true; mark the riser segment with add_inside_hose: true to include inside hose friction through riser and underground.`;
     warnings.push(msg);
     issues.push({ severity: "info", message: msg, cite: [CITE_SUPPLY] });
   }
@@ -1074,10 +1091,10 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
 
   // 3. Water Supply Curve Comparison (NFPA 13 §28.2.2.1)
   const { static_psi: staticPsi, residual_psi: residualPsi, test_flow_gpm: testFlowGpm } = input.water_supply;
-  const supplySource = input.water_supply.source ?? `Hydrant flow test (${staticPsi} static / ${residualPsi} residual @ ${testFlowGpm} gpm)`;
+  const supplySource = input.water_supply.source ?? `Hydrant flow test (${round(u.p(staticPsi), 3)} static / ${round(u.p(residualPsi), 3)} ${u.pressure} residual @ ${round(u.q(testFlowGpm), 4)} ${u.flow})`;
   const extrapolated = totalFlowGpm > testFlowGpm;
   if (extrapolated) {
-    const msg = `Total flow (${round(totalFlowGpm, 2)} gpm) exceeds hydrant test flow (${testFlowGpm} gpm); supply pressure is extrapolated beyond the measured residual point.`;
+    const msg = `Total flow (${round(u.q(totalFlowGpm), 2)} ${u.flow}) exceeds hydrant test flow (${round(u.q(testFlowGpm), 4)} ${u.flow}); supply pressure is extrapolated beyond the measured residual point.`;
     warnings.push(msg);
     issues.push({ severity: "warning", message: msg, cite: [CITE_SUPPLY] });
   }
@@ -1086,7 +1103,7 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
   const availablePsi = Math.max(0, availablePsiRaw);
   if (availablePsiRaw <= 0) {
     const maxSupplyGpm = testFlowGpm * (staticPsi / (staticPsi - residualPsi)) ** (1 / 1.85);
-    const msg = `Total combined flow (${round(totalFlowGpm, 2)} gpm) exceeds the water supply theoretical maximum flow (${round(maxSupplyGpm, 1)} gpm at 0 psi).`;
+    const msg = `Total combined flow (${round(u.q(totalFlowGpm), 2)} ${u.flow}) exceeds the water supply theoretical maximum flow (${round(u.q(maxSupplyGpm), 1)} ${u.flow} at 0 ${u.pressure}).`;
     warnings.push(msg);
     issues.push({ severity: "warning", message: msg, cite: [CITE_SUPPLY] });
   }
@@ -1098,8 +1115,8 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
   if (status === "FAIL") {
     const msg =
       safetyMarginPsi > 0 && marginPsi >= 0
-        ? `Water supply margin (${round(marginPsi, 2)} psi) is below requested safety margin (${round(safetyMarginPsi, 2)} psi).`
-        : `System demand (${round(demandPressurePsi, 2)} psi at ${round(totalFlowGpm, 1)} gpm) exceeds available supply (${round(availablePsi, 2)} psi) by ${round(demandPressurePsi - availablePsi, 2)} psi.`;
+        ? `Water supply margin (${round(u.p(marginPsi), 2)} ${u.pressure}) is below requested safety margin (${round(u.p(safetyMarginPsi), 2)} ${u.pressure}).`
+        : `System demand (${round(u.p(demandPressurePsi), 2)} ${u.pressure} at ${round(u.q(totalFlowGpm), 1)} ${u.flow}) exceeds available supply (${round(u.p(availablePsi), 2)} ${u.pressure}) by ${round(u.p(demandPressurePsi - availablePsi), 2)} ${u.pressure}.`;
     warnings.push(msg);
     issues.push({ severity: "warning", message: msg, cite: [CITE_SUPPLY] });
   }
