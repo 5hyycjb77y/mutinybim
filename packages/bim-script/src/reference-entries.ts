@@ -6671,6 +6671,14 @@ export default defineScript({
     topics: ["survey control", "add benchmark", "benchmark", "new control point", "site benchmark", "survey", "civil", "addSurveyBenchmark"],
   },
   {
+    name: "building.compareBenchmarksWithTerrain",
+    summary: "Read a terrain surface (such as one from `rendering.importSiteDemGrid`) at each saved site benchmark and report how far apart they are. State the height datum the terrain's source gives: heights in two datums are `not_comparable`, never converted. So is a benchmark with no easting and northing, or one off the terrain. `differenceMm` is terrain minus benchmark. Terrain can include trees and roofs, so a difference isn't proof of an error. Read only.",
+    signature: "compareBenchmarksWithTerrain(ctx: ScriptContext, spec: BenchmarkTerrainCheckSpec): BenchmarkTerrainReport",
+    example: kitExampleSource("terrain-benchmarks"),
+    topics: ["terrain", "benchmark", "benchmarks", "dem", "downloaded terrain", "survey", "vertical datum", "navd88", "egm2008", "ground elevation", "site", "civil", "compareBenchmarksWithTerrain"],
+    searchPhrases: ["compare terrain with surveyed benchmarks", "is the downloaded terrain right"],
+  },
+  {
     name: "building.compareReading",
     summary: "Compare one length measured on site (a tape or laser reading) with the same length in the model. Say what was measured and between what: a wall's length along its `centerline`, a door or window's `rough_opening` (the hole in the wall, not the door), or the height between two levels. `agrees` is within the reading's own tolerance, `differs` gives `differenceMm` (reading minus model), and `not_comparable` says why, such as a door leaf against a rough opening. Read only: the reading isn't stored.",
     signature: "compareReading(ctx: ScriptContext, spec: FieldReadingSpec): FieldReadingComparison",

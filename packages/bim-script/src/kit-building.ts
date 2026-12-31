@@ -286,7 +286,7 @@ import { ffeFinishLegend, ffeSchedule, ffeValues } from "./kit-ffe";
 import { roomProgramComparison, spaceAdjacency } from "./kit-room-program";
 import { turningSpace } from "./kit-turning-space";
 import { compareReading } from "./kit-field-reading";
-import { addSurveyBenchmark, reviewSurveyControl } from "./kit-survey-control";
+import { addSurveyBenchmark, compareBenchmarksTerrain, reviewSurveyControl } from "./kit-survey-control";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
 export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyResult } from "./kit-level-copy";
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
@@ -2579,6 +2579,8 @@ export const building = {
   reviewSurveyControl,
   /** Stages one benchmark from a new_point row of reviewSurveyControl, keeping the site's frame and other benchmarks. */
   addSurveyBenchmark,
+  /** Reads a terrain surface at each saved site benchmark: agrees, differs, or not_comparable with the reason. Never compares two height datums. Read only. */
+  compareBenchmarksWithTerrain: compareBenchmarksTerrain,
   /** Compares one length measured on site with the same length in the model: agrees, differs, or not_comparable with the reason. Read only. */
   compareReading,
   /** Reads the project site's projected CRS, datum, grid scale factor, and benchmarks (`null` if unset). */
