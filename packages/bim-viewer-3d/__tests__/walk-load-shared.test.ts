@@ -260,6 +260,81 @@ describe("everyone in a walk has each load where it is", () => {
 
   /** Ana sets it down with its near face here, on the floor. */
   const DOWN = { x: [-600, 600], z: [0, 1010] };
+  /** Lift the load, take it back and set it down. */
+  const moveIt = (walk: ReturnType<typeof hub>, ana: Person) => { walk.to(ana, 2350); walk.tick(0.4, ana, "R"); walk.to(ana, 500); walk.tick(1, ana, "F"); walk.to(ana, 0); walk.tick(0.5); };
+
+  it("shows a load where it was set down, on a page that had it hidden meanwhile", () => {
+    const walk = hub();
+    const ana = walk.join("ana", ONE, { ride: true }), ben = walk.join("ben", ONE);
+    ben.conceal("load-1", true);
+    moveIt(walk, ana);
+    walk.tick(0.2, ana, "Space"); ana.use();
+    walk.tick(1);
+    ben.conceal("load-1", false);
+    walk.tick(0.5);
+    expect(ana.sees()).not.toEqual({ "LOAD-1": HOME });
+    walk.agree([ana, ben]);
+  });
+
+  it("keeps a load where it was set down through hiding it and showing it again", () => {
+    const walk = hub();
+    const ana = walk.join("ana", ONE, { ride: true }), ben = walk.join("ben", ONE);
+    moveIt(walk, ana);
+    const real = ana.sees();
+    for (const each of [ana, ben]) { each.conceal("load-1", true); walk.tick(0.2); each.conceal("load-1", false); }
+    walk.tick(0.5);
+    for (const each of [ana, ben]) expect(each.sees()).toEqual(real);
+  });
+
+  it("carries a load on for everyone when its driver hides it", () => {
+    const walk = hub();
+    const ana = walk.join("ana", ONE, { ride: true }), ben = walk.join("ben", ONE);
+    walk.to(ana, 2350); walk.tick(0.4, ana, "R"); walk.to(ana, 1500);
+    ana.conceal("load-1", true);
+    walk.to(ana, 500); walk.tick(1, ana, "F");
+    expect(ana.says()).toBe("Get off · LOAD-1 is down");
+    walk.to(ana, 0);
+    expect(ben.sees()["LOAD-1"]).toMatchObject(DOWN);
+    expect(ben.sees()["LOAD-1"]?.y[0]).toBeLessThan(1800);
+    ana.conceal("load-1", false);
+    walk.tick(0.5);
+    walk.agree([ana, ben]);
+  });
+
+  it("tells someone who joins where a load is that the one who moved it has hidden", () => {
+    const walk = hub();
+    const ana = walk.join("ana", ONE, { ride: true });
+    moveIt(walk, ana);
+    const real = ana.sees();
+    ana.conceal("load-1", true);
+    const cat = walk.join("cat", ONE);
+    walk.tick(1.5);
+    expect(cat.sees()).toEqual(real);
+  });
+
+  it("follows a load that was lifted and set down again while hidden", () => {
+    const walk = hub();
+    const ana = walk.join("ana", ONE, { ride: true }), ben = walk.join("ben", ONE);
+    moveIt(walk, ana);
+    ben.conceal("load-1", true);
+    walk.to(ana, 500); walk.tick(0.4, ana, "R"); walk.to(ana, -1500); walk.tick(1, ana, "F"); walk.to(ana, -2000);
+    walk.tick(0.5);
+    ben.conceal("load-1", false);
+    walk.tick(0.5);
+    expect(ana.sees()["LOAD-1"]?.y[0]).toBeLessThan(0);
+    walk.agree([ana, ben]);
+  });
+
+  it("drops what it knew of a hidden load whose shape changed", () => {
+    const walk = hub();
+    const ana = walk.join("ana", ONE, { ride: true }), ben = walk.join("ben", ONE);
+    moveIt(walk, ana);
+    ben.conceal("load-1", true);
+    ben.retype("load-1", boxes("Taller crate", [[[0, 0, 700], [1200, 1000, 1400]]], [{ kind: "load" }]));
+    ben.conceal("load-1", false);
+    expect(ben.sees()["LOAD-1"]).toEqual({ ...HOME, z: [0, 1400] });
+  });
+
 
   it.each([1, 6])("tells a driver who got on while their line was down where the loads are, %d seconds after the last one got off", (wait) => {
     for (const again of [false, true]) {

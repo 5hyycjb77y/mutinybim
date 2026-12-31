@@ -97,7 +97,8 @@ export function yard(things: Record<string, Thing>, { truck = typeIn("TRUCK-1"),
   floor.updateMatrixWorld(true);
   const walk = new GameWalkController(), drawing = drawnBy?.(walk);
   if (drawing) still.add(drawing.root);
-  const draw = () => { if (drawing) { drawing.draw(model); return; } still.clear(); for (const part of elementsOfKind(model.elements, "part")) for (const solid of elementSolids(part, DEFAULT_ELEVATIONS, model)) still.add(meshOf(solid)); };
+  const concealed = new Set<string>();
+  const draw = () => { if (drawing) { drawing.draw(model); return; } still.clear(); for (const part of elementsOfKind(model.elements, "part")) for (const solid of elementSolids(part, DEFAULT_ELEVATIONS, model)) still.add(meshOf(solid)); for (const o of still.children) if (concealed.has(String(o.userData.elementId))) o.visible = false; };
   draw();
   let checked: { model: ModelState; id: string; check: ReturnType<typeof openDrive> } | null = null;
   let asked = 0;
@@ -179,6 +180,16 @@ export function yard(things: Record<string, Thing>, { truck = typeIn("TRUCK-1"),
       const { [id]: _, ...rest } = model.elements as Record<string, typeof part>;
       model = { ...model, elements: (to ? { ...rest, [id]: { ...part, position: { ...part.position, ...to } } } : rest) as ModelState["elements"] };
       joints = openJoints(model); draw(); walk.invalidateColliders(); play.redraw(walk);
+    },
+    /** Give a part another type, with the same id. */
+    retype: (id: string, partType: PartTypeDefinition) => {
+      run({ type: "set_part_type", partIds: [asElementId(id)], typeId: `${id}-other`, partType } as Command);
+      joints = openJoints(model); draw(); walk.invalidateColliders(); play.redraw(walk);
+    },
+    /** Take a part out of what this page shows, as a level or category turned off does, or show it again. The model keeps it. */
+    conceal: (id: string, on: boolean) => {
+      if (on) concealed.add(id); else concealed.delete(id);
+      draw(); walk.invalidateColliders(); play.redraw(walk);
     },
     use: () => { focus(); return play.use(walk, camera); },
     leave: () => { play.stop(); walk.stop(); },

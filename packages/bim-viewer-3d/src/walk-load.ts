@@ -41,6 +41,9 @@ export interface DrawnPart {
   /** Which of the pieces that `boxes` lists belong to this body. */
   piecesOf(id: string): readonly boolean[];
   castShadows(on: boolean): void;
+  /** Whether it has shapes to move, showing or not. */
+  readonly movable: boolean;
+  /** False when it has none, or this page isn't showing the part. */
   show(root: THREE.Object3D): boolean;
 }
 
@@ -529,7 +532,8 @@ export class WalkLoads {
       if (known) has.mine = false;
       if (known && samePlace(has.place, place)) continue;
       const rig = this.host.rig(id);
-      if (!rig || !forkLoadOf(rig.definition) || !rig.show(this.host.root)) continue;
+      // One this page has hidden is somewhere all the same, and is there when it is shown again.
+      if (!rig || !forkLoadOf(rig.definition) || !(rig.show(this.host.root) || rig.movable)) continue;
       const before = !on || !has ? null : has.place.on === null ? wordOf({ ...has, before: null }) : has.before;
       this.know(id, rig, { place, by: truck, when, before }, has !== undefined || on === true);
       this.shadow(id, !on);
@@ -542,11 +546,11 @@ export class WalkLoads {
     return changed;
   }
 
-  /** The model was drawn again: everything stays where it is. A load whose truck or own shape is gone goes back to where the model has it. */
+  /** The model was drawn again: everything stays where it is, also what this page now hides. A load whose truck or own shape is gone goes back to where the model has it. */
   redraw(): void {
     for (const [id, { on }] of [...this.places]) {
       const own = this.host.rig(id), shown = this.shown.get(id);
-      if (own && shown && shown.by !== null && forkLoadOf(own.definition) && shapeOf(own) === shown.shape && (on === null || this.host.driven(on)) && own.show(this.host.root)) {
+      if (own && shown && shown.by !== null && forkLoadOf(own.definition) && shapeOf(own) === shown.shape && (on === null || this.host.driven(on)) && (own.show(this.host.root) || own.movable)) {
         this.draw(id, 0);
         if (!shown.mine) this.came.add(id);
         continue;

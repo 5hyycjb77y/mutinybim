@@ -547,10 +547,14 @@ class Rig {
     for (const jet of this.water.values()) jet.step(seconds);
   }
 
+  get movable(): boolean {
+    return this.meshes.length > 0 || this.skins !== null;
+  }
+
   /** Swap the part's still drawing for this one. False when the part isn't showing. */
   show(root: THREE.Object3D): boolean {
     if (this.restore) return true;
-    if (this.meshes.length === 0 && !this.skins) return false;
+    if (!this.movable) return false;
     const restore = this.host.hide(this.part.id);
     if (restore.length === 0) return false;
     const back = [...restore];
