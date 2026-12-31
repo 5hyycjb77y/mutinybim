@@ -158,3 +158,13 @@ describe("the storm built from the site's depths", () => {
     expect(() => alternatingBlockStorm({ depths: inches([[5, 1], [10, 2.5]]), durationMin: 10, stepMin: 5 })).toThrow(/harder rain over 10 minutes than over 5/);
   });
 });
+
+it("refuses a depth between two steps that the storm would go over", () => {
+  // The two 5-minute blocks are 1.0 and 0.5 in, so the wettest 7 minutes hold 1.2 in.
+  const kinked = inches([[5, 1], [7, 1.1], [10, 1.5]]);
+  expect(siteRainfall(kinked)(7)).toBeCloseTo((1.1 * 60) / 7);
+  expect(() => alternatingBlockStorm({ depths: kinked, durationMin: 10, stepMin: 5 })).toThrow(/1\.200 in of rain in its wettest 7 minutes, more than the 1\.100 in given/);
+  // A depth the storm keeps to is no trouble, on a step or between two.
+  const smooth = alternatingBlockStorm({ depths: inches([[5, 1], [7, 1.25], [10, 1.5]]), durationMin: 10, stepMin: 5 });
+  expect(smooth.blocks.map((b) => to(b.depth, "in"))).toEqual([expect.closeTo(1, 9), expect.closeTo(0.5, 9)]);
+});

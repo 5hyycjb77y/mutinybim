@@ -174,6 +174,18 @@ function blocksInOrder(totals: readonly number[]): number[] {
   return [...early.reverse(), ...late];
 }
 
+/** Most rain in any `span` blocks, whole or not, with each block's rain falling evenly. Such a window starts or ends where a block does. */
+function wettestWindow(slots: readonly number[], span: number): number {
+  const whole = Math.floor(span), part = span - whole;
+  let sum = 0, most = 0;
+  for (let end = 0; end <= slots.length; end++) {
+    // `sum` is the `whole` blocks before `end`. The rest of the window is in the block on either side of them.
+    if (end >= whole) most = Math.max(most, sum + part * Math.max(slots[end] ?? 0, slots[end - whole - 1] ?? 0));
+    sum += (slots[end] ?? 0) - (slots[end - whole] ?? 0);
+  }
+  return most;
+}
+
 /** Alternating-block design storm whose blocks around the peak add up to the published depth for each duration. */
 export function alternatingBlockStorm(spec: DesignStormSpec): DesignStorm {
   const { durationMin } = spec;
@@ -204,6 +216,17 @@ export function alternatingBlockStorm(spec: DesignStormSpec): DesignStorm {
     }
   });
   const slots = blocksInOrder(totals);
+  // A duration between two steps never set a block, so the storm can hold more rain in that time than its own depth.
+  for (const d of spec.depths) {
+    if (d.durationMin >= durationMin || d.durationMin % stepMin === 0) continue;
+    const most = wettestWindow(slots, d.durationMin / stepMin);
+    if (most > d.depth * (1 + WINDOW_SLACK)) {
+      fail(
+        `a storm in ${stepMin}-minute steps puts ${to(fromCanonical("length", most), "in").toFixed(3)} in of rain in its wettest ${d.durationMin} minutes, more than the ${to(d.depth, "in").toFixed(3)} in given for ${d.durationMin} minutes. ` +
+          `Use a step that divides ${d.durationMin} minutes, or check that depth`,
+      );
+    }
+  }
   const before = totals[count - 1] ?? 0;
   const blocks = slots.map((depth, i): DesignStormBlock => ({
     startMin: i * stepMin,
