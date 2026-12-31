@@ -1,10 +1,10 @@
 /** @jest-environment node */
-import { asRevision, formRoute, type FormRoute, type ModelState } from "@permitzip/bim-kernel";
+import { asRevision, evaluateFormSchedule, formRoute, type FormRoute, type ModelState } from "@permitzip/bim-kernel";
 import { convert } from "@permitzip/bim-units";
 import { fpTeeCommand } from "../src/fp-tee";
 import { readTree } from "../src/fp-schedule";
 import { applyCommand as apply, run } from "./fp-fixture";
-import { formOf, metric, wetMain } from "./fp-route-fixture";
+import { formOf, marked, metric, wetMain } from "./fp-route-fixture";
 
 const KINDS = ["fp_balanced_study", "fp_loss_detail"];
 function routed(m: ModelState, kind = KINDS[0]!): FormRoute {
@@ -87,4 +87,14 @@ test("valves and tees are marked where they sit, and an omitted tee loss says so
 test.each(KINDS)("a partial copy of the model draws no %s route", kind => {
   const m = wetMain(0, 6000, [{ at: 3000, side: 2000 }]);
   expect(formRoute({ ...m, partialRead: true }, formOf(kind))).toEqual({ refused: "INCOMPLETE_SCOPE Complete model and connections required" });
+});
+
+test("outlets go by the id the schedule prints, with a mark that says otherwise beside it", () => {
+  const base = wetMain(0, 9000, [{ at: 3000, side: 2000 }, { at: 6000, side: 1000 }]);
+  const m = marked(base, "SP-1", ["H0", "H1"]);
+  const { grid } = evaluateFormSchedule(m, formOf(KINDS[0]!)), head = grid.headings.indexOf("Head");
+  const outlets = routed(m).marks.filter(k => k.kind === "outlet");
+  expect(outlets.map(k => k.label)).toEqual(grid.rows.map(row => row[head]));
+  expect(outlets.map(k => /^mark SP-1, /.test(k.note))).toEqual([true, true, false]);
+  expect(outlets[2]!.note).not.toMatch(/mark/);
 });

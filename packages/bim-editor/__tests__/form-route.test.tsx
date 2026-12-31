@@ -4,7 +4,7 @@ import { startTransition, useState } from 'react'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { asRevision, formRoute, type FormRoute, type ModelState, type ViewElement } from '@permitzip/bim-kernel'
 import { applyCommand as apply } from '../../bim-first-party/__tests__/fp-fixture'
-import { formOf, metric, wetMain } from '../../bim-first-party/__tests__/fp-route-fixture'
+import { formOf, marked, metric, wetMain } from '../../bim-first-party/__tests__/fp-route-fixture'
 import { FormScheduleViewer } from '../src/editor/schedules/FormScheduleViewer'
 import { layoutRoute, placeLabels, VIEW } from '../src/editor/schedules/form-route-layout'
 import { clearPinnedRoutes } from '../src/editor/schedules/pinned-routes'
@@ -88,6 +88,25 @@ describe('the drawing', () => {
     ui.rerender(editor(base))
     expect(live()).toHaveTextContent(/Governing outlet: H\d\b/)
     expect(live()).not.toHaveTextContent(/tied/)
+  })
+
+  it('names outlets that share a mark by the id the schedule prints', () => {
+    render(editor(marked(tied, 'SP-1', ['H0', 'H1'])))
+    expect(live()).toHaveTextContent(/Governing outlets: H0 and H1 \(tied\)/)
+    for (const id of ['H0', 'H1']) expect(within(live()).getByRole('button', { name: new RegExp(`^Outlet ${id}, mark SP-1, `) })).toBeInTheDocument()
+    fireEvent.click(within(live()).getByRole('button', { name: /^Outlet H1/ }))
+    fireEvent.click(within(live()).getByRole('radio', { name: 'Profile' }))
+    expect(live()).toHaveTextContent(/Entry to H1:/)
+    expect(within(live()).getByRole('group', { name: /from the entry to H1$/ })).toBeInTheDocument()
+  })
+
+  it('keeps both ends of a long name on the drawing, so two like ones differ', () => {
+    const route = routed(tied)
+    const long = { ...route, marks: route.marks.map((m) => (m.kind === 'outlet' ? { ...m, label: `outlet-on-the-main-${m.id}` } : m)) }
+    const names = placeLabels(layoutRoute(long, { profile: false, to: null })!, 'flow').filter((l) => l.key.startsWith('mark') && l.text.startsWith('outlet')).map((l) => l.text)
+    expect(names).toHaveLength(2)
+    expect(new Set(names).size).toBe(2)
+    for (const name of names) expect(name).toMatch(/^outlet.*….*H[01]$/)
   })
 
   it('is one tab stop, moved through with the arrow keys, and selects with Enter', () => {

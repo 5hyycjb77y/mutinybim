@@ -303,8 +303,8 @@ function routeOf(model: ModelState, def: FormScheduleDefinition): FormRoute {
       ...(audit.fittings ?? []).map(f => mark("device",f.id,f.kind === "valve" ? "Valve" : "Reducer",pressure(f.psi,4)+" loss",f.section,
         f.hostStationMm === null ? undefined : f.hostStationMm-(rows[f.section]?.fromMm ?? 0))),
       ...audit.outlets.map(h => {
-        const part = model.elements[h.id];
-        return mark("outlet",h.id,(part?.kind === "part" && part.mark) || h.id,pressure(h.outletPsi)+", "+printed(u.q(h.flowGpm),3)+" "+u.flow,h.section);
+        const part = model.elements[h.id], named = part?.kind === "part" && part.mark && part.mark !== h.id ? "mark "+part.mark+", " : "";
+        return mark("outlet",h.id,h.id,named+pressure(h.outletPsi)+", "+printed(u.q(h.flowGpm),3)+" "+u.flow,h.section);
       }),
     ],
   };

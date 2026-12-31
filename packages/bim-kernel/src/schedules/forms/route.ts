@@ -25,7 +25,7 @@ export interface FormRouteSection {
 export interface FormRouteMark {
   readonly id: string;
   readonly kind: "entry" | "junction" | "device" | "outlet";
-  /** What a person calls it. */
+  /** What a person calls it. An outlet goes by the name the form prints for it. */
   readonly label: string;
   /** Its own figures in a few words, with units. */
   readonly note: string;
@@ -48,9 +48,13 @@ export interface FormRoute {
 
 const finite = (p: RunPoint) => [p.x, p.y, p.z].every(Number.isFinite);
 
+/** Nothing missing from a list. `every` alone skips a hole. */
+const whole = (items: readonly unknown[]) => Array.from(items).every((item) => item !== undefined && item !== null);
+
 function drawable({ snapshot, quantities, sections, marks }: FormRoute): boolean {
   return snapshot !== "" && quantities.length > 0 && sections.length > 0
-    && sections.every((s, i) => s.parent < i && s.parent >= -1 && s.lengthMm > 0 && Number.isFinite(s.lengthMm) && finite(s.from) && finite(s.to) && quantities.every((q) => Number.isFinite(s.values[q.id])))
+    && [quantities, sections, marks].every(whole)
+    && sections.every((s, i) => Number.isInteger(s.parent) && s.parent < i && s.parent >= -1 && s.lengthMm > 0 && Number.isFinite(s.lengthMm) && finite(s.from) && finite(s.to) && quantities.every((q) => Number.isFinite(s.values[q.id])))
     && marks.every((m) => sections[m.section] !== undefined && finite(m.at) && Number.isFinite(m.alongMm));
 }
 

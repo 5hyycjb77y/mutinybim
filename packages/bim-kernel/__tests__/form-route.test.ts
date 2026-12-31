@@ -24,6 +24,13 @@ it.each<[string, Partial<FormScheduleDef>, ModelState, RegExp]>([
   ["a section before its parent", { routeOf: () => ({ ...route, sections: route.sections.map((s) => ({ ...s, parent: 1 })) }) }, model, /can't be drawn/],
   ["a point nowhere", { routeOf: () => ({ ...route, sections: [{ ...route.sections[0]!, to: p(NaN) }] }) }, model, /can't be drawn/],
   ["a missing value", { routeOf: () => ({ ...route, sections: [{ ...route.sections[0]!, values: {} }] }) }, model, /can't be drawn/],
+  ["a missing section", { routeOf: () => ({ ...route, sections: Object.assign([...route.sections], { 3: { ...route.sections[1]!, id: "d", parent: 1 } }) }) }, model, /can't be drawn/],
+  ["a section fed by a missing one", { routeOf: () => ({ ...route, sections: Object.assign([route.sections[0]!], { 2: { ...route.sections[1]!, parent: 1 } }) }) }, model, /can't be drawn/],
+  ["a parent between two sections", { routeOf: () => ({ ...route, sections: route.sections.map((s, i) => ({ ...s, parent: i - 0.5 })) }) }, model, /can't be drawn/],
+  ["a parent just before the entry", { routeOf: () => ({ ...route, sections: [{ ...route.sections[0]!, parent: -0.5 }] }) }, model, /can't be drawn/],
+  ["a missing mark", { routeOf: () => ({ ...route, marks: Object.assign([...route.marks], { 2: route.marks[0]! }) }) }, model, /can't be drawn/],
+  ["an undefined mark", { routeOf: () => ({ ...route, marks: [route.marks[0]!, undefined as unknown as FormRoute["marks"][number]] }) }, model, /can't be drawn/],
+  ["a missing quantity", { routeOf: () => ({ ...route, quantities: Object.assign([...route.quantities], { 2: route.quantities[0]! }) }) }, model, /can't be drawn/],
   ["a mark on no section", { routeOf: () => ({ ...route, marks: [{ ...route.marks[0]!, section: 9 }] }) }, model, /can't be drawn/],
 ])("refuses %s", (_name, row, m, words) => {
   const out = read(row, m);

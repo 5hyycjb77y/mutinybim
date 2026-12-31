@@ -126,7 +126,7 @@ export function placeLabels(drawn: DrawnRoute, quantity: string): readonly Drawn
 
   const out: DrawnLabel[] = []
   const place = (key: string, id: string, full: string, at: Vec2, strong: boolean) => {
-    const text = full.length > LONGEST ? `${full.slice(0, LONGEST - 1)}…` : full
+    const text = full.length > LONGEST ? `${full.slice(0, LONGEST - 7)}…${full.slice(-6)}` : full
     const w = 7.4 * text.length + 10
     for (const [dx, dy] of [[0, -27], [0, 27], [w / 2 + 19, 0], [-w / 2 - 19, 0], [w / 2 + 12, -20], [-w / 2 - 12, 20], [-w / 2 - 12, -20], [w / 2 + 12, 20], [0, -46], [0, 46]] as const) {
       const x = at.x + dx, y = at.y + dy
