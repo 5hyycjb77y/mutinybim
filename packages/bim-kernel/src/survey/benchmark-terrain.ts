@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { layoutBasisOf, layoutPointFromSite } from "../datums/layout-points";
-import { querySurfaceElevation } from "../placement/terrain-query";
+import { querySurfaceElevation, terrainRecords } from "../placement/terrain-query";
 import { modelToShared, siteElevationMm, siteOf } from "../site";
 import type { ModelState } from "../types";
 import { surveyUnitMm } from "./control-list";
@@ -37,6 +37,10 @@ export interface BenchmarkTerrainReport {
   readonly siteDatum: string | null;
   readonly terrainDatum: string;
   readonly toleranceMm: number;
+  /** Height of project zero above the site's datum, which every terrain height was read from. */
+  readonly projectZeroMm: number;
+  /** Where each datum came from and what ties the terrain to it, to print beside the rows. */
+  readonly basis: string;
   readonly rows: readonly BenchmarkTerrainRow[];
   readonly counts: Readonly<Record<BenchmarkTerrainRow["status"], number>>;
   /** What a difference can and can't mean. */
@@ -51,11 +55,19 @@ export function compareBenchmarksWithTerrain(model: Pick<ModelState, "elements">
   const terrainDatum = spec.terrainDatum.trim();
   if (!terrainDatum) throw new Error("Say which height datum the terrain is in, as its source states it.");
   if (!(Number.isFinite(spec.toleranceMm) && spec.toleranceMm >= 0)) throw new Error("Give the tolerance as a length of 0 or more.");
-  if (!model.elements[spec.surfaceId]) throw new Error(`There is no surface ${spec.surfaceId} in the model.`);
+  const surface = model.elements[spec.surfaceId];
+  if (!surface) throw new Error(`There is no surface ${spec.surfaceId} in the model.`);
+  if (!terrainRecords(model.elements).some((el) => el.id === surface.id)) throw new Error(`${spec.surfaceId} is a ${surface.kind.replaceAll("_", " ")}, not a terrain surface. Give the id of the terrain to read.`);
   const site = siteOf(model);
   const siteDatum = site.crs?.verticalDatum?.trim() || null;
   const read = layoutBasisOf(model);
   const projectZeroMm = modelToShared(site, { x: 0, y: 0, z: 0 }).elevation;
+  const basis = [
+    siteDatum ? `The site's saved height datum is ${siteDatum}.` : "The site has no saved height datum.",
+    `The terrain's, ${terrainDatum}, was stated for this check: a surface doesn't store one.`,
+    `Terrain heights are read from project zero, which the site puts at ${(projectZeroMm / 1000).toFixed(3)} m.`,
+    ...(projectZeroMm === 0 ? [`A site nobody tied to ${siteDatum ?? "a datum"} reads the same, so check that it was.`] : []),
+  ].join(" ");
   // A reason that holds for every benchmark, so nothing is compared.
   const whole = !siteDatum ? "The site has no saved height datum. Save it first (building.setSiteCrs)."
     : !same(siteDatum, terrainDatum) ? `The terrain is in ${terrainDatum} and the benchmarks are in ${siteDatum}. Heights in different datums aren't compared.`
@@ -78,5 +90,5 @@ export function compareBenchmarksWithTerrain(model: Pick<ModelState, "elements">
   });
   const counts = { agrees: 0, differs: 0, not_comparable: 0 };
   for (const row of rows) counts[row.status]++;
-  return { surfaceId: spec.surfaceId, siteDatum, terrainDatum, toleranceMm: spec.toleranceMm, rows, counts, note: BENCHMARK_TERRAIN_NOTE };
+  return { surfaceId: spec.surfaceId, siteDatum, terrainDatum, toleranceMm: spec.toleranceMm, projectZeroMm: tenth(projectZeroMm), basis, rows, counts, note: BENCHMARK_TERRAIN_NOTE };
 }

@@ -16429,6 +16429,10 @@ export interface BenchmarkTerrainRow {
 }
 export interface BenchmarkTerrainReport {
   readonly surfaceId: string; readonly siteDatum: string | null; readonly terrainDatum: string; readonly toleranceMm: number;
+  /** Height of project zero above the site's datum, which every terrain height was read from. */
+  readonly projectZeroMm: number;
+  /** Where each datum came from and what ties the terrain to it. Print it with the rows. */
+  readonly basis: string;
   readonly rows: readonly BenchmarkTerrainRow[];
   readonly counts: Readonly<Record<"agrees" | "differs" | "not_comparable", number>>;
   readonly note: string;

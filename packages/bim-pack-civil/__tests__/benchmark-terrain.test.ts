@@ -59,6 +59,23 @@ it("reads only the surface asked for", () => {
   expect(() => check(m, { surfaceId: "gone" })).toThrow("There is no surface gone in the model.");
 });
 
+it("says so when it's pointed at something that isn't terrain", () => {
+  const m = model("bt-8", { benchmarks: [mark("BM-1", 1000, 2000, 30)] }, ...tie());
+  expect(() => check(m, { surfaceId: "lvl" })).toThrow("lvl is a level, not a terrain surface. Give the id of the terrain to read.");
+});
+
+it("says where each height datum came from and what ties the terrain to it", () => {
+  const tied = check(model("bt-9", { benchmarks: [mark("BM-1", 1000, 2000, 30)] }, ...tie()));
+  expect(tied.projectZeroMm).toBe(34_200);
+  expect(tied.basis).toBe("The site's saved height datum is NAVD88. The terrain's, NAVD88, was stated for this check: a surface doesn't store one. Terrain heights are read from project zero, which the site puts at 34.200 m.");
+  // An untied site reads 0 too, so a zero has to say it proves nothing.
+  const zero = check(model("bt-10", { benchmarks: [mark("BM-1", 0, 0, 0)] }));
+  expect(zero.projectZeroMm).toBe(0);
+  expect(zero.basis).toContain("which the site puts at 0.000 m. A site nobody tied to NAVD88 reads the same, so check that it was.");
+  const none = check(model("bt-11", { verticalDatum: null, benchmarks: [mark("BM-1", 0, 0, 0)] }), { terrainDatum: "EGM2008" });
+  expect(none.basis).toMatch(/^The site has no saved height datum\. The terrain's, EGM2008, was stated/);
+});
+
 it("says why a benchmark has nothing to compare: no position, or off the terrain", () => {
   const got = check(model("bt-6", { benchmarks: [mark("BM-1", null, null, 30), mark("BM-2", 5000, 2000, 30)] }, ...tie()));
   expect(got.rows.map((r) => [r.status, r.reason])).toEqual([["not_comparable", "BM-1 has no saved easting and northing."], ["not_comparable", "BM-2 is outside the terrain."]]);

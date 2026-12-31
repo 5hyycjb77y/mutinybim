@@ -38,7 +38,7 @@ export default defineScript({
     const other = building.compareBenchmarksWithTerrain(ctx, { surface, terrainDatum: "EGM2008", tolerance: units.mm(500) });
     ctx.report("Terrain against benchmarks", {
       rows: check.rows.map((r) => ({ id: r.benchmarkId, status: r.status, differenceMm: r.differenceMm, reason: r.reason })),
-      note: check.note, inAnotherDatum: other.counts,
+      basis: check.basis, note: check.note, inAnotherDatum: other.counts,
     });
     ctx.label(`Terrain against benchmarks: ${check.counts.differs} differ, ${check.counts.agrees} agree, ${check.counts.not_comparable} not comparable`);
   },
