@@ -46,6 +46,8 @@ export interface DiggsHole {
   readonly start: { readonly elevation: number; readonly unit: LogUnit | null; readonly datum: string | null } | null;
   /** How the file's own collar disagrees with that start. A collar a person gives settles it only when it is at the start. */
   readonly startProblem: string | null;
+  /** Layers or observations in the file that are tied to no hole, in words, and so may be this one's. */
+  readonly adrift: string | null;
   /** Why this hole can't become a boring as it stands. */
   readonly problems: readonly string[];
   readonly source: string;
@@ -173,19 +175,26 @@ const PLURAL: Readonly<Record<string, string>> = {
   totalMeasuredDepth: "total depths", referencePoint: "collar positions", centerLine: "centre lines", waterLocation: "water depths", plunge: "plunges",
 };
 
+/** What an attribute says. A blank one says nothing. */
+const attr = (el: XmlElement | undefined, name: string): string | undefined => el?.attributes[name]?.trim() || undefined;
+
 /** An attribute of a position, or of the point or line that holds it. */
-const inherited = (holder: XmlElement | undefined, pos: XmlElement, name: string): string | undefined => pos.attributes[name] ?? holder?.attributes[name];
+const inherited = (holder: XmlElement | undefined, pos: XmlElement, name: string): string | undefined => attr(pos, name) ?? attr(holder, name);
 
 /** The units written on a position. Some files use `uom` for them. */
-const unitsOn = (holder: XmlElement | undefined, pos: XmlElement): string | undefined => (inherited(holder, pos, "uomLabels") ?? inherited(holder, pos, "uom"))?.trim() || undefined;
+const unitsOn = (holder: XmlElement | undefined, pos: XmlElement): string | undefined => inherited(holder, pos, "uomLabels") ?? inherited(holder, pos, "uom");
 
-/** Two units on one position that aren't the same, in words. A list of labels ends with the height's. */
+/** Two units on a position, or on what holds it, that aren't the same, in words. */
 function twoUnits(holder: XmlElement | undefined, pos: XmlElement): string | null {
-  const labels = inherited(holder, pos, "uomLabels")?.trim();
-  const uom = inherited(holder, pos, "uom")?.trim();
-  if (!labels || !uom) return null;
-  const last = labels.split(/\s+/).at(-1) ?? "";
-  return (UNITS.get(last) ?? last) === (UNITS.get(uom) ?? uom) ? null : `labelled "${labels.slice(0, 40)}" and "${uom.slice(0, 40)}" at once`;
+  const labels = [attr(pos, "uomLabels"), attr(holder, "uomLabels"), attr(pos, "uom"), attr(holder, "uom")].filter((l) => l !== undefined);
+  const plain = (l: string) => l.split(/\s+/).map((u) => UNITS.get(u) ?? u);
+  // A list of labels ends with the height's, and one label alone is taken as that.
+  const same = (a: string[], b: string[]) => (a.length === 1 || b.length === 1 ? a.at(-1) === b.at(-1) : a.join(" ") === b.join(" "));
+  for (const [i, one] of labels.entries()) {
+    const other = labels.slice(i + 1).find((l) => !same(plain(one), plain(l)));
+    if (other !== undefined) return `labelled "${one.slice(0, 40)}" and "${other.slice(0, 40)}" at once`;
+  }
+  return null;
 }
 
 /** `refused`: its text says why the coordinates aren't read. */
@@ -209,12 +218,12 @@ function coordinates(place: XmlElement | undefined, dimension: 1 | 3): Place | u
   if (list.length > 0 && points.length > 0) return refuse("written both as a posList and as a pos");
   for (const p of all) {
     const declared = inherited(place, p, "srsDimension");
-    if (declared !== undefined && declared.trim() !== String(dimension)) return refuse(`declared as ${declared.slice(0, 20)}-dimensional, not ${dimension}`);
-    const count = p.attributes["count"];
+    if (declared !== undefined && declared !== String(dimension)) return refuse(`declared as ${declared.slice(0, 20)}-dimensional, not ${dimension}`);
+    const count = attr(p, "count");
     if (count !== undefined && Number(count) * dimension !== p.text.trim().split(/\s+/).length) return refuse(`declared as ${count.slice(0, 20)} points, which it doesn't hold`);
   }
   if (all.length === 1) return first;
-  const same = all.every((p) => ["srsName", "uomLabels", "uom", "axisLabels"].every((a) => p.attributes[a] === first.attributes[a]));
+  const same = all.every((p) => ["srsName", "uomLabels", "uom", "axisLabels"].every((a) => attr(p, a) === attr(first, a)));
   return same ? { ...first, text: all.map((p) => p.text).join(" ") } : refuse("in more than one system");
 }
 
@@ -227,7 +236,7 @@ const ANGLE = /^(deg|dega|degrees?|rad|radians?|°)$/i;
 function heightIn(r: Reader, holder: XmlElement | undefined, pos: XmlElement): Heights | null {
   const found = numbers(pos.text);
   const crs = inherited(holder, pos, "srsName") ?? "";
-  const axes = inherited(holder, pos, "axisLabels")?.trim().split(/\s+/);
+  const axes = inherited(holder, pos, "axisLabels")?.split(/\s+/);
   if (!found || found.length % 3 !== 0 || (axes && !/^(height|elevation|h|z|up)$/i.test(axes[2] ?? ""))) {
     r.note(pos, `The position "${words(pos)?.slice(0, 80) ?? ""}" isn't read as two coordinates and a height.`);
     return null;
@@ -288,24 +297,34 @@ function courseOf(r: Reader, at: XmlElement, track: Heights, problems: string[])
  */
 const DRY = /^(?:(?:bore ?|drill ?)?hole (?:was )?)?(?:dry|no (?:ground ?)?water)(?: hole| (?:was )?(?:seen|found|observed|encountered|noted|recorded|measured))?(?<when>[ ,(].*)?$/i;
 const WHEN = /^(?:[\s,()]|\d+(?:\.\d+)?[ -]?(?:hours?|hrs?|h|days?|minutes?|mins?|weeks?)\b|\d{4}-\d{2}-\d{2}\b|(?:at|on|upon|during|after|following|and|the|of|in|time|end|completion|completing|drilling|boring|coring|auger|augering|excavation|sampling|casing|removal|pulling|withdrawal|one|two|three|a|an|hour|hours|day|days|week|weeks|later)\b)*$/i;
+/** Other ways to say there was no water, each only as the whole status. */
+const NONE = /^(?:groundwater not encountered|not encountered|no free water encountered|none observed)[\s.,;:!]*$/i;
 function saysDry(status: string): boolean {
+  if (NONE.test(status)) return true;
   const m = DRY.exec(status.replace(/\.$/, ""));
   return m !== null && WHEN.test(m.groups?.["when"] ?? "");
 }
 /** Whether a status speaks of a dry hole at all. Beside a measured depth, one of the two is wrong. */
-const mentionsDry = (status: string): boolean => /(?<!\bnot )\bdry\b(?! (?:weather|season|spell|period|conditions)\b)|\bno (?:ground ?)?water\b/i.test(status);
+const mentionsDry = (status: string): boolean => NONE.test(status) || /(?<!\bnot )\bdry\b(?! (?:weather|season|spell|period|conditions)\b)|\bno (?:ground ?)?water\b/i.test(status);
 
-/** What stands unread in `el`, by name, and might say that a hole called dry wasn't. What only names it can't. */
+const MORE = "and more";
+/** The first five of some names, and whether there are more. */
+function few(names: readonly string[]): readonly string[] {
+  const all = [...new Set(names)].filter((n) => n !== MORE);
+  return all.length > 5 || names.includes(MORE) ? [...all.slice(0, 5), MORE] : all;
+}
+
+/** What stands unread in `el`, by name, and might say that a hole called dry wasn't. A name or identifier isn't counted. */
 function doubtsIn(el: XmlElement, ...read: string[]): string[] {
   const names = new Set(el.children.map((c) => c.name));
   for (const name of [...read, "name", "identifier"]) names.delete(name);
-  return [...names, ...(words(el) ? ["loose words"] : [])];
+  return [...(words(el) ? ["loose words"] : []), ...names];
 }
 
 interface HoleParts {
   readonly name: string;
   readonly scale: string | null;
-  readonly base: Omit<DiggsHole, "layers" | "samples" | "water" | "lostLayers">;
+  readonly base: Omit<DiggsHole, "layers" | "samples" | "water" | "lostLayers" | "adrift">;
   readonly water: DiggsWater[];
   readonly layers: DiggsLayer[];
   readonly lostLayers: DiggsLostLayer[];
@@ -337,7 +356,8 @@ function readHole(r: Reader, el: XmlElement, id: string, file: string): HolePart
   if (called === null) r.note(el, `Borehole ${id} is called by its id, because it has no one name that can be read.`);
   const name = called ?? id;
   const problems: string[] = [];
-  r.passOver(el, "name", "role", "referencePoint", "centerLine", "linearReferencing", "totalMeasuredDepth", "plunge", "waterStrike");
+  const parts = ["name", "role", "referencePoint", "centerLine", "linearReferencing", "totalMeasuredDepth", "plunge", "waterStrike"];
+  r.passOver(el, ...parts);
 
   const depthEl = r.leaf(r.down(el, problems, "totalMeasuredDepth"), problems);
   let totalDepth: DiggsLength | null = null;
@@ -449,14 +469,14 @@ function readHole(r: Reader, el: XmlElement, id: string, file: string): HolePart
   const around = new Map<XmlElement, readonly string[]>();
   const holders = (at: XmlElement, holder: string, child: string, outer: readonly string[]) => {
     for (const h of named(at, holder)) {
-      const doubts = [...outer, ...doubtsIn(h, child)].slice(0, 5);
+      const doubts = few([...outer, ...doubtsIn(h, child)]);
       for (const c of named(h, child)) around.set(c, doubts);
     }
   };
   holders(el, "waterStrike", "WaterStrike", []);
   for (const strike of r.held(el, "waterStrike", "WaterStrike", missed)) {
     r.passOver(strike, "initialWaterStrikeReading", "postStrikeReading");
-    const inStrike = [...(around.get(strike) ?? []), ...doubtsIn(strike, "initialWaterStrikeReading", "postStrikeReading")];
+    const inStrike = few([...(around.get(strike) ?? []), ...doubtsIn(strike, "initialWaterStrikeReading", "postStrikeReading")]);
     for (const n of ["initialWaterStrikeReading", "postStrikeReading"]) holders(strike, n, "WaterStrikeReading", inStrike);
     if (!strike.children.some((c) => c.name === "initialWaterStrikeReading" || c.name === "postStrikeReading")) {
       const why = `The WaterStrike on line ${strike.line} holds no reading.`;
@@ -478,9 +498,9 @@ function readHole(r: Reader, el: XmlElement, id: string, file: string): HolePart
         continue;
       }
       const dry = !located && saysDry(status ?? "");
-      const doubts = dry ? [...(around.get(reading) ?? []), ...doubtsIn(reading, "status", "dateTime", "waterLocation")] : [];
+      const doubts = dry ? few([...(around.get(reading) ?? []), ...doubtsIn(reading, "status", "dateTime", "waterLocation")]) : [];
       if (doubts.length > 0) {
-        problems.push(`its water reading on line ${reading.line}, ${said}, comes with ${[...new Set(doubts)].slice(0, 5).join(", ")}, which isn't read and may say otherwise.`);
+        problems.push(`its water reading on line ${reading.line}, ${said}, comes with ${doubts.join(", ")}, which isn't read and may say otherwise.`);
         continue;
       }
       const location = r.down(reading, problems, "waterLocation");
@@ -493,6 +513,12 @@ function readHole(r: Reader, el: XmlElement, id: string, file: string): HolePart
       if (depth === null || (typeof depth !== "string" && depth.length === 1)) water.push({ depth: depth?.[0] ?? null, date, method: status, line: reading.line });
       else problems.push(`its water reading on line ${reading.line}, ${said}, ${typeof depth === "string" ? depth : "is over a stretch and not at one depth"}.`);
     }
+  }
+
+  const beside = water.some((w) => w.depth === null) ? doubtsIn(el, ...parts) : [];
+  if (beside.length > 0) {
+    const first = few([...beside.filter((n) => /water|loose/i.test(n)), ...beside]);
+    r.note(el, `Borehole ${name} has a water reading that says it was dry, and also holds ${first.join(", ")}. That isn't read and may say otherwise.`);
   }
 
   return {
@@ -577,7 +603,7 @@ function readSample(r: Reader, activity: XmlElement, hole: HoleParts, names: Rea
   const bottom = span[1];
   hole.samples.push({
     id, ...(type ? { type } : {}), top: span[0] ?? NaN, ...(bottom === undefined ? {} : { bottom }),
-    ...(words(recovery) ? { result: `recovery ${words(recovery)} ${recovery?.attributes["uom"] ?? "(no unit)"}` } : {}),
+    ...(words(recovery) ? { result: `recovery ${words(recovery)} ${attr(recovery, "uom") ?? "(no unit)"}` } : {}),
   });
 }
 
@@ -658,19 +684,14 @@ export function readDiggs(text: string, fileName = "DIGGS file"): DiggsRead | { 
     if (hole) readLayers(r, o, hole);
     else if (!features.has(target(r.down(o, [], "samplingFeatureRef")) ?? "")) adrift.push(o.line);
   }
+  const loose = adrift.length > 0 ? `the file has layers or observations tied to no hole (line ${adrift.slice(0, 5).join(", ")}${adrift.length > 5 ? " and more" : ""})` : null;
   const read = [...holes.values()].map(({ base, layers, lostLayers, samples, water }): DiggsHole => {
     const sets = [...new Set(layers.map((l) => l.system))];
     if (sets.length > 1) r.notes.push({ line: base.line, message: `The ${sets.length} sets of layers for ${base.name} (${sets.join(", ")}) are read as one log unless one is chosen.` });
     const bare = layers.length === 0 && lostLayers.length === 0;
     if (bare) r.notes.push({ line: base.line, message: `Borehole ${base.name} has no layers in this file.` });
-    const loose = `the file has layers or observations tied to no hole (line ${adrift.slice(0, 5).join(", ")}${adrift.length > 5 ? " and more" : ""})`;
-    const problems = bare && adrift.length > 0 ? [...base.problems, `it has no layers, and ${loose}.`] : base.problems;
-    const { totalDepth, depthUnit } = base;
-    if (!bare && adrift.length > 0 && totalDepth?.unit && depthUnit) {
-      const deep = inLogUnit(logMm(totalDepth.value, totalDepth.unit), depthUnit);
-      if (logStretches({ layers, totalDepth: deep }).some((x) => x.kind === "gap")) r.notes.push({ line: base.line, message: `Borehole ${base.name} has a stretch with no layer, and ${loose}, which may be its.` });
-    }
-    return { ...base, problems, layers, lostLayers, samples, water };
+    const problems = bare && loose ? [...base.problems, `it has no layers, and ${loose}.`] : base.problems;
+    return { ...base, problems, layers, lostLayers, samples, water, adrift: loose };
   });
   r.loose(root);
   if (holes.size === 0) r.note(root, "There is no borehole in this file.");
@@ -694,41 +715,45 @@ export interface DiggsLogOptions {
 
 /**
  * Whether depths start at the collar a person gives, as far as the file shows:
- * a problem when they don't, and a note when it takes the place of a different
- * collar that the file's centre line agrees with.
+ * a problem when they don't. Whenever it is taken in place of a different
+ * collar in the file, a note gives both.
  */
 function collarGiven(hole: DiggsHole, collar: BoringCollar): { readonly problem: string | null; readonly note?: DiggsNote } {
   const { start, startProblem: problem, collar: own } = hole;
   const { conversion } = collar;
   /** How far the given collar is from a height in the file. Null: they can't be compared. */
-  const apart = (from: { readonly elevation: number; readonly unit: LogUnit | null; readonly datum: string | null }): number | null => {
-    const inDatum = (datum: string) => from.datum === null || datumKey(datum) === datumKey(from.datum);
+  const apart = (from: { readonly elevation: number; readonly unit: LogUnit | null }, datum: string | null): number | null => {
+    const inDatum = (d: string) => datum === null || datumKey(d) === datumKey(datum);
     const given = logMm(collar.elevation, collar.unit);
     const at = inDatum(collar.datum) ? given : conversion && inDatum(conversion.to) ? given + logMm(conversion.add, conversion.unit) : null;
     return at === null ? null : Math.abs(at - logMm(from.elevation, from.unit ?? collar.unit));
   };
-  const off = start && apart(start);
-  if (off !== null && off <= 3) return { problem: null };
+  const replaces = own && (apart(own, own.datum) ?? Infinity) > 3;
+  const taken = replaces
+    ? { problem: null, note: { line: own.line, message: `The collar given for ${hole.name}, ${collar.elevation} ${collar.unit} in ${collar.datum}, takes the place of the file's, ${own.elevation} ${own.unit ?? "(no unit that is read)"} in ${own.datum ?? "no named datum"}.` } }
+    : { problem: null };
+  // A start in no named datum doesn't settle which one the file's collar is in.
+  const off = start && apart(start, start.datum ?? own?.datum ?? null);
+  if (off !== null && off <= 3) return taken;
   if (problem) return { problem: off === null || start?.datum === null ? problem : notAtStart(start, collar) };
-  if (own?.unit) {
-    if ((apart(own) ?? Infinity) <= 3) return { problem: null };
-    return { problem: null, note: { line: own.line, message: `The collar given for ${hole.name}, ${collar.elevation} ${collar.unit} in ${collar.datum}, takes the place of the file's, ${own.elevation} ${own.unit} in ${own.datum ?? "no named datum"}.` } };
-  }
+  if (own?.unit) return taken;
   // A centre line that names no datum can't show that a collar in another one is wrong.
-  return { problem: off === null || start?.datum === null ? null : notAtStart(start, collar) };
+  return off === null || start?.datum === null ? taken : { problem: notAtStart(start, collar) };
 }
 const notAtStart = (start: DiggsHole["start"], collar: BoringCollar): string =>
   `its centre line starts at ${start?.elevation} ${start?.unit ?? ""}, but the collar given is ${collar.elevation} ${collar.unit}${collar.conversion ? " before its conversion" : ""}, so its depths don't start at the collar.`;
 
-/** `notes`: what a person's own choices changed. */
+/** `notes`: what a person's own choices changed, and a gap in the log that layers tied to no hole may fill. */
 type MadeLog = ({ readonly ok: true; readonly log: BoringLog } | { readonly ok: false; readonly problems: readonly string[] }) & { readonly notes: readonly DiggsNote[] };
 
 /** A hole as a boring's log, ready for `geotech.place_boring`, or everything that stops it being one. */
 export function diggsBoringLog(hole: DiggsHole, options: DiggsLogOptions = {}): MadeLog {
   const given = options.collar ? collarGiven(hole, options.collar) : null;
-  const notes = given?.note ? [{ ...given.note, message: brief(given.note.message) }] : [];
+  const notes = given?.note ? [given.note] : [];
   const made = makeLog(hole, options, given ? given.problem : hole.startProblem);
-  return made.ok ? { ...made, notes } : { ok: false, problems: made.problems.map(brief), notes };
+  if (made.ok && hole.adrift && logStretches(made.log).some((x) => x.kind === "gap")) notes.push({ line: hole.line, message: `Borehole ${hole.name} has a stretch with no layer, and ${hole.adrift}, which may be its.` });
+  const short = notes.map((n) => ({ ...n, message: brief(n.message) }));
+  return made.ok ? { ...made, notes: short } : { ok: false, problems: made.problems.map(brief), notes: short };
 }
 
 function makeLog(hole: DiggsHole, options: DiggsLogOptions, origin: string | null): { readonly ok: true; readonly log: BoringLog } | { readonly ok: false; readonly problems: readonly string[] } {

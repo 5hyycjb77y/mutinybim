@@ -192,6 +192,14 @@ describe("the read a script asks", () => {
     expect(ask({ diggs: diggsFile(), holes })).toMatchObject({ borings: [{ problems: [], log: { collar: { elevation: 710 } } }], notes: expect.arrayContaining([{ line: 5, message: expect.stringMatching(/710 ftUS.*700\.5 ftUS/) }]) });
   });
 
+  it("never changes the file's collar unit or datum in silence", () => {
+    const centre = (attribute: RegExp) => diggsFile().replaceAll("4326_5702", "4326_5773").replace(attribute, "");
+    const collar = (unit: string, datum: string) => ({ "hole-1": { collar: { elevation: 700.5, unit, datum } } });
+    expect(ask({ diggs: centre(/(?<=<centerLine>.*)uomLabels="[^"]*"/), holes: collar("m", "EPSG:5773") })).toMatchObject({ borings: [{ log: { collar: { unit: "m" } } }], notes: expect.arrayContaining([{ line: 5, message: expect.stringMatching(/takes the place of the file's, 700\.5 ftUS/) }]) });
+    expect(ask({ diggs: centre(/(?<=<centerLine>.*)srsName="[^"]*"/), holes: collar("ftUS", "NAVD88") })).toMatchObject({ borings: [{ log: null, problems: [expect.stringMatching(/no named datum/)] }] });
+    expect(ask({ diggs: diggsFile({ position: "10.5 20.25 705.5" }), holes: collar("ftUS", "NGVD29") })).toMatchObject({ borings: [{ problems: [] }], notes: expect.arrayContaining([{ line: 5, message: expect.stringMatching(/705\.5 ftUS/) }]) });
+  });
+
   it("refuses a broken file, an input it doesn't know and a hole that isn't in the file", () => {
     expect(ask({ diggs: "<Diggs>", fileName: "cut.xml" })).toEqual({ refused: expect.stringMatching(/^cut\.xml: .*isn't closed/) });
     expect(ask({ diggs: diggsFile(), hole: {} })).toEqual({ refused: expect.stringMatching(/hole/) });

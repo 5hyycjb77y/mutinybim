@@ -389,7 +389,7 @@ describe("empty holders, dry holes and declared counts", () => {
 
   it.each([
     "Dry at first but groundwater observed later, level unknown", "Dry at 6 ft", "Dry until casing removal", "Dry on completion, wet after 24 hours", "No water at 6, seen at 9",
-    "Dry after drilling; damp", "Dry?", "Probably dry", "No water level measured", "No water reading taken", "Dry at time of drilling and flooded", "Not dry",
+    "Dry after drilling; damp", "Dry?", "Not encountered?", "Not encountered until 6 ft", "None observed yet", "Groundwater not encountered above 6 ft", "No free water encountered, soil wet", "None", "Probably dry", "No water level measured", "No water reading taken", "Dry at time of drilling and flooded", "Not dry",
   ])("doesn't take %p as no water", (words) => {
     expect(stopped(status(words))).toMatch(/water reading on line \d+/);
     expect(open(status(words)).holes[0]?.water).toEqual([]);
@@ -398,12 +398,13 @@ describe("empty holders, dry holes and declared counts", () => {
   it.each([
     "Dry", "dry.", "Dry hole", "Hole dry", "Borehole was dry at completion", "Dry at completion", "Dry at time of drilling", "Dry after 24 hours", "Dry during drilling and after 24 hrs",
     "Dry 24 h after completion", "No water", "No water seen", "No groundwater encountered during drilling", "No ground water observed upon completion", "Dry on 2026-03-02", "Dry (after casing removal)",
+    "Groundwater not encountered", "NOT ENCOUNTERED.", "No free water encountered", "None observed.",
   ])("takes %p as no water", (words) => {
     expect(stopped(status(words))).toBe("");
     expect(open(status(words)).holes[0]?.water).toMatchObject([{ depth: null, method: words }]);
   });
 
-  it.each(["Dry", "Dry at completion", "Hole dry", "No water seen", "No groundwater encountered"])("refuses %p beside a measured depth", (words) => {
+  it.each(["Dry", "Dry at completion", "Hole dry", "No water seen", "No groundwater encountered", "Groundwater not encountered", "Not encountered", "No free water encountered", "None observed"])("refuses %p beside a measured depth", (words) => {
     expect(stopped(diggsFile({ water: READING(6, "2026-03-02", words) }))).toMatch(/speaks of a dry hole but also gives a place for the water/);
   });
   it.each(["Not dry on completion", "After 24 hours, dry weather"])("keeps a depth measured with %p", (words) => {
@@ -510,6 +511,20 @@ describe("a collar a person gives", () => {
     expect(why(open(unnamed(diggsFile(deep))), given(705.5, "NAVD88"))).toEqual([]);
     expect(why(read(deep), given(704.5, "NAVD88", { conversion: { to: "NGVD 29", add: 1, unit: "ftUS", source: "Made up" } }))).toEqual([]);
   });
+  it("is noted when it changes the unit of the file's collar, though the number is the centre line's", () => {
+    const d = open(swap(diggsFile().replaceAll("4326_5702", "4326_5773"), /(?<=<centerLine>.*)uomLabels="dega dega ftUS"/, ""));
+    const metres = { collar: { elevation: 700.5, unit: "m" as const, datum: "EPSG:5773" } };
+    expect(make(d, metres)).toMatchObject({ ok: true, notes: [{ line: 5, message: expect.stringMatching(/700\.5 m in EPSG:5773.*700\.5 ftUS in EPSG:5773/) }] });
+  });
+  it("isn't settled by a centre line with no datum when the file's collar is in another", () => {
+    const d = open(swap(diggsFile(), /(?<=<centerLine>.*)srsName="[^"]*"/, ""));
+    expect(why(d, given(700.5, "NAVD88"))).toEqual([expect.stringMatching(/no named datum, but its collar is in NGVD29/)]);
+    expect(make(d, given(700.5))).toMatchObject({ ok: true, notes: [] });
+    expect(why(d, given(700, "NAVD88", { conversion: { to: "NGVD29", add: 0.5, unit: "ftUS", source: "Made up" } }))).toEqual([]);
+  });
+  it("is noted when it is where the centre line starts and the file's collar isn't", () => {
+    expect(make(read({ position: "10.5 20.25 705.5" }), given(700.5))).toMatchObject({ ok: true, notes: [{ line: 5, message: expect.stringMatching(/700\.5 ftUS.*takes the place of.*705\.5 ftUS/) }] });
+  });
   it("may be in another datum when the file's own collar and centre line agree", () => {
     expect(why(read(), given(3, "project"))).toEqual([]);
   });
@@ -531,6 +546,46 @@ describe("two units on one position", () => {
     expect(first(d).collar?.unit).toBeNull();
     expect(messages(d)).toMatch(/labelled "dega dega ftUS" and "m" at once/);
     expect(first(open(diggsFile().replaceAll(labels, `${labels} uom="ft[US]"`))).collar?.unit).toBe("ftUS");
+  });
+});
+
+describe("a blank attribute", () => {
+  const DEPTH = 'srsName="#lsr-1" srsDimension="1"';
+  const LABELS = 'uomLabels="dega dega ftUS"';
+  it.each([
+    ["on the depths", diggsFile().replaceAll(DEPTH, `${DEPTH} uomLabels="" uom="m"`)],
+    ["of spaces on the depths", diggsFile().replaceAll(DEPTH, `${DEPTH} uomLabels=" " uom="m"`)],
+    ["on the depths, with the unit on what holds them", diggsFile().replaceAll(/<(LinearExtent|PointLocation)><gml:(pos|posList) srsName="#lsr-1"/g, '<$1 uom="m"><gml:$2 srsName="#lsr-1" uomLabels=""')],
+  ])("doesn't hide a unit %s", (_what, text) => {
+    expect(stopped(text)).toMatch(/is labelled "m", but its hole's depths are in ft/);
+  });
+  it("doesn't hide the unit of a height", () => {
+    const d = open(diggsFile().replaceAll(LABELS, 'uomLabels="" uom="m"'));
+    expect(first(d).collar?.unit).toBeNull();
+    expect(messages(d)).toMatch(/labelled m, but EPSG 5702 is in ftUS/);
+    expect(first(open(diggsFile().replaceAll(LABELS, 'uomLabels="" uom="m"').replaceAll("4326_5702", "4326_5773"))).collar?.unit).toBe("m");
+  });
+  it("doesn't hide a coordinate system, axes or a dimension", () => {
+    const name = 'srsName="urn:diggs:def:crs:DIGGS:0.1:4326_5702"';
+    const onHolder = diggsFile().replaceAll(/<(LinearExtent gml:id="cl-1"|PointLocation)><gml:(pos|posList) srsDimension="3" srsName="[^"]*"/g, `<$1 ${name}><gml:$2 srsDimension="3" srsName=""`);
+    expect(first(open(onHolder)).collar?.datum).toBe("NGVD29");
+    expect(stopped(onHolder)).toBe("");
+    expect(stopped(diggsFile().replaceAll('axisLabels="latitude longitude height"', 'axisLabels=""').replaceAll(/srsDimension="\d"/g, 'srsDimension=" "'))).toBe("");
+  });
+});
+
+describe("units on a position and on what holds it", () => {
+  const two = (outer: string, inner: string) => diggsFile().replaceAll(/<(LinearExtent|PointLocation)><gml:(pos|posList) srsName="#lsr-1"/g, `<$1 ${outer}><gml:$2 srsName="#lsr-1" ${inner}`);
+  it.each([['uom="m"', 'uom="ft"'], ['uomLabels="m"', 'uomLabels="ft"'], ['uomLabels="m"', 'uom="ft"'], ['uom="m"', 'uomLabels="ft" uom="ft"']])("that disagree give no depth: %s and %s", (outer, inner) => {
+    expect(stopped(two(outer, inner))).toMatch(/water reading on line \d+.*is labelled "(m|ft)" and "(m|ft)" at once[^]*a layer is missing.*at once/);
+  });
+  it("that agree are read", () => {
+    expect(stopped(two('uom="ft"', 'uomLabels="ft"'))).toBe("");
+  });
+  it("that disagree give no height", () => {
+    const outer = (labels: string) => first(open(swap(diggsFile().replaceAll("4326_5702", "4326_5773"), "<PointLocation><gml:pos srsDimension", `<PointLocation uomLabels="${labels}"><gml:pos srsDimension`))).collar?.unit;
+    expect(outer("dega dega m")).toBeNull();
+    expect(outer("dega dega ft[US]")).toBe("ftUS");
   });
 });
 
@@ -563,8 +618,18 @@ describe("layers that belong to no hole", () => {
     const after = `<observation>${SET.replace("lith-1", "lith-2").replace("#hole-1", "#hole-01")}${LAYER(9, 20, "Clay")}</LithologySystem></observation>`;
     const gap = read({ layers: `${LAYER(0, 9, "Sand")}${LAYER(20, 30.5, "Shale")}`, after });
     expect(why(gap)).toEqual([]);
-    expect(messages(gap)).toMatch(/Borehole X-1 has a stretch with no layer, and the file has layers or observations tied to no hole \(line \d+\)/);
-    expect(messages(read({ after }))).not.toMatch(/has a stretch with no layer/);
+    expect(make(gap).notes).toEqual([{ line: 3, message: expect.stringMatching(/Borehole X-1 has a stretch with no layer, and the file has layers or observations tied to no hole \(line \d+\)/) }]);
+    expect(make(read({ after })).notes).toEqual([]);
+  });
+  it("are noted for a gap in the set that is chosen, not in all of them together", () => {
+    const adrift = `<observation>${SET.replace("lith-1", "lith-3").replace("#hole-1", "#hole-01")}${LAYER(9, 20, "Clay")}</LithologySystem></observation>`;
+    const second = (from: number, to: number) => `<observation>${SET.replace("lith-1", "lith-2")}${LAYER(from, to, "Till")}</LithologySystem></observation>${adrift}`;
+    const whole = read({ layers: LAYER(0, 30.5, "Sand"), after: second(0, 20) });
+    expect(make(whole, { system: "lith-1" })).toMatchObject({ ok: true, notes: [] });
+    expect(messages(whole)).not.toMatch(/has a stretch with no layer/);
+    const part = read({ layers: LAYER(0, 9, "Sand"), after: second(9, 30.5) });
+    expect(make(part, { system: "lith-1" })).toMatchObject({ ok: true, notes: [{ message: expect.stringMatching(/has a stretch with no layer/) }] });
+    expect(make(part)).toMatchObject({ ok: true, notes: [] });
   });
   it("are noted by hole when the file has none at all", () => {
     expect(messages(open(swap(diggsFile(), /<observation>[^]*?<\/observation>/, "")))).toMatch(/X-1 has no layers in this file/);
@@ -613,13 +678,29 @@ describe("what stands beside a part that is read", () => {
     expect(stopped(diggsFile({ water: `<gml:name>WS-1</gml:name><gml:identifier>1</gml:identifier>${DRY}` }))).toBe("");
     expect(stopped(diggsFile({ water: reading("<gml:name>R-1</gml:name><status>Dry</status>") }))).toBe("");
   });
+  it("names the first few of many things beside a dry reading, and says there are more", () => {
+    const many = Array.from({ length: 9 }, (_, i) => `<a${i}/>`).join("");
+    expect(stopped(diggsFile({ water: many + DRY }))).toMatch(/comes with a0, a1, a2, a3, a4, and more, which/);
+    expect(stopped(diggsFile({ water: DRY.replace("<postStrikeReading>", `<postStrikeReading>${many}`) }))).toMatch(/comes with a0, a1, a2, a3, a4, and more, which/);
+  });
+  it.each([["an element", '<waterDepth uom="ft">6</waterDepth>', /waterDepth/], ["loose words", "water at 6 ft", /loose words/], ["a late one of many", "<a/><b/><c/><d/><e/><f/><waterDepth/>", /waterDepth/]])("notes %s beside a dry reading's strike, in the borehole", (_what, inHole, name) => {
+    const d = read({ water: DRY, inHole });
+    expect(why(d)).toEqual([]);
+    const note = d.notes.find((n) => /has a water reading that says it was dry/.test(n.message));
+    expect(note?.message).toMatch(name);
+    expect(messages(read({ inHole }))).not.toMatch(/says it was dry/);
+  });
+  it("adds no such note when nothing is beside it but an identifier", () => {
+    expect(messages(read({ water: DRY, inHole: "<gml:identifier>1</gml:identifier>" }))).not.toMatch(/says it was dry/);
+  });
   it("looks through what a strike holds once, not once for each reading", () => {
-    const many = "<a/>".repeat(40_000);
     const water = DRY.repeat(20_000);
     const time = (text: string) => { const began = performance.now(); open(text); return performance.now() - began; };
     // The same elements, outside the strike and then in it. Once for each reading was some fifty times slower.
-    const outside = time(diggsFile({ water, after: many }));
-    expect(time(diggsFile({ water: many + water }))).toBeLessThan(10 * outside + 500);
+    for (const many of ["<a/>".repeat(40_000), Array.from({ length: 60_000 }, (_, i) => `<a${i}/>`).join("")]) {
+      const outside = time(diggsFile({ water, after: many }));
+      expect(time(diggsFile({ water: many + water }))).toBeLessThan(4 * outside + 300);
+    }
   }, 120_000);
   it("blocks a depth scale that starts or is offset anywhere", () => {
     expect(stopped(swap(diggsFile(), "<glr:lrm>", "<glr:startValue>5</glr:startValue><glr:lrm>"))).toMatch(/where it starts/);
