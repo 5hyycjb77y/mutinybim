@@ -1197,6 +1197,7 @@ parts.unitAirPath :: unitAirPath(spec: UnitAirPathSpec): { sections: PartSection
 parts.views :: views: readonly ("plan" | "front" | "side")[]
 plumbing.acidNeutralization :: acidNeutralization(ctx: ScriptContext, spec: AcidNeutralizationSpec): AcidNeutralizationResult
 plumbing.acidNeutralizationBlock :: acidNeutralizationBlock(ctx: ScriptContext, spec: AcidNeutralizationBlockSpec): AcidNeutralizationBlockResult
+plumbing.compareWetCases :: compareWetCases(ctx: ScriptContext, spec: WetCasesSpec): WetCasesReport
 plumbing.compressedAirLoop :: compressedAirLoop(ctx: ScriptContext, spec: CompressedAirLoopSpec): CompressedAirLoopReport
 plumbing.configureCodeRules :: configureCodeRules(ctx: ScriptContext, spec: PlumbingCodeRulesSpec): PlumbingCodeRulesResolved
 plumbing.connectCombustionVent :: connectCombustionVent(ctx: ScriptContext, spec: ConnectCombustionVentSpec): ConnectCombustionVentResult

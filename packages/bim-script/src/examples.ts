@@ -3203,6 +3203,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["fp_balanced_study", "fp_loss_detail", "fp_minimum_demand", "wet study forms", "FP-606"],
   },
   {
+    name: "fp-compare-cases",
+    title: "What a higher sprinkler minimum does to a wet tree",
+    builds: "Solves a synthetic wet tree with other minimum pressures on unsaved copies, reports the change in entry pressure, flow and supply margin, and places the live one-psi-higher schedule on FP-612.",
+    topics: ["plumbing.compareWetCases", "compare cases", "scenario", "sensitivity", "FP-612", "wet sprinkler"],
+  },
+  {
     name: "fp-supply-study",
     title: "Wet sprinkler entry supply",
     builds: "Prints the required and available pressure for one synthetic sprinkler on FP-605. The comparison stops at the residual flow.",

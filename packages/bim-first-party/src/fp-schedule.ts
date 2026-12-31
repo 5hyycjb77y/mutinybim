@@ -27,12 +27,31 @@ function calculate(model: ModelState, study: Study) {
   if (study.modelId !== model.modelId || study.revision !== model.revision)
     throw Error("STALE_STUDY Reconfirm model ID and revision");
   const algorithm = study.snapshotDigest.startsWith("sha384:") ? "sha384" : "sha512";
-  const snapshotDigest = digest(model,algorithm);
-  if (study.snapshotDigest !== snapshotDigest) throw Error("STALE_SNAPSHOT Reconfirm the complete model");
+  if (study.snapshotDigest !== digest(model,algorithm)) throw Error("STALE_SNAPSHOT Reconfirm the complete model");
+  return solveStudy(model,study);
+}
+
+/** Solve a study whose digest is already known to be this model's. */
+function solveStudy(model: ModelState, study: Study) {
+  const { snapshotDigest } = study;
+  const algorithm = snapshotDigest.startsWith("sha384:") ? "sha384" : "sha512";
   const solved = readTree(model,study.systemId);
   const studyDigest = digest(study,algorithm);
   return { modelId:model.modelId, revision:model.revision, ...solved,
     receipt:{ snapshotDigest,studyDigest,resultDigest:digest({ snapshotDigest,studyDigest,solved },algorithm) } };
+}
+
+/** Read a study again at the model, revision and digest saved with it. */
+export function pinnedStudy(model: ModelState, input: unknown) {
+  const parsed = studySchema.safeParse(input);
+  if (!parsed.success) throw Error("Invalid hydraulic study request");
+  return calculate(model,parsed.data);
+}
+
+/** Pin and solve this snapshot at once, so the model is digested one time. */
+export function liveStudy(model: ModelState, systemId: string) {
+  if (!formScheduleSupport.completeModel(model)) throw Error("INCOMPLETE_SCOPE Complete model and connections required");
+  return solveStudy(model,{modelId:model.modelId,revision:model.revision,systemId,snapshotDigest:digest(model,"sha512")});
 }
 
 export function readTree(model: ModelState, systemId: string) {
@@ -305,12 +324,12 @@ export function readTree(model: ModelState, systemId: string) {
   return { systemId:sys.id, ...solved, audit:{ ...audit,...(supplyCurve ? { supplyCurve:supplyMarginCoverage(supplyCurve,junctions) } : {}),junctions,entryId:sys.entryId,systemVersion:sys.version ?? null } };
 }
 
-function complete(model: ModelState, scope: Parameters<PackReadDef["run"]>[2]) {
+export function complete(model: ModelState, scope: Parameters<PackReadDef["run"]>[2]) {
   if (!formScheduleSupport.completeModel(model)) return false;
   return scope?.complete === true && ["level","part","part_type","mep_system","run_segment","run_fitting","service_link","load_point"].every(k => scope.holdsAll(k));
 }
 
-function snapshotRequest(input: unknown) {
+export function snapshotRequest(input: unknown) {
   return copyPlainData(input, () => { throw Error("Expected a plain hydraulic request"); });
 }
 
@@ -336,9 +355,7 @@ export const FP_SCHEDULE = {
   run(model, input, scope) {
     if (!complete(model,scope)) return { refused:"INCOMPLETE_SCOPE Complete FP scope required" };
     try {
-      const parsed = studySchema.safeParse(snapshotRequest(input));
-      if (!parsed.success) return {refused:"Invalid hydraulic study request"};
-      return calculate(model,parsed.data);
+      return pinnedStudy(model,snapshotRequest(input));
     } catch (err) {
       return { refused: err instanceof Error ? err.message : "Invalid hydraulic data" };
     }

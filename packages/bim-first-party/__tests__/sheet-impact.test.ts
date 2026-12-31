@@ -88,9 +88,9 @@ describe("findImpactedSheets & diffSheetScenes — universal E2E coverage", () =
       },
     };
     const impacted = findImpactedSheets(base, after);
-    // FP-606 prints the complete snapshot receipt. An unrelated edit
+    // FP-606 and FP-612 print the complete snapshot receipt. An unrelated edit
     // changes the receipt while the hydraulic results remain unchanged.
-    expect(impacted.map((s) => s.number).sort()).toEqual(["FP-606", "G-706"]);
+    expect(impacted.map((s) => s.number).sort()).toEqual(["FP-606", "FP-612", "G-706"]);
     const edited = impacted.find((s) => s.number === "G-706");
     expect(edited?.reasons).toEqual(["Sheet note modified"]);
     expect(edited?.highlights.length).toBeGreaterThanOrEqual(1);
