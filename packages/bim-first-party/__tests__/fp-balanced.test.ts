@@ -1,10 +1,10 @@
 /** @jest-environment node */
-import { asConnectionId, asElementId, evaluateFormSchedule, formTable, canonicalJson, type FormScheduleDef, type ModelState } from "@permitzip/bim-kernel";
+import { asRevision, sliceModel, asConnectionId, asElementId, evaluateFormSchedule, formTable, canonicalJson, type FormScheduleDef, type ModelState } from "@permitzip/bim-kernel";
 import { FP_MINIMUM } from "../src/fp-minimum";
 import { FP_BALANCED, FP_LOSSES } from "../src/fp-balanced";
 import { fpTeeCommand } from "../src/fp-tee";
 import { fpSupplyCommand } from "../src/fp-supply";
-import { readTree } from "../src/fp-schedule";
+import { FP_PIN, readTree } from "../src/fp-schedule";
 import { applyCommand as apply, fixture, run } from "./fp-fixture";
 
 function definition(form: FormScheduleDef) {
@@ -249,4 +249,37 @@ test("unit projection follows the model while paper identifies the native study"
   expect(show(si,FP_LOSSES).grid.rows[0]?.slice(4,7)).toEqual([
     (tee.referenceIn*25.4).toFixed(4),(tee.flowGpm*litres/60).toFixed(3),(tee.psi*kPa).toFixed(4),
   ]);
+});
+
+test("an area subscription cannot certify a whole-system study", () => {
+  const full = fixture(0);
+  const area = sliceModel(full,{areas:[{level:"Deck"}]});
+  expect(area.partialRead).toBe(true);
+  for (const form of [FP_BALANCED,FP_LOSSES]) {
+    const d = definition(form);
+    expect(evaluateFormSchedule(area,d).problem).toContain("INCOMPLETE_SCOPE");
+    expect(evaluateFormSchedule(full,d).problem).toBeNull();
+  }
+});
+
+test("both printed forms share a study only within one complete snapshot", () => {
+  const full = fixture(0);
+  const pin = jest.spyOn(FP_PIN,"run");
+  try {
+    for (const form of [FP_BALANCED,FP_LOSSES]) {
+      const d = definition(form);
+      const bound = {...d,template:{...d.template,header:{columns:1,fields:[{label:"System",value:"{name}"}]}}};
+      const printed = evaluateFormSchedule(full,bound);
+      expect(printed.header).toEqual([{label:"System",value:"FP wet"}]);
+      expect(evaluateFormSchedule(full,bound)).toBe(printed);
+      expect(evaluateFormSchedule({...full,partialRead:true},bound).problem).toContain("INCOMPLETE_SCOPE");
+    }
+    expect(pin).toHaveBeenCalledTimes(1);
+    const newer = {...full,revision:asRevision(full.revision+1)};
+    const d = definition(FP_BALANCED);
+    expect(evaluateFormSchedule(newer,d).notes.join(" ")).toContain("rev "+newer.revision+".");
+    expect(pin).toHaveBeenCalledTimes(2);
+  } finally {
+    pin.mockRestore();
+  }
 });

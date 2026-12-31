@@ -86,13 +86,15 @@ export function evaluateFormSchedule(model: Pick<ModelState, "elements"> & Parti
   const row = formDef(def.kind);
   if (row?.requiresWholeModel) {
     if (!completeModel(model)) return empty(def, def.template.title, "INCOMPLETE_SCOPE Complete model and connections required");
-    return row.evaluate(model, def);
   }
   const evaluated = set.memo("kernel.form_schedule#evaluated:"+unitSystemOf(model), () => new WeakMap<object, WeakMap<FormScheduleDefinition, EvaluatedForm>>());
-  let byDef = evaluated.get(model.elements);
+  // Whole-model studies also depend on connections, settings and revision.
+  // A new immutable snapshot can still share the same elements.
+  const snapshot = row?.requiresWholeModel ? model : model.elements;
+  let byDef = evaluated.get(snapshot);
   if (!byDef) {
     byDef = new WeakMap();
-    evaluated.set(model.elements, byDef);
+    evaluated.set(snapshot, byDef);
   }
   const known = byDef.get(def);
   if (known) return known;

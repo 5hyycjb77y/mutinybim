@@ -1,5 +1,5 @@
 import { drawingCaps, elementsOfKind, isLiveElement, formScheduleSupport as forms, type ModelState, type FormScheduleDefinition, type FormScheduleDef } from "@permitzip/bim-kernel";
-import { WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
+import { activePackSet, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { FP_PIN, FP_SCHEDULE } from "./fp-schedule";
 import { formUnits } from "./fp-form-units";
 
@@ -7,7 +7,24 @@ function liveBalance(model: Pick<ModelState,"elements"> & Partial<ModelState>, d
   if (!forms.completeModel(model)) throw Error("INCOMPLETE_SCOPE Complete model and connections required");
   if (!def.elementId) throw Error("Select a wet sprinkler system");
   verifyIds([def.elementId]);
-  const pin = FP_PIN.run(model,{systemId:def.elementId},WHOLE_MODEL_READ_SCOPE);
+  // Both forms print the same study. Share one verified result per system
+  // and immutable snapshot across templates, sizing and painting.
+  const studies = activePackSet().memo("fire_protection#liveBalance", () =>
+    new WeakMap<ModelState, Map<string, ReturnType<typeof runStudy>>>());
+  let systems = studies.get(model);
+  if (!systems) {
+    systems = new Map();
+    studies.set(model, systems);
+  }
+  const prior = systems.get(def.elementId);
+  if (prior) return prior;
+  const result = runStudy(model, def.elementId);
+  systems.set(def.elementId, result);
+  return result;
+}
+
+function runStudy(model: ModelState, systemId: string) {
+  const pin = FP_PIN.run(model,{systemId},WHOLE_MODEL_READ_SCOPE);
   if ("refused" in pin) throw Error(pin.refused);
   const report = FP_SCHEDULE.run(model,pin,WHOLE_MODEL_READ_SCOPE);
   if ("refused" in report) throw Error(report.refused);
@@ -130,7 +147,7 @@ export const FP_BALANCED: FormScheduleDef = {
         return { ids:[h.id,row.runId], value:(path: string) => values[path] ?? "" };
       });
       const paper = withStudyNote(u.columns(def,FP_BALANCED),outletTitle,result,u);
-      return forms.fitSingleLineList(forms.listForm(model,paper,rows),paper);
+      return forms.fitSingleLineList(forms.listForm(model,paper,rows,result.systemId),paper);
     } catch (err) {
       return forms.empty(def,outletTitle,err instanceof Error ? err.message : "Invalid wet tree");
     }
@@ -175,7 +192,7 @@ export const FP_LOSSES: FormScheduleDef = {
         rows.push({ids:[tee.id,row.runId,tee.markerId],value:(path:string)=>values[path] ?? ""});
       }
       const paper = withStudyNote(u.columns(def,FP_LOSSES),fittingTitle,result,u);
-      return forms.fitSingleLineList(forms.listForm(model,paper,rows),paper);
+      return forms.fitSingleLineList(forms.listForm(model,paper,rows,result.systemId),paper);
     } catch (err) {
       return forms.empty(def,fittingTitle,err instanceof Error ? err.message : "Invalid fitting data");
     }
