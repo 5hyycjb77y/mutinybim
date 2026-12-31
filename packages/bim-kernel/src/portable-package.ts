@@ -633,6 +633,10 @@ export async function readPortableNativePackage(
     };
   }
 
+  if (pkgData.model.partialRead) {
+    return { ok: false, code: "invalid_model", error: "This portable package holds only part of a model. Export it again from the whole model." };
+  }
+
   const rawModel: ModelState = { ...pkgData.model, settings };
   const elementsTotal = elementCount(rawModel.elements);
   if (elementsTotal > PORTABLE_PACKAGE_LIMITS.maxElements || rawModel.connections.length > PORTABLE_PACKAGE_LIMITS.maxConnections) {
