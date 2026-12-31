@@ -3146,6 +3146,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural calc", "seismic", "base shear", "equivalent lateral force", "elf", "asce 7", "cs", "period", "method 2", "lateral load", "calc block", "S-701"],
   },
   {
+    name: "seismic-vertical-distribution",
+    title: "Seismic vertical force distribution, story shear, overturning and diaphragm Fpx (ASCE 7-22 §12.8.3)",
+    builds: "Runs struct.asce7_seismic_vertical_distribution with ctx.calc on a synthetic 3-story frame: exponent k (interpolated between 1.0 and 2.0), C_vx (Eq. 12.8-12), lateral forces F_x (Eq. 12.8-11), cumulative story shears V_x (§12.8.4), story and base overturning moments M_x and M_base (§12.8.5), and bounded diaphragm design forces F_px (§12.10.1.1). Shows null + 'Not checked' when sds_g and ie are omitted, then places the live calculation block on a new sheet.",
+    topics: ["structural calc", "seismic", "vertical distribution", "story force", "story shear", "overturning moment", "diaphragm force", "Fpx", "Cvx", "Fx", "Vx", "Mx", "exponent k", "asce 7", "12.8.3", "12.8.4", "12.8.5", "12.10.1.1", "calc block"],
+  },
+  {
     name: "lateral-wind-diaphragm-shearwall",
     title: "Wind MWFRS directional pressures, diaphragm shear, and shear wall unit shear",
     builds: "Runs struct.asce7_wind_mwfrs_directional (ASCE 7-22 Ch. 27 velocity pressures qz/qh and ±GCpi design wind pressures), struct.diaphragm_shear (end reaction, unit shear, midspan moment, chord force), and struct.shear_wall_unit_shear (wall-line unit shear, overturning, dead-load counter-moment, hold-down tension) with ctx.calc, then places all three as live blocks on a new sheet (Showcase S-702, S-703).",
