@@ -6830,7 +6830,7 @@ export default defineScript({
 
 ## Compare plan coverage with modeled floor contact
 
-Builds a 30 m² mezzanine deck hosted on the ground level 2.7 m up, a workshop under it and two mezzanine rooms on it. Plan mode counts the workshop on the deck's level; horizontal_contact mode counts the two rooms whose floors are at the deck top (24 m², 6 m² unclaimed) and gives the workshop's 2700 mm gap. With showcase on it reads the saved Level 2 slab with the four Level 2 spaces and sp-103 on Level 1 below, in both modes, without editing.
+Builds a 30 m² mezzanine deck hosted on the ground level 2.7 m up, a workshop under it and two mezzanine rooms on it, plus a 5% sloped ramp with a matching sloped room and a flat room. Plan mode counts the workshop on the deck's level; horizontal_contact mode counts the rooms whose modeled floors stand on the slab's top plane (both flat and sloped) and excludes separated or differently sloped rooms with verticalGap. With showcase on it reads the saved Level 2 slab with the four Level 2 spaces and sp-103 on Level 1 below, in both modes, without editing.
 
 Run it: `npm run example -- floor-room-contact`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/floor-room-contact.ts`](../../packages/bim-script/examples/floor-room-contact.ts).
 
@@ -6868,6 +6868,15 @@ export default defineScript({
     ctx.report("Plan mode", building.floorRoomCoverage(ctx, deck, [workshop, office, store]));
     // Contact mode reads the deck's top: the office and store claim 24 m², the workshop floor is 2700 mm below.
     ctx.report("Contact mode", building.floorRoomCoverage(ctx, deck, [workshop, office, store], { mode: "horizontal_contact" }));
+    // Contact mode also reads a planar sloped slab: a room matching the ramp's slope counts, while a flat room is excluded with vertical_separation.
+    const ramp = building.floor(ctx, { level: ground, thickness: units.mm(200), points: rect(15000, 25000, 0, 5000), slope: { directionDeg: 0, pitch: 0.05 } });
+    const rampRoom = building.room(ctx, { level: ground, name: "Ramp bay", number: "102", outline: rect(15000, 21000, 0, 5000) });
+    ctx.edit({ type: "set_element_placement", elementId: rampRoom, placement: {
+      kind: "area", levelId: ground, outline: [{ x: 15000, y: 0 }, { x: 21000, y: 0 }, { x: 21000, y: 5000 }, { x: 15000, y: 5000 }],
+      offsetMm: 0, vertical: "bottom", slope: { directionDeg: 0, rise: 0.05 },
+    } });
+    const flatOnRamp = building.room(ctx, { level: ground, name: "Flat landing", number: "103", outline: rect(15000, 25000, 0, 5000) });
+    ctx.report("Sloped contact mode", building.floorRoomCoverage(ctx, ramp, [rampRoom, flatOnRamp], { mode: "horizontal_contact" }));
   },
 });
 ```
