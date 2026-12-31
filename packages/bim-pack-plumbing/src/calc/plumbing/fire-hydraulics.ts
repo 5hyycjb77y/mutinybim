@@ -472,7 +472,33 @@ export interface FireHydraulicsSupplyResult {
   readonly source: string;
 }
 
+/** One head as it runs on a branch that `add_equivalent_branch_lines` joins to the main. */
+export interface FireHydraulicsAddedBranchHead {
+  readonly id: string;
+  readonly requiredDensityFlowGpm: number;
+  /** 0 when the junction pressure can't lift water to the head. */
+  readonly pressurePsi: number;
+  readonly dischargeGpm: number;
+}
+
+/** An added equivalent branch line with at least one head short of water at the pressure where it joins the main. */
+export interface FireHydraulicsShortAddedBranch {
+  /** Name of the main segment that adds it. */
+  readonly segment: string;
+  readonly branchLines: number;
+  readonly junctionPressurePsi: number;
+  /** What the remote branch needs at its own junction. */
+  readonly neededJunctionPressurePsi: number;
+  /** Only the short heads. */
+  readonly heads: readonly FireHydraulicsAddedBranchHead[];
+}
+
 export interface FireHydraulicsDetail {
+  /**
+   * PASS only when the supply margin passes and no head, on the remote branch or on an added equivalent
+   * branch line, is short of its design density or minimum pressure.
+   */
+  readonly status: "PASS" | "FAIL";
   readonly designBasis: {
     readonly hazardClass: FireHazardClass;
     readonly hazardLabel: string;
@@ -501,6 +527,7 @@ export interface FireHydraulicsDetail {
   readonly heads: readonly FireHydraulicsHeadResult[];
   readonly branchSegments: readonly FireHydraulicsSegmentResult[];
   readonly mainSegments: readonly FireHydraulicsSegmentResult[];
+  readonly shortAddedBranches: readonly FireHydraulicsShortAddedBranch[];
   readonly totals: {
     readonly totalFrictionLossPsi: number;
     readonly totalElevationPsi: number;
@@ -659,6 +686,73 @@ function resolveFittings(
   };
 }
 
+/** Two figures with enough decimals (at least 2) that a shortfall shows: "16.608 of 16.610". */
+function shortfall(got: number, needed: number): readonly [string, string] {
+  const at = (n: number, digits: number): string => round(n, digits).toFixed(digits);
+  let digits = 2;
+  while (digits < 8 && at(got, digits) === at(needed, digits)) digits += 1;
+  return [at(got, digits), at(needed, digits)];
+}
+
+type HeadSupply = Pick<FireHydraulicsAddedBranchHead, "requiredDensityFlowGpm" | "pressurePsi" | "dischargeGpm">;
+
+const densityShort = (h: HeadSupply): boolean => h.dischargeGpm + 1e-6 < h.requiredDensityFlowGpm;
+const headMet = (h: HeadSupply, minOperatingPsi: number): boolean => !densityShort(h) && h.pressurePsi + 1e-6 >= minOperatingPsi;
+
+/** Added branch lines named one by one on the sheet and in the warnings; the rest are counted. */
+export const FIRE_SHORT_BRANCHES_LISTED = 3;
+
+/** What a short head gets of what it needs: flow when it misses its density, pressure otherwise. */
+export function fireHeadShortfallText(h: HeadSupply, minOperatingPsi: number): string {
+  return densityShort(h)
+    ? `${shortfall(h.dischargeGpm, h.requiredDensityFlowGpm).join(" of ")} gpm`
+    : `${shortfall(h.pressurePsi, minOperatingPsi).join(" of ")} psi`;
+}
+
+/**
+ * Solves the remote branch again at another pressure where it meets the main: the same heads, pipe and
+ * Hazen-Williams march, with the end head's pressure found so the branch arrives at `junctionPsi`.
+ * That arrival pressure only rises with the end head's pressure, so bisection finds the one answer.
+ */
+function solveBranchAtJunction(
+  heads: readonly FireHydraulicsHeadResult[],
+  segments: readonly FireHydraulicsSegmentResult[],
+  junctionPsi: number,
+  remoteJunctionPsi: number,
+): readonly FireHydraulicsAddedBranchHead[] {
+  const march = (endHeadPsi: number) => {
+    let psi = endHeadPsi;
+    let flow = 0;
+    const out: FireHydraulicsAddedBranchHead[] = [];
+    for (const [i, h] of heads.entries()) {
+      const seg = segments[i];
+      if (!seg) break;
+      const pressurePsi = Math.max(0, psi);
+      const dischargeGpm = h.kFactor * Math.sqrt(pressurePsi);
+      out.push({ id: h.id, requiredDensityFlowGpm: h.requiredDensityFlowGpm, pressurePsi, dischargeGpm });
+      flow += dischargeGpm;
+      psi += nfpa13HazenWilliamsPsiPerFt(flow, seg.cFactor, seg.internalDiameterIn) * seg.totalLengthFt + seg.elevationLossPsi;
+    }
+    return { junctionPsi: psi, heads: out };
+  };
+  // Low end: no head flows and only elevation is left, so the branch arrives at or below junctionPsi.
+  let rise = 0;
+  let maxRise = 0;
+  for (const seg of segments) {
+    rise += seg.elevationLossPsi;
+    maxRise = Math.max(maxRise, rise);
+  }
+  let low = Math.min(junctionPsi - rise, -maxRise);
+  // High end: friction only grows with pressure, so lifting the end head by the difference arrives at or above junctionPsi.
+  let high = (heads[0]?.pressurePsi ?? 0) + Math.max(0, junctionPsi - remoteJunctionPsi);
+  for (let n = 0; n < 100; n += 1) {
+    const mid = (low + high) / 2;
+    if (march(mid).junctionPsi < junctionPsi) low = mid;
+    else high = mid;
+  }
+  return march(high).heads;
+}
+
 // ------------------------------------------------------------------ Core Engine
 
 /** Pure, deterministic NFPA 13 (2022) fire sprinkler hydraulic solver. */
@@ -695,6 +789,7 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
   const heads: FireHydraulicsHeadResult[] = [];
   const branchSegments: FireHydraulicsSegmentResult[] = [];
   const mainSegments: FireHydraulicsSegmentResult[] = [];
+  const shortAddedBranches: FireHydraulicsShortAddedBranch[] = [];
 
   let currentPressurePsi = 0;
   let cumulativeBranchFlowGpm = 0;
@@ -746,9 +841,11 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
     }
 
     const dischargeGpm = h.k_factor * Math.sqrt(headPressurePsi);
-    const densityMet = dischargeGpm + 1e-6 >= reqDensityQ && headPressurePsi + 1e-6 >= minOperatingPsi;
+    const densityMet = headMet({ requiredDensityFlowGpm: reqDensityQ, pressurePsi: headPressurePsi, dischargeGpm }, minOperatingPsi);
     if (!densityMet) {
-      const msg = `Head ${headId} discharges ${round(dischargeGpm, 2)} gpm at ${round(headPressurePsi, 2)} psi, below required ${round(reqDensityQ, 2)} gpm or ${minOperatingPsi} psi floor; re-select remote head.`;
+      const [gotGpm, needGpm] = shortfall(dischargeGpm, reqDensityQ);
+      const [gotPsi, needPsi] = shortfall(headPressurePsi, minOperatingPsi);
+      const msg = `Head ${headId} discharges ${gotGpm} gpm at ${gotPsi} psi, below required ${needGpm} gpm or ${needPsi} psi floor; re-select remote head.`;
       warnings.push(msg);
       issues.push({ severity: "warning", message: msg, cite: [CITE_BRANCH, CITE_MIN_P] });
     }
@@ -836,6 +933,7 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
   const crossMainPressurePsi = currentPressurePsi;
   const branchKFactor = branchFlowGpm / Math.sqrt(crossMainPressurePsi);
   let currentFlowGpm = branchFlowGpm * activeBranchLines;
+  const branchHasElevation = branchSegments.some((s) => s.elevationLossPsi !== 0);
 
   steps.push({
     label: "Remote cross-main junction",
@@ -852,7 +950,30 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
     if (fit.usedTable && pipe.pipeSchedule && pipe.pipeSchedule !== "sch40_steel") anyNonSch40WithTableFittings = true;
 
     const addedBranchLines = m.add_equivalent_branch_lines ?? 0;
-    const addedBranchFlowGpm = addedBranchLines > 0 ? addedBranchLines * branchKFactor * Math.sqrt(currentPressurePsi) : 0;
+    // K is fitted at the remote junction. Static head doesn't scale with flow, so with heads above or below the main
+    // K misreads the flow at any other pressure, and the branch is solved instead.
+    const solvesBranch = addedBranchLines > 0 && (branchHasElevation || currentPressurePsi < crossMainPressurePsi);
+    const solvedHeads = solvesBranch ? solveBranchAtJunction(heads, branchSegments, currentPressurePsi, crossMainPressurePsi) : [];
+    const addedBranchFlowGpm =
+      addedBranchLines === 0
+        ? 0
+        : branchHasElevation
+          ? addedBranchLines * solvedHeads.reduce((sum, h) => sum + h.dischargeGpm, 0)
+          : addedBranchLines * branchKFactor * Math.sqrt(currentPressurePsi);
+    // An added branch is the remote branch again. At or above the remote junction pressure its heads get at least
+    // what the remote heads get; below it, test each head at the pressure it really has.
+    if (addedBranchLines > 0 && currentPressurePsi < crossMainPressurePsi) {
+      const short = solvedHeads.filter((h) => !headMet(h, minOperatingPsi));
+      if (short.length > 0) {
+        shortAddedBranches.push({ segment: m.name, branchLines: addedBranchLines, junctionPressurePsi: currentPressurePsi, neededJunctionPressurePsi: crossMainPressurePsi, heads: short });
+      }
+      if (short.length > 0 && shortAddedBranches.length <= FIRE_SHORT_BRANCHES_LISTED) {
+        const [gotPsi, needPsi] = shortfall(currentPressurePsi, crossMainPressurePsi);
+        const msg = `Branch line added at "${m.name}" joins the main at ${gotPsi} psi, below the ${needPsi} psi the remote branch needs at its junction. Solved at that pressure, these heads run short: ${short.map((h) => `${h.id} (${fireHeadShortfallText(h, minOperatingPsi)})`).join(", ")}. Make it the remote branch, or raise the pressure where it joins.`;
+        warnings.push(msg);
+        issues.push({ severity: "warning", message: msg, cite: [CITE_BRANCH, CITE_MIN_P] });
+      }
+    }
     const addedFlowGpm = m.added_flow_gpm ?? 0;
     const addedInsideHoseGpm = i === insideHoseSegIndex && insideHoseGpm > 0 ? insideHoseGpm : 0;
     if (addedInsideHoseGpm > 0) insideHoseApplied = true;
@@ -911,11 +1032,18 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
 
     steps.push({
       label: `Main: ${m.name}`,
-      detail: `Q=${round(currentFlowGpm, 2)} gpm${addedBranchFlowGpm > 0 ? ` (+${round(addedBranchFlowGpm, 2)} gpm from ${addedBranchLines} eq. branch)` : ""}${addedFlowGpm > 0 ? ` (+${round(addedFlowGpm, 2)} gpm added)` : ""}${addedInsideHoseGpm > 0 ? ` (+${round(addedInsideHoseGpm, 2)} gpm inside hose)` : ""}; ${pipe.sizeBasis}, C=${pipe.cFactor}, Ltot=${round(totalLengthFt, 2)} ft, p=${round(pPerFt, 4)} psi/ft, dPf=${round(frictionLossPsi, 3)} psi, dPe=${round(elevationLossPsi, 3)} psi${deviceLossPsi > 0 ? `, dPdev=${round(deviceLossPsi, 3)} psi` : ""} -> P_end=${round(endPressurePsi, 3)} psi (${round(velocityFps, 2)} ft/s)`,
+      detail: `Q=${round(currentFlowGpm, 2)} gpm${addedBranchFlowGpm > 0 ? ` (+${round(addedBranchFlowGpm, 2)} gpm from ${addedBranchLines} eq. branch${branchHasElevation ? ", solved at the junction pressure" : ""})` : ""}${addedFlowGpm > 0 ? ` (+${round(addedFlowGpm, 2)} gpm added)` : ""}${addedInsideHoseGpm > 0 ? ` (+${round(addedInsideHoseGpm, 2)} gpm inside hose)` : ""}; ${pipe.sizeBasis}, C=${pipe.cFactor}, Ltot=${round(totalLengthFt, 2)} ft, p=${round(pPerFt, 4)} psi/ft, dPf=${round(frictionLossPsi, 3)} psi, dPe=${round(elevationLossPsi, 3)} psi${deviceLossPsi > 0 ? `, dPdev=${round(deviceLossPsi, 3)} psi` : ""} -> P_end=${round(endPressurePsi, 3)} psi (${round(velocityFps, 2)} ft/s)`,
       cite: [CITE_HAZEN, ...(fit.usedTable ? [CITE_FITTINGS] : []), ...(fit.usedCAdj ? [CITE_FITTING_C] : []), ...(elevationRiseFt !== 0 ? [CITE_ELEV] : []), ...(deviceLossPsi > 0 ? [CITE_FITTING_MFG] : [])],
     });
 
     currentPressurePsi = endPressurePsi;
+  }
+
+  const unlistedShortBranches = shortAddedBranches.length - FIRE_SHORT_BRANCHES_LISTED;
+  if (unlistedShortBranches > 0) {
+    const msg = `${unlistedShortBranches} more main ${unlistedShortBranches === 1 ? "segment adds" : "segments add"} branch lines that run short.`;
+    warnings.push(msg);
+    issues.push({ severity: "warning", message: msg, cite: [CITE_BRANCH, CITE_MIN_P] });
   }
 
   // Apply inside hose at POC if not injected on a specific riser segment
@@ -995,9 +1123,22 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
     cite: [CITE_SUPPLY],
   });
 
+  const shortHeads = heads.filter((h) => !h.densityMet).map((h) => h.id);
+  const shortBranchNames = [
+    ...shortAddedBranches.slice(0, FIRE_SHORT_BRANCHES_LISTED).map((b) => b.segment),
+    ...(unlistedShortBranches > 0 ? [`and ${unlistedShortBranches} more`] : []),
+  ];
+  const overallStatus: "PASS" | "FAIL" = status === "PASS" && shortHeads.length === 0 && shortAddedBranches.length === 0 ? "PASS" : "FAIL";
+  steps.push({
+    label: "Overall result",
+    detail: `Supply margin ${status}; heads short of water: ${shortHeads.join(", ") || "none"}${shortBranchNames.length > 0 ? `; added branch lines short of water: ${shortBranchNames.join(", ")}` : ""} -> ${overallStatus}`,
+    cite: [CITE_BRANCH, CITE_MIN_P, CITE_SUPPLY],
+  });
+
   const remoteHead = heads[0];
   if (!remoteHead) throw new FireHydraulicsInputError("Give at least one remote sprinkler head in branch_heads.");
   const detail: FireHydraulicsDetail = {
+    status: overallStatus,
     designBasis: {
       hazardClass,
       hazardLabel,
@@ -1026,6 +1167,7 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
     heads,
     branchSegments,
     mainSegments,
+    shortAddedBranches,
     totals: {
       totalFrictionLossPsi,
       totalElevationPsi,
@@ -1073,7 +1215,8 @@ export function runFireHydraulics(rawInput: FireHydraulicsInput): CalcOutput<Fir
     { key: "pressure_margin_psi", label: "Pressure margin (available - demand)", value: round(marginPsi, 3), unit: "psi", cite: [CITE_SUPPLY] },
     { key: "utilization", label: "Supply pressure utilization", value: utilization === null ? null : round(utilization, 4), unit: "ratio", cite: [CITE_SUPPLY] },
     { key: "max_velocity_fps", label: "Peak pipe velocity", value: round(maxVelocityFps, 3), unit: "fps", cite: [CITE_VELOCITY] },
-    { key: "status", label: "Hydraulic supply status", value: status, unit: null, cite: [CITE_SUPPLY, CITE_C_TABLE] },
+    { key: "supply_status", label: "Supply margin status", value: status, unit: null, cite: [CITE_SUPPLY, CITE_C_TABLE] },
+    { key: "status", label: "Hydraulic status (supply and every head)", value: overallStatus, unit: null, cite: [CITE_BRANCH, CITE_MIN_P, CITE_SUPPLY] },
   ];
 
   return { values, steps, issues, detail };
@@ -1111,7 +1254,7 @@ export const fireHydraulicsCalc = defineCalc({
   domain: "plumbing",
   title: "Fire sprinkler hydraulics (NFPA 13 Hazen-Williams)",
   summary:
-    "NFPA 13 (2022) Hazen-Williams remote branch-line K-factor balancing, fitting equivalent lengths with C-value adjustment, feed-main and riser friction/elevation losses, and water supply curve margin check for tree sprinkler systems.",
+    "NFPA 13 (2022) Hazen-Williams remote branch-line K-factor balancing, fitting equivalent lengths with C-value adjustment, feed-main and riser friction/elevation losses, and water supply curve margin check for tree sprinkler systems. Passes only when the supply margin holds and every head, on the remote branch and on added equivalent branch lines, gets its design density and minimum pressure.",
   codeFamily: null,
   needsModel: false,
   input: fireHydraulicsInputSchema,
