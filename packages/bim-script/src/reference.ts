@@ -16214,6 +16214,9 @@ export interface SurveyControlReview {
   readonly counts: Readonly<Record<SurveyControlStatus, number>>;
   /** Saved benchmarks the list does not mention. */
   readonly notInList: readonly string[];
+  readonly partChecks: readonly SurveyControlPartCheck[];
+  readonly partCounts: Readonly<Record<SurveyControlPartStatus, number>>;
+}
 export interface BenchmarkTerrainCheckSpec {
   readonly surface: string;
   /** The height datum the terrain's source states. A surface doesn't store its own. */
@@ -16250,9 +16253,6 @@ export interface FieldReadingComparison {
   /** Null when not_comparable. differenceMm is reading minus model. */
   readonly modelMm: number | null; readonly differenceMm: number | null;
   readonly reason: string | null;
-}
-  readonly partChecks: readonly SurveyControlPartCheck[];
-  readonly partCounts: Readonly<Record<SurveyControlPartStatus, number>>;
 }
 export interface SurfaceElevationSpec {
   readonly x: Measure; readonly y: Measure;
