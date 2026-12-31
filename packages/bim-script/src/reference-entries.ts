@@ -5469,6 +5469,13 @@ export default defineScript({
     topics: ["site safety", "safety zones", "exclusion zone", "pedestrian route", "swing sector", "tail swing", "excavator", "fall zone", "reversing path", "signaller", "time window", "4d", "move check", "clash", "breach", "witness"],
   },
   {
+    name: "checks.placedPartFit",
+    summary: "Ask whether a part that is already placed would fit somewhere else on its level. Give the place in plan, the rotation and the height it already has. It keeps its id, type and values, and nothing in the model changes. Touching counts as contact, so leave a gap at walls, and name the floor in `restsOn`: that excuses contact underfoot, and doesn't say the floor holds it. `clear` is about that one place, not the way there: check the way with checks.move. A change of height, an attached or connected part, and links it can't see all come back `not-proven`. Requires reads: { all: true }.",
+    signature: "placedPartFit(ctx: ScriptContext, spec: PlacedPartFitSpec): Promise<PartPlacementAnswer>",
+    example: kitExampleSource("check-placed-part-fit"),
+    topics: ["static fit", "candidate placement", "furniture", "existing part", "clear endpoint", "height preservation", "checks.placedPartFit"],
+  },
+  {
     name: "checks.liftDuty",
     summary: "Turn a straight lift into force, work, shaft watts, electrical watts, motor heat and the energy the raised load holds. Give the slide as checks.move takes it, the mass that goes up, and the time and efficiencies you have. A mass or an efficiency can be a lowest and highest, and every answer is then a range. Without a time no power is given. `state` says whether the way up is clear, as checks.move does: a duty beside `not-proven` is right for the load, and says nothing about the way. A blocked lift gives no duty. Pass `shaftW` to thermal.motorHeatBalance, and never count `storedJ` as heat in the room. One steady speed: no starting current, friction or duty cycle. Requires reads: { all: true }.",
     signature: "liftDuty(ctx: ScriptContext, spec: LiftDutySpec): Promise<LiftDutyAnswer>",

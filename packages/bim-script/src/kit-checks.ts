@@ -89,8 +89,10 @@ import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { refuseExtraUnit } from "./length-option";
 import { dockLeveller } from "./kit-dock-leveller";
 import { liftDuty } from "./kit-lift-duty";
+import { placedPartFit } from "./kit-placed-fit";
 export type { LiftDutyAnswer, LiftDutySpec } from "./kit-lift-duty";
-export type { DutyRange, LiftDuty } from "@permitzip/bim-moves";
+export type { PlacedPartFitSpec } from "./kit-placed-fit";
+export type { DutyRange, LiftDuty, PartPlacementAnswer } from "@permitzip/bim-moves";
 export type { DockLevellerFixture } from "@permitzip/bim-moves";
 import { steerSlew, type SteerSlewCheck } from "./kit-steer-slew";
 export type { SteerSlewCheck };
@@ -2084,6 +2086,7 @@ export const checks = {
   drivenMotion,
   trailerHitch,
   move,
+  placedPartFit,
   liftDuty,
   /** Check a move (slide, turn/slew, steered vehicle, path) or standing position against live operational site-safety zones. */
   safetyZones: safetyZonesCheck,
