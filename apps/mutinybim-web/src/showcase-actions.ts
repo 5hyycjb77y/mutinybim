@@ -149,8 +149,11 @@ export function showcaseActions({ bookings, origin, db, models, revisionOf, file
     if (request.source === "render" && (!file || !await eligibleRender(fileStore, file, item.model, item.revision))) throw stale;
     const confirm = async () => {
       await recheck();
-      const current = await lookup();
-      if (!current || current.id !== item.id || current.link !== item.link || current.details !== item.details) throw stale;
+      // It was there when we started, so gone now means access or the release changed.
+      const current = await lookup().catch((error: unknown) => {
+        throw error instanceof ReleaseRefusal && error.status === 404 ? stale : error;
+      });
+      if (current.id !== item.id || current.link !== item.link || current.details !== item.details) throw stale;
     };
     if (!apply) {
       await confirm();
