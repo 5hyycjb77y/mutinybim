@@ -1,4 +1,5 @@
 import { QUERY_READ, storyReadOn } from "./story-reads";
+import { canonicalJson } from "./canonical";
 import { pushTo } from "./collections";
 import { z } from "zod";
 import { carryFlowForest } from "./routing/flow-trees";
@@ -134,6 +135,7 @@ export type CommitDecision =
  *    authored writes and intent predicates come from that run, never the caller.
  * 2. Competing authored intent: if an authored field this command sets was set
  *    after `baseRevision` to a different value, conflict (no last-write-wins).
+ *    An edit naming an element that was deleted and its id given to another since then conflicts too.
  * 3. Derived values just recompute. Geometric propagation must keep every
  *    intent recorded after `baseRevision`; otherwise conflict.
  */
@@ -223,6 +225,16 @@ export function planCommit(
         conflict: { withActor: changedBy.actor, withRevision: changedBy.revision, reason: "competing_authored_value" },
       };
     }
+  }
+
+  // Someone deleted an element and used its id for another one: an edit made before that means the old one.
+  for (const [id, by] of replacedSince(sinceBase, request)) {
+    if (!namesId(request.command, id)) continue;
+    return {
+      ok: false,
+      error: { code: "conflict", message: `${by.actor.name} replaced ${id} with a new element after you looked at it; check the new one first`, elementIds: [id] },
+      conflict: { withActor: by.actor, withRevision: by.revision, reason: "competing_authored_value" },
+    };
   }
 
   for (const write of exec.authored) {
@@ -369,6 +381,43 @@ export function planCommit(
 
 function sameSession(cs: Changeset, request: CommandRequest): boolean {
   return cs.actor.id === request.actor.id && (cs.clientSessionId ?? null) === (request.clientSessionId ?? null);
+}
+
+/** What an element is, apart from how many times it was saved. */
+function contentOf(el: BimElement): string {
+  const { version: _version, authoredRev: _authoredRev, ...content } = el;
+  return canonicalJson(content);
+}
+
+/**
+ * Elements deleted since the base whose id another session then gave to a different one, with the change that did.
+ * One that undo put back, or that was made again just as it was, is still the element the request means.
+ */
+function replacedSince(sinceBase: readonly Changeset[], request: CommandRequest): Map<ElementId, Changeset> {
+  const removed = new Map<ElementId, BimElement>();
+  const replaced = new Map<ElementId, Changeset>();
+  for (const cs of sinceBase) {
+    for (const id of cs.removedIds ?? []) {
+      const prior = cs.before?.[id];
+      // The first deletion since the base took away the one the request means.
+      if (prior && !removed.has(id)) removed.set(id, prior);
+      replaced.delete(id);
+    }
+    if (removed.size === 0) continue;
+    for (const el of cs.elements) {
+      const prior = removed.get(el.id);
+      if (!prior || cs.before?.[el.id] !== null) continue;
+      if (!sameSession(cs, request) && cs.command.type !== "undo" && contentOf(el) !== contentOf(prior)) replaced.set(el.id, cs);
+    }
+  }
+  return replaced;
+}
+
+/** Whether a command names this id anywhere: what it edits, a host, or a step of a batch. Typed-in `values` are words, not ids. */
+function namesId(value: unknown, id: string): boolean {
+  if (typeof value === "string") return value === id;
+  if (value === null || typeof value !== "object") return false;
+  return Object.entries(value).some(([key, inner]) => key !== "values" && namesId(inner, id));
 }
 
 function findAuthor(log: readonly Changeset[], elementId: ElementId, field: string): Changeset | undefined {
