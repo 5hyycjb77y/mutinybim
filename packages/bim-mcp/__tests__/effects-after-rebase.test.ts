@@ -9,8 +9,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import type { ModelState } from "@permitzip/bim-kernel";
-import type { MergeApprovalSource } from "@permitzip/bim-sync";
+import type { ElementId, ModelState, Revision } from "@permitzip/bim-kernel";
+import { AgentSession, agentActor, type MergeApprovalSource } from "@permitzip/bim-sync";
 import { LOCAL_SCHEMAS, createBimToolServer, type BimToolHost } from "../src";
 import { LOCAL_RUNS_WHERE, createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "../src/local";
 
@@ -21,8 +21,6 @@ const script = (body: string) => `import { branches, defineScript } from "@permi
 export default defineScript({ kind: "layout", reads: { levels: true, undo: true }, parameters: {}, run(ctx) { ${body} } });`;
 const rename = (name: string, then = "") => script(`ctx.edit({ type: "update_level", levelId: "level-1", name: "${name}" }); ${then}`);
 const level = (id: string, elevationMm: number) => script(`ctx.edit({ type: "create_level", levelId: "${id}", name: "${id}", elevationMm: ${elevationMm} });`);
-const undo = (revision: number) => script(`branches.undo(ctx, { revision: ${revision} });`);
-const REBASE = script("branches.rebase(ctx);");
 const ANALYZE = 'ctx.analyze({ engine: "mock-energy", writeback: true });';
 const EXPORT = 'ctx.export({ target: "glb", scope: { kind: "model" }, label: "Saved model", fileName: "saved.glb" });';
 const PROPOSE = script('branches.proposeMerge(ctx, { summary: "Reviewed levels" });');
@@ -82,12 +80,13 @@ describe("work approved before a rebase reuses the branch's revision numbers", (
     const call = async (name: string, args: Body): Promise<Body> => {
       // A slow, still-running approval can include another session's rebase.
       // Repeat the same request to join that work before checking the model.
-      for (;;) {
+      for (let turn = 0; turn < 20; turn++) {
         const answer = await client.callTool({ name, arguments: args });
         const text = (answer.content as { text?: string }[])[0]?.text ?? "";
         const body: Body = text.trimStart().startsWith("{") ? JSON.parse(text) : { message: text };
         if (body.status !== "pending") return body;
       }
+      throw new Error("The request did not settle");
     };
     const preview = (target: Body, source: string) => call("bim_run_script", { ...target, script: { source } });
     const apply = (args: Body) => call("bim_apply_output", args);
@@ -100,7 +99,7 @@ describe("work approved before a rebase reuses the branch's revision numbers", (
       },
     };
   }
-  type Session = Awaited<ReturnType<typeof connect>>;
+
 
   beforeAll(async () => {
     installFirstPartyAddOns();
@@ -118,7 +117,8 @@ describe("work approved before a rebase reuses the branch's revision numbers", (
         return [{ engine: "mock-energy", status: "completed", writebackCommands: [{ type: "update_level", levelId: "level-1", name: `Result for ${read}` }] }];
       },
     });
-  });
+    await expect(host.runner(undefined).availability()).resolves.toMatchObject({ ok: true });
+  }, 120_000);
   beforeEach(() => { analyzed = []; exported = []; });
   afterEach(async () => {
     whileDeciding = whileAnalyzing = afterSaving = whileWriting = undefined;
@@ -129,33 +129,59 @@ describe("work approved before a rebase reuses the branch's revision numbers", (
     await models.close();
   });
 
+  // The operation under review always runs via MCP. Set up its competing
+  // edits through a second live sync session so they can commit while the
+  // script waits for its approval, even with a single runner available.
+  async function inSession<T>(modelId: string, run: (editor: AgentSession) => Promise<T>): Promise<T> {
+    const editor = await AgentSession.open({
+      url: models.url, modelId, token: "local", socketFactory: models.socketFactory,
+      actor: agentActor(host.person, host.runId, "Local agent"),
+    });
+    try { return await run(editor); }
+    finally { editor.close(); }
+  }
+
   /** Main at Rev 0 and an empty branch from it. */
-  async function study(session: Session) {
+  async function study() {
     const model_id = `effects-${++nextModel}`;
     await models.seed(starterModel(model_id));
-    const main = { model_id, branch: "main" };
-    const made = await session.save(main, script('branches.create(ctx, { name: "Study" });'));
-    return { main, branch: { model_id, branch: (made.branch as { id: string }).id } };
+    const made = await inSession(model_id, (editor) => editor.request({ type: "branch_create", name: "Study" }));
+    if (made.type !== "branch_saved") throw new Error(JSON.stringify(made));
+    return { main: { model_id, branch: "main" }, branch: { model_id, branch: made.branch.branchId } };
   }
   type At = Awaited<ReturnType<typeof study>>;
 
-  /** Another session takes back every branch revision and rebases it onto as much new work on Main as gives the same number. */
+  async function relabel(modelId: string, name: string) {
+    const saved = await inSession(modelId, (editor) => editor.edit({
+      type: "update_level", levelId: "level-1" as ElementId, name,
+    }, { idempotencyKey: `relabel-${modelId}-${name}` }));
+    expect(saved).toMatchObject({ status: "saved" });
+  }
+
+  /** Take back each branch edit and rebase onto the same number of new Main edits. */
   async function swap(at: At, revision: number) {
-    const other = await connect();
-    for (let r = revision; r > 0; r--) await other.save(at.branch, undo(r));
-    for (let r = 1; r <= revision; r++) await other.save(at.main, rename(`Main ${r}`));
-    expect(await other.save(at.branch, REBASE)).toMatchObject({ branch_head: revision });
+    const id = `${at.branch.model_id}~${at.branch.branch}`;
+    await inSession(id, async (editor) => {
+      for (let r = revision; r > 0; r--) {
+        const saved = await editor.edit({ type: "undo", revision: r as Revision }, { idempotencyKey: `undo-${id}-${r}` });
+        expect(saved).toMatchObject({ status: "saved" });
+      }
+      for (let r = 1; r <= revision; r++) await relabel(at.main.model_id, `Main ${r}`);
+      expect(await editor.request({ type: "branch_rebase" })).toMatchObject({
+        type: "branch_rebase_result", status: "rebased", branchHead: revision,
+      });
+    });
   }
   const nameOn = async (at: At) => nameIn((await models.head(`${at.branch.model_id}~${at.branch.branch}`))!);
 
   describe("an analysis written back", () => {
     it.each([
       ["saves its result when the branch didn't change", "Result for Study work", async () => {}],
-      ["saves nothing when the branch moved on", "Later work", async (at: At) => { await (await connect()).save(at.branch, rename("Later work")); }],
+      ["saves nothing when the branch moved on", "Later work", async (at: At) => { await relabel(`${at.branch.model_id}~${at.branch.branch}`, "Later work"); }],
       ["saves nothing when the branch was rebased onto the same number", "Main 1", (at: At) => swap(at, 1)],
     ] as const)("%s", async (_name, expected, during) => {
       const session = await connect();
-      const at = await study(session);
+      const at = await study();
       await session.save(at.branch, rename("Study work"));
       const args = argsOf(await session.preview(at.branch, script(ANALYZE)));
       whileAnalyzing = () => during(at);
@@ -167,7 +193,7 @@ describe("work approved before a rebase reuses the branch's revision numbers", (
 
     it("saves nothing when the rebase lands while the analysis that follows a save runs", async () => {
       const session = await connect();
-      const at = await study(session);
+      const at = await study();
       const args = argsOf(await session.preview(at.branch, rename("Study work", ANALYZE)));
       whileAnalyzing = () => swap(at, 1);
       expect(await session.apply(args)).toMatchObject({ status: "saved" });
@@ -179,7 +205,7 @@ describe("work approved before a rebase reuses the branch's revision numbers", (
   describe("a work claim after a save", () => {
     it.each([false, true])("keeps the claim on its original branch history (rebased: %s)", async (rebased) => {
       const session = await connect();
-      const at = await study(session);
+      const at = await study();
       const source = rename("Study work", 'branches.claimWork(ctx, { summary: "Review the first floor", scope: { disciplines: ["structure"] } });')
         .replace("undo: true", "undo: true, coordination: true");
       const args = argsOf(await session.preview(at.branch, source));
@@ -198,7 +224,7 @@ describe("work approved before a rebase reuses the branch's revision numbers", (
   describe("a file exported after a save", () => {
     it.each([["exports the work it saved", false], ["exports nothing once a rebase gave the number to other work", true]] as const)("%s", async (_name, rebased) => {
       const session = await connect();
-      const at = await study(session);
+      const at = await study();
       const args = argsOf(await session.preview(at.branch, rename("Study work", EXPORT)));
       if (rebased) afterSaving = () => swap(at, 1);
       const saved = await session.apply(args);
@@ -211,7 +237,7 @@ describe("work approved before a rebase reuses the branch's revision numbers", (
   describe("a file being written when the rebase lands", () => {
     it.each([["after a save", false, false], ["after a save, rebased meanwhile", false, true], ["without a save, rebased meanwhile", true, true]] as const)("holds the approved work and says when its revision number moved on: %s", async (_name, readOnly, rebased) => {
       const session = await connect();
-      const at = await study(session);
+      const at = await study();
       if (rebased) whileWriting = () => swap(at, 1);
       let result: Body;
       if (readOnly) {
@@ -230,7 +256,7 @@ describe("work approved before a rebase reuses the branch's revision numbers", (
   describe("a merge proposed", () => {
     it.each(["never", "before the apply", "while the person decides"] as const)("branch rebased onto the same number: %s", async (when) => {
       const session = await connect();
-      const at = await study(session);
+      const at = await study();
       await session.save(at.branch, level("own", 3000));
       const args = argsOf(await session.preview(at.branch, PROPOSE));
       if (when === "before the apply") await swap(at, 1);
