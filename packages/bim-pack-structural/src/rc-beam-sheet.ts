@@ -227,6 +227,16 @@ export function rcBeamSheetSpec(request: CalcSheetBuildRequest): CalcSheetSpec |
     ],
   ];
 
+  const pastTrigger = r.vuKip > r.minShearTriggerKip + 1e-9;
+  const minStirrupsLimit =
+    r.minShearSteelStatus === "NOT_PROVEN" && !pastTrigger
+      ? `Counted on above phi Vc = ${fmt(r.phiVcKip, 2)} kip`
+      : r.minShearSteelStatus === "NOT_REQUIRED" && pastTrigger
+        ? `Not needed up to phi Vc = ${fmt(r.phiVcKip, 2)} kip (h <= 10 in)`
+        : `Needed above ${fmt(r.minShearTriggerKip, 2)} kip`;
+  const spacingLooked = r.spacingChecked || r.spacingCountedOn;
+  const spacingTooWide = r.spacingIn !== null && r.spacingIn > r.sMaxIn + 1e-9;
+
   const shearRows: string[][] = [
     [
       "One-way shear strength",
@@ -238,7 +248,7 @@ export function rcBeamSheetSpec(request: CalcSheetBuildRequest): CalcSheetSpec |
     [
       "Min stirrups (9.6.3.1)",
       `Vu = ${fmt(r.vuKip, 2)} kip; ${r.avMinIn2 !== null ? `Av = ${fmt(r.avIn2, 3)} in2` : "no stirrups"}`,
-      `${r.minShearSteelStatus === "NOT_PROVEN" && r.vuKip <= r.minShearTriggerKip + 1e-9 ? `Counted on above phi Vc = ${fmt(r.phiVcKip, 2)} kip` : `Needed above ${fmt(r.minShearTriggerKip, 2)} kip`}${r.avMinIn2 !== null ? `; Av,min = ${fmt(r.avMinIn2, 3)} in2` : ""}`,
+      `${minStirrupsLimit}${r.avMinIn2 !== null ? `; Av,min = ${fmt(r.avMinIn2, 3)} in2` : ""}`,
       r.avMinIn2 !== null ? fmt(r.avMinIn2 / r.avIn2, 3) : "n/a",
       r.minShearSteelStatus === "NOT_REQUIRED" ? "n/a" : r.minShearSteelStatus.replace(/_/g, " "),
     ],
@@ -252,19 +262,25 @@ export function rcBeamSheetSpec(request: CalcSheetBuildRequest): CalcSheetSpec |
     [
       "Stirrup spacing (T9.7.6.2.2)",
       r.spacingIn !== null ? `s = ${fmt(r.spacingIn, 2)} in` : "No stirrups",
-      `s_max = ${fmt(r.sMaxIn, 2)} in${r.shearExceedsHalfPhiVc ? " (Vu > 0.5 phi Vc)" : " (Vu <= 0.5 phi Vc)"}`,
-      r.spacingChecked && r.spacingIn !== null ? fmt(r.spacingIn / r.sMaxIn, 3) : "n/a",
-      r.spacingChecked ? (r.spacingOk ? "PASS" : "FAIL") : "n/a",
+      `s_max = ${fmt(r.sMaxIn, 2)} in${r.spacingCountedOn ? ` (counted on: Vu > phi Vc = ${fmt(r.phiVcNoStirrupsKip, 2)} kip with no stirrups)` : r.shearExceedsHalfPhiVc ? " (Vu > 0.5 phi Vc)" : " (Vu <= 0.5 phi Vc)"}`,
+      spacingLooked && r.spacingIn !== null ? fmt(r.spacingIn / r.sMaxIn, 3) : "n/a",
+      !spacingLooked ? "n/a" : !spacingTooWide ? "PASS" : r.spacingChecked ? "FAIL" : "NOT PROVEN",
     ],
   ];
 
   const statusWords = r.status === "INCOMPLETE" ? "NOT PROVEN" : r.status;
+  const notProvenText =
+    r.minShearSteelStatus !== "NOT_PROVEN"
+      ? "Stirrups are spaced wider than the maximum"
+      : r.hasStirrups
+        ? "Stirrups are below the minimum area (9.6.3.1)"
+        : "Minimum stirrups are missing (9.6.3.1)";
   const governingRows: string[][] = [
     [
       text(mark ?? "RC Beam"),
       text(sectionLabel),
       `Flexure ${fmt(r.flexureUtilization, 3)}, Shear ${fmt(r.shearUtilization, 3)}`,
-      r.status === "PASS" ? "All checks satisfied" : r.status === "INCOMPLETE" ? r.hasStirrups ? "Stirrups are below the minimum area (9.6.3.1)" : "Minimum stirrups are missing (9.6.3.1)" : text(`Failed: ${r.failedChecks.join(", ")}`),
+      r.status === "PASS" ? "All checks satisfied" : r.status === "INCOMPLETE" ? notProvenText : text(`Failed: ${r.failedChecks.join(", ")}`),
       statusWords,
     ],
   ];

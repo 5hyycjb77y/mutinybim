@@ -333,6 +333,50 @@ describe("struct.rc_beam ACI 318-19 one-way shear & stirrup limits", () => {
       expect(r.said).toContain("above both");
     });
 
+    it("withholds the pass when strength counts on stirrups spaced wider than the maximum", () => {
+      // 12 x 64, d 60: φVc is 21.82 kip without stirrups, and stirrups at Av,min raise it past 2 x Vu, which skipped the spacing check.
+      const wide: RcBeamInput = { ...bare, bw_in: 12, h_in: 64, d_in: 60, as_in2: 2.4, mu_kip_ft: 400, vu_kip: 30, stirrups: { legs: 2, bar_size: "#7", spacing_in: 100 } };
+      const read = (input: RcBeamInput) => {
+        const out = parseAndRun(input);
+        const flat = rcBeamSheetOptions(input);
+        if ("refused" in flat) throw new Error(flat.refused);
+        const spec = rcBeamSheetSpec({ options: flat.options });
+        if ("refused" in spec) throw new Error(spec.refused);
+        const rows = (spec.sections ?? []).flatMap((x) => x.rows);
+        return { d: out.detail, said: out.issues.filter((x) => x.message.startsWith("Stirrup spacing")), row: rows.find((x) => x[0] === "Stirrup spacing (T9.7.6.2.2)"), governing: rows.at(-1)?.slice(-2) };
+      };
+      expect(parseAndRun({ ...wide, stirrups: undefined }).detail).toMatchObject({ status: "FAIL", shearOk: false });
+      const open = read(wide);
+      expect(open.d).toMatchObject({ status: "INCOMPLETE", failedChecks: [], shearOk: true, hasMinShearReinf: true, spacingChecked: false, spacingCountedOn: true, sMaxIn: 24 });
+      expect(open.said.map((x) => x.severity)).toEqual(["warning"]);
+      expect(open.said[0]?.message).toContain("counts on stirrups spaced wider than the maximum");
+      expect(open.said[0]?.message).not.toContain("§");
+      expect(open.row?.[2]).toMatch(/^s_max = 24\.00 in \(counted on: Vu > phi Vc = \d+\.\d\d kip with no stirrups\)$/);
+      expect(open.row?.slice(-2)).toEqual(["4.167", "NOT PROVEN"]);
+      expect(open.governing).toEqual(["Stirrups are spaced wider than the maximum", "NOT PROVEN"]);
+      // Within the maximum the same beam passes, and the row says it was looked at.
+      const near = read({ ...wide, stirrups: { legs: 2, bar_size: "#7", spacing_in: 24 } });
+      expect(near.d.status).toBe("PASS");
+      expect(near.said).toEqual([]);
+      expect(near.row?.slice(-2)).toEqual(["1.000", "PASS"]);
+      // Where the concrete is enough alone, wide stirrups change nothing.
+      const alone = read({ ...wide, vu_kip: 15 });
+      expect(alone.d).toMatchObject({ status: "PASS", spacingCountedOn: false });
+      expect(alone.row?.slice(-3)).toEqual(["s_max = 24.00 in (Vu <= 0.5 phi Vc)", "n/a", "n/a"]);
+      // Today's rule still fails above half φVc.
+      expect(read({ ...wide, vu_kip: 40 }).d).toMatchObject({ status: "FAIL", failedChecks: ["max_stirrup_spacing_9_7_6_2_2"] });
+    });
+
+    it("says why a beam 10 in deep or less needs none, not a limit it is past", () => {
+      const flat = rcBeamSheetOptions({ ...bare, bw_in: 12, h_in: 10, d_in: 7.5, as_in2: 1.2, mu_kip_ft: 10, vu_kip: 5 });
+      if ("refused" in flat) throw new Error(flat.refused);
+      const spec = rcBeamSheetSpec({ options: flat.options });
+      if ("refused" in spec) throw new Error(spec.refused);
+      const row = (spec.sections ?? []).flatMap((x) => x.rows).find((x) => x[0] === "Min stirrups (9.6.3.1)");
+      expect(row?.[2]).toMatch(/^Not needed up to phi Vc = \d+\.\d\d kip \(h <= 10 in\)$/);
+      expect(row?.at(-1)).toBe("n/a");
+    });
+
     it("prints not proven on the sheet, never all checks satisfied", () => {
       const sheet = (input: RcBeamInput) => {
         const flat = rcBeamSheetOptions(input);

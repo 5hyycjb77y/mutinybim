@@ -3842,7 +3842,7 @@ export interface RcBeamResult {
   readonly vcKip: number; readonly vsKip: number; readonly vsMaxKip: number; readonly vsLimitOk: boolean;
   readonly vnKip: number; readonly phiShear: number; readonly phiVcKip: number; readonly phiVnKip: number;
   readonly vuKip: number; readonly shearUtilization: number; readonly shearOk: boolean;
-  readonly sMaxIn: number; readonly shearExceedsHalfPhiVc: boolean; readonly spacingChecked: boolean; readonly spacingOk: boolean;
+  readonly sMaxIn: number; readonly shearExceedsHalfPhiVc: boolean; readonly spacingChecked: boolean; readonly spacingCountedOn: boolean; readonly phiVcNoStirrupsKip: number; readonly spacingOk: boolean;
   readonly outputs: Readonly<Record<string, RcBeamOutputItem>>;
 }
 export interface RcBeamCheckResult { readonly calc: "struct.rc_beam"; readonly status: RcBeamStatus; readonly detail: RcBeamResult; readonly calculation: RunResult }

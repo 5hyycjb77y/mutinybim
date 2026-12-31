@@ -256,6 +256,10 @@ export interface RcBeamResult {
   readonly sMaxIn: number;
   readonly shearExceedsHalfPhiVc: boolean;
   readonly spacingChecked: boolean;
+  /** Vu is above φVc with no stirrups, but not above 0.5·φVc with them: strength counts on the stirrups though Table 9.7.6.2.2 isn't triggered. */
+  readonly spacingCountedOn: boolean;
+  /** φVc of the same section with no stirrups, kip. */
+  readonly phiVcNoStirrupsKip: number;
   readonly spacingOk: boolean;
   readonly outputs: Readonly<Record<string, RcBeamOutputItem>>;
 }
@@ -614,6 +618,10 @@ export function rcBeam(i: RcBeamParsed): RcBeamResult {
   const sMaxIn = vsKip <= vsSpacingThresholdKip + 1e-9 ? Math.min(d / 2, 24) : Math.min(d / 4, 12);
   const shearExceedsHalfPhiVc = i.vu_kip > 0.5 * phiVcKip + 1e-9;
   const spacingChecked = shearExceedsHalfPhiVc && spacingIn !== null;
+  // Stirrups at Av,min raise Vc, which can lift 0.5·φVc past Vu and switch the spacing check off on a beam that fails without them.
+  const phiVcNoStirrupsKip = (PHI_SHEAR * oneWayShearVc(bw, d, asIn2, fc, lambda, lambdaS).vc) / 1000;
+  const spacingCountedOn = spacingIn !== null && !spacingChecked && i.vu_kip > phiVcNoStirrupsKip + 1e-9;
+  const spacingNotProven = spacingCountedOn && spacingIn !== null && spacingIn > sMaxIn + 1e-9;
   const spacingOk = !spacingChecked || (spacingIn !== null && spacingIn <= sMaxIn + 1e-9);
 
   // §9.6.3.1: the Table 9.6.3.1 cases need Av,min only above φVc; every other beam needs it above the trigger.
@@ -635,7 +643,7 @@ export function rcBeam(i: RcBeamParsed): RcBeamResult {
   if (!vsLimitOk) failedChecks.push("max_shear_steel_22_5_1_2");
   if (!spacingOk) failedChecks.push("max_stirrup_spacing_9_7_6_2_2");
 
-  const status: RcBeamStatus = failedChecks.length > 0 ? "FAIL" : minShearSteelStatus === "NOT_PROVEN" ? "INCOMPLETE" : "PASS";
+  const status: RcBeamStatus = failedChecks.length > 0 ? "FAIL" : minShearSteelStatus === "NOT_PROVEN" || spacingNotProven ? "INCOMPLETE" : "PASS";
 
   const finiteNumbers = [
     beta1Val,
@@ -770,6 +778,8 @@ export function rcBeam(i: RcBeamParsed): RcBeamResult {
     sMaxIn,
     shearExceedsHalfPhiVc,
     spacingChecked,
+    spacingCountedOn,
+    phiVcNoStirrupsKip,
     spacingOk,
     outputs,
   };
@@ -948,6 +958,13 @@ export function runRcBeam(i: RcBeamParsed): Output {
       cite: [CITE_S_MAX],
     });
   }
+  if (r.spacingCountedOn && r.spacingIn !== null && r.spacingIn > r.sMaxIn + 1e-9) {
+    issues.push({
+      severity: "warning",
+      message: `Stirrup spacing not proven: this beam's shear strength counts on stirrups spaced wider than the maximum. Vu = ${roundTo(r.vuKip, 2)} kip is more than φVc = ${roundTo(r.phiVcNoStirrupsKip, 2)} kip with no stirrups, and s = ${r.spacingIn} in is over smax = ${roundTo(r.sMaxIn, 2)} in. This check assumes stirrups that wide can't be counted on, so it does not pass the beam. Space them at smax or less to settle it.`,
+      cite: [CITE_S_MAX],
+    });
+  }
   const stirrupsProvided = r.hasStirrups
     ? `the stirrups given (Av = ${roundTo(r.avIn2, 3)} in²) are below Av,min = ${roundTo(r.avMinIn2 ?? 0, 4)} in²`
     : "there are no stirrups";
@@ -1016,7 +1033,7 @@ export const RC_BEAM_CALC = defineCalc({
   domain: "struct",
   title: "ACI 318-19 RC beam flexure, one-way shear & reinforcement limits",
   summary:
-    "Reinforced concrete rectangular and flanged T-beam flexure (Whitney stress block / strain compatibility, Table 21.2.2 φ, §9.3.3.1 ductility, §9.6.1.2 As,min with §9.6.1.3 4/3 relief) and one-way shear (Table 22.5.5.1 Vc with λs size effect when Av < Av,min, Vs with fyt up to 60,000 psi, §9.6.3.1 minimum stirrups, §22.5.1.2 Vs,max, Table 9.7.6.2.2 smax). INCOMPLETE means minimum stirrups are missing or too few, and either the inputs can't show that ACI excuses the beam or its shear strength counts on those stirrups.",
+    "Reinforced concrete rectangular and flanged T-beam flexure (Whitney stress block / strain compatibility, Table 21.2.2 φ, §9.3.3.1 ductility, §9.6.1.2 As,min with §9.6.1.3 4/3 relief) and one-way shear (Table 22.5.5.1 Vc with λs size effect when Av < Av,min, Vs with fyt up to 60,000 psi, §9.6.3.1 minimum stirrups, §22.5.1.2 Vs,max, Table 9.7.6.2.2 smax). INCOMPLETE means minimum stirrups are missing or too few, and either the inputs can't show that ACI excuses the beam or its shear strength counts on those stirrups; or the shear strength counts on stirrups spaced wider than smax.",
   codeFamily: null,
   needsModel: false,
   input: rcBeamInputSchema,
