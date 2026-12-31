@@ -6348,6 +6348,20 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
     expect(optReport.areaBrief.program[0]?.status).toBe("met");
   }, 120_000);
 
+  it("edit-room renames and swaps room numbers in place while preserving room IDs and room tags (#4526)", async () => {
+    const { model, report } = await run("edit-room");
+    const rooms = ofKind(model, "room");
+    expect(rooms).toHaveLength(2);
+    expect(model.elements["rm-edit-101"]).toMatchObject({ id: "rm-edit-101", kind: "room", number: "102", name: "Meeting room" });
+    expect(model.elements["rm-edit-102"]).toMatchObject({ id: "rm-edit-102", kind: "room", number: "101", name: "Storage" });
+    const tags = ofKind(model, "drawing_item").filter((el) => el.kind === "drawing_item" && el.shape === "tag");
+    expect(tags).toHaveLength(2);
+    expect(report?.find((r) => r.label === "Updated rooms")?.value).toMatchObject([
+      { id: "rm-edit-101", number: "102", name: "Meeting room" },
+      { id: "rm-edit-102", number: "101", name: "Storage" },
+    ]);
+  }, 120_000);
+
   it("stage-rule-settings: sets firm stage floors, refuses project lowering, and escalates findings by stage (#2387)", async () => {
     const { report } = await run("stage-rule-settings");
     const refusals = report?.find((r) => r.label === "Refused project attempts to weaken firm floor")?.value as { lowerStageFloor: string; clearRequireAvailable: string };
