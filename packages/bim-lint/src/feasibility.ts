@@ -456,9 +456,11 @@ function noSolidUnknowns(input: CrossTradeFeasibilityInput, policy: ResolvedChec
       return after !== undefined && (!isLiveElement(before) || obstacleBodyKey(baseline, before) !== obstacleBodyKey(candidate, after));
     };
     const clean = policy.baselinePolicy === "require_clean";
+    // The impact lists leave out a stair that only its levels move, so each one here is compared itself.
+    const obstacles = inTheWay.map(({ el }) => el.id);
     const changed = new Set(clean
-      ? live(input.scope === "all" ? elementKeys(candidate.elements) : impact.allImpactedIds)
-      : live(new Set([...impact.directIds, ...impact.indirectIds, ...impact.typedIds])).filter(moved));
+      ? input.scope === "all" ? live(elementKeys(candidate.elements)) : [...live(impact.allImpactedIds), ...obstacles.filter(moved)]
+      : live(new Set([...impact.directIds, ...impact.indirectIds, ...impact.typedIds, ...obstacles])).filter(moved));
     if (changed.size === 0) return [];
     const nearChanged = clashObstaclesNear(candidate, changed, 0);
     // A stair or a cabinet that is itself new or moved can meet anything, changed or not.

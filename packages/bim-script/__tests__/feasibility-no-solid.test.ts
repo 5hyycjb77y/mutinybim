@@ -26,8 +26,8 @@ async function run<T>(model: ModelState, draw: (ctx: ScriptContext) => T) {
   return result;
 }
 
-const duct = (ctx: ScriptContext, id: string, x: number, z = 1150) => routes.along(ctx, {
-  id, level: "L1", domain: "duct", size: routes.round(mm(200)), height: mm(z),
+const duct = (ctx: ScriptContext, id: string, x: number, z = 1150, on = "L1") => routes.along(ctx, {
+  id, level: on, domain: "duct", size: routes.round(mm(200)), height: mm(z),
   system: { id: "sa", kind: "supply_air", name: "Supply" }, points: [xy(x, -3000), xy(x, 3000)],
 });
 const stair = (ctx: ScriptContext) => building.stair(ctx, { id: "stair", level: "L1", topLevel: "L2", risers: 18, width: mm(1200), from: xy(0, 0), to: xy(17 * 280, 0) });
@@ -153,4 +153,42 @@ it("passes a near miss: under the high end of a stair, beside one, or past a cab
 
 it("passes a duct drawn through a stair and then deleted", async () => {
   expect(await checkpoint(stair, (ctx) => { duct(ctx, "gone", 2000); ctx.edit({ type: "delete_elements", ids: ["gone-s1"], policy: "cascade" }); })).toEqual(PASS);
+});
+
+describe("a level edit, which moves a stair without touching its record", () => {
+  const lift = (levelId: string, elevationMm: number) => (ctx: ScriptContext) => { ctx.edit({ type: "update_level", levelId, elevationMm } as Command); };
+  const STAIR = { verdict: "unknown", named: [["unverified_geometry", "stair"]] };
+  // Clear over the treads at 2000 until the upper level goes up and every riser grows with it.
+  const over = (ctx: ScriptContext) => { stair(ctx); duct(ctx, "old", 2000, 1550); };
+  // Hung from the upper level, over the foot of the stair until the lower level comes up.
+  const hung = (ctx: ScriptContext) => { stair(ctx); duct(ctx, "old", 300, -2000, "L2"); };
+
+  it("is unknown when the top level takes the stair up into a duct that stays put, in either scope", async () => {
+    expect(await checkpoint(over, lift("L2", 3600))).toMatchObject(STAIR);
+    expect(await checkpoint(over, lift("L2", 3600), {}, "all")).toMatchObject(STAIR);
+  });
+
+  it("is unknown when the bottom level brings the stair up into a duct hung from the one above", async () => {
+    expect(await checkpoint(hung, lift("L1", 900))).toMatchObject(STAIR);
+  });
+
+  it("is unknown when the policy wants the baseline clean too, in either scope", async () => {
+    expect(await checkpoint(over, lift("L2", 3600), { baselinePolicy: "require_clean" })).toMatchObject(STAIR);
+    expect(await checkpoint(over, lift("L2", 3600), { baselinePolicy: "require_clean" }, "all")).toMatchObject(STAIR);
+  });
+
+  it("is unknown when the level takes a duct or a cabinet into one that stays put", async () => {
+    // The duct hangs 2000 below its level, over the high end of the stair, and comes down with it.
+    expect(await checkpoint((ctx) => { stair(ctx); duct(ctx, "old", 4500, -2000, "L3"); }, lift("L3", 4700))).toMatchObject(STAIR);
+    const under = (ctx: ScriptContext) => { cabinet(ctx); duct(ctx, "old", 8000, -1500, "L2"); };
+    expect(await checkpoint(under, lift("L1", 900))).toMatchObject({ verdict: "unknown", named: [["unverified_geometry", "cabinet"]] });
+  });
+
+  it("still passes a stair that moves clear of everything, and one no level edit moves", async () => {
+    expect(await checkpoint(over, lift("L2", 3010))).toEqual(PASS);
+    expect(await checkpoint(over, lift("L3", 6600))).toEqual(PASS);
+    expect(await checkpoint(over, lift("L3", 6600), { baselinePolicy: "require_clean" })).toEqual(PASS);
+    // It ran through the stair before, and neither of them moved.
+    expect(await checkpoint((ctx) => { stair(ctx); duct(ctx, "old", 2000); }, lift("L3", 6600))).toEqual(PASS);
+  });
 });
