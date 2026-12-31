@@ -21176,6 +21176,8 @@ export interface RateBreakdownGap {
   readonly unitRate: Money; readonly builtUp: Money | null; readonly gapMinor: number | null;
   readonly message: string;
 }
+export interface ConstructionCostRow { name: string; labor: number; material: number; other: number; unsplit: number }
+export interface ConstructionCostSummary { currency: string; rows: ConstructionCostRow[]; missing: number; warnings: number }
 export interface PricedTakeoff {
   readonly rateSnapshot?: string;
   /** The one phase priced. Absent: the whole job. */
@@ -23948,6 +23950,8 @@ export interface CreateMechanicalSchematicViewResult {
 /** One request per layout script. Supply UUIDs from the host, with a fresh requestId for each new save. */
 /** Delegated company cover managers use status and public cover with source auto only. */
 export type ShowcaseRequest =
+  | { action: "meetingLink"; requestId: string; organization?: string; title: string; preview: boolean; duration?: number }
+  | { action: "revokeMeetingLink"; id: string }
   | { action: "status" }
   | { action: "save"; requestId: string; title: string; description?: string; organization?: string; slug?: string; file?: string }
   | { action: "publish"; id: string; listed: boolean; portfolio: boolean; consent: true }
@@ -25255,6 +25259,7 @@ export function referenceMarkdown(): string {
     "A namespace function takes the script context first, as its signature below says: `rendering.setSiteContext(ctx, spec)`, `building.wall(ctx, spec)`. The bound form `rendering(ctx).setSiteContext(spec)` takes ctx once, up front. A call that leaves ctx out is flagged by the check and stopped in the run.",
     "",
     "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Use `rendering.showcaseSnapshot(ctx)` with `reads: { all: true }` to inspect a private snapshot. On hosted Main the owner can request status, save privately, set a cover image, publish or withdraw with `rendering.showcaseRelease(ctx, request)`. See the `showcase-release` example.",
+    "For a project booking page use rendering.meetingLink and the meeting-link example. Calendar consent and organization settings stay with the signed-in person.",
     "",
     "## Start here: whole example scripts",
     "",

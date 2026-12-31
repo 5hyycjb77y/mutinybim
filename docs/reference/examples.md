@@ -17146,6 +17146,70 @@ export default defineScript({
 });
 ```
 
+## Review construction cost assumptions before a meeting
+
+Read gross floor area and extend private labor and material allowances in cents per square metre. With no rates the report asks for inputs. Nothing is published.
+
+Run it: `npm run example -- construction-cost --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/construction-cost.ts`](../../packages/bim-script/examples/construction-cost.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Supply private labor and material allowances in cents per square metre.
+import { cost, defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    labor: { type: "number", label: "Labor in cents per m²", default: 0, min: 0 },
+    material: { type: "number", label: "Materials in cents per m²", default: 0, min: 0 },
+  },
+  run(ctx, { labor, material }) {
+    const { grossArea, notMeasured } = documents.designMetrics(ctx);
+    const area = grossArea.total.value;
+    if (!area || notMeasured.count || !(labor + material)) {
+      ctx.report("Check scope and enter rates before pricing", { area, unmeasured: notMeasured.count });
+      return;
+    }
+    ctx.report("Preliminary allowances", cost.constructionAllowances("USD", area, [
+      { name: "Included work", labor, material, other: 0, unsplit: 0 },
+    ]));
+  },
+});
+```
+
+## Preview a booking page and request a Mutiny Meet link
+
+Read the guest projection by default. On hosted Main, propose a booking link with a live model preview, or retire a link. Requires owner approval.
+
+Run it: `npm run example -- meeting-link --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/meeting-link.ts`](../../packages/bim-script/examples/meeting-link.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// On hosted Main, supply a fresh UUID to propose a link. A preview never grants access.
+import { defineScript, rendering } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Inspect a guest view or request a project meeting link." },
+  reads: { all: true },
+  parameters: {
+    requestId: { type: "text", label: "New booking request UUID", default: "", maxLength: 36 },
+    revoke: { type: "text", label: "Or retire this link ID", default: "", maxLength: 36 },
+    title: { type: "text", label: "Meeting title", default: "Project review", maxLength: 90 },
+    preview: { type: "boolean", label: "Include current and future guest views", default: false },
+  },
+  run(ctx, { requestId, revoke, title, preview }) {
+    if (revoke) rendering.meetingLink(ctx, {action:"revokeMeetingLink", id:revoke});
+    else if (requestId) rendering.meetingLink(ctx, {action:"meetingLink", requestId, title, preview});
+    else {
+      const { revision, startViewId, records, shapes, omitted } = rendering.showcaseSnapshot(ctx);
+      ctx.report("Meeting preview", { revision, startViewId, records, shapes, omitted });
+    }
+  },
+});
+```
+
 ## Publish or withdraw a showcase release
 
 Inspect hosted releases as the model owner or regenerate a listed company cover with permission. Save a private walk with an optional drawing set, set a cover image from a saved render, publish an embed with separate homepage and company portfolio choices, or unpublish it.
