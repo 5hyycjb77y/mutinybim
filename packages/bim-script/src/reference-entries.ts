@@ -10416,6 +10416,22 @@ export default defineScript({
     topics: ["branch", "branches", "list branches", "hosted branch", "merge proposal", "awaiting approval", "merged", "closed", "proposal checks", "pull request", "ci"],
   },
   {
+    name: "branches.reconcile",
+    summary: "Compare independent native model objects with this slice before staging a reconciliation branch. Supply authorized source records with positions in mm. Returns candidate ids and a suggested target only for clear matches. Use host.reconciliation for hosted preview and approval, or Model menu → Reconcile another model. This matching helper makes no edits and grants no source access.",
+    signature: "reconcile(ctx: ScriptContext, incoming: readonly BimElement[]): readonly ReconciliationCandidate[]",
+    example: layout(`    const source = [{ kind: "column", id: "post", position: { x: 12000, y: 3000 } }];\n    ctx.report("Candidate matches", branches.reconcile(ctx, source));`, "{ kinds: [\"column\"] }"),
+    searchPhrases: ["reconcile models", "compare independent models", "match objects", "cross model reconciliation", "match source geometry", "find ambiguous matches", "native reconciliation branch", "import another model"],
+    topics: ["branches", "reconciliation", "cross-model", "matching"],
+  },
+  {
+    name: "branches.reconcileModel",
+    summary: 'Prepare arguments for hosted bim_run_script. Use model_id of an editable destination Main, script { key: "host.reconciliation", version: "1" } and values { source: "owned-model-id" } to compare. Review rows, dependencies, conflicts, branch impacts and missing references. Page with offset and limit (1–50). For a branch preview include revision (source), destination (Main revision), name and up to 2,000 choices. Each values key is adopt.<source id>, keep.<source id> or defer.<source id>. True uses the suggested match, a target ID resolves ambiguity and false on adopt means a new object. Unselected rows stay deferred. Use apply_with.args exactly with bim_apply_output only after approval. This creates a review branch and leaves both Main models unchanged. A scoped CLI login cannot authorize two models. For offline files use mutiny run host.reconciliation --model destination.model.json --source-model source.model.json.',
+    signature: "reconcileModel(ctx: ScriptContext, modelId: string, request: ReconciliationRequest): ReconciliationCall",
+    example: kitExampleSource("reconcile-branch"),
+    searchPhrases: ["host.reconciliation", "reconcile model revisions", "reconcile into a branch", "stage reconciliation branch", "import changes into existing model", "adopt source changes", "headless reconciliation", "keep adopt defer", "reconcile another model", "preview reconciliation branch"],
+    topics: ["reconciliation", "independent models", "host.reconciliation", "adoption", "review branch"],
+  },
+  {
     name: "branches.compareToBase",
     summary: "What each design option changed against the saved base it was branched from (#2353). Declare reads.compareToBase with the base pin ({ lineageId: \"main\" or a branch id, versionId, revision }), one to six options ({ id, saved: pin on the option's own branch }), the element ids to review and optional interface groups ({ id, label, elementIds }). The host reads each branch as you. Per option: added, removed, changed (field groups geometry, placement, type, parameters, services, other), unchanged and unresolved ids, and each interface group changed, unchanged or unresolved. An option made from another revision is not_comparable (lineage); one you can't read, unavailable; one saved again since, saved_head. Ids and group names only, never values or private notes. Pass options to list titles, requirements, open assumptions and reviewer roles as given (a role is a label, not a permission). Reports only; creates, merges and publishes nothing.",
     signature: "compareToBase(ctx: ScriptContext, spec?: CompareToBaseSpec): CompareToBaseReviewResult",
