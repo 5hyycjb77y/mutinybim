@@ -113,3 +113,17 @@ it("leaves a duct that ran through the stair before to the baseline, unless the 
 it("says nothing about stairs when the policy doesn't ask for the clash rule", async () => {
   expect(await checkpoint(room, (ctx) => { duct(ctx, "new", 2000); }, { requiredChecks: ["clash-self"] })).toEqual(PASS);
 });
+
+it("reads a slope that turns round inside the same outline and height as a change", async () => {
+  const L_SHAPE = [xy(0, 0), xy(10000, 0), xy(10000, 500), xy(2000, 500), xy(2000, 3000), xy(0, 3000)];
+  const result = await checkpoint((ctx) => {
+    building.furniture(ctx, { id: "cabinet", level: "L1", category: "casework", at: xy(1000, 2000), width: mm(900), depth: mm(600), height: mm(900) });
+    building.floor(ctx, { id: "ramp", level: "L1", points: L_SHAPE, thickness: mm(100), slope: { directionDeg: 180, pitch: 0.2 } });
+  }, (ctx) => {
+    const ramp = ctx.model.get("ramp");
+    if (ramp?.kind !== "slab" || ramp.placement?.kind !== "area") throw new Error("expected a ramp");
+    ctx.edit({ type: "set_element_placement", elementId: "ramp", placement: { ...ramp.placement, slope: { directionDeg: 0, rise: 0.2 } } });
+  });
+  expect(result).toMatchObject({ verdict: "unknown" });
+  expect(JSON.stringify(result)).toContain("cabinet");
+});

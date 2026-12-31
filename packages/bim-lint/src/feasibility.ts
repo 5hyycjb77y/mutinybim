@@ -450,7 +450,12 @@ function noSolidUnknowns(input: CrossTradeFeasibilityInput, policy: ResolvedChec
     const rules = activeLintRules().filter((r) => r.noSolid && required(r.id));
     if (rules.length === 0) return [];
     // What is drawn where it was before (renamed, say) ran through nothing new.
-    const shapeOf = (model: ModelState, engine: LintEngine, id: ElementId): string => JSON.stringify([engine.localBody(id)?.box ?? null, sightBodyOf(model, id) ?? null]);
+    const shapeOf = (model: ModelState, engine: LintEngine, id: ElementId): string => {
+      const body = sightBodyOf(model, id);
+      // JSON leaves functions out, and a slope can turn round inside the same box and outline, so the heights are read at each corner.
+      const prisms = body?.prisms.map(({ outline, holes, bottomAt, topAt }) => [outline, holes, outline.map(bottomAt), outline.map(topAt)]);
+      return JSON.stringify([engine.localBody(id)?.box ?? null, body && [prisms, [...body.triangles], body.min, body.max]]);
+    };
     const clean = policy.baselinePolicy === "require_clean";
     const changed = new Set<string>(clean ? impact.allImpactedIds : [...impact.directIds, ...impact.indirectIds, ...impact.typedIds]
       .filter((id) => !baseline.elements[id] || shapeOf(baseline, engines.before, id) !== shapeOf(candidate, engines.after, id)));
