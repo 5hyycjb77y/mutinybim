@@ -5,9 +5,11 @@ import {
   FIRE_HYDRAULICS_SHEET_ID,
   FIRE_PIPE_SCHEDULE_LABELS,
   FireHydraulicsInputError,
+  fireHeadShortfallText,
   fireHydraulicsInputSchema,
   runFireHydraulics,
   type FireHydraulicsInput,
+  type FireHydraulicsShortAddedBranch,
   type FireHydraulicsSegmentResult,
 } from "../calc/plumbing/fire-hydraulics";
 
@@ -77,6 +79,13 @@ function sizeLabel(seg: FireHydraulicsSegmentResult): string {
 
 function fmt(n: number, digits = 2): string {
   return round(n, digits).toFixed(digits);
+}
+
+/** "XM + branch 2: 3 heads, most short H1 (13.50 of 19.60 gpm)". The Warnings table lists every head. */
+function shortBranchText(b: FireHydraulicsShortAddedBranch, minOperatingPsi: number): string {
+  const share = (h: (typeof b.heads)[number]): number => Math.min(h.dischargeGpm / h.requiredDensityFlowGpm, h.pressurePsi / minOperatingPsi);
+  const worst = b.heads.reduce((a, h) => (share(h) < share(a) ? h : a));
+  return `${b.segment}: ${b.heads.length > 1 ? `${b.heads.length} heads, most short ` : ""}${worst.id} (${fireHeadShortfallText(worst, minOperatingPsi)})`;
 }
 
 /**
@@ -170,13 +179,10 @@ export function fireHydraulicsSheetSpec(request: CalcSheetBuildRequest): CalcShe
     fmt(seg.velocityFps, 1),
   ]);
 
-  const shortHeads = detail.heads
-    .filter((h) => !h.densityMet)
-    .map((h) =>
-      h.dischargeGpm < h.requiredDensityFlowGpm
-        ? `${h.id} (${fmt(h.dischargeGpm)} of ${fmt(h.requiredDensityFlowGpm)} gpm)`
-        : `${h.id} (${fmt(h.pressurePsi)} of ${fmt(db.minOperatingPsi)} psi)`,
-    );
+  const shortHeads = [
+    ...detail.heads.filter((h) => !h.densityMet).map((h) => `${h.id} (${fireHeadShortfallText(h, db.minOperatingPsi)})`),
+    ...detail.shortAddedBranches.map((b) => shortBranchText(b, db.minOperatingPsi)),
+  ];
 
   const supplyRows: readonly (readonly string[])[] = [
     ["Sprinkler + Inside Hose Flow", `${fmt(supply.sprinklerAndInsideFlowGpm, 2)} gpm`],
