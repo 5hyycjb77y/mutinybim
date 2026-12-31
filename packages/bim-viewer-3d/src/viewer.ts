@@ -3549,6 +3549,7 @@ export class ModelViewer3D {
       readonly onProgress?: (p: FlythroughProgress) => void;
       readonly signal?: AbortSignal;
       readonly soundtrackBaseUrl?: string;
+      readonly reducedMotion?: boolean;
       /** PNG frames mode: take each frame as it renders instead of keeping all of them in the result. */
       readonly onFrame?: (frame: FlythroughFrame) => void | Promise<void>;
     },
@@ -3592,6 +3593,14 @@ export class ModelViewer3D {
           getAtmosphere: () => viewAtmosphereFromState(this.atmosphere),
           applyAtmosphere: (atm) => {
             if (atm) this.setAtmosphere(atmosphereStateFromView(atm));
+          },
+          getVisualStyle: () => this.visualStyle,
+          applyVisualStyle: (style) => {
+            if (style) this.setVisualStyle(style);
+          },
+          getCropBox: () => this.getCropBoxState(),
+          applyCropBox: (box, cropOpts) => {
+            this.setCropBox(box, cropOpts ?? { crop: Boolean(box), show: false });
           },
           renderFrame: () => {
             const cam = this.camera();
@@ -6518,6 +6527,15 @@ export class ModelViewer3D {
     }
     this.cropCaps.update(this.cropBoxPlanes);
     this.renderDirty = true;
+  }
+
+  /** Read the current 3D crop box and its crop/outline visibility switches (for clean preview/export restore). */
+  getCropBoxState(): { readonly box: CropBox3d | null; readonly crop: boolean; readonly show: boolean } {
+    return {
+      box: this.cropBox,
+      crop: this.cropOn,
+      show: this.cropOutline.object.visible,
+    };
   }
 
   /**
