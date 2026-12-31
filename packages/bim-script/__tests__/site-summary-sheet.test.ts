@@ -267,6 +267,12 @@ describe("site summary carbon, options, metric and in-place refresh", () => {
           .blocks.find((b) => b.name === "options")?.rows.find((r) => r.key.includes("carbon"));
         ctx.report("asked", carbonRow("G-021", spec()) ?? null);
         ctx.report("given", carbonRow("G-022", checks.compareOptions(ctx, spec())) ?? null);
+        // A site factor source still owns the raw overlay columns when both inputs are present (#4639).
+        const own = documents.siteSummarySheet(ctx, {
+          id: "G-024", number: "G-024", parcelId: "lot", options: spec(),
+          carbon: { source: "Site table", factors: { "architecture.concrete_slab": { kgCO2ePerUnit: 2, declaredUnit: "m2" } } },
+        });
+        ctx.report("site override", own.blocks.find((b) => b.name === "options")?.rows.find((r) => r.key === "embodied_carbon") ?? null);
         ctx.report("whole life", carbonRow("G-023", spec("A1-C4")) ?? null);
       },
     });
@@ -275,6 +281,7 @@ describe("site summary carbon, options, metric and in-place refresh", () => {
     const row = (label: string) => result.report?.find((r) => r.label === label)?.value as { value: string; state: string; source: string };
     // The other layers have no factor, so the total is there and not called complete.
     for (const label of ["asked", "given"]) expect(row(label)).toMatchObject({ value: expect.stringMatching(/^Baseline: 3(,000|\.0+)? ?\w*CO2e.* \| Other glass: 3/i), state: "unverified", source: "Made-up table" });
+    expect(row("site override")).toMatchObject({ values: ["600 kgCO2e", "600 kgCO2e"], source: "Site table", state: "unverified" });
     expect(row("whole life")).toMatchObject({ value: "Baseline: Not estimated | Other glass: Not estimated", state: "not_estimated" });
   });
 });
