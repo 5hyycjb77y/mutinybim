@@ -6,10 +6,11 @@ import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { num, ofType, ref, refs, text } from "./a13a-ifc-support";
 import { hostModel } from "./i9-fixtures";
 
-import { representedStairFlights } from "../src/export-score";
+import { representedStairAssemblies, representedStairFlights } from "../src/export-score";
 
 const PROJECT = { id: "sample-stair", name: "Sample Stair" };
 const TIME = "2026-01-01T00:00:00Z";
+const LEVELS = [{ id: "L1", name: "Level 1", elevationMm: 5000 }, { id: "L2", name: "Level 2", elevationMm: 8600 }];
 
 function building(form: StairForm = "u_shape", turn: StairTurn = "left", landing = true, north = false): ModelState {
   const m = twoLevels("stair-export");
@@ -61,7 +62,7 @@ describe("stair form and flight metadata in IFC", () => {
     ["l_shape", "left", "QUARTER_TURN_STAIR", [4400, 2600], [0, 1, 0]],
     ["l_shape", "right", "QUARTER_TURN_STAIR", [4400, 1400], [0, -1, 0]],
     ["straight", "left", "TWO_STRAIGHT_RUN_STAIR", [5000, 2000], [1, 0, 0]],
-  ] as const)("%s turning %s exports its two placed flights", (form, turn, expectedType, secondStart, secondDirection) => {
+  ] as const)("%s turning %s exports its two placed flights and landing, each with its own body", (form, turn, expectedType, secondStart, secondDirection) => {
     const model = building(form, turn);
     const { file, stair, flights, text: ifc } = exported(model);
     expect(representedStairFlights(file)).toEqual(new Set(flights.map(f => f.id)));
@@ -72,8 +73,12 @@ describe("stair form and flight metadata in IFC", () => {
       expect(text(flight, 12)).toBe("STRAIGHT");
       expect(num(flight, 10)).toBeCloseTo(3600 / 21, 5);
       expect(num(flight, 11)).toBe(280);
-      expect(flight.args[6]?.kind).toBe("null"); // The parent holds the body once.
+      expect(flight.args[6]?.kind).toBe("ref");
     }
+    const landings = ofType(file, "IFCSLAB");
+    expect(landings.map((l) => [text(l, 8), l.args[6]?.kind])).toEqual([["LANDING", "ref"]]);
+    expect(stair.args[6]?.kind).toBe("null"); // Its pieces hold the body, so nothing is drawn twice.
+    expect(representedStairAssemblies(file)).toEqual(new Set([stair.id]));
     const a = frame(file, flights[0]!);
     const b = frame(file, flights[1]!);
     expect(a.owner).toBe(ref(stair, 5));
@@ -84,18 +89,26 @@ describe("stair form and flight metadata in IFC", () => {
     b.direction.forEach((v, i) => expect(v).toBeCloseTo(secondDirection[i]!, 6));
     const aggregate = ofType(file, "IFCRELAGGREGATES").filter((r) => ref(r, 4) === stair.id);
     expect(aggregate).toHaveLength(1);
-    expect(refs(aggregate[0]!, 5)).toEqual(flights.map((f) => f.id));
-    expect(ofType(file, "IFCRELCONTAINEDINSPATIALSTRUCTURE").flatMap((r) => refs(r, 4)).filter((id) => flights.some((f) => f.id === id))).toEqual([]);
+    expect(refs(aggregate[0]!, 5)).toEqual([...flights, ...landings].map((f) => f.id));
+    expect(ofType(file, "IFCRELCONTAINEDINSPATIALSTRUCTURE").flatMap((r) => refs(r, 4)).filter((id) => [...flights, ...landings].some((f) => f.id === id))).toEqual([]);
     expect(new Set(flights.map((f) => text(f, 0))).size).toBe(2);
     expect(exportIfc({ model, project: PROJECT, timeStamp: TIME }).text).toBe(ifc);
-    const product = readIfcSource(ifc, { sourceId: "source", label: "Sample Stair", disciplines: ["architecture"] }).products.find((p) => p.entity === "IfcStair");
+    const pieces = readIfcSource(ifc, { sourceId: "source", label: "Sample Stair", disciplines: ["architecture"] }).products.filter((p) => p.entity === "IfcStairFlight" || p.entity === "IfcSlab");
     const shape = kindRowOf("architecture.stair")?.solid?.(model.elements.stair!, { elements: model.elements, floorMm: 5000 });
     if (shape?.form !== "prisms") throw new Error("stair has no blocks");
-    expect(product?.geometry.extrusions).toHaveLength(shape.blocks.length);
-    expect(product?.geometry.unread).toBeNull();
+    // The same blocks in the same places, so the same total volume: 10 and 9 treads and a landing.
+    expect(pieces.map((p) => [p.geometry.extrusions.length, p.geometry.unread])).toEqual([[10, null], [9, null], [1, null]]);
+    const corners = (rings: readonly { readonly ring: readonly { readonly x: number; readonly y: number }[]; readonly z0: number; readonly z1: number }[]) =>
+      [...new Set(rings.flatMap(({ ring, z0, z1 }) => ring.map((q) => `${(q.x + 0).toFixed(1)} ${(q.y + 0).toFixed(1)} ${z0.toFixed(1)} ${z1.toFixed(1)}`)))].map((c) => c.replace(/-0\.0/g, "0.0")).sort();
+    expect(corners(pieces.flatMap((p) => p.geometry.extrusions.map((e) => ({ ring: e.base, z0: e.base[0]!.z, z1: e.base[0]!.z + e.along.z })))))
+      .toEqual(corners(shape.blocks.map((b) => ({ ring: b.outline, z0: b.z0, z1: b.z1 }))));
+    // And it reads back as the one stair, with no landing left over as a floor slab.
+    const plan = importIfc(ifc, { model: hostModel(LEVELS), referenceId: "reference", sourceKey: "v1", sourceId: "version", label: "Sample Stair", disciplines: ["architecture"] });
+    expect(plan.records.map((r) => r.kind)).toEqual(["architecture.stair"]);
+    expect(asStair(plan.records[0]!)).toMatchObject({ levelId: "L1", risers: 21, widthMm: 1200, form, ...(form === "straight" ? {} : { turn }) });
   });
 
-  it("only credits a flight when its parent body matches every tread", () => {
+  it("only credits a flight when its body matches every tread, and a stair when every piece is there", () => {
     const { file, stair, flights } = exported(building());
     const first = flights[0]!;
     const changed = (row: ReadEntity, index: number, value: ReadEntity["args"][number]) => {
@@ -103,9 +116,17 @@ describe("stair form and flight metadata in IFC", () => {
       entities.set(row.id, { ...row, args: row.args.map((arg, i) => i === index ? value : arg) });
       return representedStairFlights({ ...file, entities });
     };
-    expect(changed(stair, 6, { kind: "null" }).size).toBe(0);
+    expect(changed(first, 6, { kind: "null" })).toEqual(new Set([flights[1]!.id]));
+    // A body on the stair as well would draw the same steps twice.
+    expect(changed(stair, 6, first.args[6]!).size).toBe(0);
+    const landing = ofType(file, "IFCSLAB")[0]!;
+    for (const [piece, index] of [[landing, 6], [landing, 8], [first, 6]] as const) {
+      const entities = new Map(file.entities).set(piece.id, { ...piece, args: piece.args.map((arg, i) => i === index ? { kind: "null" as const } : arg) });
+      expect(representedStairAssemblies({ ...file, entities }).size).toBe(0);
+    }
     expect(changed(first, 11, { kind: "number", value: 300 })).toEqual(new Set([flights[1]!.id]));
-    expect(changed(first, 5, flights[1]!.args[5]!)).not.toContain(first.id);
+    // Placed on the storey rather than on its stair.
+    expect(changed(first, 5, stair.args[5]!)).not.toContain(first.id);
   });
 
   it("a rotated U stair puts the returning flight at the landing in the parent's axes", () => {
@@ -125,9 +146,11 @@ describe("stair form and flight metadata in IFC", () => {
     const { file, stair, flights, text: ifc } = exported(building("straight", "left", false));
     expect(text(stair, 8)).toBe("STRAIGHT_RUN_STAIR");
     expect(flights).toHaveLength(1);
+    expect(ofType(file, "IFCSLAB")).toEqual([]);
+    expect([stair.args[6]?.kind, flights[0]?.args[6]?.kind]).toEqual(["null", "ref"]);
     expect([num(flights[0], 8), num(flights[0], 9)]).toEqual([21, 20]);
     expect(frame(file, flights[0]!).origin).toEqual([1000, 2000, 0]);
-    const plan = importIfc(ifc, { model: hostModel([{ id: "L1", name: "Level 1", elevationMm: 5000 }, { id: "L2", name: "Level 2", elevationMm: 8600 }]), referenceId: "reference", sourceKey: "v1", sourceId: "version", label: "Sample Stair", disciplines: ["architecture"] });
+    const plan = importIfc(ifc, { model: hostModel(LEVELS), referenceId: "reference", sourceKey: "v1", sourceId: "version", label: "Sample Stair", disciplines: ["architecture"] });
     expect(plan.records).toHaveLength(1);
     expect(asStair(plan.records[0]!)).toMatchObject({ levelId: "L1", risers: 21, start: { x: 1000, y: 2000 }, widthMm: 1200 });
   });
@@ -180,13 +203,12 @@ describe("stair form and flight metadata in IFC", () => {
     const aggregated: number[] = [];
     for (const stair of stairs) {
       const parts = ofType(file, "IFCRELAGGREGATES").filter((r) => ref(r, 4) === stair.id).flatMap((r) => refs(r, 5));
-      expect(parts).toHaveLength(2);
-      expect(parts.every((id) => get(file, id).type === "IFCSTAIRFLIGHT")).toBe(true);
+      expect(parts.map((id) => get(file, id).type)).toEqual(["IFCSTAIRFLIGHT", "IFCSTAIRFLIGHT", "IFCSLAB"]);
       expect(parts.every((id) => frame(file, get(file, id)).owner === ref(stair, 5))).toBe(true);
       aggregated.push(...parts);
     }
-    // Every emitted flight is owned exactly once: none is missing or assigned to both stairs.
-    expect(aggregated.sort((a, b) => a - b)).toEqual(flights.map((f) => f.id).sort((a, b) => a - b));
+    // Every emitted piece is owned exactly once: none is missing or assigned to both stairs.
+    expect(aggregated.sort((a, b) => a - b)).toEqual([...flights, ...ofType(file, "IFCSLAB")].map((f) => f.id).sort((a, b) => a - b));
   });
 
   it("exports unequal two-flight U-stair splits (14 + 9 and 11 + 12) with exact per-flight risers and uniform riser height", () => {

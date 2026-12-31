@@ -125,9 +125,10 @@ export function representedRoofAssemblies(step: StepFile): ReadonlySet<number> {
 }
 
 /**
- * The exporter places flights relative to the stair and draws all treads
- * once in the parent's Body. Confirm each stated tread against a distinct
- * solid in that body. A parent id or an overall bounding box isn't evidence.
+ * The exporter places flights relative to the stair. Each carries its own
+ * treads; older files drew them all once in the parent's Body. Confirm each
+ * stated tread against a distinct solid in whichever holds them. A parent id
+ * or an overall bounding box isn't evidence.
  */
 export function representedStairFlights(step: StepFile): ReadonlySet<number> {
   const geo = new GeometryReader(step, 1);
@@ -146,7 +147,10 @@ export function representedStairFlights(step: StepFile): ReadonlySet<number> {
   const bodies = new Map<number, ReturnType<GeometryReader["readShape"]>>();
   for (const [id, owner] of hosts) {
     const flight = step.entities.get(id);
-    if (!flight || flight.args[6]?.kind !== "null") continue;
+    if (!flight) continue;
+    // One body, on the flight or on its stair. Both would be the same steps twice.
+    const holder = flight.args[6]?.kind === "null" ? owner : flight;
+    if (holder === flight && owner.args[6]?.kind !== "null") continue;
     const place = geo.entity(flight.args[5]);
     if (!place || geo.entity(place.args[0]) !== geo.entity(owner.args[5]) || !geo.readsLocalPlacement(flight.args[5]) || !geo.readsLocalPlacement(owner.args[5])) continue;
     const count = flight.args[9];
@@ -155,10 +159,10 @@ export function representedStairFlights(step: StepFile): ReadonlySet<number> {
     const depth = flight.args[11];
     if (count?.kind !== "number" || !Number.isInteger(count.value) || count.value < 1 || risers?.kind !== "number" || risers.value !== count.value + 1 ||
       height?.kind !== "number" || !(height.value > 0) || depth?.kind !== "number" || !(depth.value > 0)) continue;
-    let body = bodies.get(owner.id);
+    let body = bodies.get(holder.id);
     if (!body) {
-      body = geo.readShape(owner.args[6], geo.placement(owner.args[5]));
-      bodies.set(owner.id, body);
+      body = geo.readShape(holder.args[6], geo.placement(holder.args[5]));
+      bodies.set(holder.id, body);
     }
     if (body.unread || body.extrusions.length < count.value) continue;
     const { o, x, y } = geo.placement(flight.args[5]);
@@ -181,6 +185,30 @@ export function representedStairFlights(step: StepFile): ReadonlySet<number> {
         near(p.run, i * depth.value) && near(p.side, side) && near(p.top, (n + 1) * height.value))))) found.add(n);
     }
     if (found.size === count.value) complete.add(id);
+  }
+  return complete;
+}
+
+/** A stair with no body of its own is represented when every piece it is made of is: its flights tread by tread, its landings by a body. */
+export function representedStairAssemblies(step: StepFile, flights = representedStairFlights(step)): ReadonlySet<number> {
+  const geo = new GeometryReader(step, 1);
+  const pieces = new Map<number, StepToken[]>();
+  for (const rel of step.entities.values()) {
+    if (rel.type !== "IFCRELAGGREGATES") continue;
+    const stair = geo.entity(rel.args[4]);
+    if (stair?.type !== "IFCSTAIR" || stair.args[6]?.kind !== "null") continue;
+    pieces.set(stair.id, [...(pieces.get(stair.id) ?? []), ...(rel.args[5]?.kind === "list" ? rel.args[5].items : [{ kind: "null" } as const])]);
+  }
+  const complete = new Set<number>();
+  for (const [id, items] of pieces) {
+    const all = items.map((item) => geo.entity(item));
+    const drawn = (piece: ReadEntity | undefined | null): boolean => {
+      if (piece?.type === "IFCSTAIRFLIGHT") return flights.has(piece.id);
+      if (piece?.type !== "IFCSLAB" || enumOf(piece.args[8]) !== "LANDING" || !geo.readsLocalPlacement(piece.args[5])) return false;
+      const body = geo.bodyItems(piece.args[6]);
+      return body.length > 0 && body.every((item) => geo.readsPolygonalExtrusion(item));
+    };
+    if (all.some((p) => p?.type === "IFCSTAIRFLIGHT") && all.every(drawn)) complete.add(id);
   }
   return complete;
 }
@@ -295,7 +323,8 @@ export function scoreIfcExport(model: ModelState, opts: ScoreIfcExportOptions): 
   const warnings = warningsBySource(exported.report);
   const hostByCovering = coveringHosts(step, guidToElementId);
   const roofBodies = representedRoofAssemblies(step);
-  const stairBodies = representedStairFlights(step);
+  const flightBodies = representedStairFlights(step);
+  const stairBodies = representedStairAssemblies(step, flightBodies);
   const findings: IfcScoreFinding[] = [];
   const bodilessSilentByEntity: Record<string, number> = {};
   let bodilessSilent = 0;
@@ -326,7 +355,7 @@ export function scoreIfcExport(model: ModelState, opts: ScoreIfcExportOptions): 
       });
     }
 
-    if (e.args[6]?.kind !== "ref" && !roofBodies.has(e.id) && !stairBodies.has(e.id)) {
+    if (e.args[6]?.kind !== "ref" && !roofBodies.has(e.id) && !flightBodies.has(e.id) && !stairBodies.has(e.id)) {
       const warned = elementId !== undefined && (insulation
         ? (srcEl?.kind === "run_segment" && warnings.runInsulation.has(elementId)) ||
           (srcEl?.kind === "run_fitting" && warnings.fittingInsulation.has(elementId))

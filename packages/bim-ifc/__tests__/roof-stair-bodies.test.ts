@@ -120,17 +120,17 @@ describe("roofs and stairs in the exported file", () => {
       const placement = get(file, ref(product, 5));
       expect(placement.type).toBe("IFCLOCALPLACEMENT");
       expect(ref(placement, 0)).toBe(ref(storey, 5));
-      const bodyOwner = id === "r" ? ofType(file, "IFCSLAB").find((part) => text(part, 8) === "ROOF") : product;
+      const bodyOwner = id === "r" ? ofType(file, "IFCSLAB").find((part) => text(part, 8) === "ROOF") : ofType(file, "IFCSTAIRFLIGHT")[0];
       if (!bodyOwner) throw new Error("missing body owner");
       const rep = get(file, refs(get(file, ref(bodyOwner, 6)), 2)[0] ?? -1);
       expect([text(rep, 1), text(rep, 2)]).toEqual(["Body", "SweptSolid"]);
       expect(refs(rep, 3).map((item) => get(file, item).type).every((t) => t === "IFCEXTRUDEDAREASOLID")).toBe(true);
     }
     expect(writtenCorners(ifc, "IfcSlab")).toEqual(drawnCorners(model, "r"));
-    expect(writtenCorners(ifc, "IfcStair")).toEqual(drawnCorners(model, "s"));
+    expect(writtenCorners(ifc, "IfcStairFlight")).toEqual(drawnCorners(model, "s"));
     // One slab 250 thick on Level 2; 22 steps from Level 1 to one riser short of Level 2.
     expect(writtenCorners(ifc, "IfcSlab")).toMatchObject({ blocks: 1 });
-    expect(writtenCorners(ifc, "IfcStair")).toMatchObject({ blocks: 22 });
+    expect(writtenCorners(ifc, "IfcStairFlight")).toMatchObject({ blocks: 22 });
     expect(writtenCorners(ifc, "IfcSlab").corners).toContain("10000.00 8000.00 4250.00");
   });
 
@@ -166,8 +166,8 @@ describe("roofs and stairs in the exported file", () => {
       const placement = get(file, ref(part, 5));
       expect(placement.type).toBe("IFCLOCALPLACEMENT");
       expect(ref(placement, 0)).toBe(ref(owner, 5));
-      // Exactly one body: on the roof slab or on the stair, never both.
-      expect([owner.args[6]?.kind, part.args[6]?.kind]).toEqual(owner === roof ? ["null", "ref"] : ["ref", "null"]);
+      // Exactly one body, on the piece.
+      expect([owner.args[6]?.kind, part.args[6]?.kind]).toEqual(["null", "ref"]);
       expect(ofType(file, "IFCRELAGGREGATES").filter((a) => ref(a, 4) === owner.id && refs(a, 5).includes(part.id))).toHaveLength(1);
     }
     const containerOf = (e: ReadEntity) => ofType(file, "IFCRELCONTAINEDINSPATIALSTRUCTURE").filter((c) => refs(c, 4).includes(e.id)).map((c) => text(get(file, ref(c, 5)), 2));
