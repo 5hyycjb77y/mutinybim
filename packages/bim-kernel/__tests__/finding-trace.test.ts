@@ -234,6 +234,34 @@ describe("record links and saved finding identity", () => {
   });
 });
 
+describe("linked findings that used to share an id", () => {
+  const SHARED = "lint_rule:clash-hard:col-c|linked:G";
+  const files = ["east", "west"].map((file) => ({ ...ref(`lint_rule:clash-hard:col-c|linked:${file}:G`), subjects: ["col-c", "linked:G"], previousId: SHARED }));
+  const [east, west] = files.map((f) => f.id) as [string, string];
+  const standings = (m: ModelState) => findingTrace(m, { elementIds: ["col-c"], findings: files, givenSources: ["lint_rule"] }).entries
+    .filter((e) => e.findingId.includes("linked:")).map((e) => [e.findingId, e.standing]);
+
+  it("counts a decision saved under the shared id for each, and lists it once", () => {
+    const m = run(base(), [decide(SHARED, "accepted_known", "Both walls are coming out.", "2026-11-04T15:00:00.000Z")]);
+    expect(standings(m)).toEqual([[east, "accepted_known"], [west, "accepted_known"]]);
+  });
+
+  it("lets one file's own decision stand apart from the shared one and from the other file's", () => {
+    const m = run(base(), [decide(east, "waived", "Only the east wall is coming out.", "2026-11-04T15:00:00.000Z")]);
+    expect(standings(m)).toEqual([[east, "waived"], [west, "open"]]);
+    const both = run(base(), [
+      decide(SHARED, "accepted_known", "Both walls are coming out.", "2026-11-04T15:00:00.000Z"),
+      decide(west, "retracted", "The west wall stays.", "2026-11-05T15:00:00.000Z"),
+    ]);
+    expect(standings(both)).toEqual([[east, "accepted_known"], [west, "open"]]);
+  });
+
+  it("follows a record link made to the shared id to both findings", () => {
+    const m = run(base(), [{ type: "link_records", recordId: "det-1", link: { target: { kind: "finding", id: SHARED }, relation: "resolves" } } as Command]);
+    expect(decisionReach(m, { determinationId: "det-1" }, { findings: files, givenSources: ["lint_rule"] })?.findings.map((f) => f.findingId)).toEqual([east, west]);
+  });
+});
+
 describe("the elements stored with a decision", () => {
   const GROUP = `lint_rule:labels-collide-on-sheet:|a0|a1|#group:13:${"0".repeat(64)}`;
   const decide = (elementIds?: readonly string[]): Command => ({

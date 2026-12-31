@@ -21,6 +21,8 @@ import type { FindingChange, FindingSourceRow } from "./point";
 /** What the ledger reads of a lint finding (`bim-lint`'s `Finding`). */
 export interface LintFindingLike {
   readonly id: string;
+  /** The id it shared with other linked files' findings, when several hold the same GlobalId. */
+  readonly previousLinkedId?: string;
   readonly rule: string;
   readonly severity: "error" | "warning" | "info" | (string & {});
   readonly elementIds: readonly string[];
@@ -36,6 +38,7 @@ const LINT_SEVERITY: Readonly<Record<string, FindingSeverity>> = { error: "block
 export function lintFindingRef(f: LintFindingLike, model: { readonly revision: number }, lineageId: string): FindingRef {
   return {
     id: lintLedgerFindingId(f.id),
+    ...(f.previousLinkedId ? { previousId: lintLedgerFindingId(f.previousLinkedId) } : {}),
     source: { kind: "lint_rule", id: f.rule, version: f.ruleVersion ?? LINT_RULE_VERSION_DEFAULT },
     severity: LINT_SEVERITY[f.severity] ?? f.severity,
     subjects: findingSubjects(f.linked && f.linked.length > 0 ? [...f.elementIds, ...f.linked.map((l) => `linked:${l.globalId}`)] : f.elementIds),

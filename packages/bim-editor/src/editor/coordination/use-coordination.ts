@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { onPartGeometryChange, type ModelState } from '@permitzip/bim-kernel'
 import { modelPolicyFor, type PolicyContext } from '@permitzip/bim-kernel/policy'
-import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine, lintConfigSchema, type Finding, type LintConfig, type LinkedModelIndex } from '@permitzip/bim-lint'
+import { activeLintRules, DEFAULT_LINT_CONFIG, findingDecisionIds, LintEngine, lintConfigSchema, type Finding, type LintConfig, type LinkedModelIndex } from '@permitzip/bim-lint'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
 import { useOptionalEditorHost } from '@permitzip/bim-editor/host'
 import { EditorServiceUnavailableError } from '@permitzip/bim-editor/host/unavailable'
@@ -176,12 +176,12 @@ export function useCoordinationFrom(port: EditorDataHost['coordination'], projec
           }
         })
         const byId = new Map(server.acceptances.map((a) => [a.findingId, a]))
-        const found = new Set(all.map((f) => f.id))
+        const found = new Set(all.flatMap((f) => findingDecisionIds(f)))
         setState({
           status: 'ready',
-          open: all.filter((f) => !acceptedIds.has(f.id)),
+          open: all.filter((f) => !findingDecisionIds(f).some((id) => acceptedIds.has(id))),
           accepted: all.flatMap((f) => {
-            const acceptance = byId.get(f.id)
+            const acceptance = findingDecisionIds(f).map((id) => byId.get(id)).find((a) => a !== undefined)
             return acceptance ? [{ finding: f, acceptance }] : []
           }),
           unmatched: server.acceptances.filter((a) => !found.has(a.findingId)),

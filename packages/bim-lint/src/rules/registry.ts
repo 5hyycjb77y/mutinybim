@@ -111,7 +111,7 @@ export interface RuleContext {
    * `group`: every element of a finding whose `elementIds` lists only the first few (`firstOf` makes both). The id
    * covers them all, so accepting a group accepts nothing that joins it later.
    */
-  emit(f: Omit<Finding, "id" | "previousGroupId" | "elementIds"> & { readonly elementIds: readonly string[]; readonly group?: FindingGroup; readonly linked?: readonly LinkedRef[] }): void;
+  emit(f: Omit<Finding, "id" | "previousGroupId" | "previousLinkedId" | "elementIds"> & { readonly elementIds: readonly string[]; readonly group?: FindingGroup; readonly linked?: readonly LinkedRef[] }): void;
 }
 
 export interface AvailabilityContext {
@@ -628,10 +628,40 @@ function findingSubject(subject: string | undefined): string {
   return (subject ?? "").trim().replace(/%/g, "%25").replace(/\|/g, "%7C");
 }
 
-/** Stable finding id: rule plus sorted ids (ours, then linked GlobalIds), then `subject:<what was reviewed>` when the finding has one; long ones are shortened deterministically. */
-export function findingId(rule: string, elementIds: readonly string[], linked: readonly LinkedRef[] = [], subject?: string): string {
+/** The GlobalIds more than one linked file holds, each with the link behind every model id that has it. */
+export type SharedGlobalIds = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
+/** Read which GlobalIds two or more links hold. A link is known by `linkId`, which stays the same when the file is issued again. */
+export function sharedGlobalIds(models: readonly LinkedModelIndex[]): SharedGlobalIds {
+  const shared = new Map<string, Map<string, string>>();
+  if (models.length < 2) return shared;
+  const first = new Map<string, LinkedModelIndex>();
+  for (const m of models) {
+    const link = m.linkId ?? m.modelId;
+    for (const { globalId } of m.elements) {
+      const had = first.get(globalId);
+      if (!had) { first.set(globalId, m); continue; }
+      if ((had.linkId ?? had.modelId) === link) continue;
+      const links = shared.get(globalId) ?? new Map([[had.modelId, had.linkId ?? had.modelId]]);
+      shared.set(globalId, links.set(m.modelId, link));
+    }
+  }
+  return shared;
+}
+
+/** A linked element in a finding id: its GlobalId, with the link in front when another linked file holds the same one. */
+function linkedIdPart(l: LinkedRef, shared: SharedGlobalIds | undefined): string {
+  const link = shared?.get(l.globalId)?.get(l.modelId);
+  return link === undefined ? `linked:${l.globalId}` : `linked:${findingSubject(link).replace(/:/g, "%3A")}:${l.globalId}`;
+}
+
+/**
+ * Stable finding id: rule plus sorted ids (ours, then linked GlobalIds), then `subject:<what was reviewed>` when the finding has one; long ones are shortened deterministically.
+ * With `shared`, a GlobalId that several linked files hold also names its file (`linked:<link>:<GlobalId>`), so each file's finding is decided on its own.
+ */
+export function findingId(rule: string, elementIds: readonly string[], linked: readonly LinkedRef[] = [], subject?: string, shared?: SharedGlobalIds): string {
   const about = findingSubject(subject);
-  const parts = [...[...elementIds].sort(), ...linked.map((l) => `linked:${l.globalId}`).sort(), ...(about ? [`subject:${about}`] : [])];
+  const parts = [...[...elementIds].sort(), ...linked.map((l) => linkedIdPart(l, shared)).sort(), ...(about ? [`subject:${about}`] : [])];
   const id = `${rule}:${parts.join("|")}`;
   if (id.length <= MAX_ID) return id;
   let h = 2166136261;
@@ -683,8 +713,13 @@ export function groupFindingId(rule: string, group: FindingGroup, linked: readon
   return groupFindingKeys(rule, group, linked, subject).id;
 }
 
+/** The ids a saved decision on this finding may carry, its own first. */
+export function findingDecisionIds(f: Pick<Finding, "id" | "previousGroupId" | "previousLinkedId">): readonly string[] {
+  return [f.id, f.previousGroupId, f.previousLinkedId].filter((id) => id !== undefined);
+}
+
 export function findingAccepted(f: Finding, accepted: ReadonlySet<string> | undefined): boolean {
-  return !!accepted && (accepted.has(f.id) || (f.previousGroupId !== undefined && accepted.has(f.previousGroupId)));
+  return !!accepted && findingDecisionIds(f).some((id) => accepted.has(id));
 }
 
 /**

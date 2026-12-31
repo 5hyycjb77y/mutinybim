@@ -20,6 +20,7 @@ export {
   ruleNotChecked,
   type RuleNotChecked,
   clashComparisonKey,
+  findingDecisionIds,
   findingId,
   findingIdElementIds,
   firstOf,

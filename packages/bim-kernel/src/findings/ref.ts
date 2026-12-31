@@ -33,6 +33,8 @@ export interface FindingSource {
 export interface FindingRef {
   /** Stable: `<source kind>:<local id>` (see `findingRefId`). */
   readonly id: string;
+  /** The id decisions on it were saved under before it had its own. One in force there still counts until this id has one. */
+  readonly previousId?: string;
   readonly source: FindingSource;
   readonly severity: FindingSeverity;
   /** Model ids it is about, sorted (elements, records, `linked:<GlobalId>` for a linked model's element). */

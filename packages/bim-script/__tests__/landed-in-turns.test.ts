@@ -141,7 +141,8 @@ describe("the check after a save", () => {
     const once = verifyLanded(input);
     expect(once.findings).toEqual(changedWall
       ? { already_present: overlap ? 1 : 0, resolved: overlap ? 0 : 1, introduced: [expect.objectContaining({
-        id: `clash-hard:${segment.id}|linked:${secondId}`, message: expect.stringContaining("East"),
+        // Two files with one GlobalId keep their findings apart by file.
+        id: `clash-hard:${segment.id}|linked:${secondId === "shared" ? "East:" : ""}${secondId}`, message: expect.stringContaining("East"),
       })] }
       : { already_present: 1, resolved: 0, introduced: [] });
     expect(once.verdict).toBe(changedWall ? "verified with new findings" : "verified");
@@ -158,7 +159,7 @@ describe("the check after a save", () => {
     }));
     const once = verifyLanded({ ...moved, linked });
     expect(once.findings.introduced).toEqual(["East", "West"].map(name => expect.objectContaining({
-      id: `clash-hard:${segment.id}|linked:shared`, message: expect.stringContaining(name),
+      id: `clash-hard:${segment.id}|linked:${name}:shared`, message: expect.stringContaining(name),
     })));
     const reversed = { ...moved, linked: [...linked].reverse() };
     expect(verifyLanded(reversed)).toEqual(once);
