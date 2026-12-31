@@ -1683,7 +1683,16 @@ function switchLegs(model: ModelState, shown: ReadonlyMap<string, PartInstance>,
     loads.sort((a, b) => (a.id < b.id ? -1 : 1));
     const key = split || ctrls.length === 1 ? `switch:${firstCtrl.id}` : `switch:${leg}`;
     const byLetter = `switch:${leg}`;
-    const hintKey = !split && !settings.hints[key] && settings.hints[byLetter] ? byLetter : key;
+    let hintKey = key;
+    if (!split && !settings.hints[key]) {
+      if (settings.hints[byLetter]) hintKey = byLetter;
+      else if (ctrls.length > 1) {
+        // A crop can reveal additional controllers after a path was edited.
+        // Keep the original editing key only when a single owner is clear.
+        const owners = ctrls.filter(c => settings.hints[`switch:${c.id}`]);
+        if (owners.length === 1 && owners[0]) hintKey = `switch:${owners[0].id}`;
+      }
+    }
     const hint = settings.hints[hintKey];
     const ctrlNodes = ctrls.map((c) => nodeOf(model, c, "power", scale, detail, symbolScale));
     const loadNodes = loads.map((f) => nodeOf(model, f, "power", scale, detail, symbolScale));

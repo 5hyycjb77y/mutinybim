@@ -698,6 +698,40 @@ describe("lighting controls on a shared leg", () => {
     expect(labels.find(l => l.memberId === "left")).toMatchObject({ custom: true, atPaper: { x: -500, y: 1600 } });
   });
 
+  it("keeps a single controller's edited path and label when more controls become visible", () => {
+    const m = lightingPlan();
+    const v = view(m);
+    const bend = { x: 4200, y: 2600 };
+    const memberLabelOffsets = { left: { x: 200, y: -400 } };
+    const hints = { "switch:z": { waypoints: { "left|right": [bend] }, memberLabelOffsets } };
+    const edited = { ...v, props: { ...v.props, circuitGraphics: { hints } } };
+    const single = shownParts(m);
+    single.delete("a");
+    single.delete("b");
+    for (const shown of [single, shownParts(m)]) {
+      const joins = circuitJoinsOnPaper(m, edited, shown, SCALE, p => p);
+      const pinned = joins.filter(j => j.waypointsModel.length);
+      expect(pinned).toHaveLength(1);
+      expect(pinned[0]).toMatchObject({ linkId: "switch:z", waypointsModel: [bend] });
+      const labels = circuitSwitchLegLabelsOnPaper(m, edited, shown, SCALE, p => p);
+      expect(labels.find(l => l.memberId === "left")).toMatchObject({ hintKey: "switch:z", custom: true, atPaper: { x: 200, y: 800 } });
+    }
+  });
+
+  it("prefers shared edits and never guesses between competing controller hints", () => {
+    const m = lightingPlan();
+    const v = view(m);
+    const single = { bends: { "left|right": { x: 4000, y: 2100 } } };
+    const group = { bends: { "left|right": { x: 4000, y: 3300 } } };
+    const pinned = (hints: CircuitGraphicsProps["hints"]) => {
+      const edited = { ...v, props: { ...v.props, circuitGraphics: { hints } } };
+      return circuitJoinsOnPaper(m, edited, shownParts(m), SCALE, p => p).filter(j => j.waypointsModel.length);
+    };
+    expect(pinned({ "switch:z": single, "switch:g2": group })[0]).toMatchObject({ linkId: "switch:g2", waypointsModel: [group.bends["left|right"]] });
+    expect(pinned({ "switch:z": single, "switch:b": group })).toEqual([]);
+    expect(pinned({ "switch:other": single })).toEqual([]);
+  });
+
   it("keeps an edited load span when only one controller remains visible", () => {
     const m = lightingPlan();
     const v = view(m);
