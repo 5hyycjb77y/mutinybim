@@ -64,6 +64,23 @@ describe("an edit sent before its element was replaced", () => {
     expect(again.send("Ben", thicker, again.seen)).toMatchObject({ ok: true });
   });
 
+  it("conflicts when the new one was undone and then brought back", () => {
+    const m = shared();
+    m.did("Ann", remove);
+    const undone = m.did("Ann", { type: "undo", revision: m.did("Ann", wall("w", 9000)) });
+    m.did("Ann", { type: "undo", revision: undone });
+    expect(m.head.elements["w" as never]).toMatchObject({ start: { y: 9000 } });
+    expect(m.send("Ben", thicker, m.seen)).toMatchObject({ ok: false, error: { code: "conflict" } });
+  });
+
+  it("goes through when the id is only a word in what Ben sends", () => {
+    const m = shared();
+    m.did("Ann", remove);
+    m.did("Ann", wall("w", 9000));
+    expect(m.send("Ben", { type: "create_level", levelId: "L2", name: "w", elevationMm: 4000 }, m.seen)).toMatchObject({ ok: true });
+    expect(m.send("Ben", { type: "create_sheet", sheetId: "s", number: "w", name: "w" }, m.seen)).toMatchObject({ ok: true });
+  });
+
   it("goes through when Ben made the new one, or names something else", () => {
     const m = shared();
     m.did("Ann", remove);

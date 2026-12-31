@@ -391,7 +391,8 @@ function contentOf(el: BimElement): string {
 
 /**
  * Elements deleted since the base whose id another session then gave to a different one, with the change that did.
- * One that undo put back, or that was made again just as it was, is still the element the request means.
+ * One that undo put back, or that was made again just as it was, is still the element the request means. So is one
+ * that a single save took away and made again: a script that runs again keeps its ids on purpose.
  */
 function replacedSince(sinceBase: readonly Changeset[], request: CommandRequest): Map<ElementId, Changeset> {
   const removed = new Map<ElementId, BimElement>();
@@ -407,17 +408,20 @@ function replacedSince(sinceBase: readonly Changeset[], request: CommandRequest)
     for (const el of cs.elements) {
       const prior = removed.get(el.id);
       if (!prior || cs.before?.[el.id] !== null) continue;
-      if (!sameSession(cs, request) && cs.command.type !== "undo" && contentOf(el) !== contentOf(prior)) replaced.set(el.id, cs);
+      if (!sameSession(cs, request) && contentOf(el) !== contentOf(prior)) replaced.set(el.id, cs);
     }
   }
   return replaced;
 }
 
-/** Whether a command names this id anywhere: what it edits, a host, or a step of a batch. Typed-in `values` are words, not ids. */
+/** Fields that hold words someone typed, never an id. */
+const TYPED_WORDS: ReadonlySet<string> = new Set(["values", "name", "number", "title", "label", "text", "mark", "description", "note", "notes", "publicNote"]);
+
+/** Whether a command names this id anywhere: what it edits, a host, or a step of a batch. */
 function namesId(value: unknown, id: string): boolean {
   if (typeof value === "string") return value === id;
   if (value === null || typeof value !== "object") return false;
-  return Object.entries(value).some(([key, inner]) => key !== "values" && namesId(inner, id));
+  return Object.entries(value).some(([key, inner]) => !TYPED_WORDS.has(key) && namesId(inner, id));
 }
 
 function findAuthor(log: readonly Changeset[], elementId: ElementId, field: string): Changeset | undefined {
