@@ -11,6 +11,7 @@
 import { canonicalJson, type BimElement } from "../src";
 import { FindingLedger } from "../src/findings/api";
 import { bindModelPacks, PackSet, unbindModelPacks, withPackSet } from "../src/packs";
+import { wallsOverPoint } from "../src/spaces/boundaries/wall-body";
 import { previewRoomFromWalls } from "../src/spaces/boundaries/preview";
 import { detectRoomsFromWalls } from "../src/spaces/detect/from-walls";
 import { outlineAreaMm2 } from "../src/spaces/space-geometry";
@@ -312,4 +313,18 @@ describe("splitting a room where a wall fills the middle of one part", () => {
     log.ok(split(3000));
     expect(area(log, "s-a") + area(log, "s-b")).toBeCloseTo(WHOLE, 6);
   });
+});
+
+it("traces a clear point just once when multiple layers cover one another", () => {
+  const layers = Array.from({ length: 5 }, (_, i) => 3000 + 200 * i);
+  const m = modelWith(layers.flatMap((x, i) => ["a", "b"].map((copy) =>
+    wall(copy + i, { x, y: 0 }, { x, y: 4000 }))), ID);
+  const probed: number[] = [];
+  withPackSet(BUILTINS, () => {
+    wallsOverPoint(m.elements, L1, [], POINT, (p) => {
+      probed.push(p.x);
+      return { ok: false };
+    });
+  });
+  expect(probed.sort((a, b) => a - b)).toEqual([2899, 3901]);
 });

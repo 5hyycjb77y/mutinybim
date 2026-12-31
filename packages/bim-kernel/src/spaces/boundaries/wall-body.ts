@@ -26,6 +26,8 @@ function bodiesAt(elements: Elements, levelId: ElementId, at: Vec2): ElementId[]
 function floorBeside(elements: Elements, levelId: ElementId, at: Vec2, holding: readonly ElementId[]): Vec2[] {
   const floor: Vec2[] = [];
   const passed = new Set<ElementId>();
+  // Coincident wall layers can otherwise multiply the same probes at every step.
+  const probed = new Set<string>();
   let inWalls: Array<{ readonly p: Vec2; readonly ids: readonly ElementId[] }> = [{ p: at, ids: holding }];
   while (inWalls.length > 0) {
     const next: typeof inWalls = [];
@@ -37,6 +39,9 @@ function floorBeside(elements: Elements, levelId: ElementId, at: Vec2, holding: 
         for (const side of [1, -1]) {
           const step = side * (line.widthMm / 2 + PAST_FACE_MM) - off;
           const out = { x: p.x + line.n.x * step, y: p.y + line.n.y * step };
+          const key = `${out.x},${out.y}`;
+          if (probed.has(key)) continue;
+          probed.add(key);
           const walls = bodiesAt(elements, levelId, out);
           if (walls.length === 0) floor.push(out);
           else next.push({ p: out, ids: walls });
