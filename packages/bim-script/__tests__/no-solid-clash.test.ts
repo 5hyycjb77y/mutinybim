@@ -96,6 +96,7 @@ it("names pre-existing obstacles when only the ducts have changed", async () => 
   await reading((ctx) => {
     stair(ctx);
     cabinet(ctx);
+    cabinet(ctx, "between", 5200);
     cabinet(ctx, "distant", 30000);
     cabinet(ctx, "upstairs", 8000, "L2");
   }, (ctx) => {

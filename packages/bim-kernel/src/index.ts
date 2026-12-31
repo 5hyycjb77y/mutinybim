@@ -108,6 +108,7 @@ export * from "./section-cut";
 export * from "./documents/component-catalog";
 export * from "./documents/spec-census";
 export * from "./documents/metrics-package";
+export * from "./documents/anonymised-facts";
 export * from "./documents/change-summary";
 export * from "./commands/views";
 export * from "./commands/batch";
@@ -146,6 +147,7 @@ export * from "./project-parameters";
 export * from "./project-publication";
 export * from "./construction/calendar-review";
 export * from "./construction/stage-at";
+export * from "./construction/progress-baseline";
 export * from "./annotation/keynotes";
 export * from "./annotation/keynote-consistency";
 export * from "./drawing/insulation";
@@ -353,6 +355,7 @@ export * from "./charts";
 export * from "./organization/typicals";
 export * from "./propose";
 export * from "./commands/architecture";
+export * from "./commands/rooms";
 export * from "./registry";
 export * from "./categories";
 
@@ -661,6 +664,7 @@ export { convexPlanUnionRings, sweptPlanRings } from "./placement/convex-plan-un
 export * from "./view-atmosphere";
 export * from "./camera-path";
 export * from "./flythrough";
+export * from "./presentation-template";
 export * from "./drawing/spec-sheet";
 // Configurable spatial containment and routing-zone policy rules.
 export * from "./policy/routing-zones";
