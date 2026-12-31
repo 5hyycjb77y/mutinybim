@@ -2029,6 +2029,11 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["motor heat balance", "motor losses", "shaft power", "motor efficiency", "motor heat gain"],
   },
   {
+    name: "rack-heat-balance", title: "Balance a refrigeration rack's heat with the condenser outdoors, indoors or not placed", fixture: "showcase",
+    builds: "Balance the heat of a refrigeration rack at a stated operating point. The condenser gives off the case loads plus the compressor input, less any casing loss. Reports the watts into the selected room, below zero where the cases take out more than comes back. The room gain stays unknown until you say where the condenser gives its heat off.",
+    topics: ["refrigeration rack heat", "heat of rejection", "condenser heat", "compressor heat", "display cases", "room heat gain"],
+  },
+  {
     name: "energy-performance",
     title: "Client energy performance report",
     builds: "An annual energy report with monthly electricity and natural gas, cost, intensity, peak demand and end use shares. Adds a sample office only if the model has no spaces.",
