@@ -325,3 +325,16 @@ it("refuses a partial read when the roof's pipe was read and its system wasn't, 
     }
   }
 });
+
+it("refuses a partial read that left out every sign of a roof, and answers a site known to have none", () => {
+  const { roof, lnk, "RL-s1": pipe, ...rest } = withLink(oneRoof()).elements;
+  expect([roof?.kind, lnk?.kind, pipe?.kind]).toEqual(["mep_system", "service_link", "run_segment"]);
+  const scope = (...left: string[]) => ({ complete: false, holdsAll: (kind: string) => !left.includes(kind) });
+  for (const read of [CIVIL_STORM_NETWORK_READ, CIVIL_STORM_HYDRAULICS_READ]) {
+    expect(read.run({ ...site(), elements: rest }, {}, scope("mep_system", "service_link", "run_segment"))).toEqual({ refused: expect.stringMatching(/storm piping.*Add mep_system, run_segment, service_link/) });
+    expect(read.run(site(), {}, scope("mep_system", "service_link"))).toHaveProperty("refused");
+    // Every system was read and none is a building's storm piping, or every join was and none is a roof's.
+    expect(read.run(site(), {}, scope("service_link", "run_segment"))).not.toHaveProperty("refused");
+    expect(read.run(site(), {}, scope("mep_system"))).not.toHaveProperty("refused");
+  }
+});

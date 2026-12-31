@@ -56,8 +56,14 @@ export function roofScopeIssue(elements: Elements, { roofLeaders: leaders, site 
     if (unread !== undefined) return refusal(`The link ${link.id} pipes`, unread);
   }
   // With no storm piping of a building's own there is no leader for a link to join.
-  const piped = !scope.holdsAll("service_link") && elementsOfKind(elements, "mep_system").some((s) => s.systemKind === BUILDING_STORM);
-  return piped ? "This model has a building's storm piping, and a service_link can pipe its roof into this network. Add service_link to reads.kinds." : null;
+  const piped = elementsOfKind(elements, "mep_system").some((s) => s.systemKind === BUILDING_STORM);
+  if (scope.holdsAll("mep_system") && !piped) return null;
+  // Every join is a link, or typed on a part or a pipe. With all of those read, one from a roof would have shown above.
+  const unread = ["part", "run_segment", "service_link"].filter((k) => !scope.holdsAll(k));
+  if (unread.length === 0) return null;
+  return piped
+    ? `This model has a building's storm piping, which can bring its roof into this network. Add ${unread.join(", ")} to reads.kinds.`
+    : `This script didn't read whether the building has storm piping, so a roof piped into this network would go uncounted. Add ${["mep_system", ...unread].filter((k) => !scope.holdsAll(k)).join(", ")} to reads.kinds.`;
 }
 
 /** The service of a building's own storm piping. */
