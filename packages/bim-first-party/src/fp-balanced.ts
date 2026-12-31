@@ -77,15 +77,16 @@ function receiptNotes(result:Pick<ReturnType<typeof liveBalance>,"systemId"|"rev
   ];
 }
 
-function studyForm(model:Pick<ModelState,"elements">, paper:FormScheduleDefinition, rows:Parameters<typeof forms.listForm>[2], result:ReturnType<typeof liveBalance>) {
-  const line = (n:{mark:string;text:string}) => `[${n.mark}] ${n.text}`;
+function studyForm(model:Pick<ModelState,"elements">, study:ReturnType<typeof withStudyNote>, rows:Parameters<typeof forms.listForm>[2], result:ReturnType<typeof liveBalance>) {
+  const { paper, receiptStart } = study;
   const widest = receiptNotes(result,true);
-  const provenance = Object.fromEntries(receiptNotes(result).map((n,i)=>[line(n),line(widest[i] ?? n)]));
+  const provenance = Object.fromEntries(widest.map((n, i) => [receiptStart + i, `[${n.mark}] ${n.text}`]));
   return forms.fitSingleLineList({ ...forms.listForm(model,paper,rows,result.systemId),provenance },paper);
 }
 
 function withStudyNote(def: FormScheduleDefinition, title: string, result:ReturnType<typeof liveBalance>, u:ReturnType<typeof formUnits>) {
   const notes = def.template.notes.filter(n => !(n.mark === "S" && n.text === legacyOutlet) && !(n.mark === "K" && n.text === legacyFitting));
+  const receiptStart = notes.length;
   notes.push(...receiptNotes(result));
   const { supplyCurve:curve, junctions } = result.audit;
   const omitted = junctions.filter(j => j.loss === "tee loss omitted").length;
@@ -108,7 +109,7 @@ function withStudyNote(def: FormScheduleDefinition, title: string, result:Return
       notes.push({mark:"P",text:answer});
     }
   }
-  return { ...def,template:{ ...def.template,title,notes } };
+  return { paper: { ...def,template:{ ...def.template,title,notes } }, receiptStart };
 }
 
 // Subject lists can use elements alone. Both calculations need the complete connection graph.

@@ -87,3 +87,15 @@ it.each(['fp_balanced_study', 'fp_loss_detail'])('%s on another system is a diff
   expect(diffSheetScenes(drawn(base, 's'), drawn(renamed, 'q'), 'sheet').changed).toBe(true)
   expect(diffSheetScenes(drawn(base, 's'), { ...drawn(base, 's'), revision: asRevision(99) }, 'sheet').changed).toBe(false)
 })
+
+it.each(['fp_balanced_study', 'fp_loss_detail'])('%s compares an authored copy of a receipt literally', kind => {
+  const drawn = (model: ModelState, rev: number, authored: number) => ({ ...apply(model, { type: 'batch_documents', label: 'Study', commands: [
+    { type: 'create_sheet', sheetId: 'sheet', number: 'FP-101', name: 'Study', titleBlock: 'ansi_b_mutinybim' },
+    { type: 'create_view', viewId: 'view', viewType: 'schedule', name: 'Live form', props: { formSchedule: { kind, elementId: 's', template: { ...builtinFormTemplate(kind), notes: [{ mark: 'R', text: 'System s rev ' + authored + '. Receipt prefixes for snapshot, request, result:' }] } } } },
+    { type: 'place_viewport', viewportId: 'vp', sheetId: 'sheet', viewId: 'view', center: { x: 170, y: 100 } },
+  ] }), revision: asRevision(rev) })
+  const base = fixture(0)
+  const before = drawn(base, 41, 41)
+  expect(diffSheetScenes(before, drawn(base, 42, 41), 'sheet').changed).toBe(false)
+  expect(diffSheetScenes(before, drawn(base, 42, 42), 'sheet').changed).toBe(true)
+})
