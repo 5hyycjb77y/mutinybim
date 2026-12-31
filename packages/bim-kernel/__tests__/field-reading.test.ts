@@ -58,3 +58,23 @@ it("says what is missing or of another kind instead of comparing", () => {
 it.each([[0, 5], [-1, 5], [Number.NaN, 5], [6000, -1], [6000, Number.POSITIVE_INFINITY]])("refuses a reading of %p with tolerance %p", (readingMm, toleranceMm) => {
   expect(() => read({ target: { of: "wall_length", elementId: "w", basis: "centerline" }, readingMm, toleranceMm })).toThrow(/reading|tolerance/);
 });
+
+it("never compares with something deleted, whether it is the target, its host or a level", () => {
+  const m = model();
+  const without = (id: string) => ({ ...m, elements: { ...m.elements, [id]: { ...m.elements[id], deleted: true } } }) as typeof m;
+  for (const [id, target, readingMm] of [
+    ["w", { of: "wall_length", elementId: "w", basis: "centerline" }, 6000],
+    ["w", { of: "opening_width", elementId: "d", basis: "rough_opening" }, 930],
+    ["d", { of: "opening_width", elementId: "d", basis: "rough_opening" }, 930],
+    ["L2", { of: "level_height", from: "L1", to: "L2" }, 4000],
+  ] as const) {
+    expect(read({ target, readingMm }).status).toBe("agrees");
+    expect(read({ target, readingMm }, without(id))).toMatchObject({ status: "not_comparable", modelMm: null, differenceMm: null, reason: `There is no ${id} in the model.` });
+  }
+});
+
+it("never says a reading differs by nothing", () => {
+  const got = read({ target: { of: "wall_length", elementId: "w", basis: "centerline" }, readingMm: 6000.04, toleranceMm: 0 });
+  expect(got.status).toBe("differs");
+  expect(got.differenceMm).toBeCloseTo(0.04, 6);
+});

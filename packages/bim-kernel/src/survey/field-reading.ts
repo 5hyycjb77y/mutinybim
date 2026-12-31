@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { hostVoidsOf } from "../hosting/voids";
 import { wallLength } from "../model";
+import { isLiveElement } from "../store";
 import type { ModelState } from "../types";
 
 /**
@@ -38,7 +39,6 @@ export interface FieldReadingComparison {
 }
 
 const BASIS_WORDS = { frame: "frame", leaf: "leaf", clear: "clear opening" } as const;
-const tenth = (mm: number) => Math.round(mm * 10) / 10 + 0;
 
 /** The model's own length for `target`, mm, or why it has none to compare. */
 function modelLength(elements: ModelState["elements"], target: FieldReadingTarget): number | string {
@@ -48,7 +48,7 @@ function modelLength(elements: ModelState["elements"], target: FieldReadingTarge
     const heights: number[] = [];
     for (const id of [target.from, target.to]) {
       const level = elements[id];
-      if (!level) return missing(id);
+      if (!isLiveElement(level)) return missing(id);
       if (level.kind !== "level") return `${id} is not a level.`;
       heights.push(level.elevationMm);
     }
@@ -56,13 +56,14 @@ function modelLength(elements: ModelState["elements"], target: FieldReadingTarge
   }
   const id = target.elementId;
   const el = elements[id];
-  if (!el) return missing(id);
+  if (!isLiveElement(el)) return missing(id);
   if (target.of === "wall_length") {
     if (el.kind !== "wall") return `${id} is not a wall.`;
     return target.basis === "centerline" ? wallLength(el) : "The model holds a wall's length along its centreline. A face is shorter or longer where walls meet, so it isn't compared.";
   }
   if (el.kind !== "opening") return `${id} is not a door, window or opening.`;
   if (target.basis !== "rough_opening") return `The model holds the rough opening. A reading of the ${BASIS_WORDS[target.basis]} is smaller by the frame and its gaps, so it isn't compared.`;
+  if (!isLiveElement(elements[el.hostId])) return missing(el.hostId);
   const hole = hostVoidsOf(elements, el.hostId).find((v) => v.elementId === el.id)?.profile;
   if (!hole) return `${id} cuts no hole in its wall.`;
   const along = hole.map((p) => (target.of === "opening_width" ? p.x : p.y));
@@ -76,5 +77,9 @@ export function compareFieldReading(model: Pick<ModelState, "elements">, reading
   const held = modelLength(model.elements, target);
   if (typeof held === "string") return { status: "not_comparable", readingMm, toleranceMm, modelMm: null, differenceMm: null, reason: held };
   const difference = readingMm - held;
-  return { status: Math.abs(difference) <= toleranceMm + 1e-6 ? "agrees" : "differs", readingMm, toleranceMm, modelMm: tenth(held), differenceMm: tenth(difference), reason: null };
+  const agrees = Math.abs(difference) <= toleranceMm + 1e-6;
+  const tenth = Math.round(held * 10) / 10;
+  // Where a tenth would round the difference away, give both in full.
+  const fine = !agrees && Math.round(difference * 10) === 0;
+  return { status: agrees ? "agrees" : "differs", readingMm, toleranceMm, modelMm: fine ? held : tenth, differenceMm: fine ? difference : Math.round(difference * 10) / 10 + 0, reason: null };
 }
