@@ -121,9 +121,14 @@ export function settledRequest({ typeId, roomIds, options }: ProposerRequest): P
 
 /** "w0 is a wall, not a room" for what this request names that the proposer can't use, or null. */
 function unfitRefusal(model: ModelState, proposer: ProposerDef, roomIds: readonly string[]): string | null {
+  // Keep custom proposers that do not require model records backward compatible.
+  if (!proposer.unfit) return null;
   const unfit = roomIds.flatMap((id) => {
     const el = Object.hasOwn(model.elements, id) ? model.elements[id] : undefined;
-    const why = el && isLiveElement(el) ? proposer.unfit?.(el, model.elements) : null;
+    // A native caller has no script slice guard. A deleted room must not
+    // silently disappear from a batch that also contains a valid room.
+    if (!el || !isLiveElement(el)) return [`${id} is missing or deleted`];
+    const why = proposer.unfit?.(el, model.elements);
     return why ? [`${id} ${why}`] : [];
   });
   if (unfit.length === 0) return null;
