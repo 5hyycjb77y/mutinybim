@@ -105,7 +105,9 @@ export const balanceRules: readonly RuleDef[] = [
         elementIds: [el.id],
         at: atPart(ctx, el),
         message: clip(`${blank.map((x) => x.missing ?? `${x.label} has no airflow.`).join(" ")} Until then the building's pressurization can't be added up.`),
-        fix: { tool: "bim_set_parameters", hint: clip(`set ${blank.map((x) => x.via).join(" and ")} on ${c.label}`, 120) },
+        ...(!blank.some((x) => x.fromConnectors) ? {
+          fix: { tool: "bim_set_parameters", hint: clip(`set ${blank.map((x) => x.via).join(" and ")} on ${c.label}`, 120) },
+        } : {}),
       });
     },
   },

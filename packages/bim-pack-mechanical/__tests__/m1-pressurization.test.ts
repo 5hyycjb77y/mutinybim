@@ -181,6 +181,21 @@ describe("a unit with two air streams", () => {
     expect(streams(one(definition, { outdoor_air_cfm: 730 }))).toEqual([["HRU-1", "outdoor_air", "in", 730], ["HRU-1", "exhaust", "out", -910]]);
   });
 
+  it("reads both physical streams even when neither has a parameter on the unit", () => {
+    const paired = unit([], ["outside_air", "supply_air", "return_air", "exhaust_air"]);
+    const withRatings = (intake?: number): PartTypeDefinition => ({
+      ...paired,
+      connectors: paired.connectors.map((c) => ({
+        ...c, flow: c.systemKind === "outside_air" ? intake : c.systemKind === "exhaust_air" ? 910 : 2000,
+      })),
+    });
+    expect(net(one(withRatings(730), {}))).toBeCloseTo(-180);
+    expect(net(one(withRatings(0), {}))).toBeCloseTo(-910);
+    expect(net(one(withRatings(), {}))).toBeNull();
+    const override = { ...withRatings(730), instanceParams: [cfm("outdoor_cfm"), cfm("exhaust_cfm")] };
+    expect(net(one(override, { outdoor_cfm: 0, exhaust_cfm: 150 }))).toBeCloseTo(-150);
+  });
+
   it("reads the rated exhaust collar of a unit with all four ducts, and no other collar", () => {
     const four = (flows: Partial<Record<Duct, number>>, ducts: readonly Duct[] = ["outside_air", "return_air", "supply_air", "exhaust_air"]): PartTypeDefinition => {
       const definition = unit(["outdoor_air_cfm"], ducts);
