@@ -155,7 +155,7 @@ export function rcBeamTorsionSheetSpec(request: CalcSheetBuildRequest): CalcShee
   });
 
   const sectionLabel = r.flange_neglected
-    ? `Web only ${fmt(r.web_width_in, 1)} x ${fmt(r.total_depth_in, 1)} in, flange left out (9.2.4.4): it lowers Acp^2/pcp`
+    ? `flange left out (9.2.4.4): web only ${fmt(r.web_width_in, 1)} x ${fmt(r.total_depth_in, 1)} in; ${r.flange_sides} x ${fmt(r.flange_width_input_in ?? 0, 1)} in overhang, ${fmt(r.flange_thickness_in ?? 0, 1)} in thick, lowers Acp^2/pcp`
     : r.section_type === "l_spandrel"
       ? `L-spandrel bw=${fmt(r.web_width_in, 1)} in, h=${fmt(r.total_depth_in, 1)} in, eff overhang ${fmt(r.effective_flange_overhang_in, 1)} x ${fmt(r.flange_thickness_in ?? 0, 1)} in`
       : r.section_type === "t_beam"

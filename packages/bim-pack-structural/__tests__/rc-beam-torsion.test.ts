@@ -182,6 +182,21 @@ describe("struct.rc_beam_torsion (ACI 318-19 §22.7)", () => {
       for (const key of ["t_th_kip_ft", "tu_design_kip_ft", "at_per_s_req_in2_per_in", "al_req_in2", "status"] as const) expect(r[key]).toBe(alone[key]);
     });
 
+    it.each([1, 2] as const)("compares the whole section before rounding for %s side(s)", (sides) => {
+      // (288 + 3.75w)^2 / (72 + 2w) = 1152 when total projection w = 10.24 in.
+      const at = (w: number) => ({ ...flange(3.75, sides), flange_width_in: w / sides });
+      expect(solve(at(10.23)).flange_neglected).toBe(true);
+      expect(solve(at(10.24)).flange_neglected).toBe(false);
+      expect(solve(at(10.25)).flange_neglected).toBe(false);
+      const result = runRcBeamTorsion(rcBeamTorsionInputSchema.parse(at(10.23)));
+      expect(result.issues.map((row) => row.message).join(" ")).toContain("both values round to 1152 in3");
+    });
+
+    it("never redistributes equilibrium torque when discarding the flange", () => {
+      const r = solve({ ...flange(2), torsion_type: "equilibrium" });
+      expect(r).toMatchObject({ flange_neglected: true, redistribution_applied: false, tu_design_kip_ft: 30 });
+    });
+
     it("still counts a flange that raises it", () => {
       // 6 in thick: capped overhang min(18, 24) = 18, Acp = 396, pcp = 108, Acp^2/pcp = 1,452 in3.
       const r = solve(flange(6));

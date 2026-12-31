@@ -29,15 +29,15 @@ export function showcaseRcBeamTorsionSheet(): readonly Command[] {
       type: "create_text_note", itemId: RC_BEAM_TORSION_SHOWCASE_NOTE, ownerId: RC_BEAM_TORSION_SHOWCASE_SHEET, at: { x: 19, y: 20 }, width: 112, textSize: 2.4,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: A THIN FLANGE IN A TORSION CHECK", bold: true }] },
-        { runs: [{ text: "This beam has a slab 2 in thick on one side. Counting it adds more edge than area, and would make the beam look weaker in twisting than its web alone." }] },
+        { runs: [{ text: "The slab extends 36 in past one face of the beam. At 2 in thick, only 8 in of the overhang enters the comparison. It adds too little area for the extra perimeter." }] },
         { runs: [{ text: "ACI 318-19 9.2.4.4 leaves a flange like that out, so the block checks the web alone and says so." }] },
         { runs: [{ text: "SYNTHETIC CASE: every size, strength and force is typed on the block. They describe no building drawn in this model.", bold: true }] },
-        { runs: [{ text: "Make the slab 6 in thick and it counts again." }] },
+        { runs: [{ text: "Change the slab thickness to 6 in. The block now counts an 18 in overhang and updates the design torque." }] },
         { runs: [{ text: "Run it: structural.rcBeamTorsion gives the same answer, and structural.rcBeamTorsionBlock with documents.placeCalcBlock puts this block on a sheet." }] },
       ],
     },
     {
-      type: "add_field_block", itemId: RC_BEAM_TORSION_SHOWCASE_BLOCK, sheetId: RC_BEAM_TORSION_SHOWCASE_SHEET, at: { x: 138, y: 20 }, textSize: 1.6,
+      type: "add_field_block", itemId: RC_BEAM_TORSION_SHOWCASE_BLOCK, sheetId: RC_BEAM_TORSION_SHOWCASE_SHEET, at: { x: 138, y: 20 }, textSize: 2.0,
       block: { template: "Concrete beam torsion (ACI 318-19)", title: "CONCRETE BEAM TORSION (SYNTHETIC CASE)", calc: { template: RC_BEAM_TORSION_SHEET_ID, options: { ...RC_BEAM_TORSION_SHOWCASE_OPTIONS } } },
     },
   ];

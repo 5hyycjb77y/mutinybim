@@ -265,35 +265,46 @@ const CITE_GIVEN: CalcCitation = {
 
 const MAX_AL_PERIMETER_SPACING_IN = 12;
 
-/** Acp²/pcp of a web with `overhang` in all of flange, hf thick, in³. */
-const acpSquaredOverPcp = (bw: number, h: number, overhang: number, hf: number) => (bw * h + overhang * hf) ** 2 / (2 * (bw + h + overhang));
+/** Geometry for the §9.2.4.4 comparison and the downstream torsion check. */
+function torsionSection(i: RcBeamTorsionParsed) {
+  const { web_width_in: bw, total_depth_in: h, flange_width_in: width, flange_thickness_in: thickness } = i;
+  const hasFlange = width !== undefined && thickness !== undefined;
+  const flangeSides = hasFlange ? i.flange_sides : 0;
+  const hf = thickness ?? 0;
+  const flangeOverhangLimit = hasFlange ? Math.min(h - hf, 4 * hf) : null;
+  const cappedOverhang = Math.min(width ?? 0, flangeOverhangLimit ?? 0);
+  const section = (projection: number) => {
+    const aCp = bw * h + projection * hf;
+    const pCp = 2 * (bw + h + projection);
+    return { aCp, pCp, ratio: aCp * aCp / pCp };
+  };
+  const web = section(0);
+  const flanged = section(flangeSides * cappedOverhang);
+  // Compare the whole capped section, never a single side of a T. Retain ties
+  // including numerical roundoff at the equality boundary.
+  const flangeNeglected = hasFlange && web.ratio - flanged.ratio > 8 * Number.EPSILON * web.ratio;
+  return {
+    hasFlange, flangeSides, hf, flangeOverhangLimit, flangeNeglected,
+    effectiveFlangeOverhang: flangeNeglected ? 0 : cappedOverhang,
+    flangeOverhangCapped: hasFlange && !flangeNeglected && width > cappedOverhang + 1e-9,
+    web, flanged, governing: flangeNeglected ? web : flanged,
+  };
+}
 
 /** Pure ACI 318-19 §22.7 reinforced concrete beam combined torsion and shear solver. */
 export function evaluateRcBeamTorsion(i: RcBeamTorsionParsed): RcBeamTorsionResult {
+  return solveTorsion(i, torsionSection(i));
+}
+
+function solveTorsion(i: RcBeamTorsionParsed, section: ReturnType<typeof torsionSection>): RcBeamTorsionResult {
   const bw = i.web_width_in;
   const h = i.total_depth_in;
   const d = i.effective_depth_in;
   const cover = i.clear_cover_in;
   const ds = i.stirrup_bar_dia_in;
-
-  const hasFlange = i.flange_width_in !== undefined && i.flange_thickness_in !== undefined;
-  const flangeSides = hasFlange ? i.flange_sides : 0;
-  const hf = hasFlange ? (i.flange_thickness_in as number) : 0;
-  const flangeOverhangLimit = hasFlange ? Math.min(h - hf, 4 * hf) : null;
-  const cappedOverhang = hasFlange ? Math.min(i.flange_width_in as number, flangeOverhangLimit as number) : 0;
-  // A thin flange adds more perimeter than area. §9.2.4.4 leaves it out rather than let it lower Acp²/pcp.
-  const flangeNeglected = hasFlange && acpSquaredOverPcp(bw, h, flangeSides * cappedOverhang, hf) < acpSquaredOverPcp(bw, h, 0, 0) - 1e-9;
-  const effectiveFlangeOverhang = flangeNeglected ? 0 : cappedOverhang;
-  const flangeOverhangCapped = hasFlange && !flangeNeglected && (i.flange_width_in as number) > (flangeOverhangLimit as number) + 1e-9;
-
-  const sectionType: "rectangular" | "l_spandrel" | "t_beam" = !hasFlange
-    ? "rectangular"
-    : flangeSides === 1
-      ? "l_spandrel"
-      : "t_beam";
-
-  const aCp = bw * h + flangeSides * effectiveFlangeOverhang * hf;
-  const pCp = 2 * (bw + h) + 2 * flangeSides * effectiveFlangeOverhang;
+  const { hasFlange, flangeSides, hf, flangeOverhangLimit, flangeNeglected, effectiveFlangeOverhang, flangeOverhangCapped } = section;
+  const sectionType = !hasFlange ? "rectangular" : flangeSides === 1 ? "l_spandrel" : "t_beam";
+  const { aCp, pCp } = section.governing;
 
   const x1 = bw - 2 * (cover + ds / 2);
   const y1 = h - 2 * (cover + ds / 2);
@@ -519,7 +530,8 @@ export function evaluateRcBeamTorsion(i: RcBeamTorsionParsed): RcBeamTorsionResu
 type Output = CalcOutput<RcBeamTorsionResult>;
 
 export function runRcBeamTorsion(i: RcBeamTorsionParsed): Output {
-  const r = evaluateRcBeamTorsion(i);
+  const section = torsionSection(i);
+  const r = solveTorsion(i, section);
 
   const values: CalcValueRow[] = [
     { key: "gross_area_acp", label: "Gross concrete area Acp", value: roundTo(r.a_cp_in2, 2), unit: "in2", cite: r.flange_sides > 0 ? [CITE_GIVEN, CITE_OVERHANG] : [CITE_GIVEN] },
@@ -647,10 +659,14 @@ export function runRcBeamTorsion(i: RcBeamTorsionParsed): Output {
     });
   }
   if (r.flange_neglected) {
-    const withFlange = acpSquaredOverPcp(r.web_width_in, r.total_depth_in, r.flange_sides * Math.min(r.flange_width_input_in ?? 0, r.flange_overhang_limit_in ?? 0), r.flange_thickness_in ?? 0);
+    const withFlange = roundTo(section.flanged.ratio, 1);
+    const web = roundTo(section.web.ratio, 1);
+    const comparison = withFlange === web
+      ? `both values round to ${web} in3, but the flange lowers Acp^2/pcp before rounding`
+      : `with it, Acp^2/pcp would be ${withFlange} in3, below ${web} in3 for the web alone`;
     issues.push({
       severity: "info",
-      message: `Flange left out (ACI 318-19 9.2.4.4): with it, Acp^2/pcp would be ${roundTo(withFlange, 1)} in3, below ${roundTo(acpSquaredOverPcp(r.web_width_in, r.total_depth_in, 0, 0), 1)} in3 for the web alone. Torsion is checked on the web alone.`,
+      message: `Flange left out (ACI 318-19 9.2.4.4): ${comparison}. Torsion is checked on the web alone.`,
       cite: [CITE_OVERHANG],
     });
   }
