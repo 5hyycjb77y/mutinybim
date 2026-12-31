@@ -416,6 +416,7 @@ describe("importIfc: ceilings (#59)", () => {
   });
 
   it.each([
+    ["flush with its outline", [[0, 1000], [500, 1000], [500, 2000], [0, 2000]], "one of its holes isn't inside its outline"],
     ["wholly outside its outline", [[6000, 1000], [7000, 1000], [7000, 2000], [6000, 2000]], "one of its holes isn't inside its outline"],
     ["straddling its outline's edge", [[3500, 1000], [4500, 1000], [4500, 2000], [3500, 2000]], "one of its holes isn't inside its outline"],
     ["bigger than its outline", [[-1000, -1000], [9000, -1000], [9000, 9000], [-1000, 9000]], "one of its holes isn't inside its outline"],

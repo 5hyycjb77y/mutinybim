@@ -12,6 +12,8 @@ const board = (outline: object[], holes?: object[][]) => ({ type: "create_ceilin
 
 it.each([
   ["a hole across the notch of a U", u, [box(1000, 2500, 5000, 3000)], /inside/],
+  ["a cut flush with the edge", room, [box(0, 1000, 900, 2000)], /strictly inside/],
+  ["two holes touching at a corner", room, [box(500, 500, 1000, 1000), box(1000, 1000, 2000, 2000)], /holes 1 and 2 overlap/],
   ["a hole inside a hole", room, [box(1000, 1000, 3000, 3000), box(1500, 1500, 2500, 2500)], /holes 1 and 2 overlap/],
   ["two holes that overlap", room, [box(1000, 1000, 3000, 3000), box(2500, 2500, 3500, 3500)], /holes 1 and 2 overlap/],
   ["an outline that doubles back", slit, undefined, /crosses/],
@@ -35,4 +37,13 @@ it("a ceiling already stored with overlapping holes can still change height", ()
   m.head = { ...m.head, elements: { ...m.head.elements, c: { ...c, holes: [box(1000, 1000, 3000, 3000), box(2500, 2500, 3500, 3500)] } as typeof c } };
   m.ok({ type: "edit_ceiling", ceilingId: "c", heightMm: 2600 });
   expect(m.head.elements.c).toMatchObject({ heightMm: 2600, holes: [{}, {}] });
+});
+
+it("rechecks retained openings if an edit moves the ceiling edge up to them", () => {
+  const m = twoLevels("ceiling-shapes-move");
+  m.ok(board(room, [box(1000, 1000, 2000, 2000)]));
+  const before = m.head.elements.c;
+  expect(m.refused({ type: "edit_ceiling", ceilingId: "c", outline: box(1000, 0, 6000, 4000) })).toMatch(/strictly inside/);
+  expect(m.head.elements.c).toEqual(before);
+  m.ok({ type: "edit_ceiling", ceilingId: "c", outline: box(999, 0, 6000, 4000) });
 });
