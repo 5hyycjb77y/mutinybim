@@ -45,3 +45,9 @@ it.each<Partial<LiftLoad>>([
   { massKg: [0, 500] }, { massKg: [600, 500] }, { massKg: [500, Infinity] }, { riseMm: 0 }, { riseMm: -5 }, { riseMm: NaN }, { riseMm: 1300 },
   { seconds: 0 }, { seconds: NaN }, { motorEfficiency: [0.9, 1.1] }, { motorEfficiency: [0, 0.9] }, { driveEfficiency: [0.9, 0.5] },
 ])("refuses %j", (bad) => { expect(() => liftDuty({ ...load, ...bad })).toThrow(RangeError); });
+
+it.each<Partial<LiftLoad>>([
+  { massKg: [1e308, 1e308] }, { seconds: 1e-309 }, { motorEfficiency: [1e-309, 1e-309] }, { driveEfficiency: [1e-309, 1e-309] },
+])("refuses values it can't work out to a number, %j", (bad) => {
+  expect(() => liftDuty({ ...load, ...bad })).toThrow(/too large or too small/);
+});

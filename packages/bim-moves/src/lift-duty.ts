@@ -55,11 +55,15 @@ export function liftDuty({ massKg, riseMm, travelMm, seconds, motorEfficiency, d
   const storedJ = times(weightN, riseMm / 1000);
   const loadW = seconds === null ? null : times(storedJ, 1 / seconds);
   const shaftW = loadW && (driveEfficiency ? over(loadW, driveEfficiency) : loadW);
-  return {
-    riseMm, forceN: times(weightN, Math.min(1, riseMm / travelMm)), storedJ, shaftW,
+  const duty = {
+    forceN: times(weightN, Math.min(1, riseMm / travelMm)), storedJ, shaftW,
     electricalW: shaftW && motorEfficiency ? over(shaftW, motorEfficiency) : null,
     motorHeatW: shaftW && motorEfficiency ? lost(shaftW, motorEfficiency) : null,
     driveHeatW: loadW && driveEfficiency ? lost(loadW, driveEfficiency) : null,
+  };
+  if (Object.values(duty).some((range) => range?.some((n) => !Number.isFinite(n)))) throw new RangeError("These values are too large or too small to work out. Check the units.");
+  return {
+    riseMm, ...duty,
     notes: [
       ...(seconds === null ? ["No time was given, so no power is known."] : []),
       ...(motorEfficiency ? [] : ["No motor efficiency was given, so the electrical power and the motor's heat aren't known."]),
