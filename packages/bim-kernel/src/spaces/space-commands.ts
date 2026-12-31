@@ -39,7 +39,7 @@ import { activePackSet } from "../packs/scope";
 import { ZONE_PURPOSE_POINT, type DrawingUnderlay, type OccupantsBasis, type ReferenceDuplicateDecision, type ReferenceMeasurement, type ReferenceMeasurementRef, type Space, type SpaceBounds, type SpaceSeparator, type SpaceOrigin, type UnderlayCalibration, type UnderlayPlacement, type UnderlayVectorData, type Zone, type ZoneBounds, type ZonePurpose } from "./types";
 import "./boundaries/follow";
 import { roomAt } from "./boundaries/room-at";
-import { previewRoomPlacement } from "./boundaries/preview";
+import { boundingElementWords, previewRoomPlacement } from "./boundaries/preview";
 import { notClosedWords } from "./boundaries/open-findings";
 import { wallsOverPoint } from "./boundaries/wall-body";
 import { withBoundaryIndexAt } from "./boundaries/boundary-index";
@@ -1005,12 +1005,17 @@ function splitSpace(model: ModelState, command: Extract<SpaceDesignCommand, { ty
   const separator: SpaceSeparator = { id: sepId, kind: "space_separator", version: 0, authoredRev: {}, partition: GLOBAL_PARTITION, levelId: b.levelId, start: { x: command.line.start.x, y: command.line.start.y }, end: { x: command.line.end.x, y: command.line.end.y }, splits: parent.id };
   put(e, separator);
 
-  const traced = withBoundaryIndexAt(model.elements, e.working, [sepId], () => regions.map((r) => roomAt(e.working, b.levelId, r.inside)));
+  const traced = withBoundaryIndexAt(model.elements, e.working, [sepId], () => regions.map((r) => {
+    const trace = (p: Vec2) => roomAt(e.working, b.levelId, p);
+    const found = trace(r.inside);
+    return { found, inWall: found.ok ? wallsOverPoint(e.working, b.levelId, found.outline, r.inside, trace)[0] : undefined };
+  }));
   const { use, ceilingHeightMm, slabToSlabMm, block, estimateCounting } = parent;
   const children: Space[] = regions.map((r, i) => {
-    const t = traced[i];
-    // Walls come from the saved model: the only new record is the separation line.
-    if (!t?.ok || wallsOverPoint(model.elements, t.boundary, r.inside).length > 0) refuse("invalid_value", `Part of ${room} on the other side of the line isn't closed by its walls; check the walls there, then split again`, [parent.id]);
+    const t = traced[i]?.found;
+    const inWall = traced[i]?.inWall;
+    if (inWall) refuse("invalid_value", `Can't split ${room} there: the middle of one part is inside ${boundingElementWords(model.elements, inWall)}. Draw the line clear of that wall, or move the wall, then split again`, [parent.id, inWall]);
+    if (!t?.ok) refuse("invalid_value", `Part of ${room} on the other side of the line isn't closed by its walls; check the walls there, then split again`, [parent.id]);
     const letter = SUB_ROOM_LETTERS[i] as string;
     const childId = asElementId(command.childIds?.[i] ?? `${parent.id}-${letter}`);
     if (e.working[childId] ?? e.reader.find(childId)) refuse("already_exists", `${childId} already exists; choose other ids for the sub-rooms`, [childId]);

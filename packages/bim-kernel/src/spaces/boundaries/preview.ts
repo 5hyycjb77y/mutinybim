@@ -50,7 +50,7 @@ function previewOf(elements: Elements, found: RoomAt): RoomFromWallsPreview {
 /** The room a person or script would place at a point. A point inside a wall is refused; `previewRoomFromWalls` still answers for one. */
 export function previewRoomPlacement(elements: Elements, levelId: ElementId, seed: Vec2): RoomFromWallsPreview {
   const found = roomAt(elements, levelId, seed);
-  const [inWall] = found.ok ? wallsOverPoint(elements, found.boundary, seed) : [];
+  const [inWall] = found.ok ? wallsOverPoint(elements, levelId, found.outline, seed, (p) => roomAt(elements, levelId, p)) : [];
   if (inWall) return { ok: false, message: `That point is inside ${boundingElementWords(elements, inWall)}. Click inside the room, clear of its walls`, inWall };
   return previewOf(elements, found);
 }

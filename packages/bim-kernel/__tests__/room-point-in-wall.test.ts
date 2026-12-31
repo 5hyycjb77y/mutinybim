@@ -12,6 +12,7 @@ import { canonicalJson, type BimElement } from "../src";
 import { FindingLedger } from "../src/findings/api";
 import { bindModelPacks, PackSet, unbindModelPacks, withPackSet } from "../src/packs";
 import { previewRoomFromWalls } from "../src/spaces/boundaries/preview";
+import { detectRoomsFromWalls } from "../src/spaces/detect/from-walls";
 import { outlineAreaMm2 } from "../src/spaces/space-geometry";
 import { Log } from "./a13a-fixtures";
 import { box, BUILTINS, L1, modelWith, wall } from "./a13b-fixtures";
@@ -103,6 +104,13 @@ describe("a wall over a room's stored point", () => {
     expect(area(m)).toBeCloseTo(5.6 * 3.8, 6);
   });
 
+  it.each([["w-w's half", 280, 350], ["w-s's half", 350, 280]])("a joined corner of two outer walls moved onto the point (%s)", (_, x, y) => {
+    const m = office([], { x, y });
+    m.ok({ type: "batch_edits", label: "Corner in", commands: [{ type: "move_wall", wallId: "w-w", delta: { x: 300, y: 0 } }, { type: "move_wall", wallId: "w-s", delta: { x: 0, y: 300 } }] });
+    expect(area(m)).toBeCloseTo(WHOLE, 6);
+    expect(findings(m)).toHaveLength(1);
+  });
+
   it("a doorway over the point is still in the wall", () => {
     const m = office([wall("part", { x: 5000, y: 0 }, { x: 5000, y: 4000 })]);
     m.ok({ type: "create_hosted", elementId: "door", kind: "opening", openingType: "door", mark: "D1", hostId: "part", s: 2000, side: 1, size: { widthMm: 900, heightMm: 2100 } });
@@ -171,6 +179,14 @@ describe("a wall over a room's stored point", () => {
       expect(area(m)).toBeCloseTo(WHOLE - 2 * 1.8, 6);
     });
 
+    it("nor is the joined end of that wall, where the room runs up to its far face", () => {
+      const m = office([wall("up", { x: 2000, y: 0 }, { x: 2000, y: 2000 })], { x: 1000, y: 2000 });
+      m.ok(line("long", { x: 0, y: 2000 }, { x: 4000, y: 2000 }, 200));
+      expect(bounds(m).open).toBeUndefined();
+      // The same room as from clear floor beside the wall.
+      expect(area(m)).toBeCloseTo(WHOLE - 2 * 1.8, 6);
+    });
+
     it("a wall set not to bound rooms, over the point, changes nothing", () => {
       const m = office([wall("part", { x: 9000, y: 0 }, { x: 9000, y: 4000 }, { values: { room_bounding: false } })]);
       m.ok({ type: "move_wall", wallId: "part", delta: { x: -6000, y: 0 } });
@@ -224,5 +240,76 @@ describe("placing a room at a point inside a wall", () => {
       return found.ok ? Math.round(found.areaM2 * 100) / 100 : found.message;
     };
     expect([at(3000), at(6000)]).toEqual([0.57, 26.04]);
+  });
+});
+
+/** A 200 mm wall over the point with a 50 mm furring wall on each face: every edge of the middle wall's footprint is shared. */
+describe("a wall furred on both faces, over the point", () => {
+  // Shared edges are kept for the id that sorts first, so the middle wall is tried first, between and last.
+  const orders = [["a-mid", "b-fur", "c-fur"], ["b-mid", "a-fur", "c-fur"], ["z-mid", "a-fur", "b-fur"]] as const;
+  const furred = (mid: string, west: string, east: string, gap = 0) => [
+    { ...across(mid, 3000), size: { thicknessMm: 200, heightMm: 3000 } },
+    { ...across(west, 2875 - gap), size: { thicknessMm: 50, heightMm: 3000 } },
+    { ...across(east, 3125 + gap), size: { thicknessMm: 50, heightMm: 3000 } },
+  ];
+  const inTheWay = (m: Log, mid: string) => {
+    expect(area(m)).toBeCloseTo(WHOLE, 6);
+    expect(findings(m).map((f) => f.words)).toEqual([covered(mid)]);
+  };
+
+  it.each(orders)("%s with %s and %s, in one batch", (...ids) => {
+    const m = office();
+    m.ok({ type: "batch_edits", label: "Furred wall", commands: furred(...ids) });
+    inTheWay(m, ids[0]);
+  });
+
+  it.each(orders)("%s, then %s, then %s: the warning stays", (...ids) => {
+    const m = office();
+    for (const command of furred(...ids)) {
+      m.ok(command);
+      inTheWay(m, ids[0]);
+    }
+  });
+
+  it.each(orders)("%s with %s and %s: a click there is refused, naming the middle wall", (...ids) => {
+    const m = new Log(modelWith(box("w", 0, 0, 6000, 4000), ID));
+    for (const command of furred(...ids)) m.ok(command);
+    expect(m.refused({ type: "place_space_in_walls", spaceId: "s-1", levelId: "L1", seed: POINT })).toBe(`That point is inside wall ${ids[0]}. Click inside the room, clear of its walls`);
+  });
+
+  it.each([["overlapping it by 10 mm", -10], ["held 20 mm off it", 20]])("furring %s", (_, gap) => {
+    const m = office();
+    m.ok({ type: "batch_edits", label: "Furred wall", commands: furred("z-mid", "a-fur", "b-fur", gap) });
+    inTheWay(m, "z-mid");
+  });
+
+  it.each(orders)("%s is not proposed as a room (with %s and %s)", (...ids) => {
+    const m = new Log(modelWith(box("w", 0, 0, 6000, 4000), ID));
+    for (const command of furred(...ids)) m.ok(command);
+    const found = withPackSet(BUILTINS, () => detectRoomsFromWalls(m.head.elements, L1));
+    expect(found.map((r) => r.areaM2.toFixed(2))).toEqual(["10.45", "10.45"]);
+  });
+
+  it.each(["a-stub", "z-stub"])("a short wall (%s) standing against another, over the point, bounds nothing", (id) => {
+    const m = office([wall("part", { x: 3200, y: 0 }, { x: 3200, y: 4000 })]);
+    const before = area(m);
+    m.ok(line(id, { x: 3000, y: 1500 }, { x: 3000, y: 2500 }, 200));
+    expect(bounds(m).open).toBeUndefined();
+    expect(area(m)).toBeCloseTo(before, 6);
+  });
+});
+
+describe("splitting a room where a wall fills the middle of one part", () => {
+  const split = (x: number) => ({ type: "split_space", spaceId: "s-101", separatorId: "sep", childIds: ["s-a", "s-b"], line: { start: { x, y: -100 }, end: { x, y: 4100 } } });
+  const m = () => office([wall("spur", { x: 3500, y: 2000 }, { x: 6000, y: 2000 })], { x: 1000, y: 2000 });
+
+  it("is refused, naming the wall and what to do", () => {
+    expect(m().refused(split(3500))).toBe("Can't split Office 101 there: the middle of one part is inside wall spur. Draw the line clear of that wall, or move the wall, then split again");
+  });
+
+  it("clear of the wall, as the message says, it splits", () => {
+    const log = m();
+    log.ok(split(3000));
+    expect(area(log, "s-a") + area(log, "s-b")).toBeCloseTo(WHOLE, 6);
   });
 });

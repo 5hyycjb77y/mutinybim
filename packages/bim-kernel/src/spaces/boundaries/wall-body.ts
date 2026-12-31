@@ -1,8 +1,9 @@
 import { lineJoinsOf } from "../../joins/solve";
 import type { BimElement, ElementId, Vec2 } from "../../types";
 import { containsPoint } from "../space-geometry";
-import type { BoundaryRef, Space } from "../types";
-import { SAME_POINT_MM } from "./face-walk";
+import type { Space } from "../types";
+import { boundarySegmentsNear } from "./boundary-index";
+import type { FaceFound, NoFace } from "./face-walk";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
@@ -12,25 +13,63 @@ export function inElementBody(elements: Elements, id: ElementId, at: Vec2): bool
   return outline !== undefined && outline.length >= 3 && containsPoint(outline, at);
 }
 
-/** Whether `at` faces this edge squarely from inside the region it bounds (outlines run counter-clockwise). */
-function facesEdge(edge: BoundaryRef, at: Vec2): boolean {
-  const dx = edge.end.x - edge.start.x;
-  const dy = edge.end.y - edge.start.y;
-  const len = Math.hypot(dx, dy);
-  if (len === 0) return false;
-  const along = ((at.x - edge.start.x) * dx + (at.y - edge.start.y) * dy) / len;
-  const inward = ((at.y - edge.start.y) * dx - (at.x - edge.start.x) * dy) / len;
-  return inward >= 0 && along >= -SAME_POINT_MM && along <= len + SAME_POINT_MM;
+/** How far past a wall's face to look for floor (mm): clear of the tolerance corners are joined with. */
+const PAST_FACE_MM = 1;
+
+/** The room-bounding walls whose bodies hold a point, by id. Reads the one index cell the point is in. */
+function bodiesAt(elements: Elements, levelId: ElementId, at: Vec2): ElementId[] {
+  const near = boundarySegmentsNear(elements, levelId, { minX: at.x, minY: at.y, maxX: at.x, maxY: at.y });
+  return [...new Set(near.map((seg) => seg.elementId))].filter((id) => inElementBody(elements, id, at));
 }
 
+/** The clear points beside the walls that hold `at`, straight out past their faces, and on past any wall touching those. */
+function floorBeside(elements: Elements, levelId: ElementId, at: Vec2, holding: readonly ElementId[]): Vec2[] {
+  const floor: Vec2[] = [];
+  const passed = new Set<ElementId>();
+  let inWalls: Array<{ readonly p: Vec2; readonly ids: readonly ElementId[] }> = [{ p: at, ids: holding }];
+  while (inWalls.length > 0) {
+    const next: typeof inWalls = [];
+    for (const { p, ids } of inWalls) {
+      for (const id of ids) {
+        const line = passed.has(id) ? null : lineJoinsOf(elements, id);
+        if (!line) continue;
+        const off = (p.x - line.start.x) * line.n.x + (p.y - line.start.y) * line.n.y;
+        for (const side of [1, -1]) {
+          const step = side * (line.widthMm / 2 + PAST_FACE_MM) - off;
+          const out = { x: p.x + line.n.x * step, y: p.y + line.n.y * step };
+          const walls = bodiesAt(elements, levelId, out);
+          if (walls.length === 0) floor.push(out);
+          else next.push({ p: out, ids: walls });
+        }
+      }
+    }
+    // Only once the whole ring is read, so the order of the ids changes nothing.
+    for (const { ids } of inWalls) for (const id of ids) passed.add(id);
+    inWalls = next;
+  }
+  return floor;
+}
+
+/** The same region traced twice: it starts at the same corner each time. */
+export const sameOutline = (a: readonly Vec2[], b: readonly Vec2[]): boolean => a.length === b.length && a.every((p, i) => p.x === b[i]?.x && p.y === b[i]?.y);
+
 /**
- * The walls that hold `at` in their own body, among those bounding the region
- * traced around it: that region is a wall's footprint, or runs to a wall's far
- * face, and is no room. A wall's loose end over the point bounds nothing there.
+ * The walls that hold `at` in their own body, when the region `outline` traced
+ * around it is a wall's footprint, or runs behind the walls, and is no room.
+ * It is a room when clear floor beside those walls lies in the same region: a
+ * free-standing wall, or a wall's loose end, over the point bounds nothing there.
+ *
+ * `trace` finds the region at another point, the way `outline` was found. It
+ * runs only for a point inside a wall.
  */
-export function wallsOverPoint(elements: Elements, boundary: readonly BoundaryRef[], at: Vec2): ElementId[] {
-  const facing = new Set(boundary.filter((edge) => facesEdge(edge, at)).map((edge) => edge.elementId));
-  return [...facing].filter((id) => inElementBody(elements, id, at));
+export function wallsOverPoint(elements: Elements, levelId: ElementId, outline: readonly Vec2[], at: Vec2, trace: (p: Vec2) => FaceFound | NoFace): ElementId[] {
+  const holding = bodiesAt(elements, levelId, at);
+  if (holding.length === 0) return [];
+  const isRoom = floorBeside(elements, levelId, at, holding).some((p) => {
+    const beside = trace(p);
+    return beside.ok && sameOutline(beside.outline, outline);
+  });
+  return isRoom ? [] : holding;
 }
 
 /** The wall standing on an open room's stored point, when that is why it is open. */

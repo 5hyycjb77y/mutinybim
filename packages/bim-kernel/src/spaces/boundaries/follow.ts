@@ -7,7 +7,7 @@ import type { BoundedOpen, Space } from "../types";
 import { boundaryExtent, boundingInstancesOfType, withBoundaryIndexAt } from "./boundary-index";
 import { roomAt } from "./room-at";
 import { boundingElementRow, boundsRooms, type BoundarySegment } from "./rows";
-import { wallOverRoomPoint, wallsOverPoint } from "./wall-body";
+import { sameOutline, wallOverRoomPoint, wallsOverPoint } from "./wall-body";
 
 /**
  * Bounded spaces follow their walls. After any edit that changes a bounding
@@ -37,8 +37,6 @@ function grow(box: Box | null, segs: readonly BoundarySegment[]): Box | null {
 /** A changed wall re-trims the faces of the walls it meets (joins), so rooms a wall's width away can change too. */
 const REACH_MM = 1000;
 const pad = (b: Box): Box => ({ minX: b.minX - REACH_MM, minY: b.minY - REACH_MM, maxX: b.maxX + REACH_MM, maxY: b.maxY + REACH_MM });
-
-const samePoints = (a: readonly Vec2[], b: readonly Vec2[]): boolean => a.length === b.length && a.every((p, i) => p.x === b[i]?.x && p.y === b[i]?.y);
 
 const round3 = (p: Vec2): Vec2 => ({ x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 });
 
@@ -71,11 +69,13 @@ function changedBounding(base: ModelState, working: Elements, touchedIds: readon
 
 function retraced(space: Space & { readonly bounds: Extract<Space["bounds"], { kind: "bounded" }> }, base: Elements, working: Elements, changed: readonly ElementId[], segsAfter: ReadonlyMap<ElementId, readonly BoundarySegment[]>): Space | null {
   const b = space.bounds;
-  const found = roomAt(working, b.levelId, b.seed, separatorsInside(working, space.id));
-  const over = found.ok ? wallsOverPoint(working, found.boundary, b.seed) : [];
+  const inside = separatorsInside(working, space.id);
+  const trace = (p: Vec2) => roomAt(working, b.levelId, p, inside);
+  const found = trace(b.seed);
+  const over = found.ok ? wallsOverPoint(working, b.levelId, found.outline, b.seed, trace) : [];
   if (found.ok && over.length === 0) {
     const sameBoundary = found.boundary.length === b.boundary.length && found.boundary.every((r, i) => r.elementId === b.boundary[i]?.elementId);
-    if (!b.open && sameBoundary && samePoints(found.outline, b.outline)) return null;
+    if (!b.open && sameBoundary && sameOutline(found.outline, b.outline)) return null;
     const { open: _closed, ...kept } = b;
     return { ...space, bounds: { ...kept, outline: found.outline, boundary: found.boundary } };
   }
