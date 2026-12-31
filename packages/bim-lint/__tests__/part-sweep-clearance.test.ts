@@ -1063,3 +1063,43 @@ it('distinguishes new stable link identity from another version of the same link
   engine.setLinked(relinkFixture('v3', 'B', 4005));
   expect(reason()).toMatch(/^A linked model changed/);
 });
+
+it("keeps the replacement received while a linked index rebuild is suspended", () => {
+  const m = placed(moving(distantSlide({ param: "q", scale: 4000 })), 0);
+  const engine = new LintEngine();
+  engine.build(m.head, relinkFixture("old", "A", 9000));
+  expect(fullClearances(engine)).toEqual([]);
+  const pause = () => {
+    const steps = engine.buildSteps(m.head, engine.linked);
+    // Cross the four-millisecond burst boundary at the first real yield.
+    let clock = 0;
+    const time = jest.spyOn(performance, "now").mockImplementation(() => {
+      clock += 5;
+      return clock;
+    });
+    try {
+      expect(steps.next().done).toBe(false);
+    } finally {
+      time.mockRestore();
+    }
+    return steps;
+  };
+  const steps = pause();
+  const replacement = relinkFixture("new", "A", 4005);
+  engine.setLinked(replacement);
+  while (!steps.next().done) { /* finish the suspended build */ }
+  expect(engine.linked[0]?.modelId).toBe("new");
+  expect(engine.linked).toEqual(replacement);
+  expect(fullClearances(engine)).toHaveLength(1);
+  const reason = () => lintEdit(engine, { before: m.head, after: m.head, changedIds: [], options: { config: config() }, budgetMs: 10_000 }).reason;
+  expect(reason()).toMatch(/^A linked model changed/);
+  expect(reason()).toBeUndefined();
+  // Removing the link mid-build must not revive its old obstacle either.
+  const removing = pause();
+  engine.setLinked([]);
+  while (!removing.next().done) { /* finish the suspended build */ }
+  expect(engine.linked).toEqual([]);
+  expect(fullClearances(engine)).toEqual([]);
+  expect(reason()).toMatch(/^A linked model changed/);
+  expect(reason()).toBeUndefined();
+});

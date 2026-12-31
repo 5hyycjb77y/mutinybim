@@ -163,6 +163,7 @@ export class LintEngine {
   /** The add-ons in force when it was indexed. */
   private packs: unknown = null;
   private linkedModels: readonly LinkedModelIndex[] = [];
+  private linkUpdates = 0;
   private linkedRead = false;
   private linkedChanged = false;
 
@@ -236,16 +237,20 @@ export class LintEngine {
    * two. Parts it doesn't touch keep the bodies read there. The index and its findings are the same as without it.
    */
   *buildSteps(model: ModelState, linked: readonly LinkedModelIndex[] = [], before?: { readonly engine: LintEngine; readonly changedIds: ReadonlySet<string> }): Steps<void> {
+    const linkUpdates = this.linkUpdates;
     const geometry = geometryOf(model);
     const state = new IndexState(model.elements);
     const read = before?.engine.state ? { state: before.engine.state, changedIds: before.changedIds } : undefined;
     yield* timedSteps("index a model for checks", elementCount(model.elements), inPacksOf(model, state.buildSteps(linked, read)));
+    // A replacement received during a pause is newer than the links this build started with.
+    const latest = this.linkUpdates === linkUpdates ? linked : this.linkedModels;
+    if (latest !== linked) state.setLinked(latest);
     this.current = model;
     this.state = state;
     // Shapes that arrived while it was being built are read when the next check starts.
     this.heldGeometry = geometry;
     this.packs = packsOf(model);
-    this.holdLinked(linked);
+    this.holdLinked(latest);
   }
 
   /** Read again the parts whose shape files loaded since. The model says nothing of it. */
@@ -258,6 +263,7 @@ export class LintEngine {
 
   /** Replace the linked models' read-only elements. */
   setLinked(linked: readonly LinkedModelIndex[]): void {
+    this.linkUpdates++;
     this.holdLinked(linked);
     this.state?.setLinked(linked);
   }
