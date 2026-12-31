@@ -109,6 +109,8 @@ export * from "./table-graphics";
 export * from "./keynote-block";
 import { loadPointPosition, loadPointsOnHost } from "../load-points/model";
 import { scheduleReadKinds } from "../schedules/rows";
+import { formScheduleRow } from "../schedules/forms/evaluate";
+import { completeModel } from "../schedules/forms/support";
 import { drawScheduleView } from "../schedules/view";
 import { defaultTagStyleFor, dimensionPoints, paperTextWidth, drawDimension, drawTag, tagColumns, tagHasLeader, tagItemBox, tagLines, type AnnotationDrawContext } from "../annotation/annotations";
 import { annotation3dState, noteIn3dView } from "../annotation/view3d-anchors";
@@ -5170,6 +5172,7 @@ interface SheetReads {
   readonly includeMarkups: boolean;
   /** Something on the sheet can read any record and doesn't say which. */
   readonly anything: boolean;
+  readonly wholeSnapshot: boolean;
   readonly owned: ReadonlySet<string>;
   readonly levels: ReadonlySet<string>;
   readonly levelIds: ReadonlySet<string>;
@@ -5231,6 +5234,7 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
   const hostViews = new Set<string>();
   const readKinds = new Set<string>();
   let anything = false;
+  let wholeSnapshot = false;
   for (const { viewport, view } of sheetViewports(model, sheet)) {
     owned.add(viewport.id);
     owned.add(view.id);
@@ -5270,6 +5274,12 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
       continue;
     }
     if (view.viewType === "schedule") {
+      const layout = view.props?.scheduleV2?.presentation;
+      const formKind = view.props?.formSchedule?.kind ?? (layout?.kind === "form" ? layout.form?.kind ?? layout.template : undefined);
+      if (formKind && formScheduleRow(formKind)?.requiresWholeModel) {
+        anything = true;
+        wholeSnapshot = true;
+      }
       // A schedule lists elements on every level (or every sheet).
       if (view.props?.schedule?.category === "sheet_list") sheetList = true;
       else {
@@ -5351,7 +5361,7 @@ function sheetReads(model: ModelState, sheetId: string, includeMarkups: boolean)
   }
   const levelIds = new Set<string>(modelLevels(model).filter((l) => levels.has(l.name)).map((l) => l.id));
   return {
-    includeMarkups, anything, owned, levels, levelIds, allLevels, allDisciplines, drawnPlanViews, offLevel, sheetList, cutMaterials, charts,
+    includeMarkups, anything, wholeSnapshot, owned, levels, levelIds, allLevels, allDisciplines, drawnPlanViews, offLevel, sheetList, cutMaterials, charts,
     newReads, calcReads, hosts: blockReads, kinds: readKinds, referenced, hostViews, plans, cuts, marks, couldName,
   };
 }
@@ -5444,6 +5454,8 @@ interface SheetBaseCacheEntry {
   /** Which imported shapes were loaded when it was drawn: a file can arrive with no change to the model. */
   readonly importedBodies: string;
   readonly dependsOn: SheetRule;
+  /** A receipt can change even on a revision-only update. Do not retain the model. */
+  readonly wholeSnapshot: WeakSet<ModelState> | undefined;
   readonly scene: SheetScene;
 }
 
@@ -5484,6 +5496,7 @@ function connectionTouchesSheet(
   elements: Readonly<Record<string, BimElement>>,
   dependsOn: SheetRule,
 ): boolean {
+  if (!c?.a || !c.b) return true;
   return dependsOn(c.a.elementId, elements[c.a.elementId], elements) || dependsOn(c.b.elementId, elements[c.b.elementId], elements);
 }
 
@@ -5783,7 +5796,8 @@ function buildSheetBaseSceneInScope(
 ): SheetScene {
   const stored = model.elements[sheetId];
   if (!stored || stored.kind !== "sheet" || stored.deleted) throw new Error(`Sheet ${sheetId} does not exist`);
-  if (opts.traceSources) {
+  // A partial read must neither consume a complete scene nor poison its cache.
+  if (opts.traceSources || !completeModel(model)) {
     const traced = buildPrintableSheetSceneUncached(model, sheetId, { ...opts, includeMarkups: false });
     return { ...traced, ...(capitals ? { printCapitals: true } : {}), primitives: inkGreyTextOnFills(traced.primitives) };
   }
@@ -5798,6 +5812,7 @@ function buildSheetBaseSceneInScope(
       if (
         (!e.noHiddenLines || opts[withoutHiddenLines]) &&
         e.modelId === model.modelId &&
+        (!e.wholeSnapshot || e.wholeSnapshot.has(model)) &&
         !!e.scene.printCapitals === capitals &&
         e.projectName === opts.projectName &&
         e.projectNumber === opts.projectNumber &&
@@ -5824,6 +5839,7 @@ function buildSheetBaseSceneInScope(
   sheetBaseBuildCount += 1;
   const printable = buildPrintableSheetSceneUncached(model, sheetId, { ...opts, includeMarkups: false });
   const scene = { ...printable, ...(capitals ? { printCapitals: true } : {}), primitives: inkGreyTextOnFills(printable.primitives) };
+  const reads = sheetReads(model,sheetId,false);
   const entry: SheetBaseCacheEntry = {
     noHiddenLines: opts[withoutHiddenLines] === true,
     linked3dKey: sourceKey,
@@ -5839,7 +5855,8 @@ function buildSheetBaseSceneInScope(
     categories,
     packs,
     importedBodies,
-    dependsOn: sheetRule(model, sheetId, { includeMarkups: false }),
+    dependsOn: reads ? ruleFrom(reads) : NEVER,
+    wholeSnapshot: reads?.wholeSnapshot ? new WeakSet([model]) : undefined,
     scene,
   };
   if (!perSheet) {

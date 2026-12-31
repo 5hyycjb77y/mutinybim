@@ -3129,6 +3129,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["fp_minimum_demand", "fire protection", "sprinkler", "K factor", "minimum pressure", "FP-601"],
   },
   {
+    name: "fp-study-forms",
+    title: "Live wet-study schedules",
+    builds: "Places three live sprinkler schedules on synthetic FP-606. Change an outlet rating and compare the outlet, minimum and fitting rows. Rerun plumbing.wetTree for the saved model receipt.",
+    topics: ["fp_balanced_study", "fp_loss_detail", "fp_minimum_demand", "wet study forms", "FP-606"],
+  },
+  {
     name: "fp-supply-study",
     title: "Wet sprinkler entry supply",
     builds: "Prints the required and available pressure for one synthetic sprinkler on FP-605. The comparison stops at the residual flow.",
