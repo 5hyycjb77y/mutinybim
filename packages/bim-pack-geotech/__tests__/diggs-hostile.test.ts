@@ -359,6 +359,82 @@ describe("a message", () => {
   });
 });
 
+describe("a very long string in the file", () => {
+  const LONG = "n".repeat(20_000);
+  /** The longest element name that XML is read with. */
+  const TAG = "n".repeat(300);
+  const undated = "<postStrikeReading><WaterStrikeReading><dateTime>2026-03-02</dateTime></WaterStrikeReading></postStrikeReading>";
+  const DRY = reading("<status>Dry</status>");
+  const SCALE = 'srsName="#lsr-1" srsDimension="1"';
+  const twoSets = `<observation><LithologySystem gml:id="${LONG}"><samplingFeatureRef xlink:href="#hole-1"/>${LAYERS}</LithologySystem></observation>`;
+  // A message cut only once it was built ends in "…", not in its own full stop.
+  it.each([
+    ["the borehole's name", swap(diggsFile({ water: undated.repeat(3), layers: "" }), "X-1", LONG)],
+    ["the borehole's id", swap(diggsFile({ water: undated }), "<gml:name>X-1</gml:name>", "").replaceAll("hole-1", LONG)],
+    ["a set of layers' id", diggsFile({ after: twoSets })],
+    ["an empty set's id", diggsFile({ after: twoSets.replace(LAYERS, "") })],
+    ["a coordinate system", diggsFile().replaceAll(/(?<=<gml:pos[^>]*)srsName="urn[^"]*"/g, `srsName="${LONG}"`)],
+    ["a vertical system's code", diggsFile().replaceAll("4326_5702", `4326_${"9".repeat(20_000)}`)],
+    ["a depth scale's name", diggsFile().replaceAll(SCALE, `srsName="#${LONG}" srsDimension="1"`)],
+    ["a unit on the depths", diggsFile().replaceAll(SCALE, `${SCALE} uom="${LONG}"`)],
+    ["a unit on the total depth", diggsFile({ depth: `<totalMeasuredDepth uom="${LONG}">30.5</totalMeasuredDepth>` })],
+    ["a unit on the plunge", diggsFile({ inHole: `<plunge uom="${LONG}">-90</plunge>` })],
+    ["a unit on the height", diggsFile().replaceAll('uomLabels="dega dega ftUS"', `uomLabels="dega dega ${LONG}"`)],
+    ["the unit of the depth scale", diggsFile({ units: LONG })],
+    ["the kind of depth scale", swap(diggsFile(), "<glr:type>absolute", `<glr:type>${LONG}`)],
+    ["a status", diggsFile({ water: reading(`<status>${LONG}</status>`) })],
+    ["an element beside a dry strike", diggsFile({ water: `<${TAG}/>${DRY}${DRY}` })],
+    ["an element in the borehole of a dry reading", diggsFile({ water: DRY, inHole: `<${TAG}/>` })],
+    ["an element inside a text", swap(diggsFile(), "Loose silty sand", `Loose <${TAG}/> sand`)],
+    ["a feature that isn't a borehole", swap(diggsFile(), "C-1", LONG)],
+    ["the hole a set belongs to", swap(diggsFile(), '<LithologySystem gml:id="lith-1"><samplingFeatureRef xlink:href="#hole-1"/>', `<LithologySystem gml:id="lith-1"><samplingFeatureRef xlink:href="#${LONG}"/>`)],
+    ["a sample", swap(diggsFile(), 'xlink:href="#act-1"', 'xlink:href="#act-9"').replace("SS-1", LONG)],
+    ["a layer's description, in layers that overlap", diggsFile({ layers: `${LAYER(0, 20, LONG)}${LAYER(5, 30.5, LONG)}` })],
+  ])("is cut where it enters a message: %s", (_what, text) => {
+    const d = open(text);
+    const all = [...d.notes.map((n) => n.message), ...d.holes.flatMap((h) => [h.name, ...h.problems, ...h.lostLayers.map((l) => l.why), h.startProblem ?? ""]), ...why(d)];
+    expect(Math.max(...all.map((m) => m.length))).toBeLessThanOrEqual(500);
+    expect([...d.notes.map((n) => n.message), ...why(d)].filter((m) => !m.endsWith("."))).toEqual([]);
+    expect(all.some((m) => m.includes("…"))).toBe(true);
+  });
+  it("is cut in a refusal too", () => {
+    expect(stopped(`<${TAG}/>`)).toMatch(/n…, so it isn't a DIGGS file\.$/);
+    expect(stopped(`<${LONG}/>`)).toMatch(/the tag <n+… isn't well formed \(line 1\)\.$/);
+    expect(stopped(diggsFile({ after: `<samplingFeature><Borehole gml:id="${LONG}"/></samplingFeature>`.repeat(2) }))).toMatch(/n… is used on lines .*can't be told apart\.$/);
+  });
+
+  it("as a borehole's name gives way to its id, with a note", () => {
+    const named = (name: string) => open(swap(diggsFile(), "X-1", name));
+    expect(first(named("n".repeat(120))).name).toHaveLength(120);
+    const d = named("n".repeat(121));
+    expect(first(d).name).toBe("hole-1");
+    expect(d.notes).toContainEqual({ line: 3, message: expect.stringMatching(/^Borehole hole-1 is called by its id, because its name, "n+…", is longer than the 120 characters a log's name can hold\.$/) });
+    expect(make(d)).toMatchObject({ ok: true, log: { name: "hole-1" } });
+  });
+  it("doesn't confuse two holes, or two sets of layers, that differ only at the end", () => {
+    const [a, b] = [`${LONG}a`, `${LONG}b`];
+    const other = `<samplingFeature><Borehole gml:id="${b}"><totalMeasuredDepth uom="ft">9</totalMeasuredDepth></Borehole></samplingFeature>`;
+    const text = swap(diggsFile({ after: other }), "<gml:name>X-1</gml:name>", "").replaceAll("hole-1", a);
+    const ask = (id: string) => GEOTECH_PACK_READS.find((r) => r.id === "geotech.diggs_borings")?.run(new Site().model, { diggs: text, holes: { [id]: { collar: { elevation: 710, unit: "ftUS", datum: "NGVD29" } } } });
+    expect(ask(a)).toMatchObject({ borings: [{ id: a, log: { collar: { elevation: 710 } } }, { id: b, log: null }] });
+    expect(ask(b)).toMatchObject({ borings: [{ id: a, log: { collar: { elevation: 700.5 } } }, { id: b, log: null }] });
+    const names = open(text).holes.map((h) => h.name);
+    expect(new Set(names).size).toBe(2);
+    expect(JSON.stringify(ask(`${LONG}c`)).length).toBeLessThan(300);
+
+    const sets = open(swap(diggsFile({ after: twoSets.replace(LONG, b) }), 'gml:id="lith-1"', `gml:id="${a}"`).replace("Loose silty sand", "Peat"));
+    const top = (system: string) => { const m = make(sets, { system }); return m.ok ? m.log.layers[0]?.description : m.problems; };
+    expect([top(a), top(b)]).toEqual(["Peat", "Loose silty sand"]);
+  });
+  it("of spaces on what holds many points is read once", () => {
+    const points = Array.from({ length: 1_000 }, (_, i) => `<gml:pos ${SRS.replace('srsDimension="3" ', "")}>10.5 20.25 ${700.5 - i * 0.03}</gml:pos>`).join("");
+    const text = swap(diggsFile(), CENTRE, `<centerLine><LinearExtent gml:id="cl-1" srsDimension="${" ".repeat(1_000_000)}3">${points}</LinearExtent></centerLine>`);
+    const began = performance.now();
+    expect(first(open(text)).shape).toBe("vertical");
+    expect(performance.now() - began).toBeLessThan(400);
+  });
+});
+
 describe("empty holders, dry holes and declared counts", () => {
   it("still reads the unchanged file", () => {
     expect(stopped(diggsFile())).toBe("");
@@ -644,6 +720,8 @@ describe("coordinate systems on a position and on what holds it", () => {
     const on = (outer: string) => swap(diggsFile(), /<LinearExtent>(?=<gml:posList srsName="#lsr-1" srsDimension="1">9\n)/, `<LinearExtent srsName="${outer}">`);
     expect(stopped(on("#lsr-2"))).toMatch(/a layer is missing.*is measured along "#lsr-1" and "#lsr-2" at once/);
     expect(stopped(on("lsr-1"))).toBe("");
+    expect(stopped(on("EPSG:4326"))).toMatch(/"#lsr-1" and "EPSG:4326" at once, and only one of them is a map system/);
+    expect(stopped(on("#lsr-2"))).not.toMatch(/map system/);
   });
   it("are named in the notes of the read a script asks", () => {
     const read = GEOTECH_PACK_READS.find((r) => r.id === "geotech.diggs_borings")?.run(new Site().model, { diggs: collarIn(PLAIN.replace("5702", "6360")) });

@@ -66,7 +66,7 @@ function diggsBorings(input: unknown): DiggsBorings | PackRefusal {
   const file = readDiggs(diggs, fileName);
   if (!file.ok) return refused(file.refused);
   const strangers = Object.keys(holes).filter((id) => !file.holes.some((h) => h.id === id));
-  if (strangers.length > 0) return refused(`The file has no borehole with the id ${strangers.join(", ")}.`);
+  if (strangers.length > 0) return refused(`The file has no borehole with the id ${strangers.slice(0, 5).map((id) => (id.length > 80 ? `${id.slice(0, 80)}…` : id)).join(", ")}${strangers.length > 5 ? ` and ${strangers.length - 5} more` : ""}.`);
   const notes = [...file.notes];
   const borings = file.holes.map((hole): DiggsBoring => {
     const { id, name, line, position } = hole;

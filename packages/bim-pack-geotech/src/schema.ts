@@ -6,6 +6,9 @@ const words = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\p{C}
 const unit = z.enum(LOG_UNITS);
 const length = z.number().finite().min(-1_000_000).max(1_000_000);
 
+/** The longest name a log can have. */
+export const MAX_LOG_NAME = 120;
+
 /** `rest` is what a field not named here may hold: nothing in a command, anything in a stored log. */
 type Rest = z.ZodNever | z.ZodUnknown;
 const collarShape = (rest: Rest) => {
@@ -23,7 +26,7 @@ export const collarSchema: z.ZodType<BoringCollar> = collarShape(z.never());
 const logShape = (rest: Rest, reason: z.ZodType<StopReason>): z.ZodType<BoringLog> => {
   const object = <T extends z.ZodRawShape>(shape: T) => z.object(shape).catchall(rest);
   return object({
-    name: words(120),
+    name: words(MAX_LOG_NAME),
     tiltDeg: z.number().finite(),
     collar: collarShape(rest),
     depthUnit: unit,
