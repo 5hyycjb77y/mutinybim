@@ -33,8 +33,12 @@ export function roofScopeIssue(elements: Elements, { roofLeaders: leaders, site 
     const system = el?.kind === "run_segment" ? elements[el.systemId] : undefined;
     return structures.has(id) || (system?.kind === "mep_system" && system.systemKind === CIVIL_STORM_SERVICE);
   };
-  const blind = elementsOfKind(elements, "service_link").find((l) => !elements[l.source.elementId] && l.members.some(({ elementId }) => isSiteStorm(elementId)));
-  if (blind) return `The link ${blind.id} pipes ${blind.source.elementId} into this network, and this script didn't read it, so a roof there would go uncounted. Add ${ROOF_LEADER_KINDS.join(", ")} to reads.kinds.`;
+  // A handoff is read either way round, so the site's end can be the link's source or one of its members.
+  for (const link of elementsOfKind(elements, "service_link")) {
+    const source = link.source.elementId, members = link.members.map((m) => m.elementId);
+    const unread = isSiteStorm(source) ? members.find((id) => !elements[id]) : !elements[source] && members.some(isSiteStorm) ? source : undefined;
+    if (unread !== undefined) return `The link ${link.id} pipes ${unread} into this network, and this script didn't read it, so a roof there would go uncounted. Add ${ROOF_LEADER_KINDS.join(", ")} to reads.kinds.`;
+  }
   // With no storm piping of a building's own there is no leader for a link to join.
   const piped = !scope.holdsAll("service_link") && elementsOfKind(elements, "mep_system").some((s) => s.systemKind === BUILDING_STORM);
   return piped ? "This model has a building's storm piping, and a service_link can pipe its roof into this network. Add service_link to reads.kinds." : null;

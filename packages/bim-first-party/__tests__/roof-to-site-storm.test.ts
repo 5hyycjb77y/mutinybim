@@ -291,3 +291,20 @@ describe("a roof counted twice", () => {
     expect(now.problems).toEqual([]);
   });
 });
+
+it("refuses a partial read whichever end of the link the unread roof leader is", () => {
+  const linked = withLink(oneRoof());
+  const link = linked.elements.lnk;
+  if (link?.kind !== "service_link") throw new Error("expected a link");
+  const ends = {
+    source: linked,
+    member: { ...linked, elements: { ...linked.elements, lnk: { ...link, source: { elementId: "MH1", port: "in_n", positions: [] }, members: [{ elementId: "RL-s1", connector: "end" }] } } } as unknown as ModelState,
+  };
+  for (const model of Object.values(ends)) {
+    expect((net(model).total("MH1") ?? 0) - (before().total("MH1") ?? 0)).toBeCloseTo(0.95 * ROOF_CFS, 3);
+    const { "RL-s1": _unread, ...rest } = model.elements;
+    for (const read of [CIVIL_STORM_NETWORK_READ, CIVIL_STORM_HYDRAULICS_READ]) {
+      expect(read.run({ ...model, elements: rest }, {}, { complete: false, holdsAll: (kind) => kind !== "run_segment" })).toMatchObject({ refused: expect.stringMatching(/pipes RL-s1 into this network/) });
+    }
+  }
+});
