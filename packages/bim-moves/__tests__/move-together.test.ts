@@ -311,3 +311,14 @@ it("says when the clock is too coarse to name a moment while they touch", () => 
   expect(go(model, slide("cart", X, [startS, 0], [startS + 1, 1000])).contacts[0]?.touchingAtS).toBe(true);
   expect(go(model, slide("cart", X, [0, 0], [1, 1e8])).contacts[0]?.touchingAtS).toBe(true);
 });
+
+it("never gives a contact a time when the two are still apart", () => {
+  const startS = 999_999_999_999;
+  // The clock's steps are 0.1 ms here, and the cart covers 100 m in one.
+  const [hit] = go(modelOf(part("cart", CART), part("wall", CART, [1000.1, 0, 0])), slide("cart", X, [startS, 0], [startS + 1, 1e9])).contacts;
+  expect(hit?.travel).toBeCloseTo(0.1, 4);
+  expect(hit?.atS).toBeGreaterThan(startS);
+  expect(hit?.touchingAtS).toBe(false);
+  // Touching from the start is met at the start.
+  expect(go(modelOf(part("cart", CART), part("wall", CART, [1000, 0, 0])), slide("cart", X, [startS, 0], [startS + 1, 1e9])).contacts[0]).toMatchObject({ atS: startS, touchingAtS: true });
+});

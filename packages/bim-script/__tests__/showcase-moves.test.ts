@@ -124,8 +124,9 @@ it("times the trolley against the opening door", async () => {
   for (let i = 0; i < 60; i++) { const mid = (apart + past) / 2; if (gap(mid) > 0) apart = mid; else past = mid; }
   expect(slow).toMatchObject({ state: "blocked", meets: ["DOOR-A", "TROLLEY-A"], contactCount: 1 });
   expect(slow?.apartBeforeS).toBeLessThanOrEqual(apart);
-  expect(slow?.touchingAtS).toBeGreaterThanOrEqual(apart);
-  expect(slow?.touchingAtS).toBeCloseTo(apart, 4);
+  expect(slow?.metByS).toBeGreaterThanOrEqual(apart);
+  expect(slow?.metByS).toBeCloseTo(apart, 4);
+  expect(slow?.touchingThen).toBe(true);
   expect(trolley.meetsS).toBeCloseTo(apart, 3);
 }, 120_000);
 

@@ -41,7 +41,7 @@ export default defineScript({
       const hit = answer.contacts[0], mark = (id?: string) => parts.find((part) => part.id === id)?.mark ?? id ?? null;
       ctx.report(`The door opens in ${openS} seconds`, {
         state: answer.state, meets: hit ? [mark(hit.partId), mark(hit.obstacleId)] : null, contactCount: answer.contacts.length,
-        apartBeforeS: hit?.freeToS ?? null, touchingAtS: hit?.atS ?? null, unresolvedCount: answer.unresolved.length,
+        apartBeforeS: hit?.freeToS ?? null, metByS: hit?.atS ?? null, touchingThen: hit?.touchingAtS ?? null, unresolvedCount: answer.unresolved.length,
       });
     }
   },

@@ -158,11 +158,11 @@ function partOf({ leg, fromS, toS }: TimedLeg, startS: number, stopS: number): L
 /** Worked out along the leg and not from the clock, whose steps can be longer than the time to the contact. */
 const travelled = (leg: Leg, share: number): number => (share >= 1 ? leg.to : leg.from + (leg.to - leg.from) * share);
 
-/** The time `share` of the way from one moment to another, never earlier than it is by more than a nanosecond: a clock with long steps goes on to its next one, or a contact would be given a time when the two are still apart. */
+/** The time `share` of the way from one moment to another, never earlier than it is: between two steps of the clock it goes on to the next one, or a contact would be given a time when the two are still apart. */
 function timeAt(startS: number, stopS: number, share: number): number {
   if (share >= 1) return stopS;
   const after = (stopS - startS) * share, atS = startS + after;
-  return after - (atS - startS) > 1e-9 ? Math.min(stopS, atS + Math.abs(atS) * Number.EPSILON * 0.7) : atS;
+  return after > atS - startS ? Math.min(stopS, atS + Math.abs(atS) * Number.EPSILON * 0.7) : atS;
 }
 
 /** Less than this of a leg, mm or degrees, between a contact and the clock's step for it is rounding, and still the contact. */
