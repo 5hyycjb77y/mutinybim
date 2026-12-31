@@ -6,6 +6,7 @@
  * and one with a real problem. The crash used to be written to the console
  * and nothing else, so the second looked as clean as the first.
  */
+import { importedBodiesChanged } from "@permitzip/bim-kernel";
 import type { BimElement, Command, Sheet, ViewElement, Viewport } from "@permitzip/bim-kernel";
 import { ALL_RULES, LintEngine, lintEdit, notCheckedWords, type Finding, type RuleDef } from "../src";
 import { config, id, Model } from "./fixtures";
@@ -78,6 +79,28 @@ describe("a document check that crashes", () => {
   let logged: jest.SpyInstance;
   beforeEach(() => { logged = jest.spyOn(console, "error").mockImplementation(() => undefined); });
   afterEach(() => logged.mockRestore());
+
+  it("rechecks both label rules when imported bodies change without a model edit", () => {
+    const state = labels();
+    let unavailable = false;
+    const drawing = Object.defineProperty({ ...state }, "settings", {
+      enumerable: true, get: () => unavailable ? fault() : state.settings,
+    });
+    const rules: RuleDef[] = ALL_RULES.filter((r) => ["labels-collide-on-sheet", "label-outside-room"].includes(r.id))
+      .map((r): RuleDef => ({ ...r, run: (ctx, el) => r.run({ ...ctx, model: drawing }, el) }));
+    const engine = new LintEngine(rules);
+    engine.build(state);
+    const problems = () => engine.check({ config: config({ ruleset: "documents" }) })
+      .filter((f) => f.elementIds.includes("c")).map((f) => [f.rule, f.subject ?? "collision"]).sort();
+    const initial = [["labels-collide-on-sheet", "collision"]];
+    expect(problems()).toEqual(initial);
+    unavailable = true;
+    importedBodiesChanged();
+    expect(problems()).toEqual([["label-outside-room", "not-checked"], ["labels-collide-on-sheet", "not-checked"]]);
+    unavailable = false;
+    importedBodiesChanged();
+    expect(problems()).toEqual(initial);
+  });
 
   it.each(CASES)("$rule: names what it couldn't check, still checks the next one, and clears once it runs", ({ rule, model, said, real }) => {
     const broken = new Set(["b"]);

@@ -5,7 +5,7 @@
  * A tag placed for a room but printing outside it, with no leader back, shows in the Checks panel. Print Proof already
  * found it; the everyday check didn't. The label a plan prints by itself already lands inside the room.
  */
-import { buildSheetSceneFor, sceneToSvg, type Command, type Sheet, type ViewElement, type Viewport } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, sceneToSvg, sheetProof, withUpgradePolicy, type Command, type Sheet, type ViewElement, type Viewport } from "@permitzip/bim-kernel";
 import { config, engineFor, FT, id, Model } from "./fixtures";
 
 const meta = { version: 0, authoredRev: {} };
@@ -113,4 +113,39 @@ it("counts only the stray tag when one room prints on two plans", () => {
   expect(hits[0]?.message).toMatch(/1 label prints/);
   expect(hits[0]?.elementIds).toContain(id("tag-hall"));
   expect(hits[0]?.elementIds).not.toContain(id("tag-b"));
+});
+
+describe("native room floor and ceiling", () => {
+  function study(levelId: string, heightMm: number, offsetMm: number, leader: boolean, plan = "Mezzanine") {
+    const m = new Model();
+    m.ok({ type: "create_level", levelId: "lvl-mid", name: "Mezzanine", elevationMm: 3000 });
+    m.ok({ type: "add_architecture", levelId: "lvl-1", walls: [], openings: [], casework: [], rooms: [
+      { roomId: "atrium", number: "101", name: "Atrium", heightMm, outline: L_HALL },
+    ] });
+    withUpgradePolicy(() => true, () => {
+      m.ok({ type: "set_element_placement", elementId: "atrium", placement: { kind: "area", levelId, offsetMm, vertical: "bottom", outline: L_HALL } });
+    });
+    m.put({ ...view("v-a"), props: { level: plan } } as ViewElement, sheet("s-1"), viewport("vp-a", "s-1", "v-a"));
+    m.ok({ type: "add_drawing_item", itemId: "tag", ownerId: "v-a", shape: "tag", points: [pt(2, 10)],
+      tag: { elementId: "atrium", template: "auto", leader } } as Command);
+    expect(sceneToSvg(buildSheetSceneFor(m.head, "s-1", { projectName: "Atrium study" }))).toMatch(/ATRIUM/i);
+    const paper = sheetProof(m.head, "s-1", { projectName: "Atrium study" }).findings
+      .filter((f) => f.kind === "label_off_host" && f.ids.includes("tag"));
+    const panel = found(m).filter((f) => f.elementIds.includes(id("tag")));
+    return { paper: paper.length, panel: panel.length };
+  }
+
+  it("follows the room to its new floor", () => {
+    expect(study("lvl-mid", 2500, 0, false)).toEqual({ paper: 0, panel: 0 });
+  });
+  it("no longer accepts a tag on the old floor", () => {
+    expect(study("lvl-mid", 2500, 0, false, "Level 1")).toEqual({ paper: 1, panel: 1 });
+  });
+  it.each([true, false])("accepts a six metre atrium reaching the mezzanine (leader %s)", (leader) => {
+    expect(study("lvl-1", 6000, 50, leader)).toEqual({ paper: 0, panel: 0 });
+  });
+  it("uses the net ceiling with a strict top boundary", () => {
+    expect(study("lvl-1", 2800, 200, false)).toEqual({ paper: 1, panel: 1 });
+    expect(study("lvl-1", 2800, 201, false)).toEqual({ paper: 0, panel: 0 });
+  });
 });

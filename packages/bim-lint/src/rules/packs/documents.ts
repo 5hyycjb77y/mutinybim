@@ -10,6 +10,7 @@ import {
   linkedDetailStaleness,
   normalizeLevelName,
   noteLabel,
+  partGeometryEpoch,
   planHasModelLinework,
   scheduleEmptyRow,
   sheetPaper,
@@ -40,16 +41,24 @@ const SAME_FLOOR_MM = 5;
 const VIEW_HEIGHT_MM = 4000;
 const MM_PER_FT = 304.8;
 
-const labelProofs = new WeakMap<ModelState, Map<string, ReturnType<typeof sheetProof>>>();
+const labelProofs = new WeakMap<ModelState, {
+  epoch: string;
+  sheets: Map<string, ReturnType<typeof sheetProof>>;
+}>();
 
-/** A sheet's printed labels, proofed once for the two rules that read them. */
+/** Share the proof across the two rules only while the renderer has the same bodies. */
 function labelProof(model: ModelState, sheetId: string, projectName: string): ReturnType<typeof sheetProof> {
-  const key = `${sheetId}|${projectName}`;
-  const had = labelProofs.get(model)?.get(key);
+  const epoch = partGeometryEpoch();
+  let cache = labelProofs.get(model);
+  if (cache?.epoch !== epoch) {
+    cache = { epoch, sheets: new Map() };
+    labelProofs.set(model, cache);
+  }
+  const key = JSON.stringify([sheetId, projectName]);
+  const had = cache.sheets.get(key);
   if (had) return had;
   const proof = sheetProof(model, sheetId, { projectName, labelsOnly: true, labelHosts: true });
-  const kept = labelProofs.get(model) ?? new Map<string, ReturnType<typeof sheetProof>>();
-  labelProofs.set(model, kept.set(key, proof));
+  cache.sheets.set(key, proof);
   return proof;
 }
 

@@ -64,7 +64,9 @@ import { documentIndex } from "../commands/views";
 import { resolveViewElement, type DrawingItem, type Viewport } from "../documents";
 import { fineLengthText, unitSystemOf } from "../display-units";
 import { convexIntersection, signedPolygonArea } from "../placement/area-pieces";
-import { viewLevelNames, viewModelLevel } from "../levels";
+import { viewFloorMm, viewLevelNames, viewModelLevel } from "../levels";
+import { roomBody } from "../spaces/room-body";
+import { elementLevel } from "../surfaces/faces";
 import { elementsOfKind } from "../store";
 import { formatScheduleCell } from "../schedules/cell-links";
 import { scheduleV2Paper } from "../schedules/paper";
@@ -334,12 +336,15 @@ const nameOfHost = (host: BimElement): string => ("name" in host && typeof host.
 /** Whether a room or space is on the level a plan shows, or tall enough to reach it from below. One with no known level isn't judged. */
 function onViewFloor(model: ModelState, view: ViewElement, host: BimElement): boolean {
   const names = viewLevelNames(model, view.props?.level, view.props?.levelElevationMm);
-  const own = host.kind === "space" && host.levelId ? elementOf(model, host.levelId) : undefined;
-  const name = own?.kind === "level" ? own.name : host.partition?.level;
+  const own = elementLevel(model.elements, host);
+  const name = own?.name ?? host.partition?.level;
   if (!names || !name || names.has(name)) return true;
-  const shown = viewModelLevel(model, view.props?.level, view.props?.levelElevationMm);
-  if (own?.kind !== "level" || host.kind !== "space" || !shown || host.ceilingHeightMm === undefined) return false;
-  return own.elevationMm < shown.elevationMm && own.elevationMm + host.ceilingHeightMm > shown.elevationMm;
+  const shown = viewFloorMm(model, view.props?.level, view.props?.levelElevationMm);
+  if (!own || shown === null) return false;
+  const body = host.kind === "room" ? roomBody(host) : null;
+  const floor = own.elevationMm + (body?.floorOffsetMm ?? 0);
+  const height = host.kind === "space" ? host.ceilingHeightMm : body?.heightMm;
+  return height != null && floor <= shown && floor + height > shown;
 }
 
 const isPlan = (v: ViewElement) => v.viewType === "floor_plan" || v.viewType === "ceiling_plan";
