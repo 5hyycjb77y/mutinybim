@@ -223,6 +223,23 @@ export type {
   ProposedScheduleSection,
 } from "@permitzip/bim-kernel";
 export type {
+  ApplyStarterRuleTableResult,
+  ApplyStarterRuleTableSpec,
+  ResolvedStarterRuleEntry,
+  ResolveStarterRuleTableSpec,
+  StarterRuleEntry,
+  StarterRuleEntryBasis,
+  StarterRuleOverride,
+  StarterRuleProvenanceRow,
+  StarterRuleScalar,
+  StarterRuleSubjectSpec,
+  StarterRuleTable,
+  StarterRuleTableHeader,
+  StarterRuleTableItem,
+  StarterRuleTableResolution,
+  StarterRuleUnitSystem,
+} from "./kit-starter-rule-table";
+export type {
   AsBuiltChangeCategory,
   AsBuiltDifferencesCounts,
   AsBuiltDifferencesReport,

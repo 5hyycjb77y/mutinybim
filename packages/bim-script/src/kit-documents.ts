@@ -384,6 +384,13 @@ export type {
   UnderlayTraceToleranceSpace,
 } from "@permitzip/bim-kernel";
 import {
+  applyStarterRuleTableHelper,
+  resolveStarterRuleTableHelper,
+  type ApplyStarterRuleTableResult,
+  type ApplyStarterRuleTableSpec,
+  type ResolveStarterRuleTableSpec,
+} from "./kit-starter-rule-table";
+import {
   builtinLibraryBundle,
   decisionTemplateFromDetermination,
   detailAssemblyItemSchema,
@@ -391,6 +398,7 @@ import {
   specSheetItemSchema,
   standardLegendItemSchema,
   type DecisionTemplateItem,
+  type StarterRuleTableItem,
 } from "@permitzip/bim-library";
 export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, DeliverableMatrix, DeliverableReceipt, DeliverableRequirement,
   DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
@@ -8071,6 +8079,22 @@ export const documents = {
       }
       return decisionTemplateFromDetermination(el.determination, meta);
     });
+  },
+  /** Read-only resolution of a firm's reviewed Starter Rule Table (`StarterRuleTableItem`) against optional caller overrides and target unit system. Refuses invalid tables, unknown override keys, type mismatches, and out-of-bounds values. Stages zero model edits. */
+  resolveStarterRuleTable(
+    ctx: ScriptContext,
+    table: StarterRuleTableItem,
+    spec?: ResolveStarterRuleTableSpec,
+  ) {
+    return resolveStarterRuleTableHelper(ctx, table, spec);
+  },
+  /** Resolve a firm's reviewed Starter Rule Table (`StarterRuleTableItem`), stage a Storybook determination pinning `libraryTemplateRef: { id, revision, contentHash? }`, and optionally stamp `set_element_basis` onto target `elementIds` as one atomic previewable edit. */
+  applyStarterRuleTable(
+    ctx: ScriptContext,
+    table: StarterRuleTableItem,
+    spec: ApplyStarterRuleTableSpec,
+  ): ApplyStarterRuleTableResult {
+    return applyStarterRuleTableHelper(ctx, table, spec);
   },
   /** Record a project Code Reference / Code Study (`rule` record) in the author's own words (never copyrighted code text), optionally anchored to specific model elements/spaces and linked to Storybook decisions or RFIs. Works alongside any external `kernel.requirements_source` provider. */
   addCodeReference(
