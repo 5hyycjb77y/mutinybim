@@ -1689,10 +1689,10 @@ export function withoutClashSolid(elements: Elements, el: BimElement): "stair" |
 }
 
 /** A cabinet as the box it is drawn as, or null when its height isn't known. */
-function furnitureBox(elements: Elements, el: BimElement): Aabb | null {
-  const level = el.kind === "component" ? elementLevel(elements, el) : null;
-  const span = el.kind === "component" && level ? componentBoxSpanMm(el, level.elevationMm) : null;
-  if (el.kind !== "component" || !span) return null;
+export function furnitureBox(elements: Elements, el: BimElement | undefined): Aabb | null {
+  const level = el?.kind === "component" ? elementLevel(elements, el) : null;
+  const span = el?.kind === "component" && level ? componentBoxSpanMm(el, level.elevationMm) : null;
+  if (el?.kind !== "component" || !span) return null;
   const plan = componentPlanOutline(el), xs = plan.map((p) => p.x), ys = plan.map((p) => p.y);
   return { min: p3(Math.min(...xs), Math.min(...ys), span.bottomMm), max: p3(Math.max(...xs), Math.max(...ys), span.topMm) };
 }

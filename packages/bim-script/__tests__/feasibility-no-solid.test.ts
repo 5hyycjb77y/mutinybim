@@ -127,3 +127,16 @@ it("reads a slope that turns round inside the same outline and height as a chang
   expect(result).toMatchObject({ verdict: "unknown" });
   expect(JSON.stringify(result)).toContain("cabinet");
 });
+
+it("reads a cabinet moved onto a duct that was there as a change", async () => {
+  const slid = (to: number) => (ctx: ScriptContext) => {
+    const it = ctx.model.get("cabinet");
+    if (it?.kind !== "component" || it.placement?.kind !== "point") throw new Error("expected a cabinet");
+    ctx.edit({ type: "set_element_placement", elementId: "cabinet", placement: { ...it.placement, position: { x: to, y: 0 } } });
+  };
+  const before = (ctx: ScriptContext) => { cabinet(ctx, 12_000); duct(ctx, "old", 8000, 450); };
+  expect(await checkpoint(before, slid(8000))).toMatchObject({ verdict: "unknown", named: [["unverified_geometry", "cabinet"]] });
+  expect(await checkpoint(before, slid(15_000))).toEqual(PASS);
+  // One that ran through the duct before, and is only relabelled, adds nothing new.
+  expect(await checkpoint((ctx) => { cabinet(ctx); duct(ctx, "old", 8000, 450); }, (ctx) => { ctx.edit({ type: "set_element_values", elementIds: ["cabinet"], values: { "vendor.note": "checked on site" } }); })).toEqual(PASS);
+});

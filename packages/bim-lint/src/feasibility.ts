@@ -33,7 +33,7 @@ import { LintEngine } from "./engine";
 import { aabbOverlap, growAabb, type Aabb } from "./geometry/convex";
 import { activeLintRules } from "./rules";
 import { isNotChecked } from "./rules/not-checked";
-import { drawnThrough, elementName } from "./shapes";
+import { drawnThrough, elementName, furnitureBox } from "./shapes";
 import { finish } from "./turns";
 import { readLintConfig, type Finding, type LintConfig, type LinkedGap, type LinkedModelIndex } from "./types";
 
@@ -454,7 +454,9 @@ function noSolidUnknowns(input: CrossTradeFeasibilityInput, policy: ResolvedChec
       const body = sightBodyOf(model, id);
       // JSON leaves functions out, and a slope can turn round inside the same box and outline, so the heights are read at each corner.
       const prisms = body?.prisms.map(({ outline, holes, bottomAt, topAt }) => [outline, holes, outline.map(bottomAt), outline.map(topAt)]);
-      return JSON.stringify([engine.localBody(id)?.box ?? null, body && [prisms, [...body.triangles], body.min, body.max]]);
+      // A cabinet has neither body, so it is read as the box `drawnThrough` stands it for.
+      const box = engine.localBody(id)?.box ?? (body ? null : furnitureBox(model.elements, model.elements[id]));
+      return JSON.stringify([box, body && [prisms, [...body.triangles], body.min, body.max]]);
     };
     const clean = policy.baselinePolicy === "require_clean";
     const changed = new Set<string>(clean ? impact.allImpactedIds : [...impact.directIds, ...impact.indirectIds, ...impact.typedIds]
