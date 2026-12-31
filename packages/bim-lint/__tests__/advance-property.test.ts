@@ -325,6 +325,28 @@ describe("a quick check of a changed ceiling or floor finds what a full check do
     });
   }
 
+  it("queries each stack once through all heights, without spanning distant floors", () => {
+    withUpgradePolicy(() => true, () => {
+      const m = new Model();
+      m.placeRtu("west-near", { x: 10 * FT, y: 10 * FT }, 0, "lvl-1");
+      m.placeRtu("middle", { x: 1500 * FT, y: 10 * FT }, 0, "lvl-1");
+      m.placeRtu("east-near", { x: 3010 * FT, y: 10 * FT }, 0, "lvl-1");
+      const index = new IndexState(m.head.elements);
+      index.buildAll();
+      const stack = (x: number) => Array.from({ length: 50 }, (_, i) => ({
+        min: { x: x * FT, y: 0, z: i * 3000 - 150 },
+        max: { x: (x + 20) * FT, y: 20 * FT, z: i * 3000 },
+      }));
+      jest.spyOn(index, "floorBoxes").mockReturnValue([...stack(0), ...stack(3000)]);
+      const queries = jest.spyOn(index, "elementsMeeting");
+      const parts = [...partsReadingFloors(index, ["slabs"])];
+      expect(parts.map((el) => el.id).sort()).toEqual(["east-near", "west-near"]);
+      const columns = queries.mock.calls.filter(([box]) => box.min.z === -Infinity && box.max.z === Infinity);
+      expect(columns).toHaveLength(2);
+      expect(columns.map(([box]) => box.min.x).sort((x, y) => x - y)).toEqual([0, 3000 * FT]);
+    });
+  });
+
   it("does not wake equipment between floors far apart on one storey", () => {
     withUpgradePolicy(() => true, () => {
       const m = new Model();

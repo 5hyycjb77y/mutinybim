@@ -60,11 +60,14 @@ const REACH_MM = 60_960;
  */
 export function* partsReadingFloors(index: ReaderIndex, changedIds: readonly string[], otherElements?: ModelState["elements"]): Iterable<BimElement> {
   const floors = index.floorBoxes(changedIds, otherElements);
-  const areas = floors.map(({ min, max }): Aabb => ({ min: { ...min, z: -Infinity }, max: { ...max, z: Infinity } }));
+  // The grid already searches through all heights. One column covers a stack of
+  // identical footprints, including both sides of an edit, without spanning gaps.
+  const columns = new Map<string, Aabb>();
   // Floors at one height whose reaches meet are looked round once, together: moving a storey changes hundreds. Floors far
   // apart stay apart, so nothing between two buildings is looked at.
   const storeys = new Map<string, Aabb[]>();
   for (const { min, max } of floors) {
+    columns.set(`${min.x}|${min.y}|${max.x}|${max.y}`, { min: { ...min, z: -Infinity }, max: { ...max, z: Infinity } });
     const key = `${min.z}|${max.z}`;
     let reach: Aabb = {
       min: { x: min.x - REACH_MM, y: min.y - REACH_MM, z: min.z - BAND_ABOVE_MM },
@@ -77,6 +80,7 @@ export function* partsReadingFloors(index: ReaderIndex, changedIds: readonly str
     }
     storeys.set(key, [...apart, reach]);
   }
+  const areas = [...columns.values()];
   for (const reaches of storeys.values()) areas.push(...reaches);
   const seen = new Set<string>();
   for (const area of areas) {
