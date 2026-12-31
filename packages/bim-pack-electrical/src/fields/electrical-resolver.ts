@@ -520,17 +520,19 @@ function linkLoadVa(elements: Elements, link: ServiceLink, opts: FieldOptions): 
   return l && !l.incomplete ? l.inventory.va : null;
 }
 
-/** The conductors a link prints: the engineer's set, else the rules' minimum for its breaker, else none. */
-function linkConductors(elements: Elements, link: ServiceLink, opts: FieldOptions): { readonly set: ConductorSet; readonly chosen: boolean } | null {
+/** Prefer the link override, then the assigned feeder type, then a breaker minimum. */
+function linkConductors(elements: Elements, link: ServiceLink, opts: FieldOptions): { readonly set: ConductorSet; readonly fromType: boolean } | null {
   const design = electricalLinkDesign(link);
-  const chosen = design?.conductors;
-  if (chosen) return { set: chosen, chosen: true };
-  if (isSpareBranch(link)) return null;
+  if (!design?.conductors && isSpareBranch(link)) return null;
+  const built = linkConstruction(elements, link);
+  if (built.conductors) {
+    return { set: built.conductors, fromType: built.conductorsFrom === "feeder_type" };
+  }
   const rating = design?.ratingA;
   const rules = electricalEngineForNode(opts.rules, { elements }, link.source.elementId).engine.rules;
   if (rating === undefined || !rules.conductorsFor) return null;
   const min = projectBranchMinimum(elements, link, rating, rules.conductorsFor(rating, "cu"));
-  return min ? { set: { sets: 1, phaseSize: min.phaseSize, ...(min.groundSize ? { groundSize: min.groundSize } : {}), material: "cu" }, chosen: false } : null;
+  return min ? { set: { sets: 1, phaseSize: min.phaseSize, ...(min.groundSize ? { groundSize: min.groundSize } : {}), material: "cu" }, fromType: false } : null;
 }
 
 function linkField(elements: Elements, link: ServiceLink, field: string, opts: FieldOptions): FieldValue {
@@ -568,7 +570,9 @@ function linkField(elements: Elements, link: ServiceLink, field: string, opts: F
       if (!c) return EMPTY;
       const p = linkPoles(elements, link);
       const s = linkSystem(elements, link);
-      const neutral = s !== null && s.lineToNeutral !== null && (p === 1 || link.role === "feeder");
+      // A catalog set prints the conductors it records, as on the one-line.
+      // A blank neutral size is unverified, not a matching phase-size wire.
+      const neutral = !c.fromType && s !== null && s.lineToNeutral !== null && (p === 1 || link.role === "feeder");
       return { text: scheduleConductorText(c.set, p, neutral) };
     }
     case "wire_size": {
