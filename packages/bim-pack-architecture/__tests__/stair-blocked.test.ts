@@ -110,6 +110,31 @@ describe("a wall or column standing in a stair", () => {
     expect(hanging).toMatchObject([{ status: "fail", message: expect.stringMatching(/, from 3'-9" up\.$/) }]);
   });
 
+  it("lets a wall hold up the floor edge at the head of the flight, up to the floor's own level", () => {
+    const head = (x: number, heightMm: number) => wall([x, -1000], [x, 1000], heightMm);
+    // Its top is level with L2, over the last tread only (x = 5305 to 5600).
+    for (const x of [5700, 5650, 5600, 5450]) expect(inTheWay(head(x, 3600))).toEqual(CLEAR);
+    // One that goes on above L2, or that takes in the tread before the last, is in the way.
+    for (const x of [5650, 5600]) expect(inTheWay(head(x, 4500))).toEqual([["fail", "flight 1", "w"]]);
+    expect(inTheWay(head(5350, 3600))).toEqual([["fail", "flight 1", "w"]]);
+    // A doorway up there, its sill on L2, leaves the flight clear.
+    expect(inTheWay(head(5600, 6000), hole("door", 1000, 1200, 2300, 3600))).toEqual(CLEAR);
+    // The same under the edge of a landing, 1800 mm up.
+    const u = { "architecture.stair_form": "u_shape", "architecture.flight1_risers": 10, "architecture.stair_turn": "left" };
+    const landing = (heightMm: number) => review(build([...levels, stair(square, u, 2520), wall([2520, -600], [2520, 600], heightMm)])).filter((i) => i.status === "fail").map((i) => i.subject);
+    expect(landing(1800)).toEqual([]);
+    expect(landing(3600)).toEqual(["flight 1", "landing 1"]);
+  });
+
+  it("measures the width taken without rounding a wall out to the edge", () => {
+    // 1080 of 1100 mm, then 740 mm: each stops 20 mm short of an edge, inside the 1 in allowance.
+    for (const [from, to, takes] of [[-1000, 530, 1080], [-530, 210, 740]] as const) {
+      const [item] = review(build([...levels, stair(), wall([2000, from], [2000, to])]));
+      expect(item).toMatchObject({ status: "fail", message: expect.stringContaining("which takes") });
+      expect(item!.measured).toBeCloseTo(takes / 25.4, 1);
+    }
+  });
+
   it("reads only the storey the stair climbs", () => {
     expect(inTheWay(wall([2000, -1000], [2000, 1000], 3600, { level: "L3" }))).toEqual(CLEAR);
     // A wall on the floor above, over the head of the flight, stands on L2 past the last nosing.
@@ -152,6 +177,13 @@ describe("a wall or column standing in a stair", () => {
     const model = build([...levels, stair(), across]);
     const damaged = { ...model, elements: { ...model.elements, w: { ...model.elements.w!, thickness: NaN } as BimElement } };
     expect(review(damaged).filter((i) => i.rule === STAIR_BLOCKED_RULE)).toMatchObject([{ status: "unverified", elementIds: ["st", "w"], message: "Stair flight 1 not checked against wall w: its shape can't be read." }]);
+    // Lint says so too, whichever of the wall's stored numbers is damaged.
+    for (const values of [{ thickness: NaN }, { start: { x: NaN, y: 0 } }]) {
+      const broken = { ...model, elements: { ...model.elements, w: { ...model.elements.w!, ...values } as BimElement } };
+      expect(review(broken).filter((i) => i.rule === STAIR_BLOCKED_RULE)).toMatchObject([{ status: "unverified", elementIds: ["st", "w"] }]);
+      expect(lint(broken, STAIR_BLOCKED_RULE)).toEqual([]);
+      expect(lint(broken, BUILDING_CODE_UNVERIFIED_RULE)).toContainEqual(expect.objectContaining({ elementIds: ["st", "w"], subject: `${STAIR_BLOCKED_RULE} flight 1 unverified` }));
+    }
 
     // An imported column kept as a mesh file that isn't loaded: only a box round it is known.
     const type = (entity: string) => ({

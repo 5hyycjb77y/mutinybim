@@ -22,22 +22,26 @@ interface WalkingZone {
   readonly solid: Convex;
   /** Height of the walking surface under a point: the nosing line, or a landing's top. */
   walk(p: Vec2): number;
-  /** Across a flight: a point's distance from the centre line. A landing has none. */
-  readonly across?: { at(p: Vec2): number; readonly widthMm: number; readonly insetMm: number };
+  /** Across a flight: a point's distance from the centre line, and the space at its full width. A landing has none. */
+  readonly across?: { at(p: Vec2): number; readonly widthMm: number; readonly full: Convex };
+  /** True for a point that is only the edge of the floor the flight arrives at: over its last tread, no higher than that floor. */
+  floorEdge?(p: P3): boolean;
 }
 
 export function flightZone(f: StairFlightLayout, edgeMm: number, heightMm: number): WalkingZone | null {
   if (!(f.runMm > 0) || !(f.widthMm > 0)) return null;
   const inset = Math.min(edgeMm, f.widthMm / 4, f.runMm / 4);
-  const half = f.widthMm / 2 - inset;
   const slope = f.treadMm > 0 ? f.riserMm / f.treadMm : 0;
   const nosing = (d: number) => f.z0 + f.riserMm + d * slope;
-  const ring = (d: number): P3[] => ([[1, SURFACE_GAP_MM], [-1, SURFACE_GAP_MM], [-1, heightMm], [1, heightMm]] as const)
+  const along = (p: Vec2) => (p.x - f.start.x) * f.u.x + (p.y - f.start.y) * f.u.y;
+  const ring = (d: number, half: number): P3[] => ([[1, SURFACE_GAP_MM], [-1, SURFACE_GAP_MM], [-1, heightMm], [1, heightMm]] as const)
     .map(([side, up]) => p3(f.start.x + f.u.x * d + f.n.x * half * side, f.start.y + f.u.y * d + f.n.y * half * side, nosing(d) + up));
+  const space = (half: number) => loftConvex(ring(inset, half), ring(f.runMm - inset, half));
   return {
-    solid: loftConvex(ring(inset), ring(f.runMm - inset)),
-    walk: (p) => nosing((p.x - f.start.x) * f.u.x + (p.y - f.start.y) * f.u.y),
-    across: { at: (p) => (p.x - f.start.x) * f.n.x + (p.y - f.start.y) * f.n.y, widthMm: f.widthMm, insetMm: inset },
+    solid: space(f.widthMm / 2 - inset),
+    walk: (p) => nosing(along(p)),
+    across: { at: (p) => (p.x - f.start.x) * f.n.x + (p.y - f.start.y) * f.n.y, widthMm: f.widthMm, full: space(f.widthMm / 2) },
+    floorEdge: (p) => p.z <= f.z1 + SURFACE_GAP_MM && along(p) >= f.runMm - f.treadMm - TOUCH_MM,
   };
 }
 
@@ -104,15 +108,17 @@ function wallPieces(model: ModelState, stair: BimElement, wall: Wall, solid: Cod
   return out;
 }
 
-/** The corners of what a solid's pieces fill of a zone; empty when they are clear of it, null when a piece can't be read. */
-function overlapCorners(pieces: readonly Convex[], zone: WalkingZone): readonly P3[][] | null {
+/** The corners of what a solid's pieces fill of a space; empty when they are clear of it, null when a piece can't be read. */
+function overlapCorners(pieces: readonly Convex[], space: Convex, floorEdge?: WalkingZone["floorEdge"]): readonly P3[][] | null {
   const out: P3[][] = [];
   for (const piece of pieces) {
-    if (!(penetration(zone.solid, piece, "intersection", TOUCH_MM) > TOUCH_MM)) continue;
+    if (!(penetration(space, piece, "intersection", TOUCH_MM) > TOUCH_MM)) continue;
     const corners: P3[] = [];
     const add = (p: P3) => { corners.push(p); };
     // Both ways round: a wall narrower than the flight can enter it without crossing an edge of it.
-    if (!visitClippedEdges(piece, zone.solid, 0, add) || !visitClippedEdges(zone.solid, piece, 0, add) || corners.length === 0) return null;
+    if (!visitClippedEdges(piece, space, 0, add) || !visitClippedEdges(space, piece, 0, add) || corners.length === 0) return null;
+    // A wall that holds up the floor at the head of the flight ends level with it: that is where a person steps off.
+    if (floorEdge && corners.every(floorEdge)) continue;
     out.push(corners);
   }
   return out;
@@ -164,12 +170,13 @@ export function blockersIn(scene: CodeScene, stair: BimElement, zone: WalkingZon
     const what = standingKind(model.elements, el);
     if (!el || !what || !phasesCoexist(org, stair, el)) continue;
     const whole = solid.pieces();
-    let corners = overlapCorners(whole, zone);
+    let pieces: readonly Convex[] | null = whole;
+    let corners = overlapCorners(whole, zone.solid, zone.floorEdge);
     if (corners?.length === 0 && whole.length > 0) continue;
     if (measuredOnOutline(whole)) corners = null;
     else if (el.kind === "wall") {
-      const pieces = wallPieces(model, stair, el, solid);
-      corners = pieces && overlapCorners(pieces, zone);
+      pieces = wallPieces(model, stair, el, solid);
+      corners = pieces && overlapCorners(pieces, zone.solid, zone.floorEdge);
     }
     if (!corners || whole.length === 0) {
       unread(el.id, what);
@@ -183,12 +190,10 @@ export function blockersIn(scene: CodeScene, stair: BimElement, zone: WalkingZon
       if (under < underMm) [p, underMm] = [{ x: q.x, y: q.y }, under];
     }
     const { across } = zone;
-    const ranges = across && corners.map((piece) => {
+    // Measured at the flight's full width: the edge allowance decides what is reported, not how much it takes.
+    const ranges = across && ((pieces && overlapCorners(pieces, across.full, zone.floorEdge)) ?? corners).map((piece) => {
       const at = piece.map((q) => across.at(q));
-      // What reaches the edge of the space checked reaches the edge of the flight.
-      const edge = across.widthMm / 2 - across.insetMm - TOUCH_MM;
-      const lo = Math.min(...at), hi = Math.max(...at);
-      return [lo <= -edge ? -across.widthMm / 2 : lo, hi >= edge ? across.widthMm / 2 : hi] as const;
+      return [Math.min(...at), Math.max(...at)] as const;
     });
     out.set(el.id, { id: el.id, what, read: true, p, z: zone.walk(p), underMm: underMm <= SURFACE_GAP_MM + TOUCH_MM ? 0 : underMm, ...(ranges ? { takesMm: covered(ranges) } : {}) });
   }
