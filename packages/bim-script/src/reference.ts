@@ -17268,6 +17268,32 @@ export interface CivilCadastralParcels {
   }[];
   readonly note: string;
 }
+export interface CivilYieldUnitTypeSpec {
+  readonly name: string;
+  /** Net rentable area of one unit of this type (an area measure). */
+  readonly area: Measure;
+  /** Target share of units (> 0 and <= 1); shares across unitMix must sum to 1.0. */
+  readonly share: number;
+  /** Optional parking stalls per unit of this type (supply once at top level or on every entry of unitMix, not both). */
+  readonly parkingPerUnit?: number;
+}
+export interface CivilYieldStepBackSpec {
+  /** First storey where this step-back applies (integer 2 or higher). */
+  readonly fromStorey: number;
+  /** Uniform inward inset from the base buildable footprint (length measure). Supply exactly one of inset, footprintFactor, or maxFootprint. */
+  readonly inset?: Measure;
+  /** Fraction of the base buildable footprint (> 0 and <= 1). */
+  readonly footprintFactor?: number;
+  /** Maximum gross floorplate area for this tier (area measure). */
+  readonly maxFootprint?: Measure;
+  readonly source?: string;
+}
+export interface CivilYieldEnvelopeSpec {
+  /** One role per parcel edge, in outline order: edge 0 runs from the parcel's first point to its second. */
+  readonly edges?: readonly CivilEdgeRole[];
+  /** Setback for each role used by edges, with its source or \`{ fromParcel: true }\`. */
+  readonly setbacks?: { readonly front?: CivilSetbackControl; readonly side?: CivilSetbackControl; readonly rear?: CivilSetbackControl };
+}
 export interface CivilYieldStudySpec {
   readonly display: "imperial" | "metric";
   /** Each control is needed; a missing one gives not_checked naming it. */
@@ -17281,27 +17307,49 @@ export interface CivilYieldStudySpec {
   readonly floorToFloor?: { readonly ground?: Measure; readonly typical?: Measure };
   /** Net-to-gross, more than 0 and at most 1. */
   readonly efficiency?: number;
-  /** Average unit size, an area measure. */
+  /** Average unit size, an area measure. Supply either unitSize or unitMix, not both. */
   readonly unitSize?: Measure;
-  /** Optional: without it stalls are null, not zero. */
+  /** Explicit unit mix in place of one average unit size (shares must sum to 1.0). Supply either unitSize or unitMix, not both. */
+  readonly unitMix?: readonly CivilYieldUnitTypeSpec[];
+  /** Optional upper-storey step-backs reducing upper floorplates (by inset, footprintFactor, or maxFootprint). */
+  readonly stepBacks?: readonly CivilYieldStepBackSpec[];
+  /** Optional: without it (and without per-type ratios in unitMix) stalls are null, not zero. */
   readonly parkingPerUnit?: number;
-  /** The setback zone to use when the parcel holds more than one, or the script doesn't read every zone. */
+  /** The setback zone to use when the parcel holds more than one, or the script doesn't read every zone. Mutually exclusive with envelope. */
   readonly buildableZone?: string;
-  /** Where the floor-to-floor, efficiency, unit size and parking assumptions come from. */
+  /** Derive the buildable footprint from parcel setbacks (via civil.zoningEnvelope) instead of a drawn setback zone. Mutually exclusive with buildableZone. */
+  readonly envelope?: CivilYieldEnvelopeSpec;
+  /** Where the floor-to-floor, efficiency, unit size/mix, step-back and parking assumptions come from. */
   readonly basis?: string;
 }
 export type CivilYieldBindingControl = "far" | "height" | "coverage" | "setbacks";
+export type CivilYieldFootprintSource =
+  | { readonly kind: "drawn_setback_zone"; readonly zoneId: string; readonly zoneName: string | null; readonly source: string }
+  | { readonly kind: "derived_setbacks"; readonly geometry: "exact" | "approximate" | null; readonly source: string };
+export interface CivilYieldUnitMixRow {
+  readonly name: string; readonly area: Measure; readonly targetShare: number; readonly actualShare: number;
+  readonly units: number; readonly allocatedArea: Measure; readonly parkingPerUnit: number | null; readonly stalls: number | null;
+}
+export interface CivilYieldStoreyRow {
+  readonly storey: number; readonly elevationFrom: Measure; readonly floorToFloor: Measure; readonly stepBack: string | null;
+  readonly buildableFootprint: Measure; readonly envelopeGross: Measure; readonly grossArea: Measure; readonly netArea: Measure;
+  readonly binding: readonly CivilYieldBindingControl[];
+}
 export interface CivilYieldStudy {
   readonly schema: "civil-site-yield/1";
   readonly parcelId: string; readonly parcelName: string | null; readonly buildableZoneId: string | null;
-  /** computed: all inputs given, every control verified. not_checked: an input missing (no figures) or a control unverified (figures shown). blocked: no parcel or buildable footprint. */
+  readonly footprintSource: CivilYieldFootprintSource | null;
+  /** computed: all inputs given, every control verified. not_checked: an input missing (no figures) or a control unverified (figures shown). blocked: no parcel or buildable footprint, or an inset fails. */
   readonly state: "computed" | "not_checked" | "blocked";
   readonly reasons: readonly string[]; readonly missing: readonly string[]; readonly unverified: readonly string[];
   readonly display: "imperial" | "metric";
   readonly storeys: number | null;
   readonly parcelArea: Measure | null; readonly buildableFootprint: Measure | null; readonly footprintPerStorey: Measure | null;
   readonly envelopeGross: Measure | null; readonly farCap: Measure | null; readonly grossArea: Measure | null; readonly netArea: Measure | null;
+  readonly weightedAverageUnitSize: Measure | null; readonly residualNetArea: Measure | null;
   readonly units: number | null; readonly stalls: number | null;
+  readonly unitMixBreakdown: readonly CivilYieldUnitMixRow[] | null;
+  readonly storeyBreakdown: readonly CivilYieldStoreyRow[] | null;
   readonly binding: readonly CivilYieldBindingControl[] | null; readonly bindingMessage: string | null;
   readonly controls: readonly { readonly control: "height" | "far" | "coverage"; readonly label: string; readonly value: string; readonly source: string; readonly verified: boolean }[];
   readonly steps: readonly { readonly label: string; readonly value: string; readonly source: string }[];

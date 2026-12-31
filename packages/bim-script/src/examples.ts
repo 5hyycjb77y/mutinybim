@@ -2554,6 +2554,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Works the most floor area, units and stalls Parcel B-1's zoning envelope allows from stated controls, names the binding control, and shows a missing input stopping the study. Reads only.",
     topics: ["civil.yieldStudy", "site yield", "yield study", "zoning envelope", "far", "lot coverage", "height cap", "units", "parking", "C-118"],
   },
+  {
+    name: "site-yield-unit-mix",
+    title: "Site yield study with unit mix, step-backs and derived setbacks",
+    fixture: "showcase",
+    builds: "Works Parcel B-1's yield from setbacks derived off the parcel outline, with an upper-storey step-back inset and a 3-type residential unit mix (Studio, 1BR, 2BR) with per-type parking ratios, reporting per-storey gross/net areas and reconciled unit counts. Reads only.",
+    topics: ["civil.yieldStudy", "site yield", "unit mix", "step-backs", "upper-storey footprint", "derived setbacks", "zoning envelope", "parking ratio", "residual area"],
+  },
   { name: "pool", title: "Lay out a pool", builds: "A freeform pool with a sloping floor, entry steps, a bench, tiled finish, a stone coping and a deck, and a sheet with its plan, a section and live quantities. Layout only: no shell, water systems or pool code.", topics: ["civil.pool", "civil.poolReport", "pool", "swimming pool", "coping", "deck", "pool steps", "depth", "live block", "C-133"] },
   {
     name: "zoning-envelope",

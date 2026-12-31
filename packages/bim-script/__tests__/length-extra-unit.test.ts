@@ -63,6 +63,7 @@ it.each<[string, Call]>([
   ["games.fromFindings", (ctx, level, passage) => partial(games.fromFindings, ctx, { name: "Finds", level, passage })],
   ["civil.plantingLayout", (ctx, _, spacing) => partial(civil.plantingLayout, ctx, { bed: "bed", plant: { species: "ornamental_grass" }, spacing, edgeSetback: ft(1), pattern: "square" })],
   ["civil.yieldStudy", (ctx, _, typical) => partial(civil.yieldStudy, ctx, "parcel", { display: "imperial", floorToFloor: { typical } })],
+  ["civil.yieldStudy stepBacks inset", (ctx, _, inset) => partial(civil.yieldStudy, ctx, "parcel", { display: "imperial", stepBacks: [{ fromStorey: 4, inset }] })],
   ["checks.move", (ctx, _, to) => partial(checks.move, ctx, { kind: "straight", partId: "p", direction: [1, 0, 0], from: zero, to })],
   ["building.hollowMetalFrame", (ctx, _, wall) => building.hollowMetalFrame(ctx, { mark: "HM-1", wall })],
   ["civil.alignment", (ctx, level, x) => civil.alignment(ctx, { name: "Road", level, points: [{ x, y: zero }, { x: ft(99), y: zero }] })],
