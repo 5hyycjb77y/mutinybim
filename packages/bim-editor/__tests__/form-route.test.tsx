@@ -6,7 +6,7 @@ import { asRevision, formRoute, type FormRoute, type ModelState, type ViewElemen
 import { applyCommand as apply } from '../../bim-first-party/__tests__/fp-fixture'
 import { formOf, marked, metric, wetMain } from '../../bim-first-party/__tests__/fp-route-fixture'
 import { FormScheduleViewer } from '../src/editor/schedules/FormScheduleViewer'
-import { layoutRoute, placeLabels, VIEW } from '../src/editor/schedules/form-route-layout'
+import { layoutRoute, placeLabels, shortNames, VIEW } from '../src/editor/schedules/form-route-layout'
 import { clearPinnedRoutes } from '../src/editor/schedules/pinned-routes'
 import { TooltipProvider } from '../src/ui/tooltip'
 
@@ -107,6 +107,35 @@ describe('the drawing', () => {
     expect(names).toHaveLength(2)
     expect(new Set(names).size).toBe(2)
     for (const name of names) expect(name).toMatch(/^outlet.*….*H[01]$/)
+  })
+
+  it.each([
+    ['one letter in the middle', 'L01-zone-A-head-001', 'L01-zone-B-head-001'],
+    ['a letter deep in the middle', 'building-1-level-01-zone-A-riser-3-head-001', 'building-1-level-01-zone-B-riser-3-head-001'],
+    ['only its length', 'a'.repeat(20), 'a'.repeat(21)],
+    ['a short name that looks shortened', 'L01-zone-A-head-001', 'L01-zone-…ad-001'],
+  ])('draws two outlets apart when their names differ in %s', (_, one, two) => {
+    const route = routed(tied)
+    const long = { ...route, marks: route.marks.map((m) => (m.kind === 'outlet' ? { ...m, label: m.id === 'H0' ? one : two } : m)) }
+    const outlets = new Set(route.marks.flatMap((m) => (m.kind === 'outlet' ? [m.id] : [])))
+    const names = placeLabels(layoutRoute(long, { profile: false, to: null })!, 'flow').filter((l) => l.key.startsWith('mark') && outlets.has(l.id)).map((l) => l.text)
+    expect(names).toHaveLength(2)
+    expect(new Set(names).size).toBe(2)
+  })
+
+  it('shortens every name in a drawing to its own text, and leaves short ones alone', () => {
+    const heads = ['A', 'B', 'C'].flatMap((zone) => ['001', '002', '101'].map((n) => `L01-zone-${zone}-head-${n}`))
+    // No one cut tells these three apart, so they are written out.
+    const far = ['x-y', 'x-z', 'w-y'].map((s) => `building-${s[0]}-aaaaaaaaaaaaaaaaaaaa-${s[2]}-outlet`)
+    const all = [...heads, ...far, 'H1', 'riser-1']
+    const short = shortNames([...all, 'H1'])
+    expect(new Set(all.map((name) => short.get(name))).size).toBe(all.length)
+    expect(short.get('H1')).toBe('H1')
+    for (const name of far) expect(short.get(name)).toBe(name)
+    for (const name of heads) expect(short.get(name)!.length).toBeLessThanOrEqual(16)
+    expect(short.get('L01-zone-B-head-101')).toBe('L01-zone-B…d-101')
+    // A name nothing else is like keeps the plain cut.
+    expect(shortNames(['L01-zone-A-head-001']).get('L01-zone-A-head-001')).toBe('L01-zone-…ad-001')
   })
 
   it('is one tab stop, moved through with the arrow keys, and selects with Enter', () => {

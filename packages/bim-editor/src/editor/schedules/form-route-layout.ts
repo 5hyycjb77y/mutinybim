@@ -101,6 +101,45 @@ export interface DrawnLabel {
 const CELL = 4
 const LABEL_H = 18
 const LONGEST = 16
+const ends = (name: string, head: number) => `${name.slice(0, head)}…${name.slice(head + 1 - LONGEST)}`
+/** Six letters from `at`, between the first four and the last four. */
+const middle = (name: string, at: number) => {
+  const from = Math.min(at, name.length - 10)
+  return `${name.slice(0, 4)}…${name.slice(from, from + 6)}…${name.slice(-4)}`
+}
+
+/**
+ * Each name as a drawing writes it. A long one loses its middle. Long names
+ * that would then read alike are cut where they differ, and written out in
+ * full when no one cut tells them all apart, so no two names share a text.
+ */
+export function shortNames(names: Iterable<string>): ReadonlyMap<string, string> {
+  const out = new Map<string, string>()
+  const alike = new Map<string, string[]>()
+  for (const name of new Set(names)) {
+    const text = name.length > LONGEST ? ends(name, LONGEST - 7) : name
+    out.set(name, text)
+    alike.set(text, [...(alike.get(text) ?? []), name])
+  }
+  const used = new Set(alike.keys())
+  for (const group of alike.values()) {
+    if (group.length < 2) continue
+    const long = group.filter((name) => name.length > LONGEST)
+    const longest = Math.max(...long.map((name) => name.length))
+    const cuts = [10, 11, 12].map((head) => (name: string) => ends(name, head))
+    for (let at = 4; at <= longest - 10; at++) cuts.push((name) => middle(name, at))
+    const cut = cuts.find((c) => {
+      const texts = new Set(long.map(c))
+      return texts.size === long.length && [...texts].every((text) => !used.has(text))
+    })
+    for (const name of long) {
+      const text = cut ? cut(name) : name
+      out.set(name, text)
+      used.add(text)
+    }
+  }
+  return out
+}
 
 /**
  * Names, then values, each in the nearest free space beside its symbol or
@@ -125,8 +164,7 @@ export function placeLabels(drawn: DrawnRoute, quantity: string): readonly Drawn
   for (const { at } of drawn.marks) take(at.x, at.y, 20, 20)
 
   const out: DrawnLabel[] = []
-  const place = (key: string, id: string, full: string, at: Vec2, strong: boolean) => {
-    const text = full.length > LONGEST ? `${full.slice(0, LONGEST - 7)}…${full.slice(-6)}` : full
+  const place = (key: string, id: string, text: string, at: Vec2, strong: boolean) => {
     const w = 7.4 * text.length + 10
     for (const [dx, dy] of [[0, -27], [0, 27], [w / 2 + 19, 0], [-w / 2 - 19, 0], [w / 2 + 12, -20], [-w / 2 - 12, 20], [-w / 2 - 12, -20], [w / 2 + 12, 20], [0, -46], [0, 46]] as const) {
       const x = at.x + dx, y = at.y + dy
@@ -136,9 +174,11 @@ export function placeLabels(drawn: DrawnRoute, quantity: string): readonly Drawn
       return
     }
   }
+  // Over the whole route, so a name reads the same in plan and profile.
+  const short = shortNames(drawn.route.marks.map((m) => m.label))
   const order = { outlet: 0, entry: 1, device: 2, junction: 3 }
   for (const [i, { mark, at }] of [...drawn.marks.entries()].sort(([, p], [, q]) => Number(q.mark.governs) - Number(p.mark.governs) || order[p.mark.kind] - order[q.mark.kind]))
-    place(`mark-${i}`, mark.id, mark.label, at, mark.governs)
+    place(`mark-${i}`, mark.id, short.get(mark.label) ?? mark.label, at, mark.governs)
   const q = drawn.route.quantities.find((x) => x.id === quantity)
   for (const { index, section, a, b } of drawn.edges)
     place(`value-${index}`, section.id, valueText(section.values[quantity] ?? 0, q?.places ?? 2), { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, false)
