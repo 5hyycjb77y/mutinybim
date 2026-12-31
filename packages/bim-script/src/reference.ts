@@ -13806,7 +13806,7 @@ export interface PlanFrame {
 export interface UnderlayFitSpec {
   readonly points: readonly { readonly label: string; readonly sheet: PlanReadPoint; readonly modelMm: PlanReadPoint }[];
   /** The farthest a point may land from where it belongs. */
-  readonly tolerance: Measure<"length">;
+  readonly tolerance: Measure;
 }
 export interface UnderlayFit {
   /** Pass these three to \`documents.calibrateUnderlay\`. */
