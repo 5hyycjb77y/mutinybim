@@ -46,6 +46,14 @@ const labels = () => {
   overlap(m, "c");
   return m.head;
 };
+const strayTags = () => {
+  const m = new Model();
+  m.put(sheet("a", "M-101"), sheet("b", "M-102"), sheet("c", "M-103"),
+    { ...schedule("plan", "Plan", "x"), viewType: "floor_plan", cropMax: { x: 10000, y: 10000 }, props: { level: "Level 1" } } as ViewElement, { ...placed("plan", 200), sheetId: id("c") });
+  m.ok({ type: "create_space", spaces: [{ spaceId: "hall", levelId: "lvl-1", number: "100", name: "Hall", outline: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 4000 }, { x: 0, y: 4000 }] }] } as Command);
+  m.ok({ type: "add_drawing_item", itemId: "tag", ownerId: "plan", shape: "tag", points: [{ x: 8000, y: 8000 }], tag: { elementId: "hall", template: "auto", leader: false } } as Command);
+  return m.head;
+};
 const titles = () => {
   const m = new Model();
   // C's client is longer than its title block has room for.
@@ -61,6 +69,7 @@ const schedules = () => {
 
 const CASES = [
   { rule: "labels-collide-on-sheet", model: labels, said: "Sheet M-102 not checked for label collisions. The check failed: injected fault", real: /^Sheet M-103: 2 labels in 1 collisions/ },
+  { rule: "label-outside-room", model: strayTags, said: "Sheet M-102 not checked for labels outside their room. The check failed: injected fault", real: /^Sheet M-103: 1 label prints outside its room/ },
   { rule: "title-field-not-printing", model: titles, said: "Sheet M-102's title block not checked. The check failed: injected fault", real: /^Sheet M-103's title block: client set but/ },
   { rule: "empty-schedule-on-sheet", model: schedules, said: "Schedule Fans not checked for rows. The check failed: injected fault", real: /^Schedule Fixtures is on a sheet with no rows/ },
 ];
