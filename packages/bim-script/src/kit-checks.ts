@@ -88,6 +88,9 @@ export type { AssemblyFireEvidenceInput, AssemblyFireEvidenceReport, AssemblyFir
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { refuseExtraUnit } from "./length-option";
 import { dockLeveller } from "./kit-dock-leveller";
+import { placedPartFit } from "./kit-placed-fit";
+export type { PlacedPartFitSpec } from "./kit-placed-fit";
+export type { PartPlacementAnswer } from "@permitzip/bim-moves";
 export type { DockLevellerFixture } from "@permitzip/bim-moves";
 import { steerSlew, type SteerSlewCheck } from "./kit-steer-slew";
 export type { SteerSlewCheck };
@@ -2128,6 +2131,7 @@ export const checks = {
   drivenMotion,
   trailerHitch,
   move,
+  placedPartFit,
   /** Check a move (slide, turn/slew, steered vehicle, path) or standing position against live operational site-safety zones. */
   safetyZones: safetyZonesCheck,
   /** Ask about an unmarked split only when all saved dividers and floor cuts are visible. */
