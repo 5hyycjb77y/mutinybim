@@ -6,7 +6,7 @@
  */
 import { clipPolygonToConvex, signedPolygonArea } from "./drawing/polygon-clip";
 import { hostVoidsOf } from "./hosting/voids";
-import { isOrganized, organizationOf, phaseCreatedOf, phaseDemolishedOf, phasesCoexist, phaseStatusAt } from "./organization/model";
+import { isOrganized, organizationOf, lastStandingPhase, phasesCoexist, phaseStatusAt } from "./organization/model";
 import { isOpeningAccessory, paramNamed, partFootprint } from "./parts";
 import { sampleWallProfileMm, wallBaseAtMm } from "./placement/wall-span";
 import { pointInOutline } from "./propose/perimeter";
@@ -127,11 +127,7 @@ function demolishedFirst(model: ModelState, part: PartInstance, host: BimElement
   if (!isOrganized(host) || host.phaseDemolished === undefined) return false;
   const org = organizationOf(model);
   if (!org.phaseIndex.has(host.phaseDemolished)) return true;
-  // The last phase the part is there for that phase's new work.
-  const created = org.phaseIndex.get(phaseCreatedOf(org, part)) ?? 0;
-  const demolished = org.phaseIndex.get(phaseDemolishedOf(org, part) ?? "");
-  const last = demolished === undefined ? org.phases.length - 1 : Math.max(created, demolished - 1);
-  const status = phaseStatusAt(org, host, last);
+  const status = phaseStatusAt(org, host, lastStandingPhase(org, part));
   return status === "gone" || status === "demolished";
 }
 
