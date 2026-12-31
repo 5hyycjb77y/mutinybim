@@ -531,8 +531,8 @@ and criteria records.
   `Live incomplete`: part of the live load is unknown, so the total covers only
   the known loads and there is no live value. `Live unavailable` and `Total
   unavailable`: that one couldn't be calculated. `Unavailable`: neither could,
-  or no load was counted. `Modeled` does not mean the loads are complete: deck
-  self-weight is never counted.
+  or no load was counted. `Modeled` does not mean the loads are complete: a
+  deck with no stated self-weight adds none.
 - A beam end bears on a column whose top, with its offsets, comes up to the
   beam's underside or within 50 mm below it, or a column that runs on past it.
   Only a beam that states no depth is given more: 600 mm below its height.
@@ -578,7 +578,9 @@ and criteria records.
   is not a bearing: the end is reported in `unsupportedBeamEnds` and no load
   passes down.
 - One-way rectangular decks; beams square to the span; simple spans only.
-- Footing and deck self-weight are not counted.
+- Footing self-weight is not counted. A deck's or slab's own weight counts only
+  where it is stated, never from its thickness. `problems` names each one that
+  states none.
 - A post standing on a beam: the load path carries none of its load into the
   beam. `struct.column_on_beam` warns and names the beam when the post's
   centre is on it in plan (within 50 mm, never past the post's edge) and its
