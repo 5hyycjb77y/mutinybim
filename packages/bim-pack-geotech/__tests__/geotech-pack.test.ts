@@ -4,7 +4,7 @@ import { runPackConformance, runPackLint, withPackSet } from "@permitzip/bim-pac
 import { isPackRefusal, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
 import { defineScript, runScript, sliceModel } from "@permitzip/bim-script";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
-import { addOnPack, GEOTECH_COMMAND, GEOTECH_LINT, GEOTECH_PACK_READS, GEOTECH_READ, geotechKit, type BoringsRead } from "../src";
+import { addOnPack, GEOTECH_COMMAND, GEOTECH_LINT, GEOTECH_PACK_READS, GEOTECH_READ, geotechKit, readBorings, type BoringsRead } from "../src";
 import { LOG, M, SET, Site } from "./fixtures/site";
 
 const read = (id: string) => GEOTECH_PACK_READS.find((r) => r.id === id)!;
@@ -79,4 +79,28 @@ it("answers a script that declares the kinds it reads, and refuses one that leav
   };
   expect((await ask(["geotech.boring", "civil.grading_surface", "site"])).report).toEqual([expect.objectContaining({ label: "contacts", value: [4000] })]);
   await expect(ask(["geotech.boring", "site"])).rejects.toThrow(/civil\.grading_surface/);
+});
+
+describe("a log written by a newer version", () => {
+  const site = new Site();
+  site.boring();
+  const saved = site.model.elements["b1" as never] as unknown as { boring: typeof LOG };
+  const newer = { ...saved.boring, drillRig: "Track rig", collar: { ...saved.boring.collar, accuracy: 0.01 }, layers: saved.boring.layers.map((l) => ({ ...l, colour: "grey" })), stopped: { reason: "casing_stuck" } };
+  const model = { ...site.model, elements: { ...site.model.elements, b1: { ...saved, boring: newer } } } as unknown as typeof site.model;
+
+  it("still reads, and keeps what this version doesn't know", () => {
+    const read = withPackSet(SET, () => readBorings(model));
+    expect(read.unreadable).toEqual([]);
+    expect(read.borings).toMatchObject([{ name: "B-1", stopped: { reason: "casing_stuck" }, collar: { accuracy: 0.01 } }]);
+  });
+
+  it("is still refused in a command, where an unknown name is a mistake", () => {
+    expect(site.refusal({ type: GEOTECH_COMMAND.reviseBoring, id: "b1", log: newer })).toMatch(/drillRig|casing_stuck|reason/);
+  });
+
+  it("a stored log with a part missing says so", () => {
+    const { layers: _gone, ...broken } = saved.boring;
+    const bad = { ...site.model, elements: { ...site.model.elements, b1: { ...saved, boring: broken } } } as unknown as typeof site.model;
+    expect(withPackSet(SET, () => readBorings(bad)).unreadable).toMatchObject([{ id: "b1", reason: expect.stringContaining("layers") }]);
+  });
 });

@@ -9999,6 +9999,23 @@ export default defineScript({
     example: kitExampleSource("pool"),
   },
   {
+    name: "civil.soilBoring",
+    summary: "Place a soil boring as it was logged and return its id (requires the @permitzip/bim-pack-geotech opt-in add-on). Give layers, samples and every water reading by depth in the log's own unit, and the collar elevation with its datum. A stretch nobody logged stays a gap, and nothing is drawn between holes. Sections draw it at its real place with its offset from the cut. Read geotech.borings for contacts, elevations and cover under the proposed ground.",
+    signature: "soilBoring(ctx: ScriptContext, spec: SoilBoringSpec): string",
+    topics: ["soil boring", "borehole", "geotechnical", "boring log", "soil layers", "groundwater", "water level", "test boring", "subsurface"],
+    searchPhrases: ["add a soil boring", "draw boring logs on a section", "enter a borehole log", "depth to groundwater"],
+    example: layout(`    civil.soilBoring(ctx, { level: "L1", at: { x: units.ft(10), y: units.ft(20) }, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 8, description: "Made ground" }, { top: 8, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });`),
+  },
+  {
+    name: "civil.reviseSoilBoring",
+    summary: "Correct a soil boring's log (requires the @permitzip/bim-pack-geotech opt-in add-on). Give the whole log: it takes the place of the old one, and the boring keeps its place.",
+    signature: "reviseSoilBoring(ctx: ScriptContext, spec: ReviseSoilBoringSpec): void",
+    topics: ["soil boring", "borehole", "geotechnical", "boring log", "soil layers", "groundwater", "water level", "test boring", "subsurface"],
+    searchPhrases: ["correct a boring log", "change a soil layer depth"],
+    example: layout(`    const boring = civil.soilBoring(ctx, { level: "L1", at: { x: units.ft(10), y: units.ft(20) }, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 8, description: "Made ground" }, { top: 8, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });
+    civil.reviseSoilBoring(ctx, { boring, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 9, description: "Made ground" }, { top: 9, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });`),
+  },
+  {
     name: "civil.poolReport",
     summary: "A pool's water area and volume, perimeter, least and greatest depth, elevations, floor slopes, inside faces (floor on the slope, walls to the underside of the coping, tops and faces of steps, each once), each part's area, volume and material, and the height of every step down. problems lists parts someone deleted and materials nobody gave. Edits nothing. The live sheet block civil.pool_quantities prints it on a pool.",
     signature: "poolReport(ctx: ScriptContext, spec: PoolReportSpec): PoolReport",

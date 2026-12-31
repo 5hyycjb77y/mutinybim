@@ -15,10 +15,9 @@ const CROWDED = COLUMN + 4;
 const ON_TOP = -1;
 const ON_LINE_MM = 1;
 
-const STOPPED = { target_depth: "TARGET DEPTH", refusal: "REFUSAL", obstruction: "OBSTRUCTION", other: "OTHER REASON", not_recorded: "REASON NOT RECORDED" } as const;
+const STOPPED: Readonly<Record<string, string>> = { target_depth: "TARGET DEPTH", refusal: "REFUSAL", obstruction: "OBSTRUCTION", other: "OTHER REASON", not_recorded: "REASON NOT RECORDED" };
 
-/** `cutLengthMm`: absent when the length of the cut isn't known. */
-type Cut = Pick<SectionGraphicsContext, "cutStart" | "axis" | "look" | "depthMm" | "scale"> & { readonly cutLengthMm?: number };
+type Cut = Pick<SectionGraphicsContext, "cutStart" | "axis" | "look" | "depthMm" | "cutLengthMm" | "scale">;
 export interface HoleOnCut { readonly id: string; readonly name: string; readonly placed: boolean; readonly position: Vec2 }
 /** A hole a section shows: how far along the cut it stands, how far square from it, and the holes it hides. */
 export interface SeenHole { readonly u: number; readonly offset: number; readonly behind: readonly Hidden[] }
@@ -154,7 +153,7 @@ export function boringSection(b: LogReadout, seen: SeenHole, scale: number, note
   const title = [...overhead, `COLLAR ${logText(collarElevationMm, high)} ${elevationsIn === "project" ? "PROJECT ELEVATION" : elevationsIn}`, ...[...head].reverse(), b.name];
   stack(title, u, Math.max(top, grade ?? top), 1, s, graphics, title.length - 1);
   stack([
-    `END OF HOLE ${plainNumber(b.totalDepth)} ${deep}: ${STOPPED[b.stopped.reason]}`, ...dry,
+    `END OF HOLE ${plainNumber(b.totalDepth)} ${deep}: ${STOPPED[b.stopped.reason] ?? b.stopped.reason.replace(/_/g, " ").toUpperCase()}`, ...dry,
     ...(b.grade.status === "read" ? [] : wrapped(`COVER NOT KNOWN. ${b.grade.reason}`)),
   ], u, lowest, -1, s, graphics);
   return place(graphics);

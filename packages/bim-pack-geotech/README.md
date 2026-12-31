@@ -23,10 +23,10 @@ Nothing is interpreted. There is no layer between holes, no chosen water level, 
 
 ## Commands, reads and script kit
 
-| Command | Kit function | Does |
+| Command | In a script | Does |
 | --- | --- | --- |
-| `geotech.place_boring` | `geotechKit.placeBoring` | Adds a boring with its log |
-| `geotech.revise_boring` | `geotechKit.reviseBoring` | Replaces the whole log of a boring, which keeps its position |
+| `geotech.place_boring` | `civil.soilBoring` | Adds a boring with its log |
+| `geotech.revise_boring` | `civil.reviseSoilBoring` | Replaces the whole log of a boring, which keeps its position |
 
 | Read | Input | Output |
 | --- | --- | --- |

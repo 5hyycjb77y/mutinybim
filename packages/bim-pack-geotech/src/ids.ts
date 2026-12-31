@@ -6,7 +6,7 @@ export const GEOTECH_MANIFEST: PackManifest = {
   id: GEOTECH_PACK_ID,
   name: "Geotechnical",
   version: "0.1.0",
-  kernel: "^1.45.0",
+  kernel: "^1.48.0",
   description: "Soil borings kept as they were logged, drawn at their real position on sections, with cover read from the proposed ground (opt-in).",
 };
 

@@ -78,4 +78,45 @@ describe("a boring on a section", () => {
     expect(texts.some((t) => /CONTACT|COLLAR/.test(t))).toBe(false);
     expect(across.filter((l) => Math.abs(l.x - (frame.center.x - 50)) < 10)).toEqual([]);
   });
+
+  describe("with a nearer hole over it", () => {
+    /** B-1 stands 2.5 m off the line and B-2 half a metre nearer, so only B-2 is drawn and it names B-1. */
+    const crowded = (view: object = VIEW) => {
+      const site = new Site();
+      site.boring();
+      site.boring({ name: "B-2" }, { x: 0.2 * M, y: -0.5 * M }, "near");
+      site.ok(view);
+      return site;
+    };
+    const names = (texts: readonly string[]) => texts.filter((t) => /^B-\d$/.test(t)).sort();
+
+    it("draws the hole behind once the nearer one is hidden in the view", () => {
+      const site = crowded();
+      expect(names(draw(site.model).texts)).toEqual(["B-2"]);
+      expect(draw(site.model).texts.some((t) => /^B-1 STANDS BEHIND/.test(t))).toBe(true);
+      site.ok({ type: "set_view_properties", viewId: "sec", props: { hiddenElementIds: ["near"] } });
+      const { texts } = draw(site.model);
+      expect(names(texts)).toEqual(["B-1"]);
+      expect(texts.some((t) => t.includes("B-2"))).toBe(false);
+    });
+  });
+
+  it.each([["left to right", 1], ["right to left", -1]] as const)("a hole past the end of a cut drawn %s takes no other hole's place", (_, direction) => {
+    // The cut stops at x = 0.5 m. B-1 is on it, and B-2, nearer the line, stands 0.4 m past the end.
+    const site = new Site();
+    site.boring({}, { x: 0.3 * M, y: -0.5 * M });
+    site.boring({ name: "B-2" }, { x: 0.9 * M, y: -1.5 * M }, "past");
+    // Both look north and stop at the same place: only the stored ends are swapped.
+    const left = { x: -10 * M, y: -2.5 * M };
+    const cut = (x: number) => {
+      const right = { x: x * M, y: -2.5 * M };
+      return { ...(direction === 1 ? { start: left, end: right } : { start: right, end: left }), depthMm: 8 * M, direction };
+    };
+    site.ok({ ...VIEW, props: { scale: 100, section: cut(0.5) } });
+    // A second section along the same line that runs on past B-2 says nothing about this one.
+    site.ok({ ...VIEW, viewId: "longer", name: "Longer section", props: { scale: 100, section: cut(20) } });
+    const { texts } = draw(site.model);
+    expect(texts).toContain("B-1");
+    expect(texts.some((t) => t.includes("B-2"))).toBe(false);
+  });
 });

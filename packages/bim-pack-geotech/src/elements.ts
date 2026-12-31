@@ -4,7 +4,7 @@ import { GEOTECH_CLASS, GEOTECH_KIND, GEOTECH_PACK_ID } from "./ids";
 import { boringLogProblems, type BoringLog } from "./log";
 import { placeCollar, proposedGradeAt } from "./overlay";
 import { readLog, type LogReadout } from "./readout";
-import { boringLogSchema } from "./schema";
+import { storedLogSchema } from "./schema";
 import { boringSection, holesOnSection } from "./section";
 
 export type BoringRecord = StoredAddOnElement<{
@@ -24,7 +24,7 @@ export function decodeBoring(record: object | undefined): { readonly ok: true; r
   const r = record as Partial<BoringRecord> | undefined;
   if (r?.kind !== GEOTECH_KIND.boring) return { ok: false, reason: "It isn't a boring." };
   if (typeof r.levelId !== "string" || !Number.isFinite(r.position?.x) || !Number.isFinite(r.position?.y)) return { ok: false, reason: "The boring has no level or no position." };
-  const parsed = boringLogSchema.safeParse(r.boring);
+  const parsed = storedLogSchema.safeParse(r.boring);
   if (!parsed.success) return { ok: false, reason: `The boring's log can't be read: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}.` };
   const problems = boringLogProblems(parsed.data);
   return problems.length > 0 ? { ok: false, reason: problems.join(" ") } : { ok: true, boring: r as BoringRecord };
@@ -95,19 +95,12 @@ export const GEOTECH_ELEMENT_KINDS: readonly ElementKindItem[] = [
     pickShape: (el) => { const read = decodeBoring(el); return read.ok ? { form: "point", at: read.boring.position, radiusMm: 500 } : null; },
     planGraphics: (el, ctx) => { const read = decodeBoring(el); return read.ok && !ctx.lookingUp ? planSymbol(read.boring.position, read.boring.boring.name, ctx.scale) : []; },
     sectionGraphics: (el, ctx) => {
-      const holes = boringRecords(ctx.elements).flatMap((other) => {
+      // A hole this view hides can't stand in for one it shows.
+      const holes = boringRecords(ctx.elements).filter((other) => ctx.shows?.(other) ?? true).flatMap((other) => {
         const read = decodeBoring(other);
         return read.ok ? [{ id: other.id, name: read.boring.boring.name, position: read.boring.position, placed: placeCollar(ctx.elements, read.boring.boring.collar).status === "placed" }] : [];
       });
-      // The context gives where the cut starts and which way it runs. Its views say how far.
-      const lengths = Object.values(ctx.elements).flatMap((v) => {
-        const cut = v.kind === "view" ? v.props?.section : undefined;
-        if (!cut || Math.hypot(cut.start.x - ctx.cutStart.x, cut.start.y - ctx.cutStart.y) > 1) return [];
-        const along = { x: cut.end.x - cut.start.x, y: cut.end.y - cut.start.y };
-        const run = along.x * ctx.axis.x + along.y * ctx.axis.y;
-        return run > 0 && Math.abs(along.x * ctx.axis.y - along.y * ctx.axis.x) <= 1 ? [run] : [];
-      });
-      const seen = holesOnSection(holes, { ...ctx, ...(lengths.length > 0 ? { cutLengthMm: Math.max(...lengths) } : {}) }).get(el.id);
+      const seen = holesOnSection(holes, ctx).get(el.id);
       const readout = seen && boringReadout(ctx.elements, el.id);
       if (!readout) return [];
       const grade = proposedGradeAt(ctx.elements, readout.position);
