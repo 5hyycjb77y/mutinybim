@@ -516,6 +516,7 @@ import {
   SITE_SUMMARY_UNITS,
   siteSummary,
   siteSummaryNoteCommands,
+  siteSummaryOptions,
   siteSummaryRefreshCommands,
   type CarbonDeclaredUnit,
   type ProFormaInput,
@@ -5111,19 +5112,14 @@ export const documents = {
             warnings: cmp.warnings,
           };
         } else {
-          optionsRead = {
-            basis: cmp.basis,
-            baseline: toSiteOptionRow(cmp.baseline),
-            rows: cmp.rows.map((r) => toSiteOptionRow(r)),
-            warnings: cmp.warnings,
-          };
+          optionsRead = siteSummaryOptions(cmp);
         }
       } else if ("baseline" in rawOpt && "rows" in rawOpt && "basis" in rawOpt) {
-        const cmp = rawOpt as SiteSummaryOptionsRead;
+        const cmp = rawOpt as DesignOptionComparison | SiteSummaryOptionsRead;
         if (!Array.isArray(cmp.rows) || cmp.rows.length === 0 || cmp.rows.length > 3) {
           throw new ScriptRunError("documents.siteSummarySheet: options comparison must include 1 to 3 options beside the baseline.");
         }
-        optionsRead = cmp;
+        optionsRead = siteSummaryOptions(cmp);
       } else {
         throw new ScriptRunError("documents.siteSummarySheet: options must be a checks.compareOptions result or { options: ScenarioOverlay[], metrics?, cost?, energy? }.");
       }
