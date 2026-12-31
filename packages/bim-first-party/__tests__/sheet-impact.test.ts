@@ -119,6 +119,13 @@ describe("findImpactedSheets & diffSheetScenes — universal E2E coverage", () =
     expect(words(elsewhere)).not.toEqual(words(base)); // the printed receipt still moves
     expect(diffSheetScenes(base, elsewhere, "sheet-fp606").changed).toBe(false);
     expect(findImpactedSheets(base, elsewhere).map((s) => s.number)).not.toContain("FP-606");
+    // The comparison's panes each show their own receipt, not the other one's.
+    const shown = (scene: { primitives: readonly { kind: string }[] } | null) => (scene?.primitives ?? []).flatMap((p) => ("text" in p && /sha512:/i.test(String(p.text)) ? [p.text] : []));
+    const panes = buildSheetDiffScenes(base, elsewhere, "sheet-fp606");
+    expect(shown(panes.rawAfterScene)).not.toEqual(shown(panes.rawBeforeScene));
+    expect(shown(panes.beforeHighlightScene)).toEqual(shown(panes.rawBeforeScene));
+    expect(shown(panes.afterHighlightScene)).toEqual(shown(panes.rawAfterScene));
+    expect(shown(panes.overlayScene)).toEqual(shown(panes.rawAfterScene));
 
     const sprinkler = edited("t606-valve", () => ({ coefficientOverride: { c: 4, by: "Synthetic", at: "2026-01-01T00:00:00Z", role: "body" } }));
     expect(diffSheetScenes(base, sprinkler, "sheet-fp606").changed).toBe(true);

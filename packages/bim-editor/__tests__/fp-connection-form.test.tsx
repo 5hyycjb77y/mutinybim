@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment jsdom */
 import { render, screen } from '@testing-library/react'
-import { asRevision, contentDigestOfSync, utf8Bytes, asConnectionId, asElementId, buildSheetBaseScene, builtinFormTemplate, canonicalJson, type ModelState } from '@permitzip/bim-kernel'
+import { asRevision, contentDigestOfSync, utf8Bytes, asConnectionId, asElementId, buildSheetBaseScene, diffSheetScenes, builtinFormTemplate, canonicalJson, type ModelState } from '@permitzip/bim-kernel'
 import { fpSupplyCommand, fpTeeCommand } from '@permitzip/bim-first-party'
 import { applyCommand as apply, fixture } from '../../bim-first-party/__tests__/fp-fixture'
 import { FormScheduleViewer } from '../src/editor/schedules/FormScheduleViewer'
@@ -73,4 +73,17 @@ it('keeps the ordinary sheet cache across a revision-only change', () => {
   const next = { ...m, revision: asRevision(m.revision + 1) }
   const draw = (state: ModelState) => buildSheetBaseScene(state, 'ordinary', { projectName: 'Study' })
   expect(draw(next)).toBe(draw(m))
+})
+
+it.each(['fp_balanced_study', 'fp_loss_detail'])('%s on another system is a different sheet, even with the same numbers', kind => {
+  const base = fixture(0)
+  const drawn = (model: ModelState, elementId: string) => apply(model, { type: 'batch_documents', label: 'Study', commands: [
+    { type: 'create_sheet', sheetId: 'sheet', number: 'FP-101', name: 'Study', titleBlock: 'ansi_b_mutinybim' },
+    { type: 'create_view', viewId: 'view', viewType: 'schedule', name: 'Live form', props: { formSchedule: { kind, elementId, template: builtinFormTemplate(kind) } } },
+    { type: 'place_viewport', viewportId: 'vp', sheetId: 'sheet', viewId: 'view', center: { x: 170, y: 100 } },
+  ] })
+  const renamed = JSON.parse(JSON.stringify(base).replaceAll(':"s"', ':"q"').replaceAll('"s":{', '"q":{')) as ModelState
+  expect(printed(drawn(renamed, 'q'))).toMatch(/Systemqrev/i)
+  expect(diffSheetScenes(drawn(base, 's'), drawn(renamed, 'q'), 'sheet').changed).toBe(true)
+  expect(diffSheetScenes(drawn(base, 's'), { ...drawn(base, 's'), revision: asRevision(99) }, 'sheet').changed).toBe(false)
 })

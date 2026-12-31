@@ -192,8 +192,8 @@ export type Primitive =
       readonly vAlign?: "baseline" | "middle";
       /** Optional clickable http(s) URL (e.g. a manufacturer cut sheet link in a schedule cell). */
       readonly href?: string;
-      /** Says which model state was read, not what the sheet shows: comparing two drawings of a sheet skips its words. */
-      readonly provenance?: boolean;
+      /** For words that say which model state was read (a receipt): comparing two drawings of the sheet reads this fixed text instead. */
+      readonly comparedAs?: string;
     } & Pick<PrimitiveStyle, "color"> &
       PrimitiveOwner);
 

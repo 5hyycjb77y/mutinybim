@@ -440,7 +440,7 @@ export function drawFormTable(prims: Primitive[], ft: FormTable, topLeft: Vec2):
   if (heights.notes > 0) {
     y += pad / 2;
     form.notes.forEach((n, i) => {
-      prims.push({ kind: "text", at: { x: x0 + pad, y: y + rowH * 0.85 * i + rowH * 0.6 }, text: fit(n, W, t, false, pad), size: t, anchor: "start", ...(form.provenance?.[n] === undefined ? {} : { provenance: true }) });
+      prims.push({ kind: "text", at: { x: x0 + pad, y: y + rowH * 0.85 * i + rowH * 0.6 }, text: fit(n, W, t, false, pad), size: t, anchor: "start", ...(form.provenance?.[n] === undefined ? {} : { comparedAs: form.provenance[n] }) });
     });
     y += heights.notes + pad / 2;
   }

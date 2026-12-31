@@ -38,8 +38,9 @@ export interface EvaluatedForm {
   readonly notes: readonly string[];
   /**
    * The notes that say which model state the form was solved from (a receipt),
-   * each with the widest text it can hold. They print, but aren't part of what
-   * the sheet says: a comparison skips them, and their width never moves the table.
+   * each with a fixed text at least as wide, which keeps whatever names the
+   * subject. They print as they are. A comparison reads the fixed text, and so
+   * does the table's width.
    */
   readonly provenance?: Readonly<Record<string, string>>;
   /** What the demand figures rest on ("Demand: NEC 2023 Article 220"), or that they are connected loads only. */
