@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * @jest-environment node
+ *
+ * A checkpoint that requires the clash rule can't pass a duct through a stair: a stair and a cabinet have no clash
+ * solid, so the rule finds nothing there. The answer is "unknown" and names the one in the way.
+ *
+ * Fails on the code before it: every "unknown" below read "pass".
+ */
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type BimElement, type CheckpointPolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { serverProtocol } from "@permitzip/bim-sync";
+import { building, checks, defineScript, routes, runScript, sliceModel, units, type ScriptContext } from "../src";
+
+const { mm } = units;
+const xy = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+const level = (id: string, name: string, elevationMm: number) => ({ id, kind: "level", name, elevationMm, authoredRev: {}, version: 1 }) as unknown as BimElement;
+const empty: ModelState = {
+  modelId: "no-solid-checkpoint", revision: asRevision(1), connections: [], settings: DEFAULT_SETTINGS,
+  elements: { L1: level("L1", "Level 1", 0), L2: level("L2", "Level 2", 3000), L3: level("L3", "Level 3", 6000) },
+};
+
+async function run<T>(model: ModelState, draw: (ctx: ScriptContext) => T) {
+  installFirstPartyAddOns();
+  const script = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) { ctx.report("read", draw(ctx) ?? null); } });
+  const result = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], serverProtocol().features), values: {}, scriptHash: "no-solid" });
+  if (result.kind !== "edits") throw new Error(JSON.stringify(result));
+  return result;
+}
+
+const duct = (ctx: ScriptContext, id: string, x: number, z = 1150) => routes.along(ctx, {
+  id, level: "L1", domain: "duct", size: routes.round(mm(200)), height: mm(z),
+  system: { id: "sa", kind: "supply_air", name: "Supply" }, points: [xy(x, -3000), xy(x, 3000)],
+});
+const stair = (ctx: ScriptContext) => building.stair(ctx, { id: "stair", level: "L1", topLevel: "L2", risers: 18, width: mm(1200), from: xy(0, 0), to: xy(17 * 280, 0) });
+const cabinet = (ctx: ScriptContext, x = 8000) => building.furniture(ctx, { id: "cabinet", level: "L1", category: "casework", at: xy(x, 0), width: mm(900), depth: mm(600), height: mm(900) });
+
+/** What the checkpoint says about `change`, made to a model that already holds `before`. */
+async function checkpoint(before: (ctx: ScriptContext) => void, change: (ctx: ScriptContext) => void, policy: Partial<CheckpointPolicy> = {}, scope?: "all") {
+  const base = (await run(empty, before)).batches.reduce<ModelState>((model, batch) => {
+    const done = withUpgradePolicy(() => true, () => executeCommand(model, batch as Command));
+    if (!done.ok) throw new Error(done.error.message);
+    return done.model;
+  }, empty);
+  const result = await run(base, (ctx) => {
+    change(ctx);
+    const { verdict, unknowns } = checks.feasibility(ctx, { policy: { scopeId: "site", requiredChecks: ["clash-hard"], ...policy }, includeConnectivity: false, includeValidation: false, ...(scope ? { scope } : {}) });
+    return { verdict, named: unknowns.map((u) => [u.kind, ...u.elementIds]), reasons: unknowns.map((u) => u.reason) };
+  });
+  return result.report?.find((r) => r.label === "read")?.value as { verdict: string; named: string[][]; reasons: string[] };
+}
+const room = (ctx: ScriptContext) => { stair(ctx); cabinet(ctx); };
+const PASS = { verdict: "pass", named: [], reasons: [] };
+
+it("a new duct through a stair is unknown and names the stair", async () => {
+  const said = await checkpoint(room, (ctx) => { duct(ctx, "new", 2000); });
+  expect(said).toMatchObject({ verdict: "unknown", named: [["unverified_geometry", "stair"]] });
+  expect(said.reasons[0]).toMatch(/stair .*no clash solid.*"clash-hard"/);
+});
+
+it("so is one through a cabinet, and a rule set that asks for every rule", async () => {
+  expect(await checkpoint(room, (ctx) => { duct(ctx, "new", 8000, 450); })).toMatchObject({ verdict: "unknown", named: [["unverified_geometry", "cabinet"]] });
+  expect(await checkpoint(room, (ctx) => { duct(ctx, "new", 2000); }, { requiredChecks: ["*"] })).toMatchObject({ verdict: "unknown", named: [["unverified_geometry", "stair"]] });
+});
+
+it("so is a 20 mm duct through a cabinet, and one that only touches it passes", async () => {
+  const thin = (z: number) => (ctx: ScriptContext) => {
+    routes.along(ctx, { id: "thin", level: "L1", domain: "duct", size: routes.round(mm(20)), height: mm(z), system: { id: "sa", kind: "supply_air", name: "Supply" }, points: [xy(8000, -3000), xy(8000, 3000)] });
+  };
+  expect(await checkpoint(room, thin(450))).toMatchObject({ verdict: "unknown", named: [["unverified_geometry", "cabinet"]] });
+  expect(await checkpoint(room, thin(910))).toEqual(PASS);
+});
+
+it("a new stair or cabinet put through a duct that was there is unknown too", async () => {
+  expect(await checkpoint((ctx) => { duct(ctx, "old", 2000); }, (ctx) => { stair(ctx); })).toMatchObject({ verdict: "unknown", named: [["unverified_geometry", "stair"]] });
+  expect(await checkpoint((ctx) => { duct(ctx, "old", 8000, 450); }, (ctx) => { cabinet(ctx); })).toMatchObject({ verdict: "unknown", named: [["unverified_geometry", "cabinet"]] });
+});
+
+it("so is a new cabinet put through a stair, or a stair through a cabinet, when neither has a solid", async () => {
+  const inStair = (ctx: ScriptContext) => { cabinet(ctx, 1000); };
+  expect(await checkpoint(stair, inStair)).toMatchObject({ verdict: "unknown" });
+  expect(await checkpoint(inStair, stair)).toMatchObject({ verdict: "unknown" });
+  // One beside the stair, and the next flight up, meet nothing.
+  expect(await checkpoint(stair, (ctx) => { building.stair(ctx, { id: "upper", level: "L2", topLevel: "L3", risers: 18, width: mm(1200), from: xy(0, 0), to: xy(17 * 280, 0) }); })).toEqual(PASS);
+  expect(await checkpoint(stair, (ctx) => { cabinet(ctx, 8000); })).toEqual(PASS);
+});
+
+it("still passes a building whose stair and cabinet are somewhere else, in either scope", async () => {
+  expect(await checkpoint(room, (ctx) => { duct(ctx, "clear", 12_000); })).toEqual(PASS);
+  expect(await checkpoint(room, (ctx) => { duct(ctx, "clear", 12_000); }, {}, "all")).toEqual(PASS);
+  expect(await checkpoint(() => undefined, room)).toEqual(PASS);
+});
+
+it("tells a new stair in its own floor opening from one through a solid floor", async () => {
+  const at = (x0: number, y0: number, x1: number, y1: number) => [xy(x0, y0), xy(x1, y0), xy(x1, y1), xy(x0, y1)];
+  const floor = (holes?: ReturnType<typeof at>[]) => (ctx: ScriptContext) => { building.floor(ctx, { id: "deck", level: "L2", points: at(-3000, -4000, 9000, 4000), thickness: mm(200), ...(holes ? { holes } : {}) }); };
+  expect(await checkpoint(floor([at(-100, -700, 4900, 700)]), stair)).toEqual(PASS);
+  expect(await checkpoint(floor(), stair)).toMatchObject({ verdict: "unknown", named: [["unverified_geometry", "stair"]] });
+});
+
+it("a relabelled duct that already ran through the stair adds nothing new", async () => {
+  const before = (ctx: ScriptContext) => { room(ctx); duct(ctx, "old", 2000); };
+  expect(await checkpoint(before, (ctx) => { ctx.edit({ type: "set_element_values", elementIds: ["old-s1"], values: { "vendor.note": "checked on site" } }); })).toEqual(PASS);
+});
+
+it("leaves a duct that ran through the stair before to the baseline, unless the policy wants that clean", async () => {
+  const before = (ctx: ScriptContext) => { room(ctx); duct(ctx, "old", 2000); };
+  const change = (ctx: ScriptContext) => { duct(ctx, "clear", 12_000); };
+  expect(await checkpoint(before, change)).toEqual(PASS);
+  expect(await checkpoint(before, change, { baselinePolicy: "require_clean" }, "all")).toMatchObject({ verdict: "unknown", named: [["unverified_geometry", "stair"]] });
+});
+
+it("says nothing about stairs when the policy doesn't ask for the clash rule", async () => {
+  expect(await checkpoint(room, (ctx) => { duct(ctx, "new", 2000); }, { requiredChecks: ["clash-self"] })).toEqual(PASS);
+});

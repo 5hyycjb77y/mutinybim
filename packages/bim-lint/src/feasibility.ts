@@ -9,9 +9,11 @@ import {
   evaluateRoutingZones,
   executeCommand,
   isLiveElement,
+  sightBodyOf,
   openEndsOf,
   partClearances,
   partGeometryEpoch,
+  recordsOfKinds,
   resolveCheckpointPolicy,
   validateEditLockPolicy,
   validateModelSteps,
@@ -31,6 +33,7 @@ import { LintEngine } from "./engine";
 import { aabbOverlap, growAabb, type Aabb } from "./geometry/convex";
 import { activeLintRules } from "./rules";
 import { isNotChecked } from "./rules/not-checked";
+import { drawnThrough, elementName } from "./shapes";
 import { finish } from "./turns";
 import { readLintConfig, type Finding, type LintConfig, type LinkedGap, type LinkedModelIndex } from "./types";
 
@@ -50,7 +53,8 @@ import { readLintConfig, type Finding, type LintConfig, type LinkedGap, type Lin
  *    exceptions as traceable records rather than silently dropping them.
  * 4. Emits explicit `unknown` evidence whenever a required linked model is
  *    missing/unread/excluded/partly read, the model slice is incomplete,
- *    impacted geometry is unreadable, or a required evaluator fails or is
+ *    impacted geometry is unreadable, a change runs through a stair or a cabinet
+ *    (which have no clash solid), or a required evaluator fails or is
  *    unavailable — never returning `"pass"` on incomplete evidence.
  */
 
@@ -434,6 +438,41 @@ function collectModelFindings(
   return { findings, notChecked };
 }
 
+/**
+ * The stairs and cabinets the change runs through, as unknown evidence for each required rule that can't measure them
+ * (`RuleDef.noSolid`). One that nothing new meets is left out, so a stair elsewhere in the building stops nothing; a
+ * policy that wants the baseline clean too (`require_clean`) looks at everything checked, not only what changed.
+ */
+function noSolidUnknowns(input: CrossTradeFeasibilityInput, policy: ResolvedCheckpointPolicy, impact: FeasibilityImpact, engines: { readonly before: LintEngine; readonly after: LintEngine }, ran: ReadonlySet<string>): UnknownEvidence[] {
+  const { baseline, candidate } = input;
+  const required = (rule: string): boolean => ran.has(rule) && policy.requiredChecks.some((r) => r.id === "*" || r.id === rule);
+  return withDefaultModelStatePacks(candidate, () => {
+    const rules = activeLintRules().filter((r) => r.noSolid && required(r.id));
+    if (rules.length === 0) return [];
+    // What is drawn where it was before (renamed, say) ran through nothing new.
+    const shapeOf = (model: ModelState, engine: LintEngine, id: ElementId): string => JSON.stringify([engine.localBody(id)?.box ?? null, sightBodyOf(model, id) ?? null]);
+    const clean = policy.baselinePolicy === "require_clean";
+    const changed = new Set<string>(clean ? impact.allImpactedIds : [...impact.directIds, ...impact.indirectIds, ...impact.typedIds]
+      .filter((id) => !baseline.elements[id] || shapeOf(baseline, engines.before, id) !== shapeOf(candidate, engines.after, id)));
+    const every = clean && input.scope === "all";
+    if (!every && changed.size === 0) return [];
+    const asked = (id: string): boolean => every || changed.has(id);
+    const throughChanged = drawnThrough(candidate, (el) => isLiveElement(el) && asked(el.id));
+    // A stair or a cabinet that is itself new or moved can meet anything, changed or not.
+    const throughAny = drawnThrough(candidate, isLiveElement);
+    return rules.flatMap((rule) => [...recordsOfKinds(candidate.elements, rule.noSolid?.kinds ?? [])].flatMap((el): UnknownEvidence[] => {
+      if (!isLiveElement(el) || !(asked(el.id) ? throughAny(el) : throughChanged(el))) return [];
+      const noun = rule.noSolid?.noun(candidate, el);
+      if (!noun) return [];
+      const name = elementName(candidate.elements, el);
+      return [{
+        kind: "unverified_geometry", subject: el.id, rule: rule.id, elementIds: [el.id],
+        reason: `Something runs through the ${noun} ${name}, which has no clash solid, so "${rule.id}" can't tell whether they hit. Look at it in 3D or a section.`,
+      }];
+    }));
+  });
+}
+
 const baselineEngineCache = new WeakMap<ModelState, { readonly linkedKey: string; readonly packs: unknown; readonly epoch: string; readonly engine: LintEngine }>();
 
 function linkedCacheKey(linked: readonly LinkedModelIndex[]): string {
@@ -570,10 +609,14 @@ export function evaluateCheckpointFeasibility(input: CrossTradeFeasibilityInput)
     });
   }
 
-  // 4. Required explicit lint rules that are disabled or unavailable produce explicit unknown evidence.
   const availability = candidateEngine.availability(config, { partial: input.partialSlice });
   const availByRule = new Map(availability.map((a) => [a.rule, a]));
   const rulesEvaluated = availability.filter((a) => a.available).map((a) => a.rule);
+
+  // 4. A change drawn through a stair or a cabinet, which no clash rule can measure.
+  unknowns.push(...noSolidUnknowns(input, policy, impact, { before: baselineEngine, after: candidateEngine }, new Set(rulesEvaluated)));
+
+  // 5. Required explicit lint rules that are disabled or unavailable produce explicit unknown evidence.
   if (includeConnectivity) rulesEvaluated.push("connector-open-end");
 
   for (const req of policy.requiredChecks) {

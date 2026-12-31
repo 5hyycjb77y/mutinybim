@@ -5,6 +5,9 @@ import {
   isLiveElement,
   kindBodyBox,
   levelOf,
+  elementValues,
+  sightBodyOf,
+  elementLevel,
   beamDimensions,
   beamVerticalDepthMm,
   beamSectionPieces,
@@ -1683,6 +1686,69 @@ export function withoutClashSolid(elements: Elements, el: BimElement): "stair" |
   const noun = el.kind === "architecture.stair" ? "stair" : el.kind === "component" && el.category === "casework" ? "cabinet" : null;
   if (noun === null || componentMissingClassBody(elements, el) !== null) return null;
   return elementShape(elements, el, levelLookupFor(elements)) === null ? noun : null;
+}
+
+/** A cabinet as the box it is drawn as, or null when its height isn't known. */
+function furnitureBox(elements: Elements, el: BimElement): Aabb | null {
+  const level = el.kind === "component" ? elementLevel(elements, el) : null;
+  const span = el.kind === "component" && level ? componentBoxSpanMm(el, level.elevationMm) : null;
+  if (el.kind !== "component" || !span) return null;
+  const plan = componentPlanOutline(el), xs = plan.map((p) => p.x), ys = plan.map((p) => p.y);
+  return { min: p3(Math.min(...xs), Math.min(...ys), span.bottomMm), max: p3(Math.max(...xs), Math.max(...ys), span.topMm) };
+}
+
+/** How deep a drawn body and a clash solid must share space to count as meeting. A wall or a slab that a stair rests on only touches it. It is small, so a thin pipe or duct counts too. */
+const MEETS_MM = 1;
+
+/**
+ * Whether an element with no clash solid is drawn through the clash solid of any element `asked` accepts. By boxes (one
+ * for each tread of a stair), so it can say yes to a near miss: it picks what to name as not checked, never a clash.
+ */
+export function drawnThrough(model: ModelState, asked: (el: BimElement) => boolean): (el: BimElement) => boolean {
+  interface Drawn { readonly id: string; readonly box: Aabb; boxes(): readonly Aabb[] }
+  let solids: readonly Drawn[] | null = null;
+  const { elements } = model;
+  // Two with no clash solid can run through each other, so each also stands for itself, as drawn.
+  const drawn = (el: BimElement): Drawn | null => {
+    const body = sightBodyOf(model, el.id);
+    const box = body ? { min: body.min, max: body.max } : furnitureBox(elements, el);
+    return box && {
+      id: el.id, box,
+      boxes: () => !body || body.triangles.length > 0 ? [box] : body.prisms.map(({ outline, bottomAt, topAt }) => {
+        const xs = outline.map((p) => p.x), ys = outline.map((p) => p.y);
+        return { min: p3(Math.min(...xs), Math.min(...ys), Math.min(...outline.map(bottomAt))), max: p3(Math.max(...xs), Math.max(...ys), Math.max(...outline.map(topAt))) };
+      }),
+    };
+  };
+  const solidsAsked = (): readonly Drawn[] => {
+    const lookup = levelLookupFor(elements);
+    return elementValues(elements).flatMap((el) => {
+      if (!asked(el)) return [];
+      const shape = elementShape(elements, el, lookup, () => undefined);
+      const one = shape ? { id: el.id, box: shape.box, boxes: () => boxesOf(shape) } : withoutClashSolid(elements, el) ? drawn(el) : null;
+      return one ? [one] : [];
+    });
+  };
+  // By its pieces, so a stair climbing through the hole in a floor isn't in the floor. One that can't be split stays its whole box.
+  const split = new Map<ElementShape, readonly Aabb[]>();
+  const boxesOf = (shape: ElementShape): readonly Aabb[] => {
+    const had = split.get(shape);
+    if (had) return had;
+    let boxes: readonly Aabb[] = [shape.box];
+    try {
+      const pieces = shape.pieces();
+      if (pieces.length > 0) boxes = pieces.map((piece) => aabbOfPoints(piece.points));
+    } catch { /* not skipped: its whole box stands for it */ }
+    split.set(shape, boxes);
+    return boxes;
+  };
+  const deep = (a: Aabb, b: Aabb): boolean => (["x", "y", "z"] as const).every((k) => Math.min(a.max[k], b.max[k]) - Math.max(a.min[k], b.min[k]) > MEETS_MM);
+  return (el) => {
+    const mine = drawn(el);
+    if (!mine) return false;
+    const near = (solids ??= solidsAsked()).filter(({ id, box }) => id !== el.id && deep(mine.box, box)).flatMap((other) => other.boxes()).filter((box) => deep(mine.box, box));
+    return near.length > 0 && mine.boxes().some((part) => near.some((box) => deep(part, box)));
+  };
 }
 
 /** Plain-words assumed-dimension basis when a structural component's clash body used a default dimension; null otherwise. */
