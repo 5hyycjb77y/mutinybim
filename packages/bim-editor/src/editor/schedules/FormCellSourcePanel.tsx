@@ -1,0 +1,88 @@
+'use client'
+
+import { useMemo } from 'react'
+import { X } from 'lucide-react'
+import { traceFormCell, type FormCellPick, type FormScheduleDefinition, type ModelState } from '@permitzip/bim-kernel'
+import { UNITS, type UnitCode } from '@permitzip/bim-units'
+import { Button } from '../../ui/button'
+
+interface Props {
+  readonly model: ModelState
+  readonly form: FormScheduleDefinition
+  readonly pick: FormCellPick
+  readonly onShowInModel: (elementIds: readonly string[]) => void
+  readonly onClose: () => void
+}
+
+/** The value itself, never rounded, with its unit. */
+export function exactText(value: number | string, unit: UnitCode | null): string {
+  const symbol = unit === null || unit === '1' ? '' : UNITS[unit].symbol
+  return symbol ? `${value} ${symbol}` : String(value)
+}
+
+/** Where one value of a form schedule comes from, read again at every model change. Shows why when it can't be shown. */
+export function FormCellSourcePanel({ model, form, pick, onShowInModel, onClose }: Props) {
+  const trace = useMemo(() => traceFormCell(model, form, pick), [model, form, pick])
+  const show = (id: string) => (
+    <Button variant="link" size="xs" className="h-auto px-0 font-mono" aria-label={`Show ${id} in the model`} title="Show in 3D model" onClick={() => onShowInModel([id])}>
+      {id}
+    </Button>
+  )
+  return (
+    <section aria-label="Where this value comes from" className="rounded-md border p-3 text-xs" data-testid="form-cell-source">
+      <div className="mb-2 flex items-start justify-between gap-2">
+        <h3 className="text-sm font-semibold">{'refused' in trace ? pick.ids[0] : `${trace.heading} · ${pick.ids[0] ?? ''}`}</h3>
+        <Button size="icon-xs" variant="ghost" aria-label="Close the value's source" onClick={onClose}>
+          <X />
+        </Button>
+      </div>
+      {'refused' in trace ? (
+        <p role="status">{trace.refused}</p>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-3">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <p className="font-mono text-lg font-semibold">{trace.source.printed || 'Blank'}</p>
+            <p>{trace.source.basis}</p>
+            <p>
+              <span className="text-muted-foreground">Before rounding: </span>
+              <span className="font-mono break-all">{exactText(trace.source.value, trace.source.unit)}</span>
+            </p>
+            {trace.source.cite && (
+              <p>
+                <span className="text-muted-foreground">Cited to: </span>
+                {trace.source.cite}
+              </p>
+            )}
+            <p className="text-muted-foreground">
+              Revision {model.revision} · snapshot <span className="font-mono" title={trace.source.snapshot}>{trace.source.snapshot.slice(0, 23)}</span>
+            </p>
+          </div>
+          <div className="min-w-0">
+            <h4 className="mb-1 font-medium">Path from the entry</h4>
+            <ol className="flex list-decimal flex-col gap-0.5 pl-4">
+              {trace.source.path.map((step, i) => (
+                <li key={i}>
+                  {show(step.id)} <span className="text-muted-foreground">{step.label}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="min-w-0">
+            <h4 className="mb-1 font-medium">Source records</h4>
+            <ul className="flex flex-col gap-0.5">
+              {trace.source.records.map(({ id, role }) => (
+                <li key={id}>
+                  {show(id)} <span className="text-muted-foreground">{role}</span>
+                  <details>
+                    <summary className="cursor-pointer text-muted-foreground">Stored record</summary>
+                    <pre className="max-h-56 overflow-auto rounded bg-muted p-2 break-words whitespace-pre-wrap">{JSON.stringify(model.elements[id], null, 2)}</pre>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}

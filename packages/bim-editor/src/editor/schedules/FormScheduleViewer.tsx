@@ -10,7 +10,9 @@ import {
   formScheduleRow,
   parseFieldTemplate,
   parseScheduleCellLink,
+  sameRow,
   type Command,
+  type FormCellPick,
   type FormScheduleDefinition,
   type ModelState,
   type ParamDef,
@@ -18,6 +20,8 @@ import {
   type ViewElement,
 } from '@permitzip/bim-kernel'
 import { partsAffectedByTypeEdit } from '@permitzip/bim-kernel/schedules'
+import { withDefaultModelStatePacks } from '@permitzip/bim-kernel/packs'
+import { FormCellSourcePanel } from './FormCellSourcePanel'
 import { FormGridCell, type ActiveFormCell, type FormCellWriter } from './FormGridCell'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
@@ -189,11 +193,16 @@ export function FormScheduleViewer({
   const impact = typeId ? `Type parameter · Updates ${instances} instance${instances === 1 ? '' : 's'}` : active?.impact
   const cellProps = { active, activate, submit, viewName: view.name, statusId }
 
-  const evaluated = useMemo(() => evaluateFormSchedule(model, form), [model, form])
-  const kindLabel = formScheduleKindLabel(form.kind)
+  // The add-ons of the open model evaluate its forms, so a cell and its source come from the same one.
+  const { evaluated, row: formRow, kindLabel } = useMemo(
+    () => withDefaultModelStatePacks(model, () => ({ evaluated: evaluateFormSchedule(model, form), row: formScheduleRow(form.kind), kindLabel: formScheduleKindLabel(form.kind) })),
+    [model, form],
+  )
+  const traceable = formRow?.sourceOf !== undefined
+  const [picked, pickCell] = useState<FormCellPick | null>(null)
   const viewport = useMemo(() => viewPlacement(documentIndex(model), view.id), [model, view.id])
   const sheet = useMemo(() => (viewport ? documentIndex(model).sheets.find((s) => s.id === viewport.sheetId) : undefined), [model, viewport])
-  const readOnlyHint = formScheduleRow(form.kind)?.readOnlyHint
+  const readOnlyHint = formRow?.readOnlyHint
   const formElementId = !readOnlyHint && form.kind ? form.elementId : null
 
   const rowEditors = readOnlyHint ? null : formEditors?.rows(model, form.kind)
@@ -293,7 +302,7 @@ export function FormScheduleViewer({
           ) : !editBlocked && (
             <div id={statusId} role="status" className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-background py-1 text-xs text-muted-foreground">
               {impact && <span className="rounded border border-warning-300 bg-warning-50 px-2 py-1 font-medium text-warning-800">{impact}</span>}
-              <span>{active?.hint ?? (active ? 'Enter moves down · Tab moves across · Esc cancels' : 'Click a cell to edit · Enter moves down · Tab moves across')}</span>
+              <span>{active?.hint ?? (active ? 'Enter moves down · Tab moves across · Esc cancels' : traceable ? 'Click a value to see where it comes from' : 'Click a cell to edit · Enter moves down · Tab moves across')}</span>
             </div>
           )}
 
@@ -364,8 +373,9 @@ export function FormScheduleViewer({
                           const link = parseScheduleCellLink(rawCell)
                           const shownText = link ? link.label : rawCell
                           const colTemplate = rowTemplates?.[colIdx]?.value
+                          const field = fields?.[colIdx]
                           const writer = readOnlyHint || editBlocked || link ? null
-                            : formEditors?.cell?.(model, form, rowIdx, colIdx, fields?.[colIdx]) ?? parameterWriter(model, rowIds, colTemplate)
+                            : formEditors?.cell?.(model, form, rowIdx, colIdx, field) ?? parameterWriter(model, rowIds, colTemplate)
                           const splitBorder = evaluated.grid.splitAt === colIdx ? 'border-l-2 border-l-border' : ''
                           return (
                             <TableCell
@@ -384,6 +394,19 @@ export function FormScheduleViewer({
                                 <a href={link.href} target="_blank" rel="noreferrer" className="text-primary underline hover:opacity-80" onClick={(e) => e.stopPropagation()}>
                                   {link.label}
                                 </a>
+                              ) : traceable && rowIds.length > 0 ? (
+                                <Button
+                                  type="button"
+                                  variant={field !== undefined && picked?.field === field && sameRow(picked.ids, rowIds) ? 'secondary' : 'ghost'}
+                                  className="block h-auto min-h-6 w-full min-w-10 truncate rounded-sm px-1.5 py-0 font-normal text-inherit aria-pressed:font-semibold aria-pressed:underline"
+                                  style={{ textAlign: 'inherit' }}
+                                  aria-pressed={field !== undefined && picked?.field === field && sameRow(picked.ids, rowIds)}
+                                  aria-label={`${evaluated.grid.headings[colIdx] ?? 'Value'}: ${shownText || 'blank'}. Show its source`}
+                                  title="Show where this value comes from"
+                                  onClick={() => pickCell({ ids: rowIds, field: field ?? null })}
+                                >
+                                  {shownText || '—'}
+                                </Button>
                               ) : (
                                 <span>{shownText}</span>
                               )}
@@ -420,6 +443,8 @@ export function FormScheduleViewer({
               </TableBody>
             </Table>
           </div>
+
+          {traceable && picked && <FormCellSourcePanel model={model} form={form} pick={picked} onShowInModel={onShowInModel} onClose={() => pickCell(null)} />}
 
           {(evaluated.summary || evaluated.totals.length > 0) && (
             <div className="grid gap-4 md:grid-cols-2">
