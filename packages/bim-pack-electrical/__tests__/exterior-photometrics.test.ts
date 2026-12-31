@@ -256,8 +256,30 @@ describe("Phase 3 (#318) Exterior Site Photometrics (Electrical Pack)", () => {
       ["a shaft drawn down from the head", [shaft(-6000, 0)]],
       ["a marker centered on the light", [box(-150, 150)]],
       ["a centered marker with a rounding error", [box(-150, 150 + 1e-9)]],
+      ["a housing 2 mm off center", [box(-150, 152)]],
+      ["a head just above the shaft drawn down from it", [shaft(-6000, -10), box(10, 150)]],
     ])("%s is already at the light", (_, geometry) => {
       expect(lit(geometry, 6000)).toEqual(head);
+    });
+
+    // A short bollard on a footing deeper than the bollard is tall: more of it is below its insertion than above.
+    const footing = (from: number, to: number): Solid => ({ kind: "cylinder", axis: "z", center: [0, 0, (from + to) / 2], radius: 200, height: to - from });
+    test.each([
+      ["50 mm up, on a footing standing proud of grade", [shaft(50, 1000), footing(-1200, 50)]],
+      ["50 mm up, over a footing flush with grade", [shaft(50, 1000), footing(-1200, 0)]],
+      ["over a 25 mm grout gap", [shaft(25, 1000), footing(-1100, 0)]],
+      ["over that gap, the footing listed first", [footing(-1100, 0), shaft(25, 1000)]],
+      ["set 50 mm into its footing", [shaft(-50, 1000), footing(-1200, 0)]],
+      ["on a base plate over the gap", [shaft(45, 1000), footing(-1100, 0), box(25, 45)]],
+    ])("a bollard %s is lit from its top", (_, geometry) => {
+      const top = lit([box(-5, 5)], 1000);
+      expect(top.heightFt).toBe(3.3);
+      expect(top.maxFc).toBeGreaterThan(0);
+      expect(lit(geometry, 0)).toEqual(top);
+    });
+
+    test("one shaft buried almost as deep as it stands is lit from its top", () => {
+      expect(lit([shaft(-900, 1067)], 0)).toEqual(lit([box(-5, 5)], 1067));
     });
   });
 

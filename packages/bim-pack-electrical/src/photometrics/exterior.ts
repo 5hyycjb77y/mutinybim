@@ -285,6 +285,27 @@ function uplightOf(lums: readonly PlacedLuminaire[]): ExteriorUplight {
   return { status, marks, uncheckedMarks, ...(inconclusiveMarks.length ? { inconclusiveMarks } : {}) };
 }
 
+/** The most a post stands clear of its footing: grout, leveling nuts or a base plate. */
+const FOOTING_GAP_MM = 75;
+
+type SolidBounds = ReturnType<typeof localBounds>;
+
+/** Clearly more above the insertion than below it: by a tenth, so a centered housing a few millimeters off isn't a post. */
+const mostlyAbove = ({ min, max }: SolidBounds): boolean => max[2] > 1 && max[2] > -1.1 * min[2];
+
+/** Whether a floor body stands up from its insertion, rather than being placed at its light. */
+function standsOnInsertion(solids: Parameters<typeof localBounds>[0]): boolean {
+  // A shaft buried less than it stands still counts.
+  if (mostlyAbove(localBounds(solids))) return true;
+  // Footings and anchors can go deeper than the body is tall. Then look for a
+  // base resting on the insertion, give or take 1 mm, or a post on a footing at
+  // least as wide as it is. A shaft drawn down from a head is narrower than the head.
+  const all = solids.map((solid) => localBounds([solid]));
+  return all.some((post) => mostlyAbove(post) && (Math.abs(post.min[2]) < 1 || all.some((footing) =>
+    footing.min[2] < 0 && footing.min[2] < post.min[2] && post.min[2] - footing.max[2] <= FOOTING_GAP_MM
+    && [0, 1].every((axis) => (footing.min[axis] ?? 0) <= (post.min[axis] ?? 0) + 1 && (footing.max[axis] ?? 0) >= (post.max[axis] ?? 0) - 1))));
+}
+
 /** The host determines how a fixture mounts. Only the site designation,
  * product evidence or location can establish that it belongs outside. */
 function exteriorEntry(model: ModelState, lum: PlacedLuminaire, buildingOutlines: readonly (readonly Vec2[])[]) {
@@ -317,15 +338,7 @@ function exteriorEntry(model: ModelState, lum: PlacedLuminaire, buildingOutlines
   // down from its head already places the source at the insertion.
   if (mountingKind !== "wall_pack" && partHosting(part.typeId, type.definition, part.mount)?.mode === "floor") {
     const solids = placedGeometry(type, part);
-    const { min, max } = localBounds(solids);
-    // It stands on its insertion when more of it is above than below, so a
-    // buried shaft still counts. Anchors can go deeper than the body is tall:
-    // then look for a base resting on that plane, give or take 1 mm.
-    const standsOnBase = max[2] + min[2] > 1 || solids.some(solid => {
-      const bounds = localBounds([solid]);
-      return Math.abs(bounds.min[2]) < 1 && bounds.max[2] > 1;
-    });
-    if (standsOnBase) lum = { ...lum, zMm: lum.zMm + max[2] };
+    if (standsOnInsertion(solids)) lum = { ...lum, zMm: lum.zMm + localBounds(solids).max[2] };
   }
   return { lum, mountingKind, familyName, typeName };
 }
