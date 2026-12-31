@@ -6746,6 +6746,14 @@ export default defineScript({
     topics: ["survey control", "add benchmark", "benchmark", "new control point", "site benchmark", "survey", "civil", "addSurveyBenchmark"],
   },
   {
+    name: "building.compareReading",
+    summary: "Compare one length measured on site (a tape or laser reading) with the same length in the model. Say what was measured and between what: a wall's length along its `centerline`, a door or window's `rough_opening` (the hole in the wall, not the door), or the height between two levels. `agrees` is within the reading's own tolerance, `differs` gives `differenceMm` (reading minus model), and `not_comparable` says why, such as a door leaf against a rough opening. Read only: the reading isn't stored.",
+    signature: "compareReading(ctx: ScriptContext, spec: FieldReadingSpec): FieldReadingComparison",
+    example: layout(`${WALLS}\n    const check = building.compareReading(ctx, { target: { of: "wall_length", elementId: walls.element(1), basis: "centerline" }, reading: units.mm(5988), tolerance: units.mm(5) });\n    ctx.report("Tape check", check);`),
+    topics: ["tape measure", "laser measure", "field measurement", "site measurement", "site reading", "field verify", "as-built", "existing conditions", "wall length", "rough opening", "floor to floor", "tolerance", "compareReading"],
+    searchPhrases: ["compare a tape measurement with the model", "check a site dimension"],
+  },
+  {
     name: "building.surfaceElevation",
     summary: "Samples elevation and slope at plan coordinates `(x, y)` on registered terrain/grading surfaces (`null` outside coverage).",
     signature: "surfaceElevation(ctx: ScriptContext, spec: SurfaceElevationSpec): SurfaceSample | null",

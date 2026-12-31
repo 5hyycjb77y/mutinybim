@@ -16214,6 +16214,24 @@ export interface SurveyControlReview {
   readonly counts: Readonly<Record<SurveyControlStatus, number>>;
   /** Saved benchmarks the list does not mention. */
   readonly notInList: readonly string[];
+/** What a site reading was taken between. The model holds a wall's centreline length, a rough opening (the hole in the wall), and the height between two levels; any other basis is not_comparable. */
+export type FieldReadingTarget =
+  | { readonly of: "wall_length"; readonly elementId: string; readonly basis: "centerline" | "face" }
+  | { readonly of: "opening_width" | "opening_height"; readonly elementId: string; readonly basis: "rough_opening" | "frame" | "leaf" | "clear" }
+  | { readonly of: "level_height"; readonly from: string; readonly to: string };
+export interface FieldReadingSpec {
+  readonly target: FieldReadingTarget;
+  readonly reading: Measure;
+  /** How far off the reading itself may be. */
+  readonly tolerance: Measure;
+}
+export interface FieldReadingComparison {
+  readonly status: "agrees" | "differs" | "not_comparable";
+  readonly readingMm: number; readonly toleranceMm: number;
+  /** Null when not_comparable. differenceMm is reading minus model. */
+  readonly modelMm: number | null; readonly differenceMm: number | null;
+  readonly reason: string | null;
+}
   readonly partChecks: readonly SurveyControlPartCheck[];
   readonly partCounts: Readonly<Record<SurveyControlPartStatus, number>>;
 }

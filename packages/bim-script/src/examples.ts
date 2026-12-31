@@ -2594,6 +2594,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["civil.reviewCadastralParcels", "cadastral", "parcels", "lot consolidation", "survey file", "geojson", "featurecollection", "C-140"],
   },
   {
+    name: "check-site-readings",
+    title: "Check tape readings against the model",
+    builds: "Draws a made-up 6,000 mm wall with a door and compares four site readings with building.compareReading: the wall is 12 mm short, a second reading agrees, the rough opening agrees, and the door leaf isn't compared because the model holds the hole. Stores no reading.",
+    topics: ["building.compareReading", "tape measure", "field measurement", "site reading", "rough opening", "door leaf", "existing conditions"],
+  },
+  {
     name: "survey-control",
     title: "Check a received survey control list against the saved benchmarks (C-134)",
     builds: "Compares a made-up owner's control list (EPSG:2283, NAD83, NAVD88, US survey feet) with the site's saved benchmarks: BM-2 matches, BM-3 is 30 mm off, CP-10 is new and BM-4 came in international feet, so it is not compared. Stages CP-10 as a site benchmark, saved only when the run is applied. On a new model it first saves the same made-up site frame.",
