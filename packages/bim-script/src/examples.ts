@@ -1336,6 +1336,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["box offset", "shallow offset", "conduit bends", "vertical riser", "15 degree offset", "EMT", "mixed slopes", "XYZ vertices", "routes.along", "E-207"],
   },
   {
+    name: "sloped-duct",
+    title: "Exhaust duct at a steady slope through a square turn",
+    builds: "Routes a 16x12 exhaust duct that rises 1/4 in. per foot along both legs of a square turn, each point at its own height. Reports the turn and the rise from end to end.",
+    topics: ["sloped duct", "duct slope", "pitched duct", "grease duct slope", "2% slope", "slope per foot", "XYZ vertices", "routes.along", "M-209"],
+  },
+  {
     name: "mixed-rise-styles",
     title: "Per-point riseStyle: 45° beam offset and vertical rise on one route",
     builds: "Routes one continuous supply duct with a 45° drop under a beam (points[i].riseStyle: \"45\") and a vertical rise (\"vertical\") at the far end, then reports each elbow's angle and position.",
