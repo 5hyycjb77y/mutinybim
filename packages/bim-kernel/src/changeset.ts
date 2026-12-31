@@ -1,3 +1,4 @@
+import { directTouchedIdsOf } from "./command-core";
 import { QUERY_READ, storyReadOn } from "./story-reads";
 import { canonicalJson } from "./canonical";
 import { pushTo } from "./collections";
@@ -228,8 +229,7 @@ export function planCommit(
   }
 
   // Someone deleted an element and used its id for another one: an edit made before that means the old one.
-  for (const [id, by] of replacedSince(sinceBase, request)) {
-    if (!namesId(request.command, id)) continue;
+  for (const [id, by] of replacedSince(sinceBase, request, directTouchedIdsOf(exec), exec.readSet)) {
     return {
       ok: false,
       error: { code: "conflict", message: `${by.actor.name} replaced ${id} with a new element after you looked at it; check the new one first`, elementIds: [id] },
@@ -394,14 +394,21 @@ function contentOf(el: BimElement): string {
  * One that undo put back, or that was made again just as it was, is still the element the request means. So is one
  * that a single save took away and made again: a script that runs again keeps its ids on purpose.
  */
-function replacedSince(sinceBase: readonly Changeset[], request: CommandRequest): Map<ElementId, Changeset> {
+function replacedSince(
+  sinceBase: readonly Changeset[], request: CommandRequest,
+  edits: readonly ElementId[], reads: Readonly<Record<string, number>>,
+): Map<ElementId, Changeset> {
+  let targets: Set<string> | undefined;
   const removed = new Map<ElementId, BimElement>();
   const replaced = new Map<ElementId, Changeset>();
   for (const cs of sinceBase) {
     for (const id of cs.removedIds ?? []) {
       const prior = cs.before?.[id];
       // The first deletion since the base took away the one the request means.
-      if (prior && !removed.has(id)) removed.set(id, prior);
+      // Skip unrelated deletions before comparing potentially large records.
+      // The command can mention a host it reads without writing the host.
+      targets ??= commandTargets(request.command, edits, reads);
+      if (prior && targets.has(id) && !removed.has(id)) removed.set(id, prior);
       replaced.delete(id);
     }
     if (removed.size === 0) continue;
@@ -417,11 +424,24 @@ function replacedSince(sinceBase: readonly Changeset[], request: CommandRequest)
 /** Fields that hold words someone typed, never an id. */
 const TYPED_WORDS: ReadonlySet<string> = new Set(["values", "name", "number", "title", "label", "text", "mark", "description", "note", "notes", "publicNote"]);
 
-/** Whether a command names this id anywhere: what it edits, a host, or a step of a batch. */
-function namesId(value: unknown, id: string): boolean {
-  if (typeof value === "string") return value === id;
-  if (value === null || typeof value !== "object") return false;
-  return Object.entries(value).some(([key, inner]) => !TYPED_WORDS.has(key) && namesId(inner, id));
+/** Use the same direct writes as locking. Include explicit ID fields and
+ * references confirmed by element reads. A word matching an unrelated id (even
+ * the command name) is not an edit. Walk a large batch at most once. */
+function commandTargets(command: Command, edits: readonly ElementId[], reads: Readonly<Record<string, number>>): Set<string> {
+  const ids = new Set<string>(edits);
+  const visit = (value: unknown, key = ""): void => {
+    if (typeof value === "string") {
+      if (/(?:^id|Id)s?$/.test(key) || Object.hasOwn(reads, value)) ids.add(value);
+    } else if (Array.isArray(value)) {
+      for (const entry of value) visit(entry, key);
+    } else if (value !== null && typeof value === "object") {
+      for (const [field, entry] of Object.entries(value)) {
+        if (field !== "type" && field !== "kind" && !TYPED_WORDS.has(field)) visit(entry, field);
+      }
+    }
+  };
+  visit(command);
+  return ids;
 }
 
 function findAuthor(log: readonly Changeset[], elementId: ElementId, field: string): Changeset | undefined {

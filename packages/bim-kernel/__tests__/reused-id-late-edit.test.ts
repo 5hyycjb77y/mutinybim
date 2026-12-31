@@ -73,6 +73,14 @@ describe("an edit sent before its element was replaced", () => {
     expect(m.send("Ben", thicker, m.seen)).toMatchObject({ ok: false, error: { code: "conflict" } });
   });
 
+  it("does not treat a command name as a reference to an unrelated replacement", () => {
+    const m = shared();
+    const seen = m.did("Ann", wall("create_level", 4000));
+    m.did("Ann", { ...remove, ids: ["create_level"] });
+    m.did("Ann", wall("create_level", 9000));
+    expect(m.send("Ben", { type: "create_level", levelId: "L2", name: "Second", elevationMm: 4000 }, seen)).toMatchObject({ ok: true });
+  });
+
   it("goes through when the id is only a word in what Ben sends", () => {
     const m = shared();
     m.did("Ann", remove);
