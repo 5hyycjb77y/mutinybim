@@ -556,6 +556,7 @@ import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showc
 import { OPEN_ENDS_SYSTEM, showcaseDeleteOpenEnds, showcaseDeleteOpenEndsRuns, showcaseDeleteOpenEndsSheet } from "./showcase-delete-open-ends";
 import { KEEP_STACKS_AFTER, keepStacksDelete, showcaseKeepStacksRuns, showcaseKeepStacksSheet } from "./showcase-keep-stacks";
 import { showcaseKeepTagsRuns, showcaseKeepTagsSheet } from "./showcase-keep-tags";
+import { showcaseDrainOutfallRuns, showcaseDrainOutfallSheet } from "./showcase-drain-outfall";
 import { PIPE_GRADE_SYSTEM, showcasePipeGradeRuns, showcasePipeGradeSheet } from "./showcase-pipe-grade";
 import { RUN_END_MEASURE_SYSTEM, showcaseRunEndMeasureRuns, showcaseRunEndMeasureSheet } from "./showcase-run-end-measure";
 import { showcaseHideCategories } from "./showcase-hide-categories";
@@ -10168,6 +10169,9 @@ function buildShowcase(modelId: string): ModelState {
   // P-155 (#378): a collector replaced with its tag kept, beside one left as drawn.
   m = runCmds(m, showcaseKeepTagsRuns());
   m = runCmds(m, showcaseKeepTagsSheet(m));
+  // P-156 (#1122): pumped condensate across levels to a point-of-connection storm outfall terminal.
+  m = runCmds(m, showcaseDrainOutfallRuns());
+  m = runCmds(m, showcaseDrainOutfallSheet(m));
   // P-117 (#2326): the inverts at both ends of a sanitary branch before and after a grade with its sewer end held.
   m = runCmds(m, showcasePipeGradeRuns());
   m = runCmds(m, showcasePipeGradeSheet(m));
