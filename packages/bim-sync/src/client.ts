@@ -765,7 +765,8 @@ export class SyncClient implements SyncAdapter {
         this.markReceiptOnly(msg.canWrite);
         // This copy may hold them after all: ask again before saying they are missing.
         this.unfound.clear();
-        this.confirmed = sliceModel(withReadableSettings(msg.model), this.interest);
+        // An older server cuts the copy to our areas without saying so; its `interest` still does.
+        this.confirmed = sliceModel(withReadableSettings(msg.model), this.interest ?? msg.interest);
         this.copyGeneration = peerHas(msg.protocol, PROTOCOL_FEATURES.exactBatchCopyGeneration) ? msg.copyGeneration : undefined;
         // A fresh copy: earlier changesets stay true unless the model went backwards or the branch rebased.
         this.history = rebasedBranch ? [] : this.history.filter((cs) => cs.revision <= msg.model.revision);
