@@ -413,7 +413,7 @@ export function evaluateExteriorSitePhotometrics(
     const lumens = Math.round(entry.lum.photo.normalLumens);
     const watts = roundNum(entry.lum.photo.watts, 1);
     const profileId = entry.lum.photo.profileId ?? "custom_ies";
-    const key = `${entry.familyName}|${entry.typeName}|${profileId}|${entry.mountingKind}|${mhFt}`;
+    const key = `${entry.familyName}|${entry.typeName}|${profileId}|${entry.mountingKind}|${mhFt}|${lumens}|${watts}`;
     totalExteriorWatts += watts;
     const prev = schedMap.get(key);
     if (prev) {
@@ -440,7 +440,7 @@ export function evaluateExteriorSitePhotometrics(
   }
   const luminaires: ExteriorLuminaireScheduleRow[] = [...schedMap.entries()]
     .map(([key, r]) => ({ key, ...r }))
-    .sort((a, b) => a.typeName.localeCompare(b.typeName));
+    .sort((a, b) => a.typeName.localeCompare(b.typeName) || a.key.localeCompare(b.key, "en", { numeric: true }));
 
   // Collect exterior calculation zones
   const targetZones: {

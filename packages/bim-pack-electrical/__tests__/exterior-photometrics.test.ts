@@ -550,6 +550,51 @@ describe("Phase 3 (#318) Exterior Site Photometrics (Electrical Pack)", () => {
     expect(evaluateFormSchedule(restored, def)).toEqual(before);
   });
 
+  describe("lamps of one part type on the luminaire schedule", () => {
+    const original = exteriorLightingModel(80, 30);
+    const pole = original.elements["t-ext-pole"];
+    if (pole?.kind !== "part_type") throw new Error("Missing test pole");
+    const { definition } = pole;
+    const kind = "exterior_luminaire_schedule";
+    const site = (lamps: readonly { id: string; values: Readonly<Record<string, string | number>> }[]) => {
+      const model = runCmds(original, [
+        { type: "delete_elements", ids: ["lp-1"], policy: "disconnect" },
+        { type: "save_part_types", types: [{ typeId: "pole", definition: { ...definition, instanceParams: [
+          { name: "lumens", label: "Lumens", kind: "number" }, { name: "watts", label: "Watts", kind: "number" },
+        ] } }] },
+        ...lamps.map(({ id, values }, i): Command => ({ type: "place_part", partId: id, typeId: "pole", levelId: "L1", position: pt(60 + i * 20, 30), offsetMm: 6096, mark: id, values })),
+      ]);
+      const { grid } = evaluateFormSchedule(model, { kind, template: builtinFormTemplate(kind) });
+      const columns = ["MARKS", "LUMENS", "WATTS", "QTY", "TOTAL W"].map((h) => grid.headings.indexOf(h));
+      return { result: evaluateExteriorSitePhotometrics(model), printed: grid.rows.map((row) => columns.map((c) => row[c])) };
+    };
+    const lamp = (id: string, lumens: number, watts: number) => ({ id, values: { lumens, watts, "electrical.photometric_profile": "site_area_pole_type3_led" } });
+    const bright = lamp("A", 14000, 100);
+    const dim = lamp("B", 7000, 50);
+
+    test.each([["bright first", [bright, dim]], ["dim first", [dim, bright]]])("get a row each when their lumens and watts differ, in the same order (%s)", (_, lamps) => {
+      const { result, printed } = site(lamps);
+      expect(printed).toEqual([["B", "7,000", "50 W", "1", "50 W"], ["A", "14,000", "100 W", "1", "100 W"]]);
+      expect(result.totalExteriorWatts).toBe(150);
+    });
+
+    test("get a row each from two pasted IES files with no name", () => {
+      const pasted = (id: "site_area_pole_type3_led" | "site_area_pole_type5_led") => builtinIesProfile(id)?.iesText.replace(/^\[(LUMCAT|TEST)\].*\r?\n/gm, "") ?? "";
+      const { result, printed } = site([
+        { id: "A", values: { "electrical.ies_file": pasted("site_area_pole_type3_led") } },
+        { id: "B", values: { "electrical.ies_file": pasted("site_area_pole_type5_led") } },
+      ]);
+      expect(result.luminaires.map((row) => row.profileId)).toEqual(["custom_ies", "custom_ies"]);
+      expect(printed).toEqual([["A", "14,000", "100 W", "1", "100 W"], ["B", "16,000", "115 W", "1", "115 W"]]);
+    });
+
+    test("share one row when they match", () => {
+      const { result, printed } = site([bright, lamp("B", 14000, 100)]);
+      expect(printed).toEqual([["A, B", "14,000", "100 W", "2", "200 W"]]);
+      expect(result.totalExteriorWatts).toBe(200);
+    });
+  });
+
   test("3D building shadow occlusion blocks direct light behind building footprint", () => {
     const m = exteriorLightingModel(70, 20);
     const withShadows = evaluateExteriorSitePhotometrics(m, {
