@@ -111,6 +111,9 @@ export type {
 } from "./kit-civil-library";
 export type { PlaceWoodTrussesSpec, SteelTrussSpec, WoodTrussBearingSpec, WoodTrussChordSpec, WoodTrussDesignLoads, WoodTrussInfo, WoodTrussLumber, WoodTrussMemberInfo, WoodTrussPlateSpec, WoodTrussPoint, WoodTrussRecord, WoodTrussSpec, WoodTrussWebSpec } from "./kit-wood-truss";
 export type {
+  CompareScanProgressElement,
+  CompareScanProgressReport,
+  CompareScanProgressSpec,
   CompareScanToModelCounts,
   CompareScanToModelElement,
   CompareScanToModelReport,
@@ -128,6 +131,13 @@ export type {
   ScanDeviationReport,
   ScanDeviationSpec,
   ScanLinkRead,
+  ScanProgressClassification,
+  ScanProgressCounts,
+  ScanProgressProposedStatus,
+  ScanProgressProposedUpdate,
+  ScanProgressSkippedUpdate,
+  ScanProgressStageRollup,
+  ScanProgressUpdateEvidence,
   ScanSlice,
   WallCandidate,
   WallOpeningCandidate,
