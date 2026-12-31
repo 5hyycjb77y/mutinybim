@@ -1100,11 +1100,20 @@ function swmmNames(ids: Iterable<string>): (id: string) => string {
   const all = [...new Set(ids)];
   // Ids that fit as they are go first, so another id's shortened name can't take theirs.
   for (const id of all) if (plain(id) === id && id.length <= SWMM_NAME_LENGTH) give(id, id);
+  // Long model ids often share a prefix. Resume at its first unused suffix
+  // instead of retrying every earlier name for every object on the site.
+  const nextSuffix = new Map<string, number>();
   for (const id of all) {
-    if (names.has(id) || give(id, cut(plain(id), SWMM_NAME_LENGTH))) continue;
-    for (let n = 2; ; n += 1) {
+    if (names.has(id)) continue;
+    const base = cut(plain(id), SWMM_NAME_LENGTH);
+    if (give(id, base)) continue;
+    const prefix = cut(base, SWMM_NAME_LENGTH - 2).toLowerCase();
+    for (let n = nextSuffix.get(prefix) ?? 2; ; n += 1) {
       const end = `~${n}`;
-      if (give(id, cut(plain(id), SWMM_NAME_LENGTH - end.length) + end)) break;
+      if (give(id, cut(base, SWMM_NAME_LENGTH - end.length) + end)) {
+        nextSuffix.set(prefix, n + 1);
+        break;
+      }
     }
   }
   return (id) => {

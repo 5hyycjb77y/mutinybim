@@ -205,6 +205,24 @@ describe("the names in the EPA SWMM file", () => {
     expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(3);
   });
 
+  it("keeps reserved suffixes and the same references as shared prefixes reach four digits", () => {
+    const solved = solveStormHydraulics(model.elements);
+    const site = solved.network.site;
+    const reserved = long.slice(0, 29) + "~2";
+    const catchments = Array.from({ length: 1024 }, (_, i) => ({
+      ...site.catchments[0]!,
+      id: i === 1023 ? reserved : long + i,
+    }));
+    const inp = buildSwmmInp({ ...solved, network: { ...solved.network, site: { ...site, catchments } } });
+    const names = namesIn(inp, "SUBCATCHMENTS");
+    expect(new Set(names).size).toBe(catchments.length);
+    expect(names.at(-1)).toBe(reserved);
+    expect(names[1]).toBe(long.slice(0, 29) + "~3");
+    expect(names.every((name) => name.length <= 31)).toBe(true);
+    expect(namesIn(inp, "SUBAREAS")).toEqual(names);
+    expect(namesIn(inp, "INFILTRATION")).toEqual(names);
+  });
+
   it("changes nothing when every id already fits", () => {
     const inp = swmmFile();
     expect(namesIn(inp, "SUBCATCHMENTS").sort()).toEqual(["C1", "C2", "C3"]);
