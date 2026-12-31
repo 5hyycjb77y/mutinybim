@@ -4,6 +4,7 @@ import { round } from "@permitzip/bim-calc";
 import {
   FIRE_HYDRAULICS_SHEET_ID,
   FIRE_PIPE_SCHEDULE_LABELS,
+  FIRE_SHORT_BRANCHES_LISTED,
   FireHydraulicsInputError,
   fireHeadShortfallText,
   fireHydraulicsInputSchema,
@@ -179,9 +180,11 @@ export function fireHydraulicsSheetSpec(request: CalcSheetBuildRequest): CalcShe
     fmt(seg.velocityFps, 1),
   ]);
 
+  const unlisted = detail.shortAddedBranches.length - FIRE_SHORT_BRANCHES_LISTED;
   const shortHeads = [
     ...detail.heads.filter((h) => !h.densityMet).map((h) => `${h.id} (${fireHeadShortfallText(h, db.minOperatingPsi)})`),
-    ...detail.shortAddedBranches.map((b) => shortBranchText(b, db.minOperatingPsi)),
+    ...detail.shortAddedBranches.slice(0, FIRE_SHORT_BRANCHES_LISTED).map((b) => shortBranchText(b, db.minOperatingPsi)),
+    ...(unlisted > 0 ? [`and ${unlisted} more main ${unlisted === 1 ? "segment" : "segments"}`] : []),
   ];
 
   const supplyRows: readonly (readonly string[])[] = [

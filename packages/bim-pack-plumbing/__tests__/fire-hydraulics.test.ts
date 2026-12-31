@@ -333,6 +333,75 @@ describe("plumbing.fire_hydraulics overall answer when an added equivalent branc
   });
 });
 
+describe("plumbing.fire_hydraulics flow of added branches whose heads are above or below the main", () => {
+  /** One head on a 10 ft branch, `riseFt` above the main; six more of the same branch join 30 ft down, at a higher pressure. */
+  const system = (riseFt: number, staticPsi: number): FireHydraulicsInput => ({
+    design_density_gpm_sqft: 0.1,
+    min_operating_psi: 7,
+    branch_heads: [{ id: "H1", k_factor: 5.6, coverage_area_sqft: 130, length_to_next_ft: 10, internal_diameter_in: 1.38, c_factor: 120, elevation_rise_ft: riseFt }],
+    main_segments: [
+      { name: "M0", internal_diameter_in: 3.068, c_factor: 120, length_ft: 0, elevation_rise_ft: 30 },
+      { name: "M1", internal_diameter_in: 3.068, c_factor: 120, length_ft: 300, add_equivalent_branch_lines: 6 },
+    ],
+    water_supply: { static_psi: staticPsi, residual_psi: staticPsi - 10, test_flow_gpm: 1000 },
+  });
+  const THIN = 31.40595563954936;
+  /** Pressure at the main that one such branch needs to flow `gpm`. */
+  const arrivesAt = (gpm: number, riseFt: number) => (gpm / 5.6) ** 2 + nfpa13HazenWilliamsPsiPerFt(gpm, 120, 1.38) * 10 + 0.433 * riseFt;
+
+  it("counts the flow the branch really takes, so a supply that is too thin fails", () => {
+    const { detail } = runFireHydraulics(system(3, THIN));
+    const added = detail.mainSegments[1]!;
+    expect(arrivesAt(added.addedBranchFlowGpm / 6, 3)).toBeCloseTo(added.startPressurePsi, 6);
+    expect(added.addedBranchFlowGpm / 6).toBeGreaterThan(detail.branchSummary.branchKFactor * Math.sqrt(added.startPressurePsi));
+    expect(detail.supply.totalFlowGpm).toBeCloseTo(163.9, 1);
+    expect(detail.supply.demandPsi).toBeCloseTo(31.75, 2);
+    expect([detail.supply.status, detail.status, detail.shortAddedBranches]).toEqual(["FAIL", "FAIL", []]);
+  });
+
+  it("passes the same system on an ample supply", () => {
+    const { detail } = runFireHydraulics(system(3, 60));
+    expect([detail.supply.status, detail.status]).toEqual(["PASS", "PASS"]);
+  });
+
+  it("solves heads below the main the same way", () => {
+    const added = runFireHydraulics(system(-3, 60)).detail.mainSegments[1]!;
+    expect(arrivesAt(added.addedBranchFlowGpm / 6, -3)).toBeCloseTo(added.startPressurePsi, 6);
+  });
+
+  it("keeps the K-factor flow of a level branch to the last digit", () => {
+    const { detail } = runFireHydraulics(system(0, THIN));
+    const added = detail.mainSegments[1]!;
+    expect(added.addedBranchFlowGpm).toBe(6 * detail.branchSummary.branchKFactor * Math.sqrt(added.startPressurePsi));
+  });
+});
+
+describe("plumbing.fire_hydraulics with many short added branches", () => {
+  it("lists the first three and counts the rest, on the sheet and in the warnings", () => {
+    const input: FireHydraulicsInput = {
+      ...FIRE_HYDRAULICS_EXAMPLE,
+      active_branch_lines: 1,
+      main_segments: [
+        { name: "XM drop", nominal_size_in: 4, length_ft: 1, elevation_rise_ft: -8 },
+        ...Array.from({ length: 8 }, (_, i) => ({ name: `XM + branch ${i + 2}`, nominal_size_in: 4, length_ft: 1, add_equivalent_branch_lines: 1 })),
+      ],
+    };
+    const { detail, issues, steps } = runFireHydraulics(input);
+    expect(detail.shortAddedBranches).toHaveLength(8);
+    const about = detail.warnings.filter((w) => /branch line/i.test(w));
+    expect(about).toHaveLength(4);
+    expect(about[3]).toBe("5 more main segments add branch lines that run short.");
+    expect(issues.filter((x) => detail.warnings.includes(x.message))).toHaveLength(detail.warnings.length);
+    expect(steps.at(-1)?.detail).toContain("XM + branch 4, and 5 more");
+    const placed = placeCalcSheet(emptyModel(), FIRE_HYDRAULICS_SHEET_ID, { options: fireHydraulicsSheetOptions(input) }, { tables: { table: () => null }, limits: {} });
+    if ("refused" in placed) throw new Error(placed.refused);
+    const row = renderCalcSheet(placed.spec, placed.evaluation).text.split("\n").find((l) => l.startsWith("Heads Short of Water"));
+    expect(row).toContain("XM + branch 4");
+    expect(row).not.toContain("XM + branch 5");
+    expect(row).toContain("and 5 more main segments");
+  });
+});
+
 describe("plumbing.fire_hydraulics short head figures", () => {
   it("never prints the same number for what a short head gets and what it needs", () => {
     const input: FireHydraulicsInput = { ...FIRE_HYDRAULICS_EXAMPLE, branch_heads: FIRE_HYDRAULICS_EXAMPLE.branch_heads.map((h) => (h.id === "H3" ? { ...h, coverage_area_sqft: 166.1 } : h)) };
