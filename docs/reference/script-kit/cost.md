@@ -23,6 +23,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.fromPricedDelta`](#costfrompriceddelta): Turn the change order lines cost.priceDelta priced into a digest-pinned PinnedCostReport (kind approved_budget or detail_estimate, as you say) for cost.checkReport and cost.reconcile.
 - [`cost.proForma`](#costproforma): A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value.
 - [`cost.cashFlow`](#costcashflow): Monthly development cash flow, optional construction loan, and unlevered / levered annualized IRR worked from the model's construction stage planned dates and one party's private pro forma, timing and loan assumptions.
+- [`cost.constructionEstimate`](#costconstructionestimate): Read the private installed amount, labor hours, materials, equipment, subcontract, indirects and markup by construction stage from cost.price.
 - [`cost.constructionSummary`](#costconstructionsummary): Group a priced takeoff by CSI division or UniFormat system for a construction cost discussion.
 - [`cost.constructionAllowances`](#costconstructionallowances): Extend private allowances by area or by one for lump sums.
 - [`cost.price`](#costprice): Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns).
@@ -951,13 +952,13 @@ export default defineScript({
 
 ## cost.cashFlow
 
-Monthly development cash flow, optional construction loan, and unlevered / levered annualized IRR worked from the model's construction stage planned dates and one party's private pro forma, timing and loan assumptions. Takes the same assumptions as `cost.proForma` (without `columns`, since costs are grouped by construction stage) plus `timing` (`landMonth` "YYYY-MM" required when land > 0, `softCostSpread` "with_hard_cost" or "even_over_build", `leaseUpMonths`, either `holdMonthsAfterBuild` or `saleMonth`, optional `sellingCostShare`, `exitCapRate`, and `stageDates` overrides) and optional `loan` (`maxLtc` share > 0 to 1 of cost before interest and fees, `annualInterestRate` >= 0 compounded monthly at rate/12 on beginning balance, and optional `originationFeeShare` or flat `originationFee`). Hard cost is spread evenly in whole cents across each stage's planned calendar months so monthly totals reconcile exactly to the pro forma. When `loan` is supplied, equity funds costs first up to `totalCost - loanCommitment`, then the loan draws up to `loanCommitment`, monthly interest is capitalized into the loan balance, and operating income plus net sale proceeds repay the loan before equity distributions (any unpaid sale shortfall is reported honestly in `loan.shortfall` and `warnings`). Returns contiguous monthly rows (with `row.loan` when `loan` is given), unlevered `summary`, `loan` summary (`loanCommitment`, `totalDrawn`, `totalInterest`, `totalFees`, `maxLoanBalance`, `totalEquityIn`, `totalEquityOut`, `peakEquityNeeded`, `leveredProfit`, `leveredEquityMultiple`, `leveredIrr`, `leveredIrrReason`), `stages`, `unscheduledStages`, `proForma`, `warnings`, `assumptions` and a printable `table`. Nothing about money is stored in the model. Needs reads: { all: true }.
+Monthly development cash flow, optional construction loan, and unlevered / levered annualized IRR worked from the model's construction stage planned dates and one party's private pro forma, timing and loan assumptions. Takes the same assumptions as `cost.proForma` (without `columns`, since costs are grouped by construction stage) plus `timing` (`landMonth` "YYYY-MM" required when land > 0, `softCostSpread` "with_hard_cost" or "even_over_build", `leaseUpMonths`, either `holdMonthsAfterBuild` or `saleMonth`, optional `existingIncomeShare`, `sellingCostShare`, `exitCapRate`, and `stageDates` overrides) and optional `loan` (`maxLtc` share > 0 to 1 of cost before interest and fees, `annualInterestRate` >= 0 compounded monthly at rate/12 on beginning balance, and optional `originationFeeShare` or flat `originationFee`). Hard cost is spread evenly in whole cents across each stage's planned calendar months so monthly totals reconcile exactly to the pro forma. New floors earn from the month after the build ends, over the lease-up. Existing floors earn from the land month (or the first month) straight through the build: give `existingIncomeShare` (0 to 1) when the work empties some of them, or the report assumes 1 and an `existing_income` warning says how much a month that is. When `loan` is supplied, equity funds costs first up to `totalCost - loanCommitment`, then the loan draws up to `loanCommitment`, monthly interest is capitalized into the loan balance, and operating income plus net sale proceeds repay the loan before equity distributions (any unpaid sale shortfall is reported honestly in `loan.shortfall` and `warnings`). Returns contiguous monthly rows (with `row.loan` when `loan` is given), unlevered `summary`, `loan` summary (`loanCommitment`, `totalDrawn`, `totalInterest`, `totalFees`, `maxLoanBalance`, `totalEquityIn`, `totalEquityOut`, `peakEquityNeeded`, `leveredProfit`, `leveredEquityMultiple`, `leveredIrr`, `leveredIrrReason`), `stages`, `unscheduledStages`, `proForma`, `warnings`, `assumptions` and a printable `table`. Nothing about money is stored in the model. Needs reads: { all: true }.
 
 ```ts
 cashFlow(ctx: ScriptContext, input: CashFlowInput): CashFlowReport
 ```
 
-Topics: cash flow, monthly cash flow, irr, internal rate of return, unlevered irr, levered irr, levered equity irr, construction loan, loan to cost, ltc, capitalized interest, loan balance, origination fee, development cash flow, pro forma cash flow, equity multiple, peak cash needed, peak equity, lease up, lease-up, holding period, sale month, selling cost, construction schedule, construction stage, planned dates, development, feasibility, 5d
+Topics: cash flow, monthly cash flow, irr, internal rate of return, unlevered irr, levered irr, levered equity irr, construction loan, loan to cost, ltc, capitalized interest, loan balance, origination fee, development cash flow, pro forma cash flow, equity multiple, peak cash needed, peak equity, lease up, lease-up, existing building, renovation, rent during construction, holding period, sale month, selling cost, construction schedule, construction stage, planned dates, development, feasibility, 5d
 
 Search phrases: monthly cash flow, development cash flow and irr, unlevered irr, levered irr, levered equity irr, construction loan, loan to cost, monthly loan balance and interest, pro forma monthly cash flow, peak cash needed and equity multiple, compare build duration irr
 
@@ -1075,15 +1076,80 @@ export default defineScript({
 
 </details>
 
+## cost.constructionEstimate
+
+Read the private installed amount, labor hours, materials, equipment, subcontract, indirects and markup by construction stage from cost.price. Includes unresolved and unassigned work and the discussion summary. Money uses minor units. Read all elements to include stage dates. The hosted private-estimate script connects an active price book to the ribbon.
+
+```ts
+constructionEstimate(ctx: ScriptContext, priced: PricedTakeoff): ConstructionEstimate
+```
+
+Topics: cost of construction, 4D, 5D, labor hours, time and materials, construction stage
+
+Search phrases: construction estimate by stage, active estimate, live price, time and materials
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Supply private labor and material allowances in cents per square metre.
+import { cost, defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    labor: { type: "number", label: "Labor in cents per m²", default: 0, min: 0 },
+    material: { type: "number", label: "Materials in cents per m²", default: 0, min: 0 },
+  },
+  run(ctx, { labor, material }) {
+    // Synthetic data only. Save the object below as JSON for Add estimate → Load local price book.
+    // Never paste private files into a script sent to an agent or a server.
+    const sample = {
+      "name": "Sample door", "currency": "USD", "effectiveDate": "2026-01-01",
+      "rates": [{
+        "typeId": "type-door-studio", "measure": "qto.count", "per": "ea",
+        "unitRate": { "minor": 25000, "currency": "USD" },
+        "provenance": { "ownedBy": { "party": "local" }, "source": "Sample", "date": "2026-01-01" }
+      }]
+    };
+    const source = {
+      id: "demo", party: { kind: "estimator", id: "local", label: sample.name },
+      basis: "estimate", currency: sample.currency, effectiveDate: sample.effectiveDate,
+      visibility: { kind: "party_only" as const }, rates: () => sample.rates,
+    };
+    const priced = cost.price(ctx, source.id, source.party.id, { sources: [source] });
+    const estimate = cost.constructionEstimate(ctx, priced);
+    ctx.report("Sample door D104 on Showcase A-103", estimate.summary);
+    ctx.report("Private stage amounts and labor hours", estimate.stages);
+
+    // A separate allowance scenario. Never add it to the takeoff price.
+    const { grossArea, notMeasured } = documents.designMetrics(ctx);
+    const area = grossArea.total.value;
+    if (!area || notMeasured.count || !(labor + material)) {
+      ctx.report("Check scope and enter rates before pricing", { area, unmeasured: notMeasured.count });
+      return;
+    }
+    ctx.report("Preliminary allowances", cost.constructionAllowances("USD", area, [
+      { name: "Included work", labor, material, other: 0, unsplit: 0 },
+    ]));
+  },
+});
+```
+
+</details>
+
 ## cost.constructionSummary
 
-Group a priced takeoff by CSI division or UniFormat system for a construction cost discussion. Private codes roll up to Other work. Returns labor, material, other and unsplit minor units, missing groups and warnings. Private to the caller. Show only reviewed results in Meet.
+Group a priced takeoff by CSI division or UniFormat system for a construction cost discussion. Private codes roll up to Other work. Returns labor, material, other and unsplit minor units, missing groups and warnings. The construction-cost example prices a synthetic JSON book like the editor ribbon. Load private JSON directly in Add estimate to keep the file in your tab. Show only reviewed results in Meet.
 
 ```ts
 constructionSummary(priced: PricedTakeoff): ConstructionCostSummary
 ```
 
-Topics: cost of construction, trade breakdown, labor, materials, RFP, Meet
+Topics: cost of construction, trade breakdown, labor, materials, RFP, Meet, local price book, 5D ribbon
+
+Search phrases: local price book, private price book, construction cost ribbon, 5D ribbon, JSON price book, price by type, labor and materials, trade breakdown
 
 <details><summary>Example script</summary>
 
@@ -1144,6 +1210,27 @@ export default defineScript({
     material: { type: "number", label: "Materials in cents per m²", default: 0, min: 0 },
   },
   run(ctx, { labor, material }) {
+    // Synthetic data only. Save the object below as JSON for Add estimate → Load local price book.
+    // Never paste private files into a script sent to an agent or a server.
+    const sample = {
+      "name": "Sample door", "currency": "USD", "effectiveDate": "2026-01-01",
+      "rates": [{
+        "typeId": "type-door-studio", "measure": "qto.count", "per": "ea",
+        "unitRate": { "minor": 25000, "currency": "USD" },
+        "provenance": { "ownedBy": { "party": "local" }, "source": "Sample", "date": "2026-01-01" }
+      }]
+    };
+    const source = {
+      id: "demo", party: { kind: "estimator", id: "local", label: sample.name },
+      basis: "estimate", currency: sample.currency, effectiveDate: sample.effectiveDate,
+      visibility: { kind: "party_only" as const }, rates: () => sample.rates,
+    };
+    const priced = cost.price(ctx, source.id, source.party.id, { sources: [source] });
+    const estimate = cost.constructionEstimate(ctx, priced);
+    ctx.report("Sample door D104 on Showcase A-103", estimate.summary);
+    ctx.report("Private stage amounts and labor hours", estimate.stages);
+
+    // A separate allowance scenario. Never add it to the takeoff price.
     const { grossArea, notMeasured } = documents.designMetrics(ctx);
     const area = grossArea.total.value;
     if (!area || notMeasured.count || !(labor + material)) {
@@ -3205,7 +3292,7 @@ export default defineScript({
 
 ## cost.takeoff
 
-Compute native QTO totals from the working model grouped by classification code, stage, type/class, sizeGroup, and MEP system (`classId`, `systemId`, `systemKind` — separating e.g. domestic water vs refrigerant copper and sanitary vs condensate PVC). Pipe and duct fittings count by size and type (class `mep.run_fitting`, a `sizeGroup` such as `¾" copper Tee`); read `run_fitting`, `run_segment` and `mep_system` to get them. Electrical branch circuits also emit 3D Manhattan `qto.conductor_length` / `qto.ground_length` when explicit `lengthFt` is unset. Quantities only — never prices.
+Compute native QTO totals from the working model grouped by classification code, stage, type/class, sizeGroup, and MEP system (`classId`, `systemId`, `systemKind` — separating e.g. domestic water vs refrigerant copper and sanitary vs condensate PVC). Pipe and duct fittings count by size and type (class `mep.run_fitting`, a `sizeGroup` such as `¾" copper Tee`); read `run_fitting`, `run_segment` and `mep_system` to get them. Electrical branch circuits also emit 3D Manhattan `qto.conductor_length` / `qto.ground_length` when explicit `lengthFt` is unset. A line's `assumed` counts the elements whose quantity rests on a value nobody stated, and says what was assumed (a pad footing with no thickness is measured at 18 in.). Quantities only — never prices.
 
 ```ts
 takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]
