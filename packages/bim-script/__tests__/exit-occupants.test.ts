@@ -201,6 +201,40 @@ describe("exitOccupantsOf on stored models", () => {
     expect(split(0).notes).toEqual([]);
   });
 
+  it("stays unknown when the outer of two split rooms follows a room that is gone", () => {
+    const m = saved();
+    const room = { id: "R1", kind: "room", version: 1, number: "R1", name: "", levelId: "L1", outline: at(0, 30, 25), areaSqM: 69.68 };
+    const split = (...roomIds: string[]) => {
+      const middle = patch(patch({ ...m, elements: { ...m.elements, R1: room as never } }, "101", { bounds: { kind: "rooms", roomIds } }), "102", { parentId: "101", bounds: { kind: "outline", outline: at(0, 30, 25) } });
+      return { ...middle, elements: { ...middle.elements, "103": { ...middle.elements["102"], id: "103", number: "103", parentId: "102" } as never } };
+    };
+    for (const spec of [{}, { spaces: ["101"] }]) expect(exitOccupantsOf(split("R1", "R2"), spec)).toMatchObject({ status: "unknown", people: null, knownPeople: 50 });
+    expect(exitOccupantsOf(split("R1"), { spaces: ["101"] })).toMatchObject({ status: "counted", people: 50 });
+  });
+
+  it("stays unknown when a space follows a room on another floor, split or not", () => {
+    const m = saved();
+    const room = { id: "R1", kind: "room", version: 1, number: "R1", name: "", levelId: "L1", partition: { level: "Level 2" }, outline: at(0, 30, 25), areaSqM: 69.68 };
+    const follows = patch({ ...m, elements: { ...m.elements, R1: room as never } }, "101", { bounds: { kind: "rooms", roomIds: ["R1"] } });
+    const split = patch(follows, "102", { parentId: "101", bounds: { kind: "outline", outline: at(0, 30, 25) } });
+    for (const model of [follows, split]) {
+      const got = exitOccupantsOf(model, { spaces: ["101"] });
+      expect(got).toMatchObject({ status: "unknown", people: null });
+      expect(row(got, "101")?.reason).toMatch(/different levels/);
+    }
+  });
+
+  it("never counts a sub-room on another floor as covering the room it is in", () => {
+    const m = saved();
+    const whole = patch(m, "101", { bounds: { kind: "outline", outline: at(0, 30, 25) } });
+    const inside = patch(whole, "102", { parentId: "101", bounds: { kind: "outline", outline: at(0, 30, 25) } });
+    expect(exitOccupantsOf(inside, { spaces: ["101"] })).toMatchObject({ status: "counted", people: 50 });
+    const level = inside.elements["L1" as never] as { readonly elevationMm: number };
+    const above = { ...inside, elements: { ...inside.elements, UP: { ...level, id: "UP", name: "Up", elevationMm: level.elevationMm + 3000 } as never } };
+    const got = exitOccupantsOf(patch(above, "102", { levelId: "UP" }), { spaces: ["101"] });
+    expect(got).toMatchObject({ status: "unknown", people: null });
+    expect(row(got, "101")?.reason).toBe("No sub-room covers this floor.");
+  });
   it("follows a use from another library only to the built-in use it stands for, and says so", () => {
     const m = saved();
     const use = { libraryId: "firm:made-up", useId: "huddle", name: "Huddle rooms" };

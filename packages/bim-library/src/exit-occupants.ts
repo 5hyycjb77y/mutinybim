@@ -55,6 +55,15 @@ function floorOfSplit(elements: ModelState["elements"], parent: Space, children:
   return { left: (all - covered) / 1e6, shared: (sum - covered) / 1e6 };
 }
 
+function onAnotherFloor(elements: ModelState["elements"], a: Space, b: Space): boolean {
+  const [one, other] = [a, b].map((s) => {
+    const id = s.levelId ?? (s.bounds.kind === "bounded" ? s.bounds.levelId : undefined);
+    const level = id ? elements[id] : undefined;
+    return level?.kind === "level" ? level.elevationMm : null;
+  });
+  return typeof one === "number" && typeof other === "number" && Math.abs(one - other) > 1;
+}
+
 /** The row that holds a use's factor: its own, else the built-in use it stands for. */
 function factorRow(use: NonNullable<Space["use"]>, catalog: SpaceUseCatalog): SpaceUseRow | null {
   const own = use.libraryId === SPACE_USE_LIBRARY_ID ? catalog.get(use.useId) : undefined;
@@ -147,7 +156,11 @@ export function exitOccupantsOf(m: ModelState, spec: ExitOccupantsSpec = {}): Ex
       if (parent.bounds.kind === "rooms") unknown("outside its sub-rooms", null, "The rooms it follows have no area to compare its sub-rooms with.");
       continue;
     }
-    const floor = floorOfSplit(m.elements, parent, childrenOf(spaces, parent.id).filter((c) => c.kind === "space"));
+    // Its own rooms can be on another floor, or have no outline to compare.
+    const problem = parent.bounds.kind === "rooms" ? measureSelectedSpaceAreas(m.elements, [parent]).problems[0] : undefined;
+    if (problem) { unknown("outside its sub-rooms", null, `The rooms it follows can't be measured. ${problem}`); continue; }
+    // A sub-room on another floor covers none of this one, wherever it is in plan.
+    const floor = floorOfSplit(m.elements, parent, childrenOf(spaces, parent.id).flatMap((c) => (c.kind === "space" && !onAnotherFloor(m.elements, parent, c) ? [c] : [])));
     if (floor === null) unknown("its sub-rooms", null, "Its sub-rooms can't be compared with its floor, because an outline can't be measured.");
     else {
       if (floor.left > whole * SPLIT_WALL_SHARE) unknown("outside its sub-rooms", floor.left, "No sub-room covers this floor.");
