@@ -63,8 +63,7 @@ const link = z.object({
 });
 
 /** Store native references in place of any coordinates controlled by these supports. */
-export function modeledSail(input: SailToGroundInput, prefix: string, levelId: string) {
-  const origin = { x: -24000, y: -24000 };
+export function modeledSail(input: SailToGroundInput, prefix: string, levelId: string, origin = { x: -24000, y: -24000 }) {
   const plan = ([x, y]: Vec3) => ({ x: origin.x + x * 1000, y: origin.y + y * 1000 });
   const commands: Record<string, unknown>[] = [];
   const { masts, net, ...caseData } = input;

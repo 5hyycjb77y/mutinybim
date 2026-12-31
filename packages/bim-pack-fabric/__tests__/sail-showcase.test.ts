@@ -10,7 +10,7 @@ import { showcaseInUnits } from "@permitzip/bim-first-party/seed";
 import { buildSheetSceneFor, evaluateChart, executeCommand, sceneToSvg, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { PackSet } from "@permitzip/bim-kernel/packs";
 import { installedFirstPartyPacks, withPackSet } from "@permitzip/bim-pack";
-import { FABRIC_SAIL_IDS, FABRIC_SHEET, FABRIC_SHOWCASE_SAIL, addOnPack, sailSheetOptions, sailToGround, solveCableNet, traceNet, type SailToGround, type SailToGroundInput } from "../src";
+import { FABRIC_SAIL_IDS, FABRIC_SHEET, FABRIC_SHOWCASE_SAIL, addOnPack, fabricShowcaseCommands, sailSheetOptions, sailToGround, solveCableNet, traceNet, type SailToGround, type SailToGroundInput } from "../src";
 
 const packs = PackSet.create([...installedFirstPartyPacks(), addOnPack]);
 const seeded = createAddOnPreviewModel("fabric-sail", { optIn: [addOnPack] });
@@ -43,6 +43,12 @@ const moveStay = (to: readonly [number, number, number]): SailToGroundInput => (
 });
 
 describe("FAB-002", () => {
+  it("locates each modeled example at its requested world origin on the host level", () => {
+    const commands = fabricShowcaseCommands({ levelId: "canopy", idPrefix: "east", origin: { x: 15000, y: -20000 } });
+    expect(commands.find((c) => c.elementId === "east-fab002-M1")).toMatchObject({
+      levelId: "canopy", placement: { start: { x: 18400, y: -16600 }, end: { x: 18000, y: -17000 } },
+    });
+  });
   it("reads the six model records for the drawings, refuses a detached stay and recalculates when its foot moves", () => {
     const elementId = "fabric-fab002-M1-stay-1";
     const record = seeded.elements[elementId];

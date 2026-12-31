@@ -17,9 +17,9 @@ export const FABRIC_SAIL_IDS = idsFor("fabric");
 
 type Command = Readonly<Record<string, unknown>>;
 
-export function sailShowcaseCommands(prefix = "fabric", levelId = "L1"): readonly Command[] {
+export function sailShowcaseCommands(prefix = "fabric", levelId = "L1", origin?: { readonly x: number; readonly y: number }): readonly Command[] {
   const ids = idsFor(prefix);
-  const { commands, options } = modeledSail(FABRIC_SHOWCASE_SAIL, prefix, levelId);
+  const { commands, options } = modeledSail(FABRIC_SHOWCASE_SAIL, prefix, levelId, origin);
   const note = (suffix: string, x: number, y: number, width: number, textSize: number, ...paragraphs: readonly (readonly { readonly text: string; readonly bold?: boolean }[])[]): Command => ({
     type: "create_text_note",
     itemId: `${prefix}-fab002-${suffix}`,

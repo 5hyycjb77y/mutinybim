@@ -19,7 +19,7 @@ export interface FabricShowcaseOptions {
   readonly levelId: string;
   /** Prefix for created sheet and block ids. Default `"fabric"`. */
   readonly idPrefix?: string;
-  /** Optional origin accepted by generic opt-in Showcase scripts (unused by the paper calc sheet). */
+  /** World plan origin for the modeled sail, in mm. Defaults to 24 m west and south of the model origin. */
   readonly origin?: { readonly x: number; readonly y: number };
 }
 
@@ -173,7 +173,7 @@ export function fabricShowcaseCommands(options: FabricShowcaseOptions): readonly
         },
       ],
     },
-    ...sailShowcaseCommands(prefix, options.levelId),
+    ...sailShowcaseCommands(prefix, options.levelId, options.origin),
   ];
 }
 
@@ -189,7 +189,7 @@ export const FABRIC_PACK_READS: readonly PackReadDef[] = [
   ...FABRIC_COMPOSITION_READS,
   {
     id: FABRIC_READ.showcaseCommands,
-    label: "Fabric: the commands that add structural calc sheets FAB-001 (Saddle vs. Flat cable nets) and FAB-002 (one sail, down to the ground)",
+    label: "Fabric: the commands that add structural calc sheets FAB-001 (Saddle vs. Flat cable nets) and FAB-002 (one sail with two modeled masts and four stays)",
     run(model, input) {
       const parsed = FABRIC_SHOWCASE_INPUT.safeParse(input);
       if (!parsed.success) {
