@@ -313,7 +313,7 @@ import { sunHours } from "./kit-sun-hours";
 import { ffeFinishLegend, ffeSchedule, ffeValues } from "./kit-ffe";
 import { roomProgramComparison, spaceAdjacency } from "./kit-room-program";
 import { turningSpace } from "./kit-turning-space";
-import { addSurveyBenchmark, reviewSurveyControl } from "./kit-survey-control";
+import { addSurveyBenchmark, compareBenchmarksTerrain, reviewSurveyControl } from "./kit-survey-control";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
 export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyResult } from "./kit-level-copy";
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
@@ -2653,6 +2653,8 @@ export const building = {
   reviewSurveyControl,
   /** Stages one benchmark from a new_point row of reviewSurveyControl, keeping the site's frame and other benchmarks. */
   addSurveyBenchmark,
+  /** Reads a terrain surface at each saved site benchmark: agrees, differs, or not_comparable with the reason. Never compares two height datums. Read only. */
+  compareBenchmarksWithTerrain: compareBenchmarksTerrain,
   /** Reads the project site's projected CRS, datum, grid scale factor, and benchmarks (`null` if unset). */
   siteCrs(ctx: ScriptContext): SiteCrs | null {
     return onWorking(ctx, "building.siteCrs", (model) => siteOf(model).crs ?? null);
@@ -6986,7 +6988,7 @@ interface LinkedMountOptions extends Omit<LinkedWallPlaceSpec, "offset" | "linke
 const LINKED_MOUNT_OPTIONS = knownOptionKeys<LinkedMountOptions>({ frontAxis: true, linkedModelId: true, globalId: true, toward: true, maxDistance: true });
 
 const HOST_ON_WALL_OPTIONS = knownOptionKeys<NonNullable<Parameters<typeof equipment.hostOnWall>[3]>>({ maxDistance: true });
-const CONTROL_ZONE_OPTIONS = knownOptionKeys<Parameters<typeof equipment.controlZone>[1]>({ leg: true, controllers: true, loads: true, protocol: true, emergencyMode: true });
+const CONTROL_ZONE_OPTIONS = knownOptionKeys<Parameters<typeof equipment.controlZone>[1]>({ leg: true, controllers: true, loads: true, protocol: true, signal: true, emergencyMode: true });
 
 export const equipment = {
   /** Put placed parts in a named position of their respective types. */
@@ -7337,6 +7339,8 @@ export const equipment = {
       readonly loads: readonly (string | PlacedPart)[];
       /** Wiring protocol: `"line_voltage"` (default dashed switch leg), `"0-10v"` / `"dali"` / `"low_voltage"` (dash-dot control wiring), or `"wireless"`. */
       readonly protocol?: "line_voltage" | "0-10v" | "dali" | "low_voltage" | "wireless";
+      /** A shared signal for low-voltage devices on separate power circuits. Empty clears the assignment. */
+      readonly signal?: string;
       /** Optional emergency lighting mode (`"none"`, `"unswitched"`, or `"switched"` for UL 924 shunt/relay) applied to loads in this zone. */
       readonly emergencyMode?: "none" | "unswitched" | "switched";
     },
@@ -7347,6 +7351,14 @@ export const equipment = {
     if (spec.controllers.length === 0 && spec.loads.length === 0) {
       throw new ScriptRunError("equipment.controlZone needs at least one controller or load.");
     }
+    const canWritePackValues = hasSliceFeature(ctx, ELEMENT_TYPES_FEATURE) && hasSliceFeature(ctx, PARTS_PACK_VALUES_FEATURE);
+    const signal = spec.signal?.trim();
+    if (signal !== undefined && !canWritePackValues) {
+      throw new ScriptRunError("equipment.controlZone requires a host with part pack values to set a shared signal.");
+    }
+    if (signal && spec.protocol !== "0-10v" && spec.protocol !== "dali" && spec.protocol !== "low_voltage") {
+      throw new ScriptRunError("equipment.controlZone requires 0-10v, dali or low_voltage for a shared signal.");
+    }
     const idOf = (x: string | PlacedPart) => (typeof x === "string" ? x : x.id);
     const PACK_CONTROL_KEYS: Readonly<Record<string, string>> = {
       switch_leg: "electrical.switch_leg",
@@ -7356,7 +7368,6 @@ export const equipment = {
     // A script can catch a refusal. Validate the whole zone before staging
     // the first change so a later override cannot leave an earlier switch reassigned.
     const edits: Command[] = [];
-    const canWritePackValues = hasSliceFeature(ctx, ELEMENT_TYPES_FEATURE) && hasSliceFeature(ctx, PARTS_PACK_VALUES_FEATURE);
     const planControlValues = (partId: string, candidate: Record<string, string | number | boolean>): void => {
       const split = onWorkingIfAny(ctx, (m) => {
         const part = m.elements[partId];
@@ -7386,6 +7397,7 @@ export const equipment = {
         throw new ScriptRunError(`equipment.controlZone could not write control parameters to "${partId}".`);
       }
       if (Object.keys(split.instance).length > 0) edits.push({ type: "set_parameters", id: partId, scope: "instance", values: split.instance });
+      if (signal !== undefined) split.pack["electrical.control_signal"] = signal;
       const needsPackForSwitchLeg = split.instance.switch_leg === undefined && split.pack["electrical.switch_leg"] !== undefined;
       if (Object.keys(split.pack).length > 0 && (canWritePackValues || needsPackForSwitchLeg)) {
         edits.push({ type: "set_element_values", elementIds: [partId], values: split.pack });

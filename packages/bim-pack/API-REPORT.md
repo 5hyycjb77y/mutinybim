@@ -883,6 +883,7 @@ Contract version: **1.48.0**
 - `resolveElementFaceMaterials`
 - `resolveElementMaterial`
 - `resolvePackPins`
+- `resolveProvisionSet`
 - `resolveServiceHandoffs`
 - `resolveStructuralEdition`
 - `type Responsibility`
@@ -925,6 +926,7 @@ Contract version: **1.48.0**
 - `type SectionFrame3d`
 - `type SectionGraphic`
 - `type SectionGraphicsContext`
+- `type SectionGraphicsFrame`
 - `type SectionParameterInput`
 - `type SectionParameterResult`
 - `type SectionParameterRow`
