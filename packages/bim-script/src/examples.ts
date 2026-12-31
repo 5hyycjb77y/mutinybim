@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "stage-rule-settings", title: "Firm and project rule settings per stage (author, review, issue)",
+    builds: "Sets firm stage severity floors (review: warning, issue: error) on labels-collide-on-sheet and requireAvailable: true on no-host, shows project attempts to lower a firm floor or clear requireAvailable refused in plain words, raises a project stage floor cleanly, and runs checks at review vs issue stage.",
+    topics: ["stage", "stage floors", "stage rule settings", "author", "review", "issue", "firm floor", "project floor", "requireAvailable", "require available", "checks.configureRules", "checks.rules", "checks.clashes", "checks.clashReport", "lint_settings", "rule settings", "severity floor"] },
   { name: "wall-end-and-corner", title: "Mount a device on a wall's end and on a joined outer corner",
     builds: "Builds an L-corner of two 150 mm walls, places a switch on the free end face (side: \"end\") and a sensor on the outer corner stretch past the wall's centreline end (along: -40 mm), lengthens the wall to show the wall-end switch follows automatically, and confirms building.hostReview treats both as sound.",
     topics: ["wall end", "end of wall", "narrow end", "wall start", "joined corner", "outer corner", "past_wall_end", "onWall", "wall_face", "hostReview", "equipment.place", "equipment.hostOnWall", "switch on wall end"] },
