@@ -251,30 +251,33 @@ function refuseStorm(message: string): never {
   throw new RangeError(`[civil/detention] storm: ${message}`);
 }
 
-/** The block length, after refusing blocks that aren't one storm from 0 in even steps. */
+/** Minutes as a person would write them. */
+const shownMin = (minutes: number): number => Number(minutes.toFixed(4));
+
+/** The blocks' average length, after refusing blocks that aren't one storm from 0 in even steps. */
 function stormBlockMin(blocks: readonly StormRainBlock[]): number {
   const [first] = blocks;
   if (!first) return refuseStorm("give at least one block");
   if (blocks.length > MAX_STORM_BLOCKS) refuseStorm(`it has ${blocks.length} blocks, more than ${MAX_STORM_BLOCKS}. Use longer blocks`);
   const length = first.endMin - first.startMin;
-  // Times written as rounded decimals may miss by this much, never by a real gap.
-  const slack = Math.abs(length) * 1e-6;
+  // Times written to 3 or 4 decimals may miss by this much, about 0.06 seconds. A real gap is longer.
+  const slack = Math.min(0.001, Math.abs(length) * 0.01) * (1 + 1e-6);
   let previousEnd = 0;
   let total = 0;
   blocks.forEach((b, i) => {
     const name = `block ${i + 1}`;
     if (!Number.isFinite(b.startMin) || !Number.isFinite(b.endMin)) refuseStorm(`${name} needs a start and an end in minutes`);
-    if (!(b.endMin > b.startMin)) refuseStorm(`${name} ends at ${b.endMin} min, which isn't after it starts`);
+    if (!(b.endMin > b.startMin)) refuseStorm(`${name} ends at ${shownMin(b.endMin)} min, which isn't after it starts`);
     if (Math.abs(b.startMin - previousEnd) > slack) {
-      refuseStorm(i === 0 ? `${name} starts at ${b.startMin} min, not 0` : `${name} starts at ${b.startMin} min, but block ${i} ends at ${previousEnd} min. Give dry time as a block with no rain`);
+      refuseStorm(i === 0 ? `${name} starts at ${shownMin(b.startMin)} min, not 0` : `${name} starts at ${shownMin(b.startMin)} min, but block ${i} ends at ${shownMin(previousEnd)} min. Give dry time as a block with no rain`);
     }
-    if (Math.abs(b.endMin - b.startMin - length) > slack) refuseStorm(`${name} is ${b.endMin - b.startMin} min long, but block 1 is ${length} min. Give blocks of one length`);
+    if (Math.abs(b.endMin - b.startMin - length) > slack) refuseStorm(`${name} is ${shownMin(b.endMin - b.startMin)} min long, but block 1 is ${shownMin(length)} min. Give blocks of one length`);
     if (!Number.isFinite(b.depthIn) || b.depthIn < 0) refuseStorm(`${name} has a depth of ${b.depthIn} in. Rain can't be negative`);
     previousEnd = b.endMin;
     total += b.depthIn;
   });
   if (!(total > 0)) refuseStorm("there is no rain in its blocks");
-  return length;
+  return previousEnd / blocks.length;
 }
 
 /**
@@ -301,7 +304,7 @@ export function tr55StormHydrograph(
   const dt = dtMin ?? blockMin / Math.ceil(blockMin / (0.133 * tcMin));
   requirePositive(dt, "time step dt (min)");
   const steps = Math.max(1, Math.ceil((blocks.length * blockMin) / dt - 1e-9));
-  if (steps > MAX_STORM_STEPS) refuseStorm(`a ${blocks.length * blockMin}-minute storm in ${dt}-minute steps has ${steps} steps, more than ${MAX_STORM_STEPS}. Give a longer dt_min`);
+  if (steps > MAX_STORM_STEPS) refuseStorm(`a ${shownMin(blocks.length * blockMin)}-minute storm in ${shownMin(dt)}-minute steps has ${steps} steps, more than ${MAX_STORM_STEPS}. Give a longer dt_min`);
 
   const cumulativeIn = [0];
   let totalIn = 0;
@@ -1098,7 +1101,7 @@ function stormInflow(input: DetentionRoutingCalcInput, storm: NonNullable<Detent
     rain: { pattern: "timed_storm", durationMin: blocks.length * blockMin, blockMin, blockCount: blocks.length },
     runoff,
     hydrograph,
-    rainStep: ` Timed storm: ${blocks.length} blocks of ${blockMin} min over ${blocks.length * blockMin} min, wettest ${((wettest * 60) / blockMin).toFixed(2)} in/h. Runoff comes from the rain so far, every ${step} min. Don't compare this peak with a single burst's.`,
+    rainStep: ` Timed storm: ${blocks.length} blocks of ${shownMin(blockMin)} min over ${shownMin(blocks.length * blockMin)} min, wettest ${((wettest * 60) / blockMin).toFixed(2)} in/h. Runoff comes from the rain so far, every ${step} min. Don't compare this peak with a single burst's.`,
     issues: [
       ...(built?.issues ?? []),
       ...(hydrograph.dtMin > longest * (1 + 1e-9)

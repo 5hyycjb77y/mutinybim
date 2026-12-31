@@ -132,6 +132,18 @@ describe("refusing a storm by name", () => {
 
   it("runs the storm the refusals below are made from", () => expect(refusal({ ...pond, storm: { blocks } })).toBe("RAN"));
 
+  it("takes blocks whose times were rounded, and still refuses a real difference in length", () => {
+    // A two-hour storm in thirds of ten minutes, typed to four decimals: lengths of 3.3333 and 3.3334 min.
+    const typed = (i: number) => Number(((i * 10) / 3).toFixed(4));
+    const rounded = Array.from({ length: 36 }, (_, i) => ({ start_min: typed(i), end_min: typed(i + 1), depth_in: i === 18 ? 0.8 : 0.05 }));
+    const exact = rounded.map((b, i) => ({ ...b, start_min: (i * 10) / 3, end_min: ((i + 1) * 10) / 3 }));
+    const [a, b] = [rounded, exact].map((given) => run({ ...pond, storm: { blocks: given } }));
+    expect(a!.detail.hydrograph.peakCfs).toBeCloseTo(b!.detail.hydrograph.peakCfs, 9);
+    expect(a!.steps.find((s) => s.label === "SCS inflow hydrograph")?.detail).toContain("36 blocks of 3.3333 min over 120 min");
+    const uneven = rounded.map((block, i) => (i === 35 ? { ...block, end_min: 120.01 } : block));
+    expect(refusal({ ...pond, storm: { blocks: uneven } })).toMatch(/block 36 is 3\.3433 min long, but block 1 is 3\.3333 min/);
+  });
+
   it.each([
     ["storm and rainfall_in together", { ...DETENTION_ROUTING_EXAMPLE, storm: { blocks } }, /give either storm or rainfall_in, not both/],
     ["neither", { ...pond }, /give storm or rainfall_in/],
