@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { WALL_RATING_KEY } from "../wood-framing/wall-contact";
-import { areaConvexPieces, planHostHoles, recordsOfKinds, unitSystemOf, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { areaConvexPieces, elementValueSource, isLiveElement, planHostHoles, recordsOfKinds, unitSystemOf, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { formatRating, ratingKindRow, ratingOf } from "@permitzip/bim-kernel/rated-routes";
 import { penetration, type Convex, type P3, type PairMeasure, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
 import { fireBlockingOf } from "./fire-blocking-from-model";
 import { chimneyClearance, fireplaceClearance, overlaps, ringOf, stripOutside } from "./concealed-spaces";
-import { assemblyProblems, ratingHours } from "./listed-assemblies";
+import { assemblyProblems } from "./listed-assemblies";
+import { ratingHours } from "./rating-hours";
 import { flightOutline, stairShapeOf, undersideMm } from "./stair-shape";
 import { FIRE_BLOCK_PART_KEYS, isFireBlocking } from "./fire-blocking-settings";
 
@@ -14,19 +15,36 @@ export const FIRE_BLOCKING_INPUTS_RULE_ID = "struct.fire_blocking_inputs";
 export const FIRE_BLOCKING_REVIEW_RULE_ID = "struct.fire_blocking_review";
 export const FIRE_BLOCKING_SERVICES_RULE_ID = "struct.fire_blocking_services";
 const FT = 304.8;
+/** Text that says there is no rating. */
+const NO_RATING = /^(?:-|no|na|n\/a|(?:un|not |non[- ]?)rated|0+(?:\.0+)?)$/i;
+/** Written rating text, or null when it is blank or says there is none. Text that only starts that way and goes on to a time ("NR walls, 2 hr shaft") is kept, to be shown as written. */
+function statedRating(text: unknown): string | null {
+  if (typeof text !== "string" || !text.trim()) return null;
+  const hours = ratingHours(text);
+  if (hours !== null) return hours > 0 ? text : null;
+  if (NO_RATING.test(text.trim())) return null;
+  return /^(?:none|non-rated|nr)\b/i.test(text) && !/\d.*(?:h|min)|hour/i.test(text) ? null : text;
+}
 /**
- * The rating a wall or floor has, in words, or null. The rating kind in force reads its stored hours or its type's.
- * Text kept where the hours go, which that doesn't read, still counts. Read only to tell a rated penetration from a
- * fireblocked one.
+ * The rating a wall or floor has, in words, or null: its own text where the hours go, then what the rating kind in force
+ * reads from it or its type, then its type's text. Text that gives no hours is returned as written, so it is seen
+ * and no listing passes for it. Read only to tell a rated penetration from a fireblocked one.
  */
 function hostRating(elements: ModelState["elements"], host: BimElement | undefined): string | null {
   if (host?.kind !== "wall" && host?.kind !== "slab") return null;
+  const text = elementValueSource(elements, host, WALL_RATING_KEY);
+  const own = text.from === "instance" ? statedRating(text.value) : null;
+  if (own !== null) return own;
   const row = ratingKindRow("fire_resistance");
-  const hours = row && ratingOf(elements, host, row.id);
-  if (row && hours !== null && hours > 0) return formatRating(row, hours);
-  const stated = (host.values as Readonly<Record<string, unknown>> | undefined)?.[WALL_RATING_KEY];
-  if (typeof stated !== "string" || !stated) return null;
-  return !/^(0|none|non-rated|nr)\b/i.test(stated) || (ratingHours(stated) ?? 0) > 0 ? stated : null;
+  if (row) {
+    const hours = ratingOf(elements, host, row.id);
+    const written = row.sourceLabel?.(host, elements) ?? null;
+    // Hours read from text with a unit must read the same here ("2/2 hr" doesn't).
+    if (hours !== null && hours > 0) return written !== null && /[a-z]/i.test(written) && ratingHours(written) === null ? written : formatRating(row, hours);
+    const unread = statedRating(written);
+    if (unread !== null) return unread;
+  }
+  return text.from === "type" && host.typeId && isLiveElement(elements[host.typeId]) ? statedRating(text.value) : null;
 }
 const levelIdOf = (el: BimElement) => (el.kind === "component" && el.placement?.kind === "point" ? el.placement.levelId : "");
 const dependencyIds = (model: ModelState, el: BimElement): readonly string[] => fireBlockingOf(model.elements, el)?.dependsOn ?? [];
@@ -107,7 +125,7 @@ function runServices(ctx: RuleContext, el: BimElement): void {
       ctx.emit({
         rule: FIRE_BLOCKING_SERVICES_RULE_ID, severity: "warning", elementIds: [el.id, id, ...(host ? [hostId] : [])], subject: k, at: { level: levelIdOf(el), x_ft: at.x / FT, y_ft: at.y / FT, z_ft: z0 / FT },
         message: (rating !== null
-          ? `${ctx.name(id)} passes through ${what}, rated ${rating}: ${listed || "it needs a listed penetration firestop, not fireblocking"}`
+          ? `${ctx.name(id)} passes through ${what}, rated ${rating}${ratingHours(rating) === null ? " (not read)" : ""}: ${listed || "it needs a listed penetration firestop, not fireblocking"}`
           : said ? `${ctx.name(id)} ${said}` : `${ctx.name(id)} passes through ${what}: seal the opening around it with an approved material (IRC R302.11 item 4)`).slice(0, 160),
         fix: { tool: "bim_run_script", hint: `State how it is sealed: a decision at service:${id}. Nothing is moved`.slice(0, 120) },
       });

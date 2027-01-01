@@ -171,18 +171,35 @@ describe("services through the lining under a stair, a rated wall and a chimney'
     expect(plate(wall({ "arch.fire_resistance": "0.75 hr" }))).toEqual(["0.75 hr"]);
     expect(plate(wall({ "arch.fire_rating": "1-1/2 hr" }))).toEqual(["1.5-hour"]);
     for (const none of [0, "0 hr", "NR"]) expect(plate(wall({ "arch.fire_resistance": none }))).toEqual([]);
+    // Text that gives no hours is shown as written and marked, in either field. It never passes for an unrated wall.
+    // The message is cut at 160 characters, so only its start is matched.
+    const shown = (m: ModelState) => found(m, [SERVICES]).filter((f) => f.elementIds.includes(id) && f.message.includes("plate")).map((f) => /rated (.+): it needs a listed/.exec(f.message)?.[1]);
+    for (const field of ["arch.fire_resistance", "arch.fire_rating"]) {
+      for (const unread of ["two hours 30 minutes", "2\u20111/2 hr", "1 hr/2 hr", "2/2 hr", "0.75 hr walls, 1 hr shaft", "NR walls, 2 hr shaft"]) expect([field, shown(wall({ [field]: unread }))]).toEqual([field, [`${unread} (not read)`]]);
+      for (const none of ["NR", "None", "Not rated", "N/A", "0 hr"]) expect([field, none, plate(wall({ [field]: none }))]).toEqual([field, none, []]);
+    }
+    expect(plate(wall({ "arch.fire_resistance": "0.5" }))).toEqual(["0.5 (not read)"]);
     // The hours come from the wall's type when it has none of its own.
     const typed = apply(noted, [
       { type: "create_element_type", typeId: "wt-rated", name: "Rated wall", forKinds: ["wall"], values: { "arch.fire_resistance": 1 } } as Command,
       { type: "set_element_type", elementIds: [ids.south!], typeId: "wt-rated" } as Command,
     ]);
     expect(plate(typed)).toEqual(["1-hour"]);
+    const typedText = (values: Record<string, unknown>) => apply(typed, [{ type: "set_element_values", elementIds: ["wt-rated"], values: { "arch.fire_resistance": null, ...values } } as unknown as Command]);
+    expect(plate(typedText({ "arch.fire_rating": "2-hour shaft enclosure" }))).toEqual(["2-hour shaft enclosure"]);
+    expect(plate(typedText({ "arch.fire_resistance": "1 HR" }))).toEqual(["1 HR"]);
+    expect(plate(typedText({ "arch.fire_resistance": "NR" }))).toEqual([]);
     // A listing is held to the stored hours.
     const listed = { id: "F1", kind: "penetration" as const, covers: [id], design: "TEST 001", document: "test listing", standard: "UL 1479" as const, hours: 2, permits: { host: "wall" as const, constructions: ["2x6 studs"], penetrant: { what: "copper pipe", maxIn: 2, materials: ["copper"] }, annularIn: { min: 0, max: 0.5 }, insulationIn: { min: 0, max: 0 }, sleeve: "either" as const }, built: { construction: "2x6 studs" }, builtAnnularIn: 0.25, limits: "test limits", matched: { text: "compared", source: "test" }, source: "test" };
     const withListing = await run(piped, (ctx) => { fire(ctx, { assemblies: [listed] }, ids.fb); });
     expect(plate(wall({ "arch.fire_resistance": 2 }, withListing))).toEqual([]);
     const short = found(wall({ "arch.fire_resistance": 2.5 }, withListing), [SERVICES]).find((f) => f.message.includes("plate"));
     expect(short?.message).toMatch(/rated 2.5-hour: assembly F1 doesn't settle it: it is listed for 2 h and 2.5 h/);
+    // So is one whose text can't be read, in either field: no listing settles it.
+    for (const field of ["arch.fire_resistance", "arch.fire_rating"]) for (const unread of ["two hours 30 minutes", "2\u20111/2 hr", "1 hr/2 hr", "2/2 hr"]) {
+      const said = found(wall({ [field]: unread }, withListing), [SERVICES]).find((f) => f.message.includes("plate"))?.message;
+      expect(said).toContain(`rated ${unread} (not read): assembly F1 doesn't settle it`);
+    }
     // An edit to the wall's hours, or its type's, says what a full check does.
     const retyped = apply(typed, [{ type: "set_element_values", elementIds: ["wt-rated"], values: { "arch.fire_resistance": 0 } } as unknown as Command]);
     for (const [before, after, changed] of [[noted, wall({ "arch.fire_resistance": 1 }), ids.south!], [typed, retyped, "wt-rated"], [retyped, typed, "wt-rated"]] as const) {

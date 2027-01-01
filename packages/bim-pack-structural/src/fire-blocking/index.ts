@@ -3,7 +3,8 @@ export { FIRE_BLOCK_PART_KEYS, FIRE_BLOCKING_CATEGORY, FIRE_BLOCKING_CLASS, FIRE
 export { chimneyClearance, concealedSpace, corniceCrossings, fireplaceClearance, outlineGap, stripOutside, type ConcealedSpace } from "./concealed-spaces";
 export { clipTo, GAP_MM, gapText, underStairRegions, type EnclosureGap, type EnclosureGapKind, type UnderStairRegion } from "./enclosure";
 export { readAttachment, SCREW_INTO_WOOD_IN, type LiningAttachment, type LiningSpecification } from "./lining-attachment";
-export { ASSEMBLY_STANDARDS, assemblyProblems, assemblyStale, listingDigest, ratingHours, stampComparisons, type AssemblyNeed, type ListedAssembly } from "./listed-assemblies";
+export { ASSEMBLY_STANDARDS, assemblyProblems, assemblyStale, listingDigest, stampComparisons, type AssemblyNeed, type ListedAssembly } from "./listed-assemblies";
+export { ratingHours } from "./rating-hours";
 export { footprintsOver, headroomUnder, placeStringerBlocks, stairShapeOf, undersideArea, undersideMm, type StairFlight, type StairShape } from "./stair-shape";
 export { underStairCovers, underStairFaces, type BarePiece, type DrawnFace, type FaceWall, type StatedUnderStair, type UnderStairCover, type UnderStairFace, type UnderStairRead } from "./under-stair";
 export { draftstopLayout, type Draftstop } from "./draftstops";
