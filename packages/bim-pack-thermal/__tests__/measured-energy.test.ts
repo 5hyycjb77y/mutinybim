@@ -623,6 +623,15 @@ describe("Later Step 3: per-meter and per-mep_system breakdowns", () => {
     const compare = (measured: readonly MeasuredSeries[], weatherNormalization?: WeatherNormalizationInput) =>
       compareMeasuredEnergyInModel(modelWithMetersAndSystems(), { predicted: run(), measured, ...(weatherNormalization ? { weatherNormalization } : {}) });
 
+    it("rounds only after adding the meters and the months of a system", () => {
+      const cmp = compare([gas("GM-A", { "2026-01": 10.01, "2026-02": 10.01 }), gas("GM-B", { "2026-01": 10.01 })], heating());
+      // 10.01 × 0.6 = 6.006. Adding displayed per-meter values would give 18.03.
+      expect(cmp.byMeter[0]?.monthly[0]?.normalizedMeasuredKwh).toBe(6.01);
+      expect(cmp.byMeter[0]?.normalizedMeasuredKwh).toBe(12.01);
+      expect(cmp.bySystem[0]?.monthly[0]?.normalizedMeasuredKwh).toBe(12.01);
+      expect(cmp.bySystem[0]).toMatchObject({ normalizedMeasuredKwh: 18.02, monthsNormalized: 2 });
+    });
+
     it("gives no adjusted total when a month with readings couldn't be adjusted, and counts the months that were", () => {
       const cmp = compare([gas("GM-A", { "2026-01": 100, "2026-02": 100 })], heating({ actualHdd: missingFeb }));
       const partial = { measuredKwh: 200, normalizedMeasuredKwh: null, monthsNormalized: 1, monthsWithReadings: 2 };
