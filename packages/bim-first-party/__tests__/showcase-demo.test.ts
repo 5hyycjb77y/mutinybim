@@ -2237,6 +2237,7 @@ describe("createShowcaseDemoModel", () => {
       "P-156",
       "P-157",
       "P-158",
+      "P-159",
       "P-160",
       "P-161",
       "P-162",
@@ -3297,6 +3298,7 @@ describe("createShowcaseDemoModel", () => {
         // One small section and its note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p161-equipment-connectors")).toBe(true);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+        expect(sheetProof(showcaseInUnits(model, "metric"), sh.id).findings).toEqual([]);
       } else if (sh.number === "P-163") {
         // Two tanks, their drains and a note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p163-drain-direction")).toBe(true);
@@ -3318,6 +3320,9 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-158") {
         // One small plan and its note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p158-horizontal-branches")).toBe(true);
+      } else if (sh.number === "P-159") {
+        // One small section and its note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p159-stack-tie-ins")).toBe(true);
       } else if (sh.number === "P-157") {
         // Two plans of one room and their note: a sparse sheet on purpose.
         expect(scene.textBlocks?.some((block) => block.itemId === "note-p157-hide-categories")).toBe(true);
