@@ -244,9 +244,10 @@ function measureQuantityForFactor(
   }
 
   const kind = unitKindOf(factor.declaredUnit);
+  // By area: the surface covered, in the order of `coveredAreaM2`.
   const candidates: readonly string[] =
     kind === "count" ? ["qto.count"] :
-    kind === "area" ? ["qto.area_net", "qto.area", "qto.area_surface"] :
+    kind === "area" ? ["qto.area_surface", "qto.area_net", "qto.area"] :
     kind === "volume" ? ["qto.volume"] :
     kind === "length" ? ["qto.length"] :
     kind === "mass" ? ["qto.mass"] :

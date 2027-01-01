@@ -100,19 +100,58 @@ interface Body {
   readonly fit: { readonly bodyMm: number; readonly layersMm: number; readonly toleranceMm: number; readonly fits: boolean };
 }
 
-function bodyOf(elements: Elements, el: BimElement): Body | LayerNotMeasuredReason {
+/** The surface an element covers, m², as a factor or rate per m² of material reads it: a slope along itself, a wall's one net face. Undefined when it has none. */
+export function coveredAreaM2(values: Readonly<Record<string, number>>): number | undefined {
+  return values["qto.area_surface"] ?? values["qto.area_net"] ?? values["qto.area"];
+}
+
+function bodyOf(elements: Elements, el: BimElement, values: Readonly<Record<string, number>> = measureElement(elements, el)?.values ?? {}): Body | LayerNotMeasuredReason {
   const set = layerSetOf(elements, el);
   // `layerSetOf` is null both when no set is named and when the named one is gone. Only the second is a broken reference.
   if (!set) return elementTypeValue(elements, el, MATERIAL_LAYER_SET_KEY) ? "unknown_layer_set" : "no_layer_set";
-  const values = measureElement(elements, el)?.values ?? {};
   const volumeArea = values["qto.area_net"] ?? values["qto.area"];
   if (volumeArea === undefined || !Number.isFinite(volumeArea)) return "no_area";
-  const { bodyMm, layersMm, toleranceMm, fits } = layerFitForSet(el, set);
-  if (bodyMm === null || toleranceMm === null || fits === null) return "no_thickness";
-  const areaM2 = values["qto.area_surface"] ?? volumeArea;
+  let { bodyMm, layersMm, toleranceMm, fits } = layerFitForSet(el, set);
+  if (bodyMm === null || toleranceMm === null || fits === null) {
+    if (isLayeredBody(elements, el)) return "no_thickness";
+    // A ceiling has no thickness of its own: its layers are its thickness.
+    [bodyMm, toleranceMm, fits] = [layersMm, 0, true];
+  }
+  const areaM2 = coveredAreaM2(values) ?? volumeArea;
   const grossAreaM2 = values["qto.area_gross"] ?? volumeArea;
   const lengthMm = (values["qto.length"] ?? 0) * 1000;
   return { el, set, areaM2, volumeAreaM2: volumeArea, grossAreaM2, lengthMm, edgeThickeningM3: values["qto.volume_edge_thickening"] ?? 0, fit: { bodyMm, layersMm, toleranceMm, fits } };
+}
+
+/** One layer of one element. `solidVolumeM3` is null for a framed layer or a cavity, and where the element's layer volumes can't be told (`volumesKnown` false). */
+export interface ElementLayer {
+  readonly layer: MaterialLayer;
+  readonly space: LayerSpace;
+  readonly areaM2: number;
+  readonly nominalVolumeM3: number | null;
+  readonly solidVolumeM3: number | null;
+  readonly volumesKnown: boolean;
+}
+
+/** The one rule for what each layer of a body measures. Every takeoff and carbon read of layers goes through it. */
+function layersOf(elements: Elements, { el, set, areaM2, volumeAreaM2, grossAreaM2, lengthMm, fit }: Body): readonly ElementLayer[] {
+  const wallVols = fit.fits && el.kind === "wall" ? wallLayerVolumesM3(elements, el, set.layers, volumeAreaM2, grossAreaM2, lengthMm) : null;
+  const volumesKnown = fit.fits && (wallVols === null || wallVols.ok);
+  return set.layers.map((layer, i) => {
+    const space = spaceOf(elements, layer);
+    const nominalVolumeM3 = !volumesKnown ? null : wallVols?.ok ? (wallVols.volumesM3[i] ?? 0) : (volumeAreaM2 * layer.thicknessMm) / 1000;
+    return { layer, space, areaM2, nominalVolumeM3, solidVolumeM3: space === "solid" ? nominalVolumeM3 : null, volumesKnown };
+  });
+}
+
+/**
+ * One element's layers, measured as `layerTakeoff` measures them, from the
+ * `values` already measured for it. Or why they can't be. Constant work, for
+ * reads that are carried from edit to edit.
+ */
+export function elementLayers(elements: Elements, el: BimElement, values: Readonly<Record<string, number>>): readonly ElementLayer[] | LayerNotMeasuredReason {
+  const body = bodyOf(elements, el, values);
+  return typeof body === "string" ? body : layersOf(elements, body);
 }
 
 /**
@@ -153,17 +192,11 @@ function measureLayers(elements: Elements, options: LayerTakeoffOptions, include
     const { bodyMm, layersMm, toleranceMm, fits: layersFit } = body.fit;
     if (!layersFit) thicknessMismatch.push({ elementId: el.id, layerSet: set.id, layersMm, bodyMm, toleranceMm });
     if (body.edgeThickeningM3 > 0) edgeThickening.push({ elementId: el.id, volumeM3: body.edgeThickeningM3 });
-    const wallVols = layersFit && el.kind === "wall"
-      ? wallLayerVolumesM3(elements, el, set.layers, body.volumeAreaM2, body.grossAreaM2, body.lengthMm)
-      : null;
-    const hasVolume = layersFit && (wallVols === null || wallVols.ok);
-    set.layers.forEach((layer, i) => {
-      if (functions && !functions.has(layer.function ?? "")) return;
-      const space = spaceOf(elements, layer);
-      const key = JSON.stringify([el.kind, layer.materialId, layer.function ?? null, layer.thicknessMm, space, layersFit, hasVolume]);
+    for (const { layer, space, areaM2, nominalVolumeM3, volumesKnown } of layersOf(elements, body)) {
+      if (functions && !functions.has(layer.function ?? "")) continue;
+      const key = JSON.stringify([el.kind, layer.materialId, layer.function ?? null, layer.thicknessMm, space, layersFit, volumesKnown]);
       const prior = lines.get(key);
-      const layerVolM3 = wallVols?.ok ? (wallVols.volumesM3[i] ?? 0) : (body.volumeAreaM2 * layer.thicknessMm) / 1000;
-      const nominal = hasVolume ? (prior?.nominalVolumeM3 ?? 0) + layerVolM3 : null;
+      const nominal = nominalVolumeM3 === null ? null : (prior?.nominalVolumeM3 ?? 0) + nominalVolumeM3;
       lines.set(key, {
         materialId: layer.materialId,
         material: materialIn(elements, layer.materialId)?.name ?? null,
@@ -172,13 +205,13 @@ function measureLayers(elements: Elements, options: LayerTakeoffOptions, include
         kind: el.kind,
         space,
         layerCount: (prior?.layerCount ?? 0) + 1,
-        areaM2: (prior?.areaM2 ?? 0) + body.areaM2,
+        areaM2: (prior?.areaM2 ?? 0) + areaM2,
         nominalVolumeM3: nominal,
         solidVolumeM3: space === "solid" ? nominal : null,
         layersFit,
         elementIds: (prior?.elementIds ?? new Set<string>()).add(el.id),
       });
-    });
+    }
   };
 
   const take = (el: BimElement): void => {

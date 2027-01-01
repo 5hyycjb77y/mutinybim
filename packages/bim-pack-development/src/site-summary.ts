@@ -369,7 +369,7 @@ function carbonSourceLabel(read: Pick<SiteSummaryCarbonRead, "source" | "version
 
 /**
  * Evaluate A1–A3 embodied carbon from the kernel's `layerTakeoff` and a caller's
- * private material factors. Unfactored, framed/cavity, thickness-mismatched or
+ * private material factors. Unfactored, framed, thickness-mismatched or
  * density-missing layers are excluded and reported in `unfactoredMaterials`,
  * never counted as zero. What was there before the job, and what a phase
  * demolishes, is left out, as in the live design metrics. Nothing is written to
@@ -386,7 +386,9 @@ export function evaluateSiteSummaryCarbon(
   let totalAreaM2 = 0;
   const unfactored = new Set<string>();
 
-  for (const line of takeoff.lines) {
+  // An air gap is not a material, whatever it is called.
+  const layerLines = takeoff.lines.filter((line) => line.space !== "cavity");
+  for (const line of layerLines) {
     totalAreaM2 += line.areaM2;
     const matLabel = line.material ?? line.materialId;
     const factor = input.factors[line.materialId];
@@ -428,7 +430,7 @@ export function evaluateSiteSummaryCarbon(
     ...(input.verified === true ? { verified: true } : {}),
     totalKgCO2e,
     factoredLineCount,
-    totalLineCount: takeoff.lines.length,
+    totalLineCount: layerLines.length,
     factoredAreaM2,
     totalAreaM2,
     notMeasuredElementCount: takeoff.notMeasured.length,
