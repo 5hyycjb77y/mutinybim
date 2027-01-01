@@ -13,8 +13,10 @@ const WAIT_MS = 30_000;
 export function readAllRows(connection: ScheduleConnection, target: ScheduleTarget, signal?: AbortSignal): Promise<readonly RowSet[]> {
   return new Promise((resolve, reject) => {
     let sub: ScheduleSubscription | null = null;
-    /** What a connection sends before `open` returns, as the local one does. */
-    const early: ScheduleEvent[] = [];
+    // The local connection can reply before open returns, and even before
+    // requestWindow returns. Drain replies in order without nesting calls.
+    const events: ScheduleEvent[] = [];
+    let draining = false;
     let pages: RowSet[] = [];
     let read = 0;
     let total = 0;
@@ -90,7 +92,27 @@ export function readAllRows(connection: ScheduleConnection, target: ScheduleTarg
     if (signal?.aborted) return stop();
     signal?.addEventListener("abort", stop);
     wait();
-    sub = connection.open(target, (event) => (sub ? handle(event) : void early.push(event)));
-    for (const event of early) handle(event);
+    const drain = () => {
+      if (!sub || draining) return;
+      draining = true;
+      try {
+        for (const event of events) handle(event);
+      } catch (error) {
+        fail(error instanceof Error ? error.message : "The schedule could not be read.");
+      } finally {
+        events.length = 0;
+        draining = false;
+      }
+    };
+    try {
+      sub = connection.open(target, (event) => {
+        if (done) return;
+        events.push(event);
+        drain();
+      });
+      drain();
+    } catch (error) {
+      fail(error instanceof Error ? error.message : "The schedule could not be opened.");
+    }
   });
 }

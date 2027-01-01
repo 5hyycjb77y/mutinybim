@@ -5,7 +5,7 @@ import { rowSetsToCsv } from "../src/rowset-grid";
 import { createScheduleUnits } from "../src/units";
 
 /** A server with `rows` at `revision`, which answers one request each time the test says so. */
-function server(count: number) {
+function server(count: number, sync = false) {
   const state = { policyRevision: 0, revision: 1, heading: "MARK", rows: Array.from({ length: count }, (_, i) => `D-${String(i + 1).padStart(4, "0")}`) };
   const asked: ScheduleWindow[] = [];
   let listener: (e: ScheduleEvent) => void = () => undefined;
@@ -23,10 +23,11 @@ function server(count: number) {
     actor: { id: "me", name: "Casey", color: "#000" },
     open: (_target, on) => {
       listener = on;
-      asked.push({ offset: 0, limit: 200 });
+      if (sync) listener(rowsAt({ offset: 0, limit: 1 }));
+      else asked.push({ offset: 0, limit: 200 });
       return {
         close: () => { closed += 1; },
-        requestWindow: (w) => void asked.push(w),
+        requestWindow: (w) => sync ? listener(rowsAt({ ...w, limit: 1 })) : void asked.push(w),
         preview: async () => ({ typeScope: [], refusals: [] }),
         edit: async () => ({ ok: false, message: "" }),
         setEditingCell: () => undefined,
@@ -47,6 +48,14 @@ function server(count: number) {
 const csvOf = (pages: readonly RowSet[]) => rowSetsToCsv(pages, createScheduleUnits()).split("\n");
 
 describe("reading every row of a schedule", () => {
+  it("handles immediate replies without growing the call stack per page", async () => {
+    const s = server(4000, true);
+    const pages = await readAllRows(s.connection, { viewId: "v" });
+    expect(pages).toHaveLength(4000);
+    expect(pages.at(-1)?.rowKeys).toEqual(["D-4000"]);
+    expect(s.closed()).toBe(1);
+  });
+
   it("reads in pages the protocol allows, then closes", async () => {
     const s = server(4_500);
     const all = readAllRows(s.connection, { viewId: "v" });
