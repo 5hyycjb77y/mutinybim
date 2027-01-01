@@ -22,7 +22,7 @@ export async function trailerHitch(input: TrailerHitchInput, replay?: { witness:
   try {
     const field = replayField(replay, "witness");
     if (field === null) return rejected("shape");
-    receiving = copyPlainData(input, invalid, HITCH_DATA);
+    receiving = copyPlainData(input, invalid, HITCH_DATA, { optional: ["hitchSetBackM", "secondJoint"] });
     stored = field ? { witness: copyPlainData(field.value, invalid, HITCH_DATA) } : null;
   } catch { return rejected("shape"); }
   const { proveTrailerHitch, readTrailerHitchWitness } = await import("@permitzip/bim-moves");

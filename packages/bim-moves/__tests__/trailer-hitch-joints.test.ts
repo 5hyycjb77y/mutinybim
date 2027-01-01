@@ -198,6 +198,16 @@ it("says why when neither side of a limit is proven", () => {
   expect(read({ ...turn, hitchSetBackM: 2.2 })).not.toHaveProperty("reason");
 });
 
+it("takes an optional value that is undefined as left out", () => {
+  const unset = { hitchSetBackM: undefined, secondJoint: undefined };
+  expect(JSON.stringify(proveTrailerHitch({ ...turn, ...unset }))).toBe(JSON.stringify(proveTrailerHitch(turn)));
+  expect(readTrailerHitchWitness(prove(turn), { ...turn, ...unset }).status).toBe("accepted");
+  expect(prove({ ...turn, hitchSetBackM: 2.2, secondJoint: undefined })).toEqual(prove({ ...turn, hitchSetBackM: 2.2 }));
+  // Only those two: a required value or a part of the second joint can't be unset.
+  for (const wrong of [{ ...turn, limitRad: undefined }, { ...wagon, secondJoint: { ...wagon.secondJoint, limitRad: undefined } }])
+    expect(proveTrailerHitch(wrong as unknown as TrailerHitchInput)).toMatchObject({ status: "not_proven", witness: null });
+});
+
 it("refuses inputs it doesn't cover", () => {
   const second = wagon.secondJoint!;
   const wrong: unknown[] = [

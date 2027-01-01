@@ -17,7 +17,8 @@ const JOINTS = RECORDED_HITCHES.flatMap(({ label, input, secondJoint, hitchVerdi
   { ...hitch, verdict: hitchVerdict ?? hitch.verdict, label: secondJoint ? `${label}: hitch` : label, input, start: input.initialAngleRad, limit: input.limitRad },
   ...(secondJoint && input.secondJoint ? [{ ...secondJoint, label: `${label}: second joint`, input, start: input.secondJoint.initialAngleRad, limit: input.secondJoint.limitRad }] : []),
 ]);
-const isOriginal = ({ input }: (typeof JOINTS)[number]) => input.trailerAxleDistanceM === 8;
+/** A chart draws one limit, so the paths are split by theirs. */
+const isOriginal = ({ limit }: (typeof JOINTS)[number]) => limit === JOINTS[0]?.limit;
 const moves = (segments: (typeof JOINTS)[number]["input"]["segments"]) =>
   segments.map(({ signedLengthM: m, curvaturePerM: k }) => `${Math.abs(m)} m ${m < 0 ? "back" : "forward"}${k ? `, ${1 / Math.abs(k)} m radius` : ""}`).join(", then ");
 

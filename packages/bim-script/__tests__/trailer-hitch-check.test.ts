@@ -38,6 +38,12 @@ it("answers for a hitch set back and for both joints of a wagon, and replays the
   expect(await checks.trailerHitch({ ...turn, hitchSetBackM: 6 })).toEqual(rejected("unsupported hitch declaration"));
 });
 
+it("takes an optional value that is undefined as left out", async () => {
+  const answer = await checks.trailerHitch(input);
+  expect(await checks.trailerHitch({ ...input, hitchSetBackM: undefined, secondJoint: undefined })).toEqual(answer);
+  expect(answer.check.status).toBe("accepted");
+});
+
 it("solves once, then replays a stored receipt without solving", async () => {
   const answer = await checks.trailerHitch(input);
   expect(answer.check).toMatchObject({ status: "accepted", verdict: "within_declared_limit" });

@@ -68,11 +68,15 @@ const axleDistanceSchema = z.number().min(0.5).max(20), startSchema = intervalSc
 const requestSchema: z.ZodType<TrailerHitchInput> = z.strictObject({trailerAxleDistanceM:axleDistanceSchema,hitchSetBackM:z.number().min(-5).max(5).optional(),initialAngleRad:startSchema,limitRad:limitSchema,secondJoint:z.strictObject({axleDistanceM:axleDistanceSchema,initialAngleRad:startSchema,limitRad:limitSchema}).optional(),segments:z.array(segmentSchema).min(1).max(8).refine(x=>x.reduce((s,v)=>s+Math.abs(v.signedLengthM),0)<=40)});
 const endpointsSchema = z.array(z.array(intervalSchema).min(1).max(2048)).min(1).max(8), verdictSchema = z.enum(["within_declared_limit","outside_declared_limit","not_proven"]);
 const witnessSchema: z.ZodType<TrailerHitchWitness> = z.strictObject({schema:z.enum(["mutiny.trailer-hitch/1","mutiny.trailer-hitch/2"]),assurance:z.literal("hardened-host-trig"),request:requestSchema,endpoints:endpointsSchema,endRad:intervalSchema,rangeRad:intervalSchema,secondJoint:z.strictObject({endpoints:endpointsSchema,endRad:intervalSchema,rangeRad:intervalSchema,verdict:verdictSchema}).optional(),verdict:verdictSchema});
-function snapshot<T>(v:unknown,schema:z.ZodType<T>):T|null {
-  const parsed=schema.safeParse(copyPlainData(v,invalidWire,HITCH_DATA_LIMITS));
+function snapshotWitness(v:unknown):TrailerHitchWitness|null {
+  const parsed=witnessSchema.safeParse(copyPlainData(v,invalidWire,HITCH_DATA_LIMITS));
   return parsed.success?parsed.data:null;
 }
-export function snapshotTrailerHitch(v:unknown):TrailerHitchInput|null {return snapshot(v,requestSchema);}
+/** An optional value that is there but undefined counts as left out. A receipt gets no such allowance. */
+export function snapshotTrailerHitch(v:unknown):TrailerHitchInput|null {
+  const parsed=requestSchema.safeParse(copyPlainData(v as TrailerHitchInput,invalidWire,HITCH_DATA_LIMITS,{optional:["hitchSetBackM","secondJoint"]}));
+  return parsed.success?parsed.data:null;
+}
 /** Whether a declaration uses the offset motion and its receipt, rather than the original centered ones. */
 export const isOffsetHitch = (v: TrailerHitchInput): boolean => v.hitchSetBackM!==undefined || v.secondJoint!==undefined;
 /** The offset motion's bound shrinks faster with the step, so twice the step is still tighter, and two joints fit the same receipt. */
@@ -187,7 +191,7 @@ function readOffsetWitness(witness: TrailerHitchWitness,expected: TrailerHitchIn
 }
 export function readTrailerHitchWitness(authored: unknown, requested: TrailerHitchInput): TrailerHitchRead {
   try {
-    const expected=snapshotTrailerHitch(requested),witness=snapshot(authored,witnessSchema);
+    const expected=snapshotTrailerHitch(requested),witness=snapshotWitness(authored);
     if(!expected||!witness||!sameRequest(witness.request,expected)||witness.endpoints.length!==expected.segments.length)
       return {status:"rejected",reason:"invalid or stale declaration"};
     if(witness.schema!==(isOffsetHitch(expected)?"mutiny.trailer-hitch/2":"mutiny.trailer-hitch/1")) return {status:"rejected",reason:"invalid or stale declaration"};
