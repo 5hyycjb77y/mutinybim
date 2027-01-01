@@ -113,6 +113,32 @@ it("refuses a question it can't answer truthfully", async () => {
   await refuses(spec, /axle doesn't run through its middle/, off);
 });
 
+it("requires a round tread, even when a square block has exactly the same box and axle", async () => {
+  const square = changed(freshShowcase(), () => ({}), def => ({ ...def, model: def.model?.schema !== 3 ? def.model : {
+    ...def.model, sketches: def.model.sketches.map(sketch => sketch.id !== "rear_wheel_left" ? sketch : {
+      ...sketch, points: [{ id: "a", u: -1400, v: 0 }, { id: "b", u: -600, v: 0 }, { id: "c", u: -600, v: 800 }, { id: "d", u: -1400, v: 800 }],
+      entities: [{ kind: "rectangle", id: "rear_wheel_left_edge", corners: ["a", "b", "c", "d"] }],
+      constraints: [{ kind: "fix", point: "a", u: -1400, v: 0 }, { kind: "fix", point: "c", u: -600, v: 800 }],
+    }),
+  } }));
+  await expect(ask(square, spec)).rejects.toThrow(/isn't drawn round about its axle/);
+});
+
+it("withholds both an overload and a definite tip if the skip can carry load too", async () => {
+  const ground = changed(freshShowcase(), () => ({}), def => ({ ...def, model: def.model?.schema !== 3 ? def.model : {
+    ...def.model, features: def.model.features.map(f => f.id === "skip_floor_solid" && f.kind === "extrude" ? { ...f, start: 0 } : f),
+  } }));
+  const loaded = await ask(ground, { ...spec, limits: [{ axle: "front", max: kN(1) }] });
+  expect(loaded).toMatchObject({ verdict: "not_proven", limits: [{ verdict: "not_proven" }] });
+  expect(loaded.reasons.join(" ")).toContain("skip");
+  expect(loaded.wheels[0]?.load).not.toBeNull();
+  const forward = { ...spec, center: { ...spec.center, y: both(units.mm(1300)) } };
+  expect(await ask(freshShowcase(), forward)).toMatchObject({ verdict: "short", tips: "yes" });
+  const supported = await ask(ground, forward);
+  expect(supported).toMatchObject({ verdict: "not_proven", tips: "maybe" });
+  expect(supported.tipping.some(edge => edge.sure)).toBe(false);
+});
+
 it("looks up one part and its type, however much else the model holds", () => {
   const model = freshShowcase(), looked: string[] = [];
   const never = (): never => { throw new Error("went through the whole model"); };

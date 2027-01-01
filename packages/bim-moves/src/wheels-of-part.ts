@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { applyMat4, DEFAULT_DRIVE_FORWARD_DEG, driveOf, isPartModel3, partBodyPoses, resolveDim, type ModelState, type PartModel3 } from "@permitzip/bim-kernel";
+import { applyMat4, DEFAULT_DRIVE_FORWARD_DEG, driveOf, isPartModel3, liesInRound, partBodyPoses, resolveDim, simpleProfileBoundary, type ModelState, type PartModel3 } from "@permitzip/bim-kernel";
 import { listed, wheelLoads, type WheelContact, type WheelLoadAnswer, type WheelLoadInput } from "./geometry/wheel-load";
 import { exactly, mul, reciprocal, sub, type Interval } from "./interval";
 
@@ -51,7 +51,33 @@ function readWheels(model: ModelState, partId: string, axles: PartWheelLoadAsk["
     if (!(Math.abs(size(p) - size(q)) <= SAME_MM)) return "it isn't drawn round about its axle";
     const pin = (["x", "y", "z"] as const).map(k => resolveDim(def, part.values, joint.axis.at[k]));
     if (![p, q].every(k => Math.abs((pin[k] ?? NaN) - center(k)) <= SAME_MM)) return "its axle doesn't run through its middle";
-    const [x, y, z] = applyMat4(m, [center(0), center(1), center(2)]), r = size(p) / 2;
+    // A box and a tire can have identical bounds. Require the rolling surface itself to be
+    // a circular extrusion about this axle. Smaller hubs may be square and stick out sideways.
+    const r = size(p) / 2;
+    let tread: number | undefined;
+    for (const { id, operation, op, transform } of body.program.steps) {
+      const bounds = body.drawnBounds.find(b => b.id === id);
+      if (!bounds || operation !== "join" || transform) return "its rolling surface can't be verified";
+      const low = (k: number) => bounds.min[k] ?? NaN, high = (k: number) => bounds.max[k] ?? NaN;
+      const reach = (k: number) => Math.max(Math.abs(low(k) - center(k)), Math.abs(high(k) - center(k)));
+      if (Math.hypot(reach(p), reach(q)) < r - SAME_MM) continue;
+      const feature = mechanism.features.find(f => f.id === id);
+      if (feature?.kind !== "extrude" || simpleProfileBoundary(mechanism, feature.profile) !== "circle"
+        || op.kind !== "extrude" || Math.abs(op.frame.normal[axis] ?? 0) !== 1)
+        return "it isn't drawn round about its axle";
+      const [rim, ...holes] = op.loops;
+      if (!rim || !holes.every(hole => liesInRound(hole, rim))) return "an opening may interrupt its rolling surface";
+      const offset = (k: number) => (low(k) + high(k)) / 2 - center(k);
+      const radius = (high(p) - low(p)) / 2;
+      const eccentricity = Math.hypot(offset(p), offset(q));
+      if (eccentricity + radius < r - SAME_MM) continue;
+      if (eccentricity > SAME_MM || Math.abs(radius - r) > SAME_MM) return "it isn't drawn round about its axle";
+      const middle = (low(axis) + high(axis)) / 2;
+      if (tread !== undefined && Math.abs(middle - tread) > SAME_MM) return "it has more than one contact across the axle";
+      tread = middle;
+    }
+    if (tread === undefined) return "it has no round rolling surface";
+    const [x, y, z] = applyMat4(m, [axis === 0 ? tread : center(0), axis === 1 ? tread : center(1), axis === 2 ? tread : center(2)]);
     return [x, y, z, r].every(Number.isFinite) && r > 0 ? { x, y, z, r } : "its size can't be read";
   };
 
@@ -100,8 +126,11 @@ export function checkWheelLoads(model: ModelState, ask: PartWheelLoadAsk): PartW
     ...answer, partId, forwardDeg,
     wheels: answer.wheels.map(w => { const { xMm, yMm, radiusMm } = places.get(w.id) ?? { xMm: NaN, yMm: NaN, radiusMm: NaN }; return { ...w, xMm, yMm, radiusMm }; }),
     ...(alsoDown.length ? {
-      verdict: answer.verdict === "met" ? "not_proven" as const : answer.verdict,
-      reasons: [...answer.reasons, `${listed(alsoDown)} may reach the ground too and carry some of this.`],
+      verdict: "not_proven" as const,
+      tips: "maybe" as const,
+      tipping: answer.tipping.map(edge => ({ ...edge, sure: false })),
+      limits: answer.limits.map(limit => ({ ...limit, verdict: "not_proven" as const })),
+      reasons: [`${listed(alsoDown)} may reach the ground too and carry some of this. Loads and tipping edges assume only the named wheels touch. Verify all ground contacts.`],
     } : {}),
   };
 }
