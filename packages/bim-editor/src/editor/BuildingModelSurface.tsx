@@ -315,6 +315,7 @@ import { MeetButton } from './meet/MeetButton'
 import { useGuestLink } from './meet/use-guest-link'
 import { useWalk, useWalking } from './walk/use-walk'
 import { ConstructionCost } from './cost/ConstructionCost'
+import { LinkedEstimateProvider } from './cost/LinkedEstimate'
 import { estimateAccess } from './cost/use-private-estimate'
 import { WalkShell, formatWalkChangeSuggestionText, type WalkAssistantContext, type WalkChangeSuggestion, type WalkSuggestionSubmitResult } from './walk/WalkShell'
 import { pinWalkWallPull, wallPullRefusal } from './wall-change-revision'
@@ -4575,9 +4576,6 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
         store={modelStore}
         projectId={projectId}
         room={walk.meet.room}
-        opening={estimate === 'opening'}
-        branch={authorityModelId && estimate !== 'off'
-          ? pageBranch ?? parseBranchModelId(projectId)?.branchId ?? 'main' : null}
       />
       <MeetButton meet={walk.meet} panelOpen={walk.panelOpen} onTogglePanel={walk.panelOpen ? walk.closePanel : walk.openPanel} />
       {/* Guests keep walking when a meeting ends, so the way to close their link stays in sight. */}
@@ -5070,6 +5068,13 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
   })
 
   return (
+    <LinkedEstimateProvider
+      store={modelStore}
+      scope={assistantScope}
+      opening={estimate === 'opening'}
+      branch={authorityModelId && estimate !== 'off'
+        ? pageBranch ?? parseBranchModelId(projectId)?.branchId ?? 'main' : null}
+    >
     <WorkspaceProvider enabled={!!studio}>
     <LayoutPrefsProviderFrom port={host.data.layoutPrefs}>
     <div
@@ -7324,6 +7329,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
     </div>
     </LayoutPrefsProviderFrom>
     </WorkspaceProvider>
+    </LinkedEstimateProvider>
   )
 }
 
