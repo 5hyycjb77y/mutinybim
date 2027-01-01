@@ -400,6 +400,7 @@ export type {
   DataCenterRedundancyMode,
   DataCenterThermalClass,
 } from "./kit-data-center-cooling";
+export type { PowerFactorCapacitorBlock, PowerFactorCapacitorDetail, PowerFactorCapacitorResult, PowerFactorCapacitorSpec, PowerFactorCapacitorStatus, PowerFactorDirection, ShortCircuitSource } from "./kit-power-factor-capacitor";
 export type {
   HydronicFittingSpec,
   HydronicFluidType,
@@ -647,6 +648,7 @@ export type { TrussReactionsSpec, WoodEngineeringInfo, WoodEngineeringSpec } fro
 export type { WoodPanelsInfo, WoodPanelsSpec, WoodPricesSpec, WoodPurchaseInfo, WoodPurchaseSpec } from "./kit-wood-purchase";
 export type { WoodHouseOptions, WoodHouseStatusInfo, WoodTakeoffInfo } from "./kit-wood-house";
 export type { WoodProductCatalogInfo, WoodProductCatalogSpec, WoodProductChangeInfo, WoodProductComparisonInfo, WoodProductFilter, WoodProductInfo } from "./kit-wood-products";
+export type { SteelBuildingComparison, SteelBuildingPreview, SteelBuildingSearch, SteelSetOnPath } from "./kit-steel-building";
 export type { SteelFloorSearch, SteelFramingComparison, SteelFramingPreview, SteelFramingSearch, SteelRoofSearch, SteelWallSearch } from "./kit-steel-options";
 export type { SteelDeckInfo, SteelDeckMember, SteelFloorSpec, SteelRoofSpec } from "./kit-steel-deck";
 export type { FoundationColumnSpec, FoundationInfo, FoundationSpec, FoundationWallSpec, LaidFoundation } from "./kit-foundation-layout";
@@ -717,6 +719,7 @@ export type {
 } from "./civil-zoning-envelope";
 export type { CivilCadastralParcel, CivilCadastralParcels, CivilCadastralParcelSpec, CivilCadastralParcelsSpec } from "./civil-parcel-file";
 export type { CompareMassingSpec, MassingComparison, MassingComparisonRow, MassingBandSpec, MassingBuildingSpec, MassingEnvelopeSpec, MassingFit, MassingFitBreachRead, MassingFitSpec, StackFloorsSpec, StackedBandResult, StackedBuildingResult, StackedOption } from "./kit-massing";
+export type { DiggsBoringsReport, ReadDiggsSpec, ReviseSoilBoringSpec, SoilBoringLog, SoilBoringSpec, SoilLogUnit } from "./kit-soil-borings";
 export type { PoolFeatureKind, PoolFeatureSpec, PoolPartUse, PoolReport, PoolReportSpec, PoolSpec } from "./kit-pools";
 export type { RoadPoint, RoadPoints, RoadPointsSpec } from "./kit-road-points";
 export type { AlignmentSpec, GradeRoadSpec, RoadGroundReport, RoadGroundSide, RoadGroundSpec, RoadReport, RoadReportSpec, RoadSectionPoint, RoadSpec, RoadStripQuantity, RoadStripSpec, RoadStripUse, JunctionSpec, RoadJunctionPart, RoadJunctionReport, RoadNetwork } from "./kit-roads";
@@ -794,6 +797,15 @@ export type {
 } from "@permitzip/bim-kernel";
 export { stairArrivalDependencies } from "./stair-reads";
 export type {
+  SolarPvInterconnectionMethod,
+  SolarPvInterconnectionStatus,
+  SolarPvResult,
+  SolarPvSizingBlockResult,
+  SolarPvSizingResult,
+  SolarPvSizingSpec,
+  SolarPvStatus,
+} from "./kit-solar-pv";
+export type {
   CivilDeepFoundationPileBlock,
   CivilDeepFoundationPileBlockSpec,
   CivilDeepFoundationPileSpec,
@@ -842,6 +854,38 @@ export type {
   RcBeamTorsionStatus,
   RcBeamTorsionType,
 } from "./kit-rc-beam-torsion";
+export type {
+  BatteryChemistry,
+  BatteryDutyPeriodSpec,
+  BatteryDutySectionResult,
+  BatterySystemMode,
+  BatteryUpsIeee485BlockResult,
+  BatteryUpsIeee485CheckResult,
+  BatteryUpsIeee485Result,
+  BatteryUpsIeee485Spec,
+  BatteryUpsStatus,
+} from "./kit-battery-ups";
+export type {
+  EvseChargerLevel,
+  EvseComplianceStatus,
+  EvseConductorSelection,
+  EvseConduitType,
+  EvseEmsMode,
+  EvseEmsNec625BlockResult,
+  EvseEmsNec625BlockSpec,
+  EvseEmsNec625CheckResult,
+  EvseEmsNec625Result,
+  EvseEmsNec625Spec,
+  EvsePhase,
+  EvseServiceVoltage,
+} from "./kit-evse-ems-nec625";
+export type {
+  ElectricalSelectiveCoordinationBlock,
+  ElectricalSelectiveCoordinationBlockSpec,
+  ElectricalSelectiveCoordinationSpec,
+  ElectricalSelectiveDeviceType,
+  ElectricalSelectiveSystemClass,
+} from "./kit-selective-coordination";
 export type {
   HydronicColdStartCheck,
   HydronicFreezeCheckStatus,
