@@ -23,7 +23,14 @@ export function durationRatingHours(text: string, maximumBareHours: number | nul
   return duration.s === "no_unit" && maximumBareHours !== null && duration.number <= maximumBareHours + 1e-9 ? duration.number : null;
 }
 
-const NOT_RATED = /^(?:-|nr|n\/a|na|none|no|(?:un|non[- ]?|not )rated|0+(?:\.0+)?(?:\s*(?:min(?:utes?)?|h(?:rs?|ours?)?))?)$/i;
+const NOT_RATED = /^(?:-|n\/?r|n\/?a|none|no|(?:un|non[- ]?|not )rated)$/i;
+
+/** Whether a value says there is no rating: "NR", "Not rated", "N/A", "0 min" or 0. A blank says nothing, so it is false. */
+export function saysNotRated(value: unknown): boolean {
+  if (typeof value === "string" && NOT_RATED.test(value.trim())) return true;
+  const time = readDurationText(value);
+  return time.s === "minutes" ? time.minutes === 0 : time.s === "no_unit" && time.number === 0;
+}
 
 export interface DurationRating {
   readonly hours: number | null;
@@ -62,7 +69,7 @@ export function durationRatingSource(
     if (!source || (typeof source.value !== "string" && typeof source.value !== "number")) continue;
     if (use === "exchange" && typeof source.value !== "string") continue;
     const raw = String(source.value).trim();
-    if (!raw || (use === "review" && NOT_RATED.test(raw))) continue;
+    if (!raw || (use === "review" && saysNotRated(raw))) continue;
     const read = typeof source.value === "string" ? durationRatingHours(raw, maximumBareHours) : null, hours = read !== null && read > 0 ? read : null;
     if (use === "exchange" && source === numeric && hours === null) continue;
     return { hours, raw, from: source.from, numeric: false };

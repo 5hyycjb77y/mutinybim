@@ -7,7 +7,7 @@
  * The check still treats both as unrated; a handover report can show the difference without inferring a rating.
  */
 import { elementTypeValue, elementValueSource, type BimElement } from "@permitzip/bim-kernel";
-import { ratingKindRow, ratingOf, type RatingKindRow } from "@permitzip/bim-kernel/rated-routes";
+import { ratingKindRow, ratingOf, saysNotRated, type RatingKindRow } from "@permitzip/bim-kernel/rated-routes";
 import { readDurationText } from "@permitzip/bim-units";
 import { FIRE_RESISTANCE_KIND } from "./ids";
 
@@ -20,19 +20,11 @@ export type RatingState =
 
 type Elements = Readonly<Record<string, BimElement>>;
 
-const UNRATED_WORDS = new Set(["", "nr", "n/a", "na", "none", "non-rated", "unrated", "-"]);
-const ZERO_TIME = /^0+(?:\.0+)?\s*(?:min|minutes?|h|hr|hrs|hours?)?$/;
-
-/** Values that mean "no rating" rather than a rating that doesn't read. */
+/** Values that mean "no rating" rather than a rating that doesn't read: nothing written, or words every rating check takes as not rated. */
 export function isUnratedLike(v: unknown): boolean {
   if (v === undefined || v === null || v === false) return true;
   // Zero is "no rating"; a negative number is a value that doesn't read, not a sentinel (no upstream reader uses one).
-  if (typeof v === "number") return v === 0;
-  if (typeof v === "string") {
-    const t = v.trim().toLowerCase();
-    return UNRATED_WORDS.has(t) || ZERO_TIME.test(t);
-  }
-  return false;
+  return (typeof v === "string" && v.trim() === "") || saysNotRated(v);
 }
 
 /** A value someone wrote: not absent, and not blank text. */

@@ -39,6 +39,9 @@ describe("ratingState keeps an explicit not-rated apart from no rating written",
   it.each([
     ["NR", "NR"],
     ["non-rated", "non-rated"],
+    ["Not rated", "Not rated"],
+    ["nonrated", "nonrated"],
+    ["no", "no"],
     [" n/a ", "n/a"],
     ["0 min", "0 min"],
     [0, "0"],
@@ -64,19 +67,24 @@ describe("door_rating_mismatch says which kind of unrated door it is", () => {
     expect(f?.message).toBe('D-1: marked not rated ("NR"), but wall W-1 (1-hour) needs a door rated at least 36-minute (Test-only rating table).');
   });
 
+  it("a door marked Not rated is the same error as one marked NR", () => {
+    const fs = findings(oneDoor({ "arch.fire_resistance": 1 }, "Not rated"));
+    expect(fs.map((f) => [f.rule, f.severity])).toEqual([[R.doorRatingMismatch, "error"]]);
+  });
+
   it("keeps an unreadable annotation as the existing warning, not a not-rated mismatch", () => {
-    const fs = findings(oneDoor({ "arch.fire_resistance": 1 }, "not rated"));
+    const fs = findings(oneDoor({ "arch.fire_resistance": 1 }, "B-label"));
     expect(fs.map((f) => [f.rule, f.severity])).toEqual([[R.doorRatingUnreadable, "warning"]]);
   });
 });
 
 describe("the Showcase sheet shows both kinds of unrated door", () => {
-  it("OP-2 is marked NR and OP-3 has no rating written, both in the 1-hour wall", () => {
+  it("OP-2 is marked Not rated and OP-3 has no rating written, both in the 1-hour wall", () => {
     const base = apply(set, emptyModel("openings-unannotated-showcase"), [level]);
     const m = apply(set, base, openingsShowcaseCommands({ levelId: "L1", elements: base.elements }));
     const found = runPackLint(m, set);
     const mismatch = (id: string) => found.find((f) => f.rule === R.doorRatingMismatch && f.elementIds.includes(id))?.message ?? "";
-    expect(mismatch("op-door-2").startsWith('OP-2: marked not rated ("NR"), but wall op-wall (1-hour) needs a door rated at least 36-minute')).toBe(true);
+    expect(mismatch("op-door-2").startsWith('OP-2: marked not rated ("Not rated"), but wall op-wall (1-hour) needs a door rated at least 36-minute')).toBe(true);
     expect(mismatch("op-door-3").startsWith("OP-3: no fire rating written, but wall op-wall (1-hour) needs a door rated at least 36-minute")).toBe(true);
   });
 });
@@ -95,7 +103,7 @@ describe("door handover records rating evidence and the supplied reading method 
       { elementId: "op-door-3" },
     ])).toEqual({ doors: [
       { elementId: "op-door-1", mark: "OP-1", readBy: "geometric", status: "rated", rating: { value: 1, unit: "h" }, annotation: { from: "instance", key: "arch.fire_rating", raw: "60 min" } },
-      { elementId: doorId, mark: "OP-2", readBy: "visual", status: "explicit_not_rated", rating: null, annotation: { from: "instance", key: "arch.fire_rating", raw: "NR" } },
+      { elementId: doorId, mark: "OP-2", readBy: "visual", status: "explicit_not_rated", rating: null, annotation: { from: "instance", key: "arch.fire_rating", raw: "Not rated" } },
       { elementId: "op-door-3", mark: "OP-3", readBy: "not_recorded", status: "unannotated", rating: null, annotation: null },
     ] });
     expect(JSON.stringify(m)).toBe(before);

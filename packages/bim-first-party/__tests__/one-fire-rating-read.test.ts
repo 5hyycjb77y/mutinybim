@@ -70,7 +70,7 @@ function doorReadings(text: string) {
 describe("the same words on one door mean the same thing in every check", () => {
   it.each<[string, number | "none" | "not read"]>([
     ["45 min", 0.75], ["3/4 hr", 0.75], ["20 min", 1 / 3],
-    ["NR", "none"], ["0 min", "none"],
+    ["NR", "none"], ["Not rated", "none"], ["nonrated", "none"], ["non rated", "none"], ["no", "none"], ["0 min", "none"],
     ["5 hr", "not read"], ["90", "not read"], ["B-label", "not read"],
   ])("%s", (text, read) => {
     expect(doorReadings(text)).toEqual({ ratedOpenings: read, compartment: read, openingsAddOn: read });
@@ -89,7 +89,7 @@ describe("the same words on one wall mean the same thing in every check", () => 
     expect(wallReadings(values)).toEqual({ fireBlocking: "rated", ratedOpenings: hours, crossings: hours, compartment: hours, openingsAddOn: hours });
   });
 
-  it.each<Values>([{}, { "arch.fire_resistance": 0 }])("%j is not rated", (values) => {
+  it.each<Values>([{}, { "arch.fire_resistance": 0 }, { "arch.fire_rating": "Not rated" }, { "arch.fire_rating": "nonrated" }, { "arch.fire_rating": "no" }, { "arch.fire_rating": "N/R" }, { "arch.fire_rating": "0 mins" }])("%j is not rated", (values) => {
     expect(wallReadings(values)).toEqual({ fireBlocking: "none", ratedOpenings: "none", crossings: "none", compartment: "none", openingsAddOn: "none" });
   });
 
