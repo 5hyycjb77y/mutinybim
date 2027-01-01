@@ -168,6 +168,8 @@ export interface RunSpacingFinding {
 export interface RunSupportSpacing {
   readonly segmentId: string;
   readonly segmentLengthMm: number;
+  /** All placed supports on this named run were outside the filter. Its spacing could not be checked. */
+  readonly supportsFilteredOut?: true;
   readonly supportCount: number;
   /** Supports projected along the segment, ordered from start to end. */
   readonly supports: readonly RunSupportStation[];
@@ -285,14 +287,21 @@ function carriedRunIds(model: ModelState): ReadonlySet<string> {
 
 /** The straight runs in scope that nothing hangs, apart from those the caller named, which get findings of their own. */
 function findRunsNotChecked(model: ModelState, levels: ReadonlySet<string> | null, carried: ReadonlySet<string>, named: ReadonlySet<string>): RunsNotChecked {
+  // Keep the count exact without copying and sorting every unsupported
+  // segment on large projects. The report only names the longest ten.
+  let count = 0;
   const bare: { readonly id: string; readonly len: number }[] = [];
   for (const seg of elementsOfKind(model.elements, "run_segment")) {
     if (!isLiveElement(seg) || carried.has(seg.id) || named.has(seg.id) || (levels && !levels.has(seg.levelId))) continue;
     const len = Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y, seg.end.z - seg.start.z);
-    if (len > 1e-6) bare.push({ id: seg.id, len });
+    if (!(len > 1e-6)) continue;
+    count++;
+    const i = bare.findIndex((x) => len > x.len || (len === x.len && seg.id < x.id));
+    if (i < 0 && bare.length === RUNS_NOT_CHECKED_NAMED) continue;
+    bare.splice(i < 0 ? bare.length : i, 0, { id: seg.id, len });
+    if (bare.length > RUNS_NOT_CHECKED_NAMED) bare.pop();
   }
-  bare.sort((a, b) => b.len - a.len || (a.id < b.id ? -1 : 1));
-  return { count: bare.length, runIds: bare.slice(0, RUNS_NOT_CHECKED_NAMED).map((r) => r.id) };
+  return { count, runIds: bare.map((r) => r.id) };
 }
 
 function computeRunSpacing(
@@ -366,7 +375,7 @@ function computeRunSpacing(
     const effMaxEnd = maxEndDistanceMm ?? effMaxSpacing;
     const overMaxSpacing: RunSpacingFinding[] = [];
     if (!first || !last) {
-      if (effMaxSpacing !== undefined && len > effMaxSpacing + SPACING_TOL_MM) {
+      if (!carried.has(segmentId) && effMaxSpacing !== undefined && len > effMaxSpacing + SPACING_TOL_MM) {
         overMaxSpacing.push({
           kind: "no_supports",
           supportIds: [],
@@ -425,6 +434,7 @@ function computeRunSpacing(
       segmentId,
       segmentLengthMm,
       supportCount: stations.length,
+      ...(stations.length === 0 && carried.has(segmentId) ? { supportsFilteredOut: true } : {}),
       supports: stations,
       gaps,
       maxGapMm,
@@ -675,7 +685,7 @@ export function supportAnchorPoints(model: ModelState, options: AnchorPointOptio
     });
   }
   const limited = maxSpacingMm !== undefined || maxEndDistanceMm !== undefined;
-  const carried = limited ? carriedRunIds(model) : new Set<string>();
+  const carried = limited || (maxSpacingByRunMm && (levels || options.supportIds)) ? carriedRunIds(model) : new Set<string>();
   const runSpacing = computeRunSpacing(model, placedSupports, levels, maxSpacingMm, maxSpacingByRunMm, maxEndDistanceMm, carried);
   const runsNotChecked = limited
     ? findRunsNotChecked(model, levels, carried, new Set(Object.keys(maxSpacingByRunMm ?? {})))

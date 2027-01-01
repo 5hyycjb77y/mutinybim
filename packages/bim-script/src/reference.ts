@@ -12011,6 +12011,8 @@ export interface RunSpacingFinding { readonly kind: RunSpacingFindingKind; reado
 export interface RunSupportSpacing {
   readonly segmentId: string;
   readonly segmentLengthMm: number;
+  /** All placed supports on this named run were outside the filter. Its spacing could not be checked. */
+  readonly supportsFilteredOut?: true;
   readonly supportCount: number;
   readonly supports: readonly RunSupportStation[];
   readonly gaps: readonly RunSupportGap[];

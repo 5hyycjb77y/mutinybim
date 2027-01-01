@@ -427,6 +427,10 @@ describe("support anchor points", () => {
       // run-a has hangers that this read leaves out, so nothing new is claimed about its ends.
       const partial = supportAnchorPoints(m, { supportIds: [], maxSpacingByRunMm: { "run-a": 9000 }, maxEndDistanceMm: 600 });
       expect(partial.runSpacing.find((r) => r.segmentId === "run-a")?.overMaxSpacing).toEqual([]);
+      // A short named limit without a global end-distance limit must also
+      // distinguish omitted supports from a genuinely unsupported run.
+      const filtered = supportAnchorPoints(m, { supportIds: [], maxSpacingByRunMm: { "run-a": 1000 } });
+      expect(filtered.runSpacing[0]).toMatchObject({ segmentId: "run-a", supportsFilteredOut: true, overMaxSpacing: [] });
     });
   });
 });
