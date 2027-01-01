@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { asRevision, builtinFormTemplate, canonicalJson, contentDigestOfSync, elementsOfKind, evaluateFormSchedule, readModelSnapshot, utf8Bytes, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, asRevision, builtinFormTemplate, canonicalJson, contentDigestOfSync, elementsOfKind, evaluateFormSchedule, readModelSnapshot, utf8Bytes, type ModelState } from "@permitzip/bim-kernel";
 import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE as whole } from "@permitzip/bim-kernel/packs";
 import { FIRST_PARTY_ADDONS } from "../src/index";
 import type { compareWetCases } from "../src/fp-cases";
@@ -277,4 +277,15 @@ test("the form says NO only for a type that is on more than one sprinkler", () =
   const base = supplied();
   const spare = { ...base, elements: { ...base.elements, spare: { ...base.elements["QA-2"], id: "spare", links: {} } } } as unknown as ModelState;
   expect(form(spare).grid.rows.map(r => r.slice(0, 2).concat(r.at(-1)!))).toEqual([["AS MODELED", "2", "-"], ["QA-1-type", "1", "YES"], ["QA-2-type", "1", "NO"]]);
+});
+
+test("a host cannot replace a sprinkler type ID with a link label in the comparison", () => {
+  const m = supplied();
+  const head = m.elements["QA-2"], old = m.elements["QA-2-type"];
+  if (head?.kind !== "part" || old?.kind !== "part_type") throw Error("Missing sprinkler");
+  const id = asElementId("L1|north");
+  const { ["QA-2-type"]: _unused, ...elements } = m.elements;
+  const renamed = { ...m, elements: { ...elements, [id]: { ...old, id }, "QA-2": { ...head, typeId: id } } } as ModelState;
+  expect(readTree(renamed, "s").audit.outlets.map(h => h.typeId)).toContain(id);
+  expect(form(renamed).problem).toMatch(/plain text for Type raised/i);
 });
