@@ -438,6 +438,7 @@ import { showcaseLinkedTradesSheet } from "./showcase-linked-trades";
 import { showcaseLocalLinkedObjectsSheet } from "./showcase-local-linked-objects";
 import { showcaseLinkedPropertiesAdviceSheet } from "./showcase-linked-properties-advice";
 import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
+import { showcaseSprinklerDemand } from "./showcase-sprinkler-demand";
 import { showcaseDaylightStudySheet } from "./showcase-daylight-study";
 import { showcaseFpMinimum } from "./showcase-fp-minimum";
 import { showcaseSprinklerHeads, showcaseSprinklerHeadsSheet } from "./showcase-sprinkler-heads";
@@ -11549,6 +11550,8 @@ function buildShowcase(modelId: string): ModelState {
   // FP-612 (#418): two pairs of branches leaving opposite sides of a sprinkler main, each pair on one cross.
   m = runCmds(m, showcaseOpposedBranches());
   m = runCmds(m, showcaseOpposedBranchesSheet(m));
+  // FP-614: the sprinkler demand calculation twice on one supply; the branch with a head short of water fails.
+  m = runCmds(m, showcaseSprinklerDemand());
   // G-469 (#2340): Built in and Demolished in reviewed on a mixed selection (the Group assignment review walls and Level 1), nothing applied.
   m = runCmds(m, showcaseBulkPhaseReview(m));
   // G-476 (#2340): one instance field (acoustic rating) reviewed on the same walls and Level 1, nothing applied.

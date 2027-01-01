@@ -1955,6 +1955,7 @@ describe("createShowcaseDemoModel", () => {
       "FP-609",
       "FP-611",
       "FP-612",
+      "FP-614",
       "G-011",
       "G-012",
       "G-019",
@@ -2412,6 +2413,18 @@ describe("createShowcaseDemoModel", () => {
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
       } else if (sh.number === "FP-612") {
         expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+        const metric = { ...model, settings: { ...model.settings, unitSystem: "metric" as const } };
+        const svg = sceneToSvg(buildSheetSceneFor(metric, sh.id, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+        for (const label of ["DN40", "DN50"]) expect(svg).toContain(label);
+        expect(sheetProof(metric, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+      } else if (sh.number === "FP-614") {
+        const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const label of ["PRESSURE MARGIN (PASS)", "PRESSURE MARGIN (FAIL)", "H3 (16.61 OF 18.00 gpm)"]) expect(plan).toContain(label);
+        expect(sheetProof(model, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
+        const metric = { ...model, settings: { ...model.settings, unitSystem: "metric" as const } };
+        const svg = sceneToSvg(buildSheetSceneFor(metric, sh.id, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+        for (const label of ["DN25", "H3 (62.87 OF 68.14 L/min)", "PRESSURE MARGIN (PASS)", "PRESSURE MARGIN (FAIL)"]) expect(svg).toContain(label);
+        expect(sheetProof(metric, sh.id, { projectName: "Showcase" }).findings).toHaveLength(0);
       } else if (sh.number === "FP-604") {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const label of ["FP604-A", "FP604-B", "35.632 gpm at 14.761 psi", "MAIN", "BRANCH", "K = 0.35", "K = 1.25", "No supply or compliance assessment"])

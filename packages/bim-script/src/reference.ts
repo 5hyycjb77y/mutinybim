@@ -17797,6 +17797,7 @@ export interface FireHydraulicsSupplyOutput {
 }
 export interface FireHydraulicsResult {
   readonly runKey: string;
+  /** PASS only when the supply margin passes and every head, on the remote branch and on added equivalent branch lines, gets its design density and minimum pressure; supply.status is the supply margin alone. */
   readonly status: "PASS" | "FAIL";
   readonly remoteHeadPressurePsi: number;
   readonly remoteHeadFlowGpm: number;
