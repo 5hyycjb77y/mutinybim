@@ -87,3 +87,17 @@ it("turns the array spacing with the insert without scaling the spacing", () => 
   expect(starts(dxf([B], [{ block: "B", at: [20, 10], turn: 90, scale: 2, columns: 2 }])))
     .toEqual([[20, 10], [20, 22]]);
 });
+
+it("measures a nested label perpendicular to its baseline after a mirrored, unequal scale", () => {
+  const label = block("LABEL", [10, 0], pairs(0, "TEXT", 8, 0, 10, 10, 20, 0, 30, 0, 40, 2, 1, "BAY", 50, 0));
+  const outer = block("OUTER", [30, 3],
+    insert({ block: "LABEL", at: [55, 3], turn: 90 }),
+    insert({ block: "LABEL", at: [60, 3], turn: 45 }));
+  const bytes = dxf([label, outer], [{ block: "OUTER", at: [100, 50], scale: 2, yScale: -3 }]);
+  // The vertical label's height doubles along X. At 45°, the transformed baseline runs (2, -3)
+  // and the perpendicular separation of the cap line and baseline is 12 * sqrt(2 / 13).
+  expect(parseCadFile(bytes, { format: "dxf" }).vectors.texts).toMatchObject([
+    { x: 150, y: 50, height: 4, rotationDeg: -90, text: "BAY" },
+    { x: 160, y: 50, height: 4.707, rotationDeg: -56.3, text: "BAY" },
+  ]);
+});

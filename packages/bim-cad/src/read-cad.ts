@@ -394,12 +394,15 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
       droppedTexts++;
       return;
     }
-    // In meters, a note's height is a few hundredths.
-    const scaledH = Math.abs(height) * Math.max(Math.hypot(xform.a, xform.c), Math.hypot(xform.b, xform.d)) || 0.1;
     track(pos.x, pos.y, pos.z);
     const u = Math.cos(rotRad);
     const v = Math.sin(rotRad);
-    const deg = Math.atan2(xform.c * u + xform.d * v, xform.a * u + xform.b * v) * 180 / Math.PI;
+    const dx = xform.a * u + xform.b * v;
+    const dy = xform.c * u + xform.d * v;
+    const deg = Math.atan2(dy, dx) * 180 / Math.PI;
+    // Area divided by baseline length gives the perpendicular height, even under shear or reflection.
+    const areaScale = Math.abs(xform.a * xform.d - xform.b * xform.c);
+    const scaledH = Math.abs(height) * (areaScale / Math.hypot(dx, dy)) || 0.1;
     texts.push({
       x: roundCoord(pos.x),
       y: roundCoord(pos.y),
