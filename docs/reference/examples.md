@@ -83578,7 +83578,7 @@ Run it: `npm run example -- scan-overlay`, or paste it to an assistant connected
 import { building, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
-  kind: "report",
+  kind: "layout",
   reads: { pointClouds: ["showcase-scan"] },
   parameters: {},
   run(ctx) {
