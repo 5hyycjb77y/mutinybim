@@ -107,6 +107,8 @@ export type { AssemblyFireEvidenceInput, AssemblyFireEvidenceReport, AssemblyFir
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { refuseExtraUnit } from "./length-option";
 import { dockLeveller } from "./kit-dock-leveller";
+import { wheelLoads } from "./kit-wheel-loads";
+export type { MeasureRange, PlaceRange, WheelLoadInfo, WheelLoadReport, WheelLoadSpec } from "./kit-wheel-loads";
 import { liftDuty } from "./kit-lift-duty";
 export type { LiftDutyAnswer, LiftDutySpec } from "./kit-lift-duty";
 export type { DutyRange, LiftDuty } from "@permitzip/bim-moves";
@@ -2528,6 +2530,7 @@ export const checks = {
   timedVehiclePair,
   drivenMotion,
   trailerHitch,
+  wheelLoads,
   move,
   liftDuty,
   placedPartFit,

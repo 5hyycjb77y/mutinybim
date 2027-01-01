@@ -68,3 +68,7 @@ export { flexBlindFixture, flexShadeFixture, proveFlexPave, type FlexPaveInput, 
 export { checkDeclaredFlexPaveWitness, type FlexPaveCheck } from "./geometry/flex-pave-witness";
 export { liftDuty, riseShare, type DutyRange, type LiftDuty, type LiftLoad } from "./lift-duty";
 export { checkPartPlacement, type PartPlacementSpec, type PartPlacementAnswer } from "./part-placement";
+
+// How hard each wheel of a placed vehicle presses: balance over declared ranges. No tire, strength or stability rating.
+export { checkWheelLoads, type ModeledWheel, type PartWheelLoadAsk, type PartWheelLoads } from "./wheels-of-part";
+export { wheelLoads, type WheelContact, type WheelLoadAnswer, type WheelLoadInput, type WheelLoadLimit, type WheelLoadRow, type WheelLoadTip, type WheelLoadVerdict } from "./geometry/wheel-load";
