@@ -39,12 +39,15 @@ export function fireResistanceRow(): RatingKindRow | null {
 }
 
 /**
- * The parameter that supplied `hours`: the first key whose value, read alone by the kind, gives the same hours.
- * The kind may read several keys in its own order (Architecture tries a number, then rating text), so the first
- * non-empty key isn't always the one that counted.
+ * The parameter that supplied `hours`. The kind says which one it read. For a kind that doesn't say, it is the first key
+ * whose value, read alone, gives the same hours.
  */
-function sourceOf(elements: Elements, el: BimElement, keys: readonly string[], hours: number): { readonly key: string; readonly raw: string } | null {
-  for (const key of keys) {
+function sourceOf(elements: Elements, el: BimElement, row: RatingKindRow, hours: number): { readonly key: string; readonly raw: string } | null {
+  if (row.source) {
+    const source = row.source(el, elements);
+    return source && { key: source.key, raw: String(elementTypeValue(elements, el, source.key) ?? source.raw) };
+  }
+  for (const key of row.parameterKeys) {
     const v = elementTypeValue(elements, el, key);
     if (v === undefined || isUnratedLike(v)) continue;
     const alone = { ...el, typeId: undefined, values: { [key]: v } } as BimElement;
@@ -61,7 +64,7 @@ export function ratingState(elements: Elements, el: BimElement): RatingState {
   if (hours !== null) {
     const levels = row.levels ?? [];
     if (levels.length > 0 && hours > Math.max(...levels) + 1e-9) {
-      const from = sourceOf(elements, el, row.parameterKeys, hours);
+      const from = sourceOf(elements, el, row, hours);
       return { s: "implausible", key: from?.key ?? row.parameterKeys[0] ?? "", raw: from?.raw ?? String(hours), hours };
     }
     return { s: "rated", hours };
@@ -89,8 +92,8 @@ export function ratingState(elements: Elements, el: BimElement): RatingState {
 
 /** Handover provenance for the parameter used by the existing rating classifier. */
 export function ratingAnnotationSource(elements: Elements, el: BimElement, state: RatingState) {
-  const keys = fireResistanceRow()?.parameterKeys ?? [];
-  const annotation = state.s === "rated" ? sourceOf(elements, el, keys, state.hours)
+  const row = fireResistanceRow();
+  const annotation = state.s === "rated" ? row && sourceOf(elements, el, row, state.hours)
     : state.s === "unrated" ? state.marked : state.s === "missing" ? null : state;
   if (!annotation?.key) return null;
   const from = elementValueSource(elements, el, annotation.key).from;

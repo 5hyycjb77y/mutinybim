@@ -51,6 +51,8 @@ export function saysNotRated(value: unknown): boolean {
 
 export interface DurationRating {
   readonly hours: number | null;
+  /** The parameter that was read. Two fields can say the same hours, so it can't be worked out from `hours` later. */
+  readonly key: string;
   readonly raw: string;
   readonly from: "type" | "instance";
   readonly numeric: boolean;
@@ -77,11 +79,11 @@ export function durationRatingSource(
   function live(key: string) {
     const { value, from } = elementValueSource(elements, el, key);
     if (!from || (from === "type" && !("typeId" in el && typeof el.typeId === "string" && isLiveElement(elements[el.typeId])))) return null;
-    return { value, from };
+    return { key, value, from };
   }
   const numeric = live(hoursKey);
   if (numeric && typeof numeric.value === "number" && Number.isFinite(numeric.value) && numeric.value > 0) {
-    return { hours: numeric.value, raw: String(numeric.value), from: numeric.from, numeric: true };
+    return { hours: numeric.value, key: hoursKey, raw: String(numeric.value), from: numeric.from, numeric: true };
   }
   const hoursIn = (value: unknown): number | null => {
     const read = typeof value === "string" ? durationRatingHours(value.trim(), maximumBareHours, isAssembly(el)) : null;
@@ -94,7 +96,7 @@ export function durationRatingSource(
     if (!raw || (saysNotRated(raw) && (use === "review" || hoursIn(numeric?.value) !== null))) continue;
     const hours = hoursIn(source.value);
     if (use === "exchange" && source === numeric && hours === null) continue;
-    return { hours, raw, from: source.from, numeric: false };
+    return { hours, key: source.key, raw, from: source.from, numeric: false };
   }
   return null;
 }

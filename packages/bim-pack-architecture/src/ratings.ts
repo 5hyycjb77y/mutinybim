@@ -44,6 +44,10 @@ export const FIRE_RESISTANCE_RATING: RatingKindRow = {
   read(el, elements) {
     return fireResistanceOf(el, elements)?.hours ?? null;
   },
+  source(el, elements) {
+    const source = ratingSource(elements, el);
+    return source && source.hours !== null ? { key: source.key, raw: source.raw, from: source.from } : null;
+  },
   format: formatHours,
   sourceLabel(el, elements) {
     const source = ratingSource(elements, el, "exchange");

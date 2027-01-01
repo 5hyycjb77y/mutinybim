@@ -7,6 +7,7 @@
 import { runPackLint, withPackSet } from "@permitzip/bim-pack";
 import type { BimElement, ModelState } from "@permitzip/bim-kernel";
 import { RULE_IDS, openings, openingsShowcaseCommands, ratingState } from "../src";
+import { ratingAnnotationSource } from "../src/ratings";
 import { saveTable } from "./fixtures/rating-table";
 import { apply, door, emptyModel, level, openingsSet, saveSet, setValues, wall, withElement } from "./helpers/model";
 
@@ -119,6 +120,33 @@ describe("door handover records rating evidence and the supplied reading method 
     expect(report(typed, selection)).toMatchObject({ doors: [{ status: "explicit_not_rated", readBy: "held", rating: null, annotation: { from: "type", key: "arch.fire_resistance", raw: "0" } }] });
     const sliced = { ...typed, elements: Object.fromEntries(Object.entries(typed.elements).filter(([id]) => id !== "DT-1")) };
     expect(report(sliced, selection)).toMatchObject({ doors: [{ status: "held", rating: null, annotation: null, reason: expect.stringContaining("DT-1") }] });
+  });
+
+  const RES = "arch.fire_resistance", RATE = "arch.fire_rating";
+  it.each<[Record<string, unknown>, Record<string, unknown>, { readonly key: string; readonly raw: string; readonly from: "type" | "instance" }]>([
+    // The two say the same hours, so only the field that was read can say which one counted.
+    [{ [RES]: "60 min" }, { [RATE]: "1 hr" }, { key: RATE, raw: "1 hr", from: "instance" }],
+    [{ [RES]: "1 HR" }, { [RATE]: "60 min" }, { key: RATE, raw: "60 min", from: "instance" }],
+    [{ [RATE]: "1 hr" }, { [RES]: "60 min" }, { key: RATE, raw: "1 hr", from: "type" }],
+    [{}, { [RES]: "60 min", [RATE]: "1 hr" }, { key: RATE, raw: "1 hr", from: "instance" }],
+    [{ [RES]: 1 }, { [RATE]: "60 min" }, { key: RES, raw: "1", from: "type" }],
+    [{ [RES]: "2 HR" }, { [RATE]: "1 hr" }, { key: RATE, raw: "1 hr", from: "instance" }],
+    [{ [RES]: "60 min" }, { [RATE]: "NR" }, { key: RES, raw: "60 min", from: "type" }],
+    [{ [RES]: "60 min" }, { [RATE]: " " }, { key: RES, raw: "60 min", from: "type" }],
+    // Above 4 hours on both: the field that was read is the one to fix.
+    [{ [RES]: "300 min" }, { [RATE]: "5 hr" }, { key: RATE, raw: "5 hr", from: "instance" }],
+  ])("type %j with element %j names the field that was read", (type, own, annotation) => {
+    const m = apply(set, emptyModel("handover-source"), [
+      level, wall("W-1", 0), door("D-1", "W-1"),
+      { type: "create_element_type", typeId: "T", name: "Synthetic type", forKinds: ["opening", "wall"], values: type },
+    ]);
+    const typed = (id: string) => ({ ...m.elements[id], typeId: "T", values: { ...(m.elements[id] as { values?: object }).values, ...own } }) as BimElement;
+    const model = withElement(withElement(m, typed("D-1")), typed("W-1"));
+    expect(report(model, [{ elementId: "D-1" }])).toMatchObject({ doors: [{ annotation }] });
+    const slab = { ...typed("W-1"), id: "S-1", kind: "slab" } as unknown as BimElement, ceiling = { ...slab, id: "C-1", kind: "ceiling" } as unknown as BimElement;
+    for (const el of [model.elements["W-1"]!, slab, ceiling]) {
+      expect(withPackSet(set, () => ratingAnnotationSource(model.elements, el, ratingState(model.elements, el)))).toEqual(annotation);
+    }
   });
 
   it("keeps unreadable annotations held and will not produce a partial report for a missing door", () => {
