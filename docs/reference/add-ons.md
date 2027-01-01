@@ -70,9 +70,9 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Add-on library rows | 5 |
 | Agent tools | 3 |
 | Block tables | 1 |
-| Built-in part types | 137 |
-| Calculation sheets | 12 |
-| Calculations | 18 |
+| Built-in part types | 138 |
+| Calculation sheets | 23 |
+| Calculations | 29 |
 | Catalog record types | 2 |
 | Commands | 4 |
 | Connection fields | 2 |
@@ -90,7 +90,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Form schedules | 3 |
 | Gravity outfalls | 2 |
 | Linked model categories in plans | 2 |
-| Lint rules | 45 |
+| Lint rules | 46 |
 | Load sections | 3 |
 | Materials | 18 |
 | Measure rules | 2 |
@@ -216,7 +216,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
-| Lint rules | 30 |
+| Lint rules | 31 |
 | Material layer sets | 9 |
 | Materials | 43 |
 | Measure rules | 2 |
