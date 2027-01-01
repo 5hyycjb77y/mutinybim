@@ -14,6 +14,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { LOAD_PATH_READ_KINDS, STEEL_BEAM_PLAN_GRAPHICS, STRUCTURAL_FIELD_PROVIDER, STRUCTURAL_READS, structuralLoadPath, type LoadPathResult } from "@permitzip/bim-pack-structural";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { to } from "@permitzip/bim-units";
+import loadPathExample from "../examples/structural-load-path";
 import { building, defineScript, runScript, searchReference, sliceModel, units, type ScriptOutput } from "../src";
 
 const FEATURES = [ELEMENTS_CREATE_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE];
@@ -264,6 +265,17 @@ describe("struct.load_path: the load path read from a script (#79)", () => {
     const refused = readLoadPath(model, { kinds: ["beam"], levels: true });
     await expect(refused).rejects.toThrow(/the load path adds up every beam/);
     await expect(refused).rejects.toThrow('Add "column", "slab", "component", "part", "part_type", "element_type" to reads.kinds (or read all).');
+  });
+
+  it("the example says concrete is left out of a bare composite deck, and says nothing of the kind by default", async () => {
+    const empty: ModelState = { modelId: "load-path-example", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    const notes = async (bareCompositeDeck: boolean) => {
+      const out = await runScript(loadPathExample, { slice: sliceModel(empty, loadPathExample.manifest.reads, [], SERVER_FEATURES), values: { showcase: false, footingDetails: false, bareCompositeDeck }, scriptHash: "sha256:load-path-example" });
+      const value = ((out as { report?: { label: string; value: unknown }[] }).report ?? []).find((r) => r.label === "Load path notes")?.value;
+      return (value as { firstProblems: string[] }).firstProblems;
+    };
+    expect(await notes(true)).toEqual([expect.stringContaining("is on 3VL composite deck and counts 2.2 psf self-weight and 15 psf superimposed dead load, too little to include concrete.")]);
+    expect((await notes(false)).filter((p) => p.includes("composite deck"))).toEqual([]);
   });
 
   it("refuses an input it doesn't take", async () => {

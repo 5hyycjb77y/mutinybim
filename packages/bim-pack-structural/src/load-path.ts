@@ -9,6 +9,7 @@ import type { BimElement, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { fromCanonical, qty, to, type Quantity } from "@permitzip/bim-units";
 import { GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID, METAL_DECK_CLASS } from "./catalog";
 import { deckOverhangs } from "./deck-check";
+import { floorWeightGaps } from "./floor-weight-gaps";
 import { frameElementsOf, frameOf, frameSupportElementsOf, frameSupportsOf, linkedBeamOf, type BeamBody, type Frame, type FrameBeam, type FrameColumn, type FrameDeck, type FrameFooting, type FrameSupportColumn, type FrameSupports, type LinkedBeam } from "./frame";
 import { liveLoadRate } from "./live-loads";
 import { referencesProjectMaterial } from "./member-material";
@@ -1457,6 +1458,7 @@ function readBeams(model: ModelState, frame: Frame, problems: string[], units: U
     if (deck.selfWeightPsf === null) problems.push(`${deck.label} has no stated self-weight, so its own weight isn't counted`);
   }
   if (tributaryOn) {
+    problems.push(...floorWeightGaps(model, frame));
     const carriedDecks = new Set<string>();
     const conflictedDecks = new Set<string>();
     for (const deck of frame.decks) {

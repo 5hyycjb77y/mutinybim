@@ -668,6 +668,19 @@ and criteria records.
   their own weight where stated on the element or type, never from thickness.
   `problems` names each missing self-weight, plus missing superimposed dead load
   on metal decks.
+- `problems` also names three things a stated weight can hide. None changes a
+  load. (1) A `1.5VL`, `2VL` or `3VL` deck whose stated dead load is below the
+  lightest concrete the composite deck check takes (2 in. cover, 90 pcf: 20.6,
+  22.5 and 26.3 psf). To count the concrete today, enter one `arch.slab` with
+  On metal deck set to yes, its span direction and use, and the deck, concrete
+  and other dead load together as its self-weight.
+  `structural.steelDeckSdiFromModel` doesn't read that slab, so give the
+  composite check its values with `structural.steelDeckSdiCheck`. The model
+  can't know whether a deck holds concrete: other profile names, `struct.roof_deck`
+  and a superimposed dead load heavy enough to hold concrete stay quiet. (2) A
+  slab that states a weight but no span direction, on a level with beams, unless
+  it is stated to be on grade. (3) Two floors on one level with the same corners
+  that both state a use. Floors that only partly overlap aren't compared.
 - A post standing on a beam: when a column's base meets a single measured beam's
   top face (centre within 50 mm and never past the post's edge, outlines
   overlapping in plan, base within 1 in. above or 1/2 in. below the beam top),
