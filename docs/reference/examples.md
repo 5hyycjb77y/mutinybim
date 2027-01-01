@@ -13,7 +13,7 @@ Run it: `npm run example -- plate-heat-exchanger-sizing`, or paste it to an assi
 ```ts
 /**
  * Plate-and-frame heat exchanger sizing (AHRI 400 / ASHRAE HVAC Systems &
- * Equipment Ch. 44 / ASHRAE 90.1 §6.5.1.2): sizes both a 500-ton waterside
+ * Equipment Ch. 44): sizes both a 500-ton waterside
  * economizer (HX-1, 2.0 °F close approach, open cooling tower condenser water
  * vs closed chilled water) and a 1,200 MBH glycol snowmelt isolation heat
  * exchanger (HX-2, 30% propylene glycol vs 180 °F HHW), records the thermal

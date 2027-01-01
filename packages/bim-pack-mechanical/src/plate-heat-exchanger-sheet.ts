@@ -18,7 +18,7 @@ import {
 
 /**
  * Live calculation sheet block for `mech.plate_heat_exchanger` (AHRI Standard
- * 400 / ASHRAE HVAC Systems & Equipment Ch. 44 / ASHRAE 90.1 §6.5.1.2
+ * 400 / ASHRAE HVAC Systems & Equipment Ch. 44
  * plate-and-frame liquid-to-liquid heat exchanger thermal and hydraulic sizing),
  * contributed to `CALC_SHEET_POINT`.
  *
@@ -381,9 +381,8 @@ export function plateHeatExchangerSheetSpec(
         note: "Temperature- and concentration-adjusted specific heat, specific gravity, and viscosity for water and glycol solutions",
       },
       {
-        section: "ASHRAE 90.1",
-        edition: "§6.5.1.2",
-        note: "Waterside economizer hydronic head-loss check",
+        section: "Approach and head loss limits",
+        note: "Design defaults unless a project limit is stated; not code limits",
       },
     ],
     result: { key: "required_design_area_sf", label: "Required design thermal surface area (ft2)" },

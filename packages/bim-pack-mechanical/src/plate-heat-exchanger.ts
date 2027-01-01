@@ -5,13 +5,12 @@ import { PLATE_HEAT_EXCHANGER_CALC_ID, PLATE_HEAT_EXCHANGER_VERSION } from "./pl
 import { PLATE_HEAT_EXCHANGER_REFERENCES } from "./plate-heat-exchanger-references";
 
 /**
- * AHRI Standard 400 / ASHRAE Handbook—HVAC Systems and Equipment Ch. 44 /
- * ASHRAE 90.1 §6.5.1.2 plate-and-frame liquid-to-liquid heat exchanger thermal
- * and hydraulic sizing calculator (`mech.plate_heat_exchanger`).
+ * AHRI Standard 400 / ASHRAE Handbook—HVAC Systems and Equipment Ch. 44
+ * plate-and-frame liquid-to-liquid heat exchanger thermal and hydraulic sizing calculator (`mech.plate_heat_exchanger`).
  *
  * Covers:
  * - Application modes (`waterside_economizer`, `hydronic_isolation`,
- *   `district_energy`, `domestic_hot_water`, `custom`) with code-aligned defaults.
+ *   `district_energy`, `domestic_hot_water`, `custom`), each with its own default limits.
  * - Temperature- and concentration-adjusted specific heat `cp`, specific gravity
  *   `SG`, and dynamic viscosity for water, ethylene glycol, and propylene glycol
  *   (ASHRAE Fundamentals Ch. 31 secondary coolants).
@@ -29,7 +28,7 @@ import { PLATE_HEAT_EXCHANGER_REFERENCES } from "./plate-heat-exchanger-referenc
  *   AHRI 400 / TEMA fouling resistance, surface overdesign margin, thermal and
  *   total plate counts, and provided-area adequacy check.
  * - Chevron channel velocity, port nozzle sizing (`<= 15 fps`), and hydraulic
- *   head loss check (`<= 25 ft` default).
+ *   head loss check (`<= 25 ft` unless the caller sets a limit; a default, not a code limit).
  */
 
 export const PLATE_HX_APPLICATIONS = [
@@ -291,7 +290,7 @@ export const plateHeatExchangerInputSchema = z
       .finite()
       .positive("Maximum allowable hydraulic head loss must be positive (ft).")
       .optional()
-      .describe("Maximum allowable hydraulic head loss per side in ft w.g. (default 25.0 ft / 10.8 psi)."),
+      .describe("Maximum allowable hydraulic head loss per side in ft w.g. Set the project's own limit here; the default 25.0 ft (10.8 psi) is not a code limit."),
     max_nozzle_velocity_fps: z
       .number()
       .finite()
@@ -598,14 +597,14 @@ const CITE_ASHRAE_44 = [
 const CITE_ASHRAE_31 = [
   methodCite("ASHRAE Handbook—Fundamentals Ch. 31", "Temperature- and concentration-adjusted specific heat, specific gravity, and viscosity for water and glycol solutions"),
 ];
-const CITE_ASHRAE_901 = [
-  methodCite("ASHRAE 90.1 §6.5.1.2", "Waterside economizer hydronic head-loss check"),
+const CITE_HEAD_LOSS_LIMIT = [
+  methodCite("Plate heat exchanger head loss limit", "The stated limit per side, or 25 ft w.g. by default. A default, not a code limit"),
 ];
 
 const CITE_APPROACH = [
   methodCite(
     "Plate heat exchanger approach guideline",
-    "Closest end >= 1.0 degF; waterside economizer cold end <= 3.0 degF by default. Design guideline, not checked against ASHRAE 90.1",
+    "Closest end >= 1.0 degF; waterside economizer cold end <= 3.0 degF by default. Design guideline, not a code limit",
   ),
 ];
 
@@ -938,7 +937,7 @@ export function solvePlateHeatExchanger(input: PlateHeatExchangerInput): CalcOut
     issues.push({
       severity: "error",
       message: `Estimated plate hydraulic head loss (hot ${hotHyd.totalHeadLossFt.toFixed(2)} ft, cold ${coldHyd.totalHeadLossFt.toFixed(2)} ft) exceeds limit (${maxHeadLossFt.toFixed(1)} ft w.g.). Increase plate count, plate size, or nozzle diameter.`,
-      cite: CITE_ASHRAE_901,
+      cite: CITE_HEAD_LOSS_LIMIT,
     });
   }
   if (!nozzleVelocityOk) {
@@ -984,7 +983,7 @@ export function solvePlateHeatExchanger(input: PlateHeatExchangerInput): CalcOut
     {
       label: "Channel hydraulics, port nozzle sizing, and head loss",
       detail: `Hot: ${hotChannels} channels (${hotHyd.channelVelocityFps.toFixed(2)} fps), ${hotHyd.nozzleNominalIn} in nozzle (${hotHyd.nozzleVelocityFps.toFixed(2)} fps), head loss = ${hotHyd.totalHeadLossFt.toFixed(2)} ft (${hotHyd.totalHeadLossPsi.toFixed(2)} psi). Cold: ${coldChannels} channels (${coldHyd.channelVelocityFps.toFixed(2)} fps), ${coldHyd.nozzleNominalIn} in nozzle (${coldHyd.nozzleVelocityFps.toFixed(2)} fps), head loss = ${coldHyd.totalHeadLossFt.toFixed(2)} ft (${coldHyd.totalHeadLossPsi.toFixed(2)} psi) vs ${maxHeadLossFt.toFixed(1)} ft limit.`,
-      cite: CITE_ASHRAE_901,
+      cite: CITE_ASHRAE_44,
     },
   ];
 
@@ -994,7 +993,7 @@ export function solvePlateHeatExchanger(input: PlateHeatExchangerInput): CalcOut
     { key: "second_law_ok", label: "Second-Law thermodynamics check (no crossover)", value: secondLawOk, unit: null, cite: CITE_ASHRAE_44 },
     { key: "approach_ok", label: "Approach temperature check", value: approachOk, unit: null, cite: CITE_APPROACH },
     { key: "surface_area_ok", label: "Thermal surface area adequacy check", value: surfaceAreaOk, unit: null, cite: CITE_AHRI_400 },
-    { key: "head_loss_ok", label: "Hydraulic head loss check", value: headLossOk, unit: null, cite: CITE_ASHRAE_901 },
+    { key: "head_loss_ok", label: "Hydraulic head loss check", value: headLossOk, unit: null, cite: CITE_HEAD_LOSS_LIMIT },
     { key: "nozzle_velocity_ok", label: "Port nozzle velocity check", value: nozzleVelocityOk, unit: null, cite: CITE_AHRI_400 },
     { key: "duty_mbh", label: "Thermal duty (MBH)", value: roundTo(dutyMbh, 3), unit: "MBH", cite: CITE_AHRI_400 },
     { key: "duty_tons", label: "Thermal duty (tons)", value: roundTo(dutyTons, 3), unit: "ton_r", cite: CITE_AHRI_400 },
@@ -1036,10 +1035,10 @@ export function solvePlateHeatExchanger(input: PlateHeatExchangerInput): CalcOut
     { key: "cold_nozzle_in", label: "Cold-side port nozzle nominal size", value: coldHyd.nozzleNominalIn, unit: "in", cite: CITE_AHRI_400 },
     { key: "hot_nozzle_velocity_fps", label: "Hot-side port nozzle velocity", value: roundTo(hotHyd.nozzleVelocityFps, 2), unit: "ft/s", cite: CITE_AHRI_400 },
     { key: "cold_nozzle_velocity_fps", label: "Cold-side port nozzle velocity", value: roundTo(coldHyd.nozzleVelocityFps, 2), unit: "ft/s", cite: CITE_AHRI_400 },
-    { key: "hot_head_loss_ft", label: "Hot-side hydraulic head loss (ft w.g.)", value: roundTo(hotHyd.totalHeadLossFt, 2), unit: "ft", cite: CITE_ASHRAE_901 },
-    { key: "cold_head_loss_ft", label: "Cold-side hydraulic head loss (ft w.g.)", value: roundTo(coldHyd.totalHeadLossFt, 2), unit: "ft", cite: CITE_ASHRAE_901 },
-    { key: "hot_head_loss_psi", label: "Hot-side hydraulic head loss (psi)", value: roundTo(hotHyd.totalHeadLossPsi, 2), unit: "psi", cite: CITE_ASHRAE_901 },
-    { key: "cold_head_loss_psi", label: "Cold-side hydraulic head loss (psi)", value: roundTo(coldHyd.totalHeadLossPsi, 2), unit: "psi", cite: CITE_ASHRAE_901 },
+    { key: "hot_head_loss_ft", label: "Hot-side hydraulic head loss (ft w.g.)", value: roundTo(hotHyd.totalHeadLossFt, 2), unit: "ft", cite: CITE_ASHRAE_44 },
+    { key: "cold_head_loss_ft", label: "Cold-side hydraulic head loss (ft w.g.)", value: roundTo(coldHyd.totalHeadLossFt, 2), unit: "ft", cite: CITE_ASHRAE_44 },
+    { key: "hot_head_loss_psi", label: "Hot-side hydraulic head loss (psi)", value: roundTo(hotHyd.totalHeadLossPsi, 2), unit: "psi", cite: CITE_ASHRAE_44 },
+    { key: "cold_head_loss_psi", label: "Cold-side hydraulic head loss (psi)", value: roundTo(coldHyd.totalHeadLossPsi, 2), unit: "psi", cite: CITE_ASHRAE_44 },
   ];
 
   const detail: PlateHeatExchangerResult = {
@@ -1146,7 +1145,7 @@ export const plateHeatExchangerCalc = defineCalc({
   domain: "mechanical",
   title: "Plate-and-frame liquid-to-liquid heat exchanger sizing (AHRI 400 / ASHRAE Ch. 44)",
   summary:
-    "Counterflow plate-and-frame liquid-to-liquid heat exchanger thermal and hydraulic sizing per AHRI Standard 400, ASHRAE HVAC Systems & Equipment Ch. 44, and ASHRAE 90.1 §6.5.1.2: solves hydronic energy balance with water/ethylene-glycol/propylene-glycol property derating, Second-Law crossover guard, exact counterflow LMTD and epsilon-NTU effectiveness, clean vs fouled overall U-value, required thermal plate count, port nozzle sizing, and channel hydraulic head loss.",
+    "Counterflow plate-and-frame liquid-to-liquid heat exchanger thermal and hydraulic sizing per AHRI Standard 400 and ASHRAE HVAC Systems & Equipment Ch. 44: solves hydronic energy balance with water/ethylene-glycol/propylene-glycol property derating, Second-Law crossover guard, exact counterflow LMTD and epsilon-NTU effectiveness, clean vs fouled overall U-value, required thermal plate count, port nozzle sizing, and channel hydraulic head loss.",
   codeFamily: null,
   needsModel: false,
   input: plateHeatExchangerInputSchema,

@@ -2,8 +2,8 @@
 /**
  * @jest-environment node
  *
- * Unit tests for `mech.plate_heat_exchanger` (AHRI 400 / ASHRAE Ch. 44 /
- * ASHRAE 90.1 §6.5.1.2) thermal sizing engine, fluid property correlations,
+ * Unit tests for `mech.plate_heat_exchanger` (AHRI 400 / ASHRAE Ch. 44)
+ * thermal sizing engine, fluid property correlations,
  * Second-Law crossover guards, LMTD / epsilon-NTU mathematical identities,
  * compliance flags, and live `CALC_SHEET_POINT` block rendering.
  */
@@ -17,6 +17,7 @@ import {
   PLATE_HEAT_EXCHANGER_SHEET_ID,
   PLATE_HEAT_EXCHANGER_VERSION,
   fluidPropertiesAt,
+  plateHeatExchangerCalc,
   plateHeatExchangerInputSchema,
   plateHeatExchangerSheetOptions,
   plateHeatExchangerSheetSpec,
@@ -282,6 +283,19 @@ describe("mech.plate_heat_exchanger (AHRI 400 / ASHRAE Ch. 44)", () => {
       expect(approach).toHaveLength(3);
       for (const item of approach) for (const c of item.cite ?? []) expect(c.code).not.toContain("90.1");
     });
+  });
+
+  it("keeps 25 ft as a default head loss limit the caller can change, and cites no code clause for it", () => {
+    const inputs = { application: "waterside_economizer", duty_tons: 500, hot_entering_temp_f: 56, hot_leaving_temp_f: 44, cold_entering_temp_f: 42, cold_leaving_temp_f: 54 };
+    const solve = (more: Record<string, unknown> = {}) => solvePlateHeatExchanger(plateHeatExchangerInputSchema.parse({ ...inputs, ...more }));
+    expect(solve().detail.limits.maxHeadLossFt).toBe(25);
+    const loss = solve().detail.hot.totalHeadLossFt;
+    expect(solve({ max_head_loss_ft: loss * 2 }).detail.compliance.headLossOk).toBe(true);
+    const over = solve({ max_head_loss_ft: loss / 2 });
+    expect(over.detail.compliance.headLossOk).toBe(false);
+    expect(over.issues.some((i) => /hydraulic head loss/.test(i.message))).toBe(true);
+    const sheet = plateHeatExchangerSheetSpec({ options: inputs }, EMPTY_MODEL);
+    for (const text of [JSON.stringify(over), JSON.stringify(sheet), plateHeatExchangerCalc.info.summary]) expect(text).not.toContain("90.1");
   });
 
   it("renders a clean pipe-free live CALC_SHEET_POINT block matching calc outputs", () => {

@@ -3,8 +3,8 @@ import type { CalcReferenceCase } from "@permitzip/bim-calc";
 import { PLATE_HEAT_EXCHANGER_CALC_ID, PLATE_HEAT_EXCHANGER_VERSION } from "./plate-heat-exchanger-id";
 
 /**
- * Four hand-worked AHRI Standard 400 / ASHRAE HVAC Systems & Equipment Ch. 44 /
- * ASHRAE 90.1 §6.5.1.2 plate-and-frame liquid-to-liquid heat exchanger sizing
+ * Four hand-worked AHRI Standard 400 / ASHRAE HVAC Systems & Equipment Ch. 44
+ * plate-and-frame liquid-to-liquid heat exchanger sizing
  * reference cases, pinned to version `1.1.0`:
  *
  * 1. Waterside economizer (500 tons = 6,000 MBH, CHW 56 -> 44 °F vs open
