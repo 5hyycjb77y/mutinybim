@@ -235,10 +235,12 @@ function planLines(model: Pick<ModelState, "elements">, part: PartInstance, type
       ? directSymbol.length > 0
         ? [...levelSymbol, ...directSymbol]
         : levelSymbol
-      : null;
+      : directSymbol;
+  // A broken fine-only dimension must not replace a working coarse or medium symbol with the body.
+  const visible = symbolSource.every((s) => symbolAtDetail(s, detail)) ? symbolSource : symbolSource.filter((s) => symbolAtDetail(s, detail));
   let rawSymbols: readonly ResolvedSymbol[];
   try {
-    rawSymbols = placedSymbol(symbolSource ? { ...type, definition: { ...type.definition, symbol: symbolSource } } : type, part);
+    rawSymbols = placedSymbol(visible === directSymbol ? type : { ...type, definition: { ...type.definition, symbol: visible } }, part);
   } catch (err) {
     // One size with no answer: never a guess, and never part of a symbol. The plan draws the part's own body and says so.
     if (!(err instanceof FormulaError)) throw err;

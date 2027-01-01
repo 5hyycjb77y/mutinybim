@@ -92,6 +92,23 @@ describe("a model that already holds such a part", () => {
     expect(sheet.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []))).toContain("U-2: FIX FORMULA");
   });
 
+  it("keeps a healthy medium symbol on plan and sheet when only its fine detail fails", () => {
+    const def = type({ symbol: [
+      { kind: "circle", center: [0, 0], radius: 90, detailLevels: ["medium"] },
+      { kind: "circle", center: [0, 0], radius: ratio, detailLevels: ["fine"] },
+    ] });
+    const before = drawn(def).head;
+    const model = held(before, { n: 0 });
+    const symbols = (m: ModelState) => buildViewScene(m, "plan").scene.primitives.filter((p) => p.kind === "circle");
+    expect(symbols(before)).toHaveLength(2);
+    expect(symbols(model)).toEqual(symbols(before));
+    expect(plan(model)).toEqual(plan(before));
+    const sheet = (m: ModelState) => buildSheetSceneFor(m, "s", { projectName: "Synthetic", projectNumber: "1", firmName: "Test" }).primitives;
+    expect(sheet(model)).toEqual(sheet(before));
+    // A future fine view still needs a valid radius.
+    expect(refusal(before, set(0))).toMatch(/U-2: .*plan symbol.*Division by zero$/);
+  });
+
   it("names a part with no mark by its type", () => {
     const m = drawn(badSymbol).head;
     const model = held({ ...m, elements: { ...m.elements, bad: { ...m.elements["bad"], mark: "" } as BimElement } }, { n: 0 });
@@ -177,6 +194,19 @@ describe("good edits beside a saved part with no answer", () => {
     expect(refusal(held(drawn(type()).head, {}), { type: "save_part_types", label: "Edit", types: [{ typeId: "t", definition: both }] } as Command)).toMatch(/load has no value$/);
     expect(refusal(model, { type: "copy_elements", ids: [asElementId("bad")], newIds: ["copy"], delta: { x: 0, y: 900 } } as Command)).toMatch(/plan symbol can't be worked out: Division by zero$/);
     expect(refusal(model, { type: "set_parameters", id: "good", scope: "instance", values: { n: 0 } })).toBe("U-1: with these values its plan symbol can't be worked out: Division by zero");
+  });
+
+  it("refuses a second broken dimension even when the first has the same error", () => {
+    const def = type({
+      instanceParams: [...badSymbol.instanceParams, { name: "m", label: "Other count", kind: "number", default: 2 }],
+      symbol: [{ kind: "rect", center: [0, 0], size: [ratio, { formula: "gap / m" }] }],
+    });
+    const model = held(drawn(def).head, { n: 0, m: 2 });
+    const change = (m: number): Command => ({ type: "set_parameters", id: "bad", scope: "instance", values: { m } });
+    expect(refusal(model, change(3))).toBe("");
+    expect(refusal(model, change(0))).toMatch(/U-2: .*plan symbol.*Division by zero$/);
+    // Repairing either dimension must still be possible on an older model.
+    expect(refusal(held(model, { n: 0, m: 0 }), set(2))).toBe("");
   });
 
   it("refuses an undo that would make a failure the model never held", () => {

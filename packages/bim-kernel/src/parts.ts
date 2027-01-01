@@ -764,6 +764,14 @@ function dimParams(d: Dim, out: Set<string>): void {
   }
 }
 
+function symbolDimensions(s: SymbolPrimitive): readonly Dim[] {
+  if (s.kind === "rect") return [...s.center, ...s.size];
+  if (s.kind === "circle" || s.kind === "arc") return [...s.center, s.radius];
+  if (s.kind === "line") return [...s.from, ...s.to];
+  if (s.kind === "polyline") return s.points.flat();
+  return s.at;
+}
+
 function drawingDimensions(def: PartTypeDefinition): Dim[] {
   const out: Dim[] = [];
   const each = (dims: readonly Dim[]) => out.push(...dims);
@@ -772,13 +780,7 @@ function drawingDimensions(def: PartTypeDefinition): Dim[] {
     else if (p.kind === "cylinder") each([...p.center, p.radius, p.height]);
     else each([...p.profile.flat(), p.z, p.height]);
   }
-  for (const s of def.symbol) {
-    if (s.kind === "rect") each([...s.center, ...s.size]);
-    else if (s.kind === "circle" || s.kind === "arc") each([...s.center, s.radius]);
-    else if (s.kind === "line") each([...s.from, ...s.to]);
-    else if (s.kind === "polyline") each(s.points.flat());
-    else each(s.at);
-  }
+  for (const s of def.symbol) each(symbolDimensions(s));
   return out;
 }
 
@@ -2408,9 +2410,18 @@ export interface PartFormulaFailure {
 /** Each value of a part's plan symbol and connectors that can't be worked out at these values. */
 export function partFormulaFailures(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): PartFormulaFailure[] {
   if (!symbolOrConnectorReadsFormula(def)) return [];
-  const symbol = formulaReason(() => resolveSymbol(def, values));
+  // A saved failure in one dimension must not excuse a new failure in another, even if both divide by zero.
+  const symbol: PartFormulaFailure[] = [];
+  for (const [line, s] of def.symbol.entries()) {
+    if (!symbolConditionMatches(s.when, def, values)) continue;
+    for (const [index, d] of symbolDimensions(s).entries()) {
+      if (typeof d === "number") continue;
+      const err = formulaReason(() => resolveDim(def, values, d));
+      if (err) symbol.push({ key: JSON.stringify(["symbol", line, index, err.message]), words: 'its plan symbol can\'t be worked out: ' + err.message });
+    }
+  }
   return [
-    ...(symbol === null ? [] : [{ key: JSON.stringify(["symbol", symbol.message]), words: `its plan symbol can't be worked out: ${symbol.message}` }]),
+    ...symbol,
     ...def.connectors.flatMap((c) => failedConnectorValues(def, values, c).map(({ value, reason }) => ({ key: JSON.stringify([c.id, value, reason]), words: connectorFormulaWords(c.label, reason) }))),
   ];
 }
