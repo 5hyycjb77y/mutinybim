@@ -209,6 +209,9 @@ export interface RowPatch {
 
 // ---------------------------------------------------------------- protocol (G, §6)
 
+/** The most rows one window may ask for. The live-sync protocol refuses more. */
+export const MAX_SCHEDULE_WINDOW_ROWS = 2_000;
+
 export interface ScheduleWindow {
   readonly offset: number;
   readonly limit: number;
@@ -294,8 +297,10 @@ export interface EditingPresence extends CellRef {
 }
 
 export type ScheduleEvent =
-  | { readonly type: "rows"; readonly rows: RowSet }
-  | { readonly type: "patch"; readonly patch: RowPatch }
+  /** `rows` holds one window of the schedule. `total` is the row count of all of it. */
+  | { readonly type: "rows"; readonly rows: RowSet; readonly total: number; readonly window: ScheduleWindow }
+  /** `total`: present when the whole schedule's row count changed. */
+  | { readonly type: "patch"; readonly patch: RowPatch; readonly total?: number }
   | { readonly type: "closed"; readonly reason: ScheduleClosedReason; readonly message: string }
   | { readonly type: "presence"; readonly editing: readonly EditingPresence[] }
   | { readonly type: "connection"; readonly state: "connected" | "reconnecting" };

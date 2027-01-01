@@ -392,14 +392,19 @@ export function intentToEdits(intent: GridEditIntent, model: GridModel, units: S
 
 /** CSV of the visible schedule (parents only), as printed values. */
 export function rowSetToCsv(rowSet: RowSet, units: ScheduleUnits): string {
+  return rowSetsToCsv([rowSet], units);
+}
+
+/** One file from the pages of one schedule, in order. They must share their columns (see `readAllRows`). */
+export function rowSetsToCsv(pages: readonly RowSet[], units: ScheduleUnits): string {
   const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const cols = rowSet.columns.filter((c) => c.kind !== "expand");
+  const cols = (pages[0]?.columns ?? []).filter((c) => c.kind !== "expand");
   const head = cols.map((c) => {
     const unit = safeHeading(units, c);
     return esc(unit ? `${c.heading} (${unit})` : c.heading);
   });
   const lines = [head.join(",")];
-  for (let i = 0; i < rowSet.rowCount; i++) {
+  for (const rowSet of pages) for (let i = 0; i < rowSet.rowCount; i++) {
     const key = rowSet.rowKeys[i];
     lines.push(
       cols
