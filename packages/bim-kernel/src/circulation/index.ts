@@ -5,6 +5,7 @@ export {
   type OpeningObstacleOutcome, type OpeningObstaclePiece, type OpeningObstacleRow,
 } from "./opening-obstacle-point";
 export { convexHull2D, convexPlanOverlapExceeds, doorwayObstructions, expectsBody, openingOutline, planObstaclesInBand, type HeightBand, type PlanObstacle, type PlanObstacleOptions, type PlanObstacleRead, type PlanOpening } from "./plan-obstacles";
+export { FLOOR_HOLE_MM, floorHolesOnLevel, type FloorHoles } from "./floor-holes";
 export {
   findPathsOfTravel, measureRouteOfTravel, openingThroat, pointOutlineDistance, segmentOutlineDistance, standingPoint,
   type PathOfTravel, type PathOfTravelInput, type PathOfTravelNarrowest, type PathOfTravelPoint, type PathOfTravelThroat, type PathsOfTravel,

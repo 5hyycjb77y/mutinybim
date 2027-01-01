@@ -36,7 +36,8 @@ function spaceIdOf(model: ModelState, ref: string): string {
 }
 
 /**
- * The largest circle that fits in a room clear of everything standing in a band of heights, and whether the
+ * The largest circle that fits in a room clear of everything standing in a band of heights and of holes in the floor
+ * 300 mm wide or wider, and whether the
  * diameter you ask for fits. Gives the centre, two proven bounds on the diameter and what limits it. It says
  * `fits` only when it does, and `uncertain` when the bounds or an unread body leave it open. It checks a layout
  * against your number: it isn't an accessibility check and knows no code. Declare reads: { all: true }.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  areaConvexPieces, closestSegmentPair3, doorwayObstructions, findPathsOfTravel, flatSlabTopOffsetMm, isLiveElement, levelOf, linkedBodyBounds, openingThroat, outlineAreaMm2, planHostHoles, planObstaclesInBand, recordsOfKinds, segmentOutlineDistance, slabIsSloped, slabMaterialProblem, spaceOutlines, standingPoint, unitSystemOf, elementsOfKind,
+  closestSegmentPair3, doorwayObstructions, findPathsOfTravel, floorHolesOnLevel, isLiveElement, levelOf, linkedBodyBounds, openingThroat, planObstaclesInBand, recordsOfKinds, segmentOutlineDistance, spaceOutlines, standingPoint, unitSystemOf, elementsOfKind,
   isLinkedSpace, linkedElementKey, OutlineGrid, REFERENCE_GRID_MM, summarizeLinkedModels,
   type BimElement, type ElementId, type LinkedSurfaceSource, type ModelState, type PathOfTravelPoint, type PlanObstacle, type PlanObstacleRead, type Vec2,
 } from "@permitzip/bim-kernel";
@@ -98,8 +98,6 @@ export interface EgressReport {
 
 /** Above the floor: lower is stepped over, higher is walked under, mm. */
 const BAND_MM = { bottomMm: 50, topMm: 2000 };
-/** A person walks round a hole in the floor this wide or wider, mm. */
-const HOLE_MM = 300;
 /** Room kept between a stair and where someone turns onto it, mm. */
 const STEP_OFF_MM = 10;
 /** How far off a door's line a point must be to say which side of the door it is on, mm. */
@@ -242,27 +240,8 @@ function stopFinder(model: ModelState): (ref: string) => Stop | { readonly refus
 
 /** What stands on a level, with the holes in its floor that no other floor there covers. */
 function readLevel(model: ModelState, levelId: ElementId): LevelRead {
-  const read = planObstaclesInBand(model, levelId, BAND_MM);
-  const slabs = elementsOfKind(model.elements, "slab").filter((s) => isLiveElement(s) && s.placement?.kind === "area" && s.placement.levelId === levelId);
-  const floors = slabs.map((slab) => ({ slab, cuts: planHostHoles(model.elements, slab) }));
-  if (!floors.some((f) => f.cuts.length)) return { read, obstacles: read.obstacles };
-  // A shared level ID does not put two slabs at the same height. Count only
-  // flat support at the walking plane, and decompose it once per level.
-  const supports = floors.flatMap(({ slab, cuts }) => {
-    if (slab.placement?.kind !== "area" || slabIsSloped(slab) || Math.abs(flatSlabTopOffsetMm(slab)) > BAND_MM.bottomMm) return [];
-    if (slabMaterialProblem(model.elements, slab)) return [];
-    return [{ id: slab.id, pieces: areaConvexPieces(slab.placement.outline, cuts) }];
-  });
-  const holes = floors.flatMap(({ slab, cuts }) => cuts.flatMap((ring): PlanObstacle[] => {
-    const xs = ring.map((p) => p.x), ys = ring.map((p) => p.y);
-    if (Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < HOLE_MM || outlineAreaMm2(ring) <= 0) return [];
-    // Only the floor another slab really holds up closes the opening. What it leaves open stays an obstacle.
-    const supported = supports.flatMap((s) => s.id === slab.id ? [] : s.pieces);
-    // Keep the exposed pieces of a qualifying opening, even narrow strips
-    // between supports. Decompose a concave opening even without a cover.
-    return areaConvexPieces(ring, supported).map((outline): PlanObstacle => ({ id: slab.id, outline, grade: "exact" }));
-  }));
-  return { read, obstacles: [...read.obstacles, ...holes] };
+  const read = planObstaclesInBand(model, levelId, BAND_MM), floor = floorHolesOnLevel(model, levelId, BAND_MM.topMm);
+  return { read: floor.unread.length ? { ...read, unread: [...new Set([...read.unread, ...floor.unread])].sort() } : read, obstacles: [...read.obstacles, ...floor.holes] };
 }
 
 const along = (route: readonly Vec2[], at: Vec2): number => {
