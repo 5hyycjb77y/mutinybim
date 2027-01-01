@@ -89,9 +89,9 @@ export function stampComparisons(next: readonly ListedAssembly[], had: readonly 
   });
 }
 
-/** Hours to compare a listing with, read as every other check reads them. Null when the text gives none. */
+/** Hours to compare a listing with, read as every other check reads a wall, floor or shaft. Null when the text gives none. */
 export function ratingHours(text: string): number | null {
-  const hours = durationRatingHours(text, 4);
+  const hours = durationRatingHours(text, 4, true);
   return hours !== null && hours > 0 ? hours : null;
 }
 /** What a listing covers: a place or an element, or an element where it goes through one host, as `<element>@<host>`. */

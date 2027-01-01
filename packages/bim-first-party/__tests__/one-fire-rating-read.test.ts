@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { PackSet, withPackSet } from "@permitzip/bim-pack";
-import { withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { compartmentReport, ratedCrossings, ratedOpenings } from "@permitzip/bim-pack-architecture";
 import { isRatedWall } from "@permitzip/bim-pack-structural";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
@@ -71,10 +71,25 @@ describe("the same words on one door mean the same thing in every check", () => 
   it.each<[string, number | "none" | "not read"]>([
     ["45 min", 0.75], ["3/4 hr", 0.75], ["20 min", 1 / 3],
     ["NR", "none"], ["Not rated", "none"], ["nonrated", "none"], ["non rated", "none"], ["no", "none"], ["0 min", "none"],
-    ["5 hr", "not read"], ["90", "not read"], ["B-label", "not read"],
+    ["5 hr", "not read"], ["90", "not read"], ["B-label", "not read"], ["45 min rated", 0.75], ["fire rating: 45 min", 0.75],
+    // These can describe the wall or shaft the door is in, so they say nothing sure of the door.
+    ["2 hr wall", "not read"], ["wall: 1 hr", "not read"], ["1 hour wall", "not read"], ["2-hour shaft", "not read"], ["1 hr partition", "not read"],
+    ["2-hour shaft enclosure", "not read"], ["1 hr rated wall", "not read"], ["rated wall 1 hr", "not read"],
   ])("%s", (text, read) => {
     expect(doorReadings(text)).toEqual({ ratedOpenings: read, compartment: read, openingsAddOn: read });
   });
+});
+
+it("words about the wall in a door's hours field or on its type are not read either", () => {
+  const read = (door: Values): unknown => {
+    const m = model({ "arch.fire_resistance": 2 }, door);
+    return ok(ratedOpenings(m.elements, { levelId: "L1", source: "Test", rows: [{ wall: "2 hr", door: "90 min" }] })).problems.map((p) => p.problem);
+  };
+  expect(read({ "arch.fire_resistance": "2 hr wall" })).toEqual(["rating_not_read"]);
+  expect(read({ "arch.fire_resistance": "90 min" })).toEqual([]);
+  const m = model({}, {}), type = (forKinds: readonly string[]) => ({ id: "t", kind: "element_type", name: "T", forKinds, values: { "arch.fire_rating": "2 hr wall" } }) as unknown as BimElement;
+  const asked = (el: BimElement) => withPackSet(PackSet.create([OPENINGS_PACK]), () => ratingState({ ...m.elements, t: el }, el).s);
+  expect([asked(type(["wall"])), asked(type(["opening"])), asked(type(["wall", "opening"]))]).toEqual(["rated", "unreadable", "unreadable"]);
 });
 
 describe("the same words on one wall mean the same thing in every check", () => {
@@ -85,6 +100,8 @@ describe("the same words on one wall mean the same thing in every check", () => 
     [{ "arch.fire_rating": "1 hour shaft" }, 1],
     [{ "arch.fire_rating": "2-hour shaft enclosure" }, 2],
     [{ "arch.fire_rating": "120 min" }, 2],
+    [{ "arch.fire_rating": "wall: 2 1/2 hr" }, 2.5],
+    [{ "arch.fire_rating": "wall 2-1/2 hr" }, 2.5],
   ])("%j is rated", (values, hours) => {
     expect(wallReadings(values)).toEqual({ fireBlocking: "rated", ratedOpenings: hours, crossings: hours, compartment: hours, openingsAddOn: hours });
   });
@@ -94,7 +111,7 @@ describe("the same words on one wall mean the same thing in every check", () => 
   });
 
   // 120 is minutes typed where hours belong. Fire blocking still asks for a listed firestop: it can't say the wall isn't rated.
-  it.each<Values>([{ "arch.fire_resistance": 120 }, { "arch.fire_rating": "120" }, { "arch.fire_rating": "5 hr" }, { "arch.fire_rating": "UL U419" }, { "arch.fire_rating": "1 hr or 2 hr" }])("%j is a question, not a pass", (values) => {
+  it.each<Values>([{ "arch.fire_resistance": 120 }, { "arch.fire_rating": "120" }, { "arch.fire_rating": "5 hr" }, { "arch.fire_rating": "UL U419" }, { "arch.fire_rating": "1 hr or 2 hr" }, { "arch.fire_rating": "Floor 2 1/2 hr" }])("%j is a question, not a pass", (values) => {
     expect(wallReadings(values)).toEqual({ fireBlocking: "rated", ratedOpenings: "not read", crossings: "not read", compartment: "not read", openingsAddOn: "not read" });
   });
 });

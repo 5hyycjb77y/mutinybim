@@ -15,7 +15,7 @@ export const FIRE_RESISTANCE_KEY = "arch.fire_resistance";
 export const DOOR_FIRE_RATING_KEY = "arch.fire_rating";
 
 /**
- * "90 min", "1-hour", "90-minute", "1 1/2 hr", "3/4 hr", "1 hour shaft" as hours; a small bare number ("2") as hours;
+ * "90 min", "1-hour", "90-minute", "1 1/2 hr", "3/4 hr", "45 min rated" as hours; a small bare number ("2") as hours;
  * null when it does not read as a time or needs a unit to disambiguate hours from minutes.
  */
 export function ratingHours(text: string): number | null {
@@ -64,7 +64,7 @@ export function writtenFireRating(elements: Elements, el: BimElement, use: "sche
 }
 
 /** Why a check can't use a rating as written. No quote marks: 120 in them prints as 120 inches. */
-export const unreadFireRating = (raw: string): string => `Its fire rating says ${raw}, which isn't a time up to ${FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4} hours`;
+export const unreadFireRating = (raw: string): string => `Its fire rating says: ${raw}, which isn't a time up to ${FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4} hours`;
 
 /** A rating as a check may use it: its hours, or the words when they aren't a time up to the top level. */
 export function reviewedFireRating(elements: Elements, el: BimElement): { readonly hours: number | null; readonly raw: string; readonly from: "instance" | "type" } | null {

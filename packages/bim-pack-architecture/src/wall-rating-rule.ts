@@ -27,7 +27,7 @@ function claimsRating(label: string): boolean {
 }
 
 export const wallRatingRule: RuleDef = {
-  id: RULE, version: 1, title: "Wall rating in name only",
+  id: RULE, version: 2, title: "Wall rating in name only",
   severity: "warning", pack: "architecture", coordinationGroup: "junctions", rank: 1295,
   scope: "element", kinds: ["wall"], reads: ["element_type"],
   partialReadIssue: elementTypeReadIssue(RULE, "wall"),

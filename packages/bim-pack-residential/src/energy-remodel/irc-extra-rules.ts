@@ -168,7 +168,7 @@ function hasHabitableRoomAbove(elements: Elements, idx: IrcExtraIndex, garage: R
  */
 export const GARAGE_DWELLING_SEPARATION_RULE: ScreeningRule = {
   id: ENERGY_REMODEL_LINT.garageDwellingSeparation,
-  version: 1,
+  version: 2,
   pack: RESIDENTIAL_PACK_ID,
   severity: "error",
   title: "Garage-to-dwelling separation, gypsum thickness, or door rating defect (IRC R302.5.1 / R302.6)",
@@ -278,7 +278,7 @@ export const GARAGE_DWELLING_SEPARATION_RULE: ScreeningRule = {
  */
 export const PROPERTY_LINE_SEPARATION_RULE: ScreeningRule = {
   id: ENERGY_REMODEL_LINT.propertyLineSeparation,
-  version: 2,
+  version: 3,
   pack: RESIDENTIAL_PACK_ID,
   severity: "error",
   title: "Exterior wall close to property line fails fire-separation screening (IRC R302.1)",

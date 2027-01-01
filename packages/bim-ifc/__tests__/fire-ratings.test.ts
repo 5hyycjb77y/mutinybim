@@ -66,6 +66,7 @@ it("preserves declared NR wording on export without treating it as a duration", 
 
 it("a time typed in the hours field is a rating, and other text there is not", () => {
   expect(write({ "arch.fire_resistance": "1 HR" }, {}).wall["Pset_WallCommon.FireRating"]).toBe("IFCLABEL 1 HR");
+  expect(write({ "arch.fire_resistance": "1 HR", "arch.fire_rating": "NR" }, {}).wall["Pset_WallCommon.FireRating"]).toBe("IFCLABEL 1 HR");
   expect(write({ "arch.fire_resistance": "see plans" }, {}).wall["Pset_WallCommon.FireRating"]).toBeUndefined();
 });
 
