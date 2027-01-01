@@ -8,10 +8,10 @@ import { ACadVersion, Block, BlockRecord, CadDocument, DxfWriter, Insert, Line, 
 import { parseCadFile } from "../src/index";
 
 type Point = readonly [number, number];
-type Placed = { readonly block: string; readonly at: Point; readonly turn?: number; readonly scale?: number };
+type Placed = { readonly block: string; readonly at: Point; readonly turn?: number; readonly scale?: number; readonly yScale?: number; readonly columns?: number };
 const pairs = (...groups: readonly (string | number)[]) => groups.map(String);
 const line = ([x, y]: Point) => pairs(0, "LINE", 8, 0, 10, x, 20, y, 30, 0, 11, x + 5, 21, y, 31, 0);
-const insert = ({ block, at, turn = 0, scale = 1 }: Placed) => pairs(0, "INSERT", 8, 0, 2, block, 10, at[0], 20, at[1], 30, 0, 41, scale, 42, scale, 43, scale, 50, turn);
+const insert = ({ block, at, turn = 0, scale = 1, yScale = scale, columns = 1 }: Placed) => pairs(0, "INSERT", 8, 0, 2, block, 10, at[0], 20, at[1], 30, 0, 41, scale, 42, yScale, 43, scale, 50, turn, 70, columns, 44, 12);
 /** `base` null: the block says nothing about its base point, which then is 0,0. */
 const block = (name: string, base: Point | null, ...inside: readonly string[][]) =>
   [...pairs(0, "BLOCK", 8, 0, 2, name, 70, 0), ...(base ? pairs(10, base[0], 20, base[1], 30, 0) : []), ...inside.flat(), ...pairs(0, "ENDBLK", 8, 0)];
@@ -70,4 +70,18 @@ it("reads the same from a file that lists its blocks in a table, as CAD programs
   const chunks: string[] = [];
   DxfWriter.writeToStream({ write: (chunk: string) => { chunks.push(chunk); } }, doc, false);
   expect(starts(new TextEncoder().encode(chunks.join("")))).toEqual([[100, 0], [400, 0]]);
+});
+
+it("keeps a rotated child's origin on its insertion under unequal parent scales", () => {
+  const outer = block("OUTER", [30, 3], insert({ block: "B", at: [55, 3], turn: 90 }));
+  const bytes = dxf([B, outer], [{ block: "OUTER", at: [100, 50], scale: 3, yScale: 2 }]);
+  expect(starts(bytes)).toEqual([[175, 50]]);
+  const [x, y, endX, endY] = parseCadFile(bytes, { format: "dxf" }).vectors.segments[0];
+  expect(endX - x).toBeCloseTo(0);
+  expect(endY - y).toBeCloseTo(10);
+});
+
+it("turns the array spacing with the insert without scaling the spacing", () => {
+  expect(starts(dxf([B], [{ block: "B", at: [20, 10], turn: 90, scale: 2, columns: 2 }])))
+    .toEqual([[20, 10], [20, 22]]);
 });
