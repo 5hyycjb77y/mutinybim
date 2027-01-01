@@ -74,7 +74,10 @@ export interface PlateHeatExchangerSpec {
   readonly maxHeadLossFt?: number;
   /** Maximum allowable port nozzle velocity in ft/s (default `15.0`). */
   readonly maxNozzleVelocityFps?: number;
-  /** Maximum allowable closest approach temperature in °F (default `3.0` for `waterside_economizer`). */
+  /**
+   * Maximum allowable approach temperature in °F. A `waterside_economizer` is tested at its cold end, chilled
+   * water leaving minus tower water entering (default `3.0`); the others at the closest end, with no default.
+   */
   readonly maxApproachF?: number;
   /** Optional equipment mark for reporting (e.g. `"HX-1"`). */
   readonly mark?: string;

@@ -28,7 +28,7 @@ import { defineScript, documents, mechanical, units, type PlateHeatExchangerSpec
 const economizerSpec: PlateHeatExchangerSpec = {
   application: "waterside_economizer",
   mark: "HX-1",
-  basis: "500-ton waterside economizer per ASHRAE 90.1 §6.5.1.2 (2.0 degF approach, synthetic)",
+  basis: "500-ton waterside economizer (2.0 degF cold-end approach, synthetic)",
   dutyTons: 500,
   hotFluid: "water",
   hotEnteringTemp: units.of("temperature", 56, "degF"),
@@ -83,7 +83,7 @@ export default defineScript({
     ctx.decisions.record({
       subject: { kind: "model" },
       key: "plate_hx_thermal_basis",
-      value: "AHRI 400 / ASHRAE 90.1 §6.5.1.2 (2.0 degF economizer approach, +10% surface margin, <= 25 ft head loss)",
+      value: "AHRI 400 / ASHRAE Ch. 44 (2.0 degF economizer cold-end approach, +10% surface margin, <= 25 ft head loss)",
       reasoning:
         "Selected single-pass counterflow chevron plate-and-frame heat exchangers with AHRI 400 fouling allowances (0.00025 open condenser, 0.00010 closed hydronic), ASHRAE Ch. 31 glycol property derating on HX-2, and auto-sized Sch 40 nozzles <= 15 fps.",
       publicNote: "Adopted AHRI 400 / ASHRAE Ch. 44 thermal and hydraulic sizing basis for HX-1 and HX-2.",
