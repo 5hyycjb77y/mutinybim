@@ -87,7 +87,8 @@ it("a part with an imported body that isn't loaded here is read as its boxes, an
   };
   const model = onFloor((34 * IN) / FT, mixed);
   expect(hard(model, "clash-outline")).toEqual([expect.stringMatching(/^near .*Measured on an outline box \(feature boxes\)/)]);
-  expect(hard(model)).toEqual([]);
+  // The outline still reports the measured overlap. The incomplete solid must never read as checked.
+  expect(hard(model)).toEqual([expect.stringMatching(/^near: RTU-1 not checked for clashes.*Vendor body.*body file/)]);
 
   const { elements } = model.head;
   const pieces = (id: string) => elementShape(elements, elements[id]!, () => 0)!.pieces();
