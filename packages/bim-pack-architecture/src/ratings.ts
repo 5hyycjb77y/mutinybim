@@ -66,6 +66,9 @@ export function writtenFireRating(elements: Elements, el: BimElement, use: "sche
   return { raw: source.raw.slice(0, 40) };
 }
 
+/** Why a check can't use a rating as written. No quote marks: 120 in them prints as 120 inches. */
+export const unreadFireRating = (raw: string): string => `Its fire rating says ${raw}, which isn't a time up to ${FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4} hours`;
+
 /** What a door or wall schedule's RATING column prints: the rating in words, typed text that doesn't read as one marked "(not read)", or null. */
 export function scheduleFireRatingText(elements: Elements, el: BimElement): string | null {
   // Typed text that doesn't read as a rating prints as typed, marked, so it can't pass for a door with none.
