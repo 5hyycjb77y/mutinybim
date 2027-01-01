@@ -417,10 +417,33 @@ describe("systems", () => {
     // An edit is refused now; a saved model can still hold it.
     m.put({ ...bad, values: { n: 0 } });
     expect(fired(m.head, "part-formula-fails", [])).toEqual([`P-2: its plan symbol can't be worked out: Division by zero; its connector "Power" can't be worked out: Division by zero`]);
-    // A rule that reads the connector says it couldn't look, and every other rule still runs.
-    const unread = engineFor(m.head).check({ config: config({ ruleset: "issue" }) }).filter(isNotChecked);
+    // No rule needs the size of a connector with nothing on it, so each of them looks.
+    const unreadRules = () => engineFor(m.head).check({ config: config({ ruleset: "issue" }) }).filter(isNotChecked);
+    expect(unreadRules()).toEqual([]);
+    // A rule that reads the value that fails says it couldn't look, and every other rule still runs.
+    const type = m.head.elements["type-counted"];
+    if (type?.kind !== "part_type") throw new Error("no type");
+    m.put({ ...type, definition: { ...type.definition, connectors: type.definition.connectors.map((c) => ({ ...c, position: [half, 0, 0] as const })) } });
+    const unread = unreadRules();
     expect(unread.length).toBeGreaterThan(0);
     for (const f of unread) expect(f).toMatchObject({ elementIds: ["bad"], message: expect.stringMatching(/^P-2.* not checked\. The check failed: Division by zero$/) });
+  });
+
+  it("part-formula-fails: a duct joined to a part whose load isn't given says its totals leave the part out, until it is (#4886)", () => {
+    const m = new Model();
+    const unit = {
+      ...TYPES.receptacle, familyName: "Grille", category: "air_terminal" as const, instanceParams: [{ name: "load", label: "Load", kind: "number" as const }],
+      connectors: [{ id: "out", label: "Outlet", domain: "duct" as const, systemKind: "exhaust_air" as const, position: [0, 200, 200] as [number, number, number], direction: [0, 1, 0] as [number, number, number], shape: "round" as const, diameter: 100, flow: { formula: "load * 2" } }],
+    };
+    m.ok({ type: "place_part", partId: "hood", typeId: "type-hood", partType: unit, levelId: "lvl-1", position: { x: 1000, y: 1000 }, mark: "H-1" });
+    expect(fired(m.head, "part-formula-fails", [])).toEqual([]);
+    m.ok({
+      type: "route_run", idPrefix: "d", levelId: "lvl-1", domain: "duct", size: { shape: "round", diameter: 100 }, elevationMm: 200,
+      system: { id: "sys-hood", kind: "exhaust_air", name: "EA" }, from: { kind: "part", partId: "hood", connectorId: "out" }, points: [{ x: 1000, y: 4000 }],
+    });
+    expect(fired(m.head, "part-formula-fails", [])).toEqual([`H-1: a rating of its connector "Outlet" isn't known yet (load has no value), so the totals of what is joined to it leave it out`]);
+    m.ok({ type: "set_parameters", id: "hood", scope: "instance", values: { load: 150 } });
+    expect(fired(m.head, "part-formula-fails", [])).toEqual([]);
   });
 
   it("unit-sanity: a 150 in. duct (mm read as inches) and a 1 ft crop; near miss: a 24 in. duct", () => {

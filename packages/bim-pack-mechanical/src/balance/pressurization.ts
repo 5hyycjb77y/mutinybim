@@ -12,7 +12,7 @@ import {
   paramValue,
   registeredPressureTargets,
   registeredVentilationReader,
-  resolveConnectors,
+  workedOutConnectors,
   spaceLabel,
   spaceOf,
   spacesOfZone,
@@ -181,7 +181,7 @@ function declares(def: PartTypeDefinition, name: string): boolean {
 
 function connectorsOf(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): readonly ResolvedConnector[] {
   try {
-    return resolveConnectors(def, values);
+    return workedOutConnectors(def, values);
   } catch (err) {
     console.error("[balance/pressurization] connectors could not be resolved; reading the part's values only", err);
     return [];

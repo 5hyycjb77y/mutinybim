@@ -6,7 +6,8 @@
  * it is for 3D geometry, and a model that already holds such a part still
  * draws: that part is its own body with a note naming it, and the rest is as it was.
  */
-import { asElementId, buildSheetSceneFor, buildViewScene, executeCommand, withUpgradePolicy, type BimElement, type Command, type ModelState, type PartTypeDefinition } from "../src";
+import { asElementId, buildSheetSceneFor, buildViewScene, connectorLoadOf, executeCommand, openEndsOf, resolveConnectors, terminalFlowOf, validateModel, withUpgradePolicy, type BimElement, type Command, type ModelState, type PartTypeDefinition } from "../src";
+import { elementRecord } from "../src/schedules/records";
 import { elementSolid } from "../src/drawing/solids";
 import { Log, twoLevels } from "./a13a-fixtures";
 
@@ -117,5 +118,97 @@ describe("a model that already holds such a part", () => {
     const fixed = executeCommand(model, set(2));
     if (!fixed.ok) throw new Error(fixed.error.message);
     expect(plan(fixed.model)).toEqual(plan(before));
+  });
+});
+
+describe("with a duct on the part", () => {
+  const waiting = { formula: "load * 2" };
+  const NAMED = 'U-2: with these values its connector "Outlet" can\'t be worked out: ';
+  const unit = (over: Partial<PartTypeDefinition["connectors"][number]>, more: Partial<PartTypeDefinition> = {}): PartTypeDefinition =>
+    type({ category: "mechanical_equipment", connectors: [duct(over)], ...more });
+  const route = (partId = "bad"): Command => ({
+    type: "route_run", idPrefix: "d", levelId: "L1", domain: "duct", size: { shape: "round", diameter: 100 }, elevationMm: 200,
+    system: { id: "sys", kind: "exhaust_air", name: "EA" }, from: { kind: "part", partId, connectorId: "out" }, points: [{ x: 1000, y: 3000 }],
+  }) as Command;
+  const routed = (definition: PartTypeDefinition): Log => {
+    const m = drawn(definition);
+    // Its own count, so a type edit's new default reaches only the part with the duct.
+    m.ok({ type: "set_parameters", id: "good", scope: "instance", values: { n: 2 } });
+    m.ok(route());
+    return m;
+  };
+  const ductOf = (m: ModelState) => Object.values(m.elements).find((el) => el.kind === "run_segment")!;
+  /** The type again with a default of none, which the placed part takes. */
+  const noneByDefault = (definition: PartTypeDefinition): Command =>
+    ({ type: "save_part_types", label: "Edit", types: [{ typeId: "t", definition: { ...definition, instanceParams: [{ name: "n", label: "Count", kind: "number", default: 0 }, definition.instanceParams[1]!] } }] }) as Command;
+
+  describe.each<[string, PartTypeDefinition, string[]]>([
+    ["size", unit({ diameter: { formula: "gap / n * 2" } }), [`${NAMED}Division by zero`]],
+    ["position", unit({ position: [{ formula: "0 * gap / n" }, 200, 200] }), [`${NAMED}Division by zero`]],
+    // Whether the duct meets and fits doesn't turn on the flow. The model check names the part (bim-lint's part-formula-fails).
+    ["flow", unit({ flow: ratio }), []],
+  ])("whose connector's %s fails", (_what, definition, joint) => {
+    it("refuses the value edit and the type edit, naming the part, and changes nothing", () => {
+      const m = routed(definition);
+      const before = m.head;
+      expect(refusal(m.head, set(0))).toBe(`${NAMED}Division by zero`);
+      expect(m.refused(set(0))).toBe(`${NAMED}Division by zero`);
+      expect(refusal(m.head, noneByDefault(definition))).toContain(`${NAMED}Division by zero`);
+      expect(m.refused(noneByDefault(definition))).toContain(`${NAMED}Division by zero`);
+      expect(m.head).toBe(before);
+    });
+
+    it("keeps its plan, a sheet, the duct and every other edit when it was saved so, and takes the edit that puts it right", () => {
+      const before = routed(definition).head;
+      const model = held(before, { n: 0 });
+      expect(plan(model)).toEqual(plan(before));
+      expect(buildSheetSceneFor(model, "s", { projectName: "Synthetic", projectNumber: "1", firmName: "Test" }).primitives.length).toBeGreaterThan(0);
+      expect([...new Set(validateModel(model).map((i) => i.message))]).toEqual(joint);
+      expect(() => openEndsOf(model.elements)).not.toThrow();
+      const move = (...ids: string[]): Command => ({ type: "move_elements", ids: ids.map(asElementId), delta: { x: 10, y: 0 } });
+      expect(refusal(model, move("good"))).toBe("");
+      expect(refusal(model, move("bad"))).toContain(`${NAMED}Division by zero`);
+      expect(refusal(model, move("good", "bad"))).toContain(`${NAMED}Division by zero`);
+      const fixed = executeCommand(model, set(2));
+      if (!fixed.ok) throw new Error(fixed.error.message);
+      expect(plan(fixed.model)).toEqual(plan(before));
+    });
+  });
+
+  it("routes to a part whose load isn't given yet, leaves its flow unknown, and counts it once given", () => {
+    const m = routed(unit({ flow: waiting, role: "load" }));
+    const run = ductOf(m.head);
+    const part = () => m.head.elements["bad"] as Extract<BimElement, { kind: "part" }>;
+    expect(connectorLoadOf(m.head.elements, part(), "out")).toEqual({ value: 0, known: false, role: "load" });
+    expect(terminalFlowOf(m.head.elements, part(), "out").scheduledFlow).toBeNull();
+    const given = m.ok({ type: "set_parameters", id: "bad", scope: "instance", values: { load: 150 } });
+    expect(connectorLoadOf(m.head.elements, part(), "out")).toEqual({ value: 300, known: true, role: "load" });
+    expect(ductOf(m.head)).toMatchObject({ flow: 300 });
+    m.ok({ type: "undo", revision: given.revision });
+    expect(connectorLoadOf(m.head.elements, part(), "out").known).toBe(false);
+    expect(ductOf(m.head).id).toBe(run.id);
+    expect(validateModel(m.head)).toEqual([]);
+  });
+
+  it("schedules no airflow for a part with one it can't work out: not zero, and not the sum of the others", () => {
+    const two = (flow: PartTypeDefinition["connectors"][number]["flow"]) => drawn(unit({}, { connectors: [duct({ flow: 100 }), duct({ id: "b", label: "Second", flow })] })).head;
+    const airflow = (m: ModelState) => elementRecord(m, m.elements["bad"]!, new Map())?.numbers["cfm"];
+    expect(airflow(two(50))).toBe(150);
+    expect(airflow(held(two(waiting), { load: 25 }))).toBe(150);
+    expect(airflow(two(waiting))).toBeUndefined();
+  });
+
+  it("reads a connector's place and service without its flow, and never reads the flow as a number", () => {
+    const [c] = resolveConnectors(unit({ flow: waiting }), {});
+    expect([c!.position, c!.diameter, c!.systemKind]).toEqual([[0, 200, 200], 100, "exhaust_air"]);
+    expect(() => c!.flow).toThrow("load has no value");
+  });
+
+  it("moves with the group it is in, and a group holding one saved with no answer is refused by name", () => {
+    const m = routed(unit({ flow: ratio }));
+    const all = Object.values(m.head.elements).filter((el) => ["part", "run_segment", "run_fitting"].includes(el.kind)).map((el) => el.id);
+    const move: Command = { type: "move_elements", ids: all, delta: { x: 500, y: 0 } };
+    expect(refusal(m.head, move)).toBe("");
+    expect(refusal(held(m.head, { n: 0 }), move)).toContain(`${NAMED}Division by zero`);
   });
 });

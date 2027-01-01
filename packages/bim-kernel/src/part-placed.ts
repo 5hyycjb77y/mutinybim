@@ -1,6 +1,5 @@
-import { localBounds, resolveConnector, resolveConnectors, resolveGeometry, resolveSymbol, type ResolvedConnector, type ResolvedPrimitive, type ResolvedSymbol } from "./parts";
+import { connectorFormulaFailures, localBounds, resolveConnector, resolveConnectors, resolveGeometry, resolveSymbol, type ResolvedConnector, type ResolvedPrimitive, type ResolvedSymbol } from "./parts";
 import { mountedConnectors, mountedGeometry, mountedSymbol } from "./part-mount";
-import { FormulaError } from "./part-model/formula";
 import { intakeOf, intakePrimitives, intakeSymbols } from "./part-model/intake-hood";
 import type { PartInstance, PartTypeElement } from "./types";
 
@@ -33,12 +32,10 @@ function coveredOpenings(type: PartTypeElement, part: Placed): { readonly ports:
   for (const c of type.definition.connectors) {
     if (intakeOf(c, part.intakes) === null) continue;
     const { flow: _flow, voltage: _voltage, motorHp: _motorHp, ...opening } = c;
-    try {
-      ports.push(resolveConnector(type.definition, part.values, opening));
-    } catch (err) {
-      if (!(err instanceof FormulaError)) throw err;
-      failed.push({ label: c.label, reason: err.message });
-    }
+    const port = resolveConnector(type.definition, part.values, opening);
+    const [err] = connectorFormulaFailures(port);
+    if (err) failed.push({ label: c.label, reason: err.message });
+    else ports.push(port);
   }
   return { ports: mountedConnectors(ports, part.mount), failed };
 }

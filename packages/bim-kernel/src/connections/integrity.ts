@@ -1,5 +1,5 @@
 import { partConnectorWarnings } from "../part-model/connector-placement";
-import { livePartType, resolveConnectors, type PartTypeDefinition, type ResolvedConnector } from "../parts";
+import { livePartType, resolveConnectors, workedOutConnectors, type PartTypeDefinition, type ResolvedConnector } from "../parts";
 import type { PackSet } from "../packs/set";
 import { dist3, dot3, worldConnector } from "../routing/geometry";
 import { levelElevationOf } from "../routing/levels-across";
@@ -498,7 +498,7 @@ export function partTypeImportReport(def: PartTypeDefinition, options: { readonl
   let resolved: ResolvedConnector[];
   let placement: string[];
   try {
-    resolved = resolveConnectors(def);
+    resolved = workedOutConnectors(def);
     placement = partConnectorWarnings(def);
   } catch (err) {
     console.error("[bim-kernel/part-import-report] the part type's connectors could not be resolved", { typeName: def.typeName, err });

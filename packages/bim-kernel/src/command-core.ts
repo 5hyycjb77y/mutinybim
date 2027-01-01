@@ -19,7 +19,9 @@ import { serviceFingerprint } from "./connections/links";
 import { authoredShapeField, kindFieldValue, storedField } from "./kinds";
 import { storedCuts } from "./hosting/wall-cuts";
 import { connectorEndsTable } from "./kinds/ends";
-import type { BimElement, Connection, ElementId, ModelSettings, ModelState, Profile, RunSize, Vec2 } from "./types";
+import { asElementId, type BimElement, type Connection, type ElementId, type ModelSettings, type ModelState, type Profile, type RunSize, type Vec2 } from "./types";
+import { formulaRefusal } from "./parts";
+import { FormulaError } from "./part-model/formula";
 import type { SharedCoordinates, SitePoint } from "./site";
 import type { PortRef } from "./routing/types";
 import type { Command } from "./commands";
@@ -474,6 +476,8 @@ export function guard(fn: () => ExecuteResult): ExecuteResult {
       if (missing) missingInputs.set(error, missing);
       return { ok: false, error };
     }
+    // The command needs a value of a part that no formula can give: it can't go on without one.
+    if (err instanceof FormulaError) return { ok: false, error: { code: "invalid_value", message: formulaRefusal(err), elementIds: err.part ? [asElementId(err.part.id)] : [] } };
     throw err;
   }
 }

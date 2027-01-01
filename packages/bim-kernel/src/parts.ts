@@ -2351,12 +2351,20 @@ export function partConnectorIssues(def: PartTypeDefinition, values: Readonly<Re
   });
 }
 
+export const connectorFormulaWords = (label: string, reason: string): string => `its connector "${label}" can't be worked out: ${reason}`;
+
+/** A refusal's words for a formula with no answer, naming the part and the connector when its reader said whose it is. */
+export function formulaRefusal({ part, connector, message }: FormulaError): string {
+  const what = connector === undefined ? `a formula can't be worked out: ${message}` : connectorFormulaWords(connector, message);
+  return part ? `${part.name}: with these values ${what}` : connector === undefined ? `A part's formula can't be worked out: ${message}` : `A part can't be used here: ${what}`;
+}
+
 /** What of a part's plan symbol and connectors can't be worked out at these values, in plain words. */
 export function partFormulaIssues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): string[] {
   const symbol = partSymbolIssue(def, values);
   return [
     ...(symbol === null ? [] : [`its plan symbol can't be worked out: ${symbol}`]),
-    ...partConnectorIssues(def, values).map(({ connector, reason }) => `its connector "${connector.label}" can't be worked out: ${reason}`),
+    ...partConnectorIssues(def, values).map(({ connector, reason }) => connectorFormulaWords(connector.label, reason)),
   ];
 }
 
@@ -2378,15 +2386,62 @@ export function resolveConnectors(def: PartTypeDefinition, values: Readonly<Reco
   return (only === undefined ? def.connectors : def.connectors.filter((c) => c.id === only)).map((c) => resolveConnector(def, values, c));
 }
 
-/** One of the type's connectors with its sizes worked out. */
+/** `resolveConnectors` for a reader that has no use for some of them: throws the first `FormulaError` of any of their values. */
+export function workedOutConnectors(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}): ResolvedConnector[] {
+  const all = resolveConnectors(def, values);
+  const failed = all.flatMap((c) => connectorFormulaFailures(c))[0];
+  if (failed) throw failed;
+  return all;
+}
+
+const connectorFailures = new WeakMap<ResolvedConnector, FormulaError[]>();
+const NO_FAILURES: readonly FormulaError[] = [];
+
+/** Why each value of a resolved connector that has no answer has none. */
+export function connectorFormulaFailures(c: ResolvedConnector): readonly FormulaError[] {
+  return connectorFailures.get(c) ?? NO_FAILURES;
+}
+
+/**
+ * One of the type's connectors with its sizes worked out. A value whose formula has no answer throws its `FormulaError`
+ * when it is read, and not before: its service, its place and its size each stand without the others, and a flow nobody
+ * can work out yet is never read as zero.
+ */
 export function resolveConnector(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, c: PartConnector): ResolvedConnector {
-  const r = (d: Dim | undefined) => (d === undefined ? undefined : resolveDim(def, values, d));
+  try {
+    return connectorWith(c, (d) => resolveDim(def, values, d));
+  } catch (err) {
+    if (!(err instanceof FormulaError)) throw err;
+  }
+  const out: ResolvedConnector = connectorWith(c, () => NaN);
+  const failed: FormulaError[] = [];
+  const { position, width, height, diameter, flow, voltage, motorHp } = c;
+  for (const [key, dim] of Object.entries({ position, width, height, diameter, flow, voltage, motorHp })) {
+    if (dim === undefined) continue;
+    const found: PropertyDescriptor = { enumerable: true, configurable: true };
+    try {
+      found.value = Array.isArray(dim) ? dim.map((d) => resolveDim(def, values, d)) : resolveDim(def, values, dim);
+    } catch (err) {
+      if (!(err instanceof FormulaError)) throw err;
+      err.connector = c.label;
+      failed.push(err);
+      found.get = () => {
+        throw err;
+      };
+    }
+    Object.defineProperty(out, key, found);
+  }
+  connectorFailures.set(out, failed);
+  return out;
+}
+
+function connectorWith(c: PartConnector, r: (d: Dim) => number): ResolvedConnector {
   return {
     id: c.id,
     label: c.label,
     domain: c.domain,
     systemKind: c.systemKind,
-    position: [resolveDim(def, values, c.position[0]), resolveDim(def, values, c.position[1]), resolveDim(def, values, c.position[2])],
+    position: [r(c.position[0]), r(c.position[1]), r(c.position[2])],
     direction: c.direction,
     shape: c.shape,
     ...(c.width !== undefined ? { width: r(c.width) } : {}),
@@ -2405,6 +2460,20 @@ export function resolveConnector(def: PartTypeDefinition, values: Readonly<Recor
     ...(c.values !== undefined ? { values: c.values } : {}),
     ...(c.endType !== undefined ? { endType: c.endType } : {}),
   };
+}
+
+/** `c` with its place and facing turned. What can't be worked out stays so, and the rest is as it was. */
+export function turnedConnector(c: ResolvedConnector, turn: (v: Vec3) => Vec3): ResolvedConnector {
+  const failed = connectorFailures.get(c);
+  if (!failed) return { ...c, position: turn(c.position), direction: turn(c.direction) };
+  const { position, direction, ...rest } = Object.getOwnPropertyDescriptors(c);
+  const out = Object.defineProperties({}, {
+    ...rest,
+    direction: { ...direction, value: turn(c.direction) },
+    position: position.get ? position : { ...position, value: turn(c.position) },
+  }) as ResolvedConnector;
+  connectorFailures.set(out, failed);
+  return out;
 }
 
 export interface LocalBox {

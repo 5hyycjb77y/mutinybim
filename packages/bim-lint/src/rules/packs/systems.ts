@@ -1,4 +1,4 @@
-import { declaredConnectorDemand, isSourceNode, isSupplyDeliveryKind, lengthText, levelElevationOf, orphanedFittingReason, partOpenConnectors, parallelSupplyBalance, partFormulaIssues, pipeComponent, pipeNodeId, quantityText, routingIssues, runLoadTree, runNeighbours, runOpenEnds, segmentAxisLengthMm, serviceById, supplySourceNodes, symbolOrConnectorReadsFormula, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
+import { connectorFormulaFailures, declaredConnectorDemand, isSourceNode, isSupplyDeliveryKind, lengthText, levelElevationOf, orphanedFittingReason, partOpenConnectors, parallelSupplyBalance, partFormulaIssues, pipeComponent, pipeNodeId, quantityText, resolveConnectors, routingIssues, runLoadTree, runNeighbours, runOpenEnds, segmentAxisLengthMm, serviceById, supplySourceNodes, symbolOrConnectorReadsFormula, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
 import { partPrimitives } from "../../shapes";
 import { clip, feet } from "../format";
 import { emitNotChecked } from "../not-checked";
@@ -300,7 +300,22 @@ export const systemRules: readonly RuleDef[] = [
       const type = ctx.model.elements[el.typeId];
       if (type?.kind !== "part_type" || !symbolOrConnectorReadsFormula(type.definition)) return;
       const issues = partFormulaIssues(type.definition, el.values);
-      if (issues.length === 0) return;
+      if (issues.length === 0) {
+        // What is left is a rating whose load isn't given yet. Nothing is wrong with that until something joined there is totalled.
+        for (const c of resolveConnectors(type.definition, el.values)) {
+          const [waiting] = connectorFormulaFailures(c);
+          if (!waiting || !el.links?.[c.id]) continue;
+          ctx.emit({
+            rule: "part-formula-fails",
+            severity: "warning",
+            elementIds: [el.id],
+            at: atOf(ctx, el),
+            message: clip(`${ctx.name(el.id)}: a rating of its connector "${c.label}" isn't known yet (${waiting.message}), so the totals of what is joined to it leave it out`),
+            fix: { tool: "bim_set_parameters", hint: "give the value its formula reads" },
+          });
+        }
+        return;
+      }
       ctx.emit({
         rule: "part-formula-fails",
         severity: "error",

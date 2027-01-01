@@ -1,6 +1,6 @@
 import { livePartType } from "../../parts";
 import { asElementId, type BimElement } from "../../types";
-import { add3, dir3, dot3, flatOvalSection, hostedPoints, isPlumbLeg, isRiserDirection, isVertical, len3, p3, partConnector, portInfo, scale3, segmentAxis, segmentAxisLengthMm, sub3, unit3, worldConnector } from "../geometry";
+import { add3, dir3, dot3, flatOvalSection, hostedPoints, isPlumbLeg, isRiserDirection, isVertical, len3, p3, partConnector, portInfo, scale3, segmentAxis, segmentAxisLengthMm, sub3, unit3, worldDirection } from "../geometry";
 import { riserBranchFitTarget } from "../rules";
 import { isBranchTakeoff } from "../topology";
 import { AIR_RUN_DOMAIN, ELBOW_FITTING, TAP_FITTING, type HostedOn, type PortRef, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "../types";
@@ -189,7 +189,7 @@ function connectorWidthAxis(elements: Elements, ref: PortRef, size: RunSize): Ru
   const declared = type.definition.connectors.find((c) => c.id === ref.port)?.widthAxis;
   const world = declared ? partConnector(part, type, ref.port) : null;
   if (!declared || !world || world.connector.shape !== "rect") return null;
-  const across = worldConnector(part, { ...world.connector, direction: declared }).direction;
+  const across = worldDirection(part, declared);
   const level = Math.hypot(across.x, across.y);
   if (level < 1e-6) return null;
   const w = p3(across.x / level, across.y / level, 0);

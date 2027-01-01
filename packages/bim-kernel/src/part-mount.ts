@@ -1,4 +1,4 @@
-import type { LocalBox, ResolvedConnector, ResolvedPrimitive, ResolvedSymbol, Vec3 } from "./parts";
+import { turnedConnector, type LocalBox, type ResolvedConnector, type ResolvedPrimitive, type ResolvedSymbol, type Vec3 } from "./parts";
 import type { Vec2 } from "./types";
 
 /**
@@ -82,7 +82,7 @@ export function mountedGeometry(prims: readonly ResolvedPrimitive[], mount: Part
 
 export function mountedConnectors(connectors: readonly ResolvedConnector[], mount: PartMount | undefined): ResolvedConnector[] {
   if (!mount) return [...connectors];
-  return connectors.map((c) => ({ ...c, position: mountPoint(mount, c.position), direction: mountPoint(mount, c.direction) }));
+  return connectors.map((c) => turnedConnector(c, (v) => mountPoint(mount, v)));
 }
 
 /**

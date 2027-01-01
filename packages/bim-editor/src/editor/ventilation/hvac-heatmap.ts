@@ -7,7 +7,7 @@ import {
   extractModelAnalyticalBoundaries,
   fittingBody,
   registeredPressureTargets,
-  resolveConnectors,
+  workedOutConnectors,
   spaceLabel,
   spaceOf,
   spaceOutlines,
@@ -311,9 +311,9 @@ function collectSpaceTerminalAirflows(model: ModelState): ReadonlyMap<ElementId,
     const pt = elements[part.typeId]
     if (pt?.kind !== 'part_type' || pt.definition.category !== 'air_terminal') continue
 
-    let connectors: ReturnType<typeof resolveConnectors>
+    let connectors: ReturnType<typeof workedOutConnectors>
     try {
-      connectors = resolveConnectors(pt.definition, part.values)
+      connectors = workedOutConnectors(pt.definition, part.values)
     } catch {
       continue
     }
