@@ -1,4 +1,4 @@
-import type { UnitCode } from "@permitzip/bim-units";
+import { convert, isUnitCode, type UnitCode } from "@permitzip/bim-units";
 import { withDefaultModelStatePacks } from "../../packs/scope";
 import type { ModelState } from "../../types";
 import { evaluateFormSchedule, formScheduleRow } from "./evaluate";
@@ -46,6 +46,18 @@ export type FormCellTrace = { readonly heading: string; readonly source: FormCel
 
 const refuse = (refused: string): FormCellTrace => ({ refused });
 
+/** Validate the unrounded numbers before the editor formats a pack's answer.
+ * A display conversion must preserve the original physical quantity. */
+function coherent({ snapshot, value, unit, shown }: FormCellSource): boolean {
+  if (!snapshot.trim() || (unit !== null && !isUnitCode(unit))) return false;
+  if (typeof value === "string") return unit === null && !shown;
+  if (!Number.isFinite(value)) return false;
+  if (!shown) return true;
+  if (!unit || !isUnitCode(shown.unit) || !Number.isFinite(shown.value)) return false;
+  const expected = convert(value, unit, shown.unit);
+  return Number.isFinite(expected) && Math.abs(expected - shown.value) <= 8 * Number.EPSILON * Math.max(Math.abs(expected), Math.abs(shown.value));
+}
+
 /** Whether two rows stand for the same records. */
 export function sameRow(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
@@ -75,6 +87,7 @@ export function traceFormCell(model: ModelState, def: FormScheduleDefinition, pi
     try {
       const source = row.sourceOf(model, def, ids, field);
       if (!source || source.printed !== grid.rows[at]?.[col]) return refuse("This value can't be matched to its source.");
+      if (!coherent(source)) return refuse("The unrounded value or its display unit is inconsistent.");
       return { heading: grid.headings[col] ?? "", source };
     } catch (err) {
       return refuse(err instanceof Error ? err.message : "This value's source can't be read.");
