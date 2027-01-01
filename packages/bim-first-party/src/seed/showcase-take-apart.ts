@@ -12,9 +12,9 @@ type Box = readonly [x0: number, x1: number, y0: number, y1: number, z0: number,
 const FRAME = "showcase-skid-frame";
 const PIECES: Readonly<Record<string, { readonly name: string; readonly boxes: readonly Box[]; readonly on?: string }>> = {
   [FRAME]: { name: "Frame", boxes: [[-1200, 1200, -600, 600, 0, 150]] },
-  "showcase-skid-pump-plinth": { name: "Pump plinth", boxes: [[-800, -250, -250, 250, 150, 250]], on: FRAME },
+  "showcase-skid-pump-plinth": { name: "Casing plinth", boxes: [[-800, -250, -250, 250, 150, 250]], on: FRAME },
   "showcase-skid-motor-plinth": { name: "Motor plinth", boxes: [[150, 700, -250, 250, 150, 250]], on: FRAME },
-  "showcase-skid-pump": { name: "Pump", boxes: [[-780, -260, -200, 200, 250, 650]] },
+  "showcase-skid-pump": { name: "Impeller casing", boxes: [[-780, -260, -200, 200, 250, 650]] },
   "showcase-skid-motor": { name: "Motor", boxes: [[160, 680, -200, 200, 250, 600]] },
   "showcase-skid-bearing": { name: "Bearing stand", boxes: [[-200, 100, -120, 120, 150, 500]] },
   "showcase-skid-guard": { name: "Shaft guard", boxes: [[-240, 140, -200, -180, 150, 560], [-240, 140, 180, 200, 150, 560], [-240, 140, -180, 180, 540, 560]] },
@@ -33,7 +33,13 @@ const off = ([["cartridge", 1, "-x"], ["controller", 1, "up"], ["hood", 1, "up"]
   .map(([id, round, direction]) => ({ partId: `showcase-skid-${id}`, round, direction }));
 const nameOf = (id: string) => PIECES[id]?.name ?? id;
 const inRound = (round: number) => off.filter((p) => p.round === round);
-const TITLES = ["Set the frame", "Set the pump plinth", "Set the pump", "Valve, bearing stand, motor plinth", "Motor, guard, actuator", "Cover and strainer tray", "Controller and strainer"];
+/** Short, so each fits under its own picture. */
+const TITLES = ["Set the frame", "Set the casing plinth", "Set the impeller casing", "Valve, bearing, plinth", "Motor, guard, actuator", "Cover and strainer tray", "Controller and strainer"];
+/** Three across beside the parts table, filling the sheet. The note takes the two cells after step 7. */
+const PICTURES = { x: 185, y: 20, width: 203, height: 188, columns: 3 };
+const PICTURE_SCALE = 18;
+/** Close round the skid: 2,400 by 1,200 and 1,650 high. */
+const CROP = { center: { ...at(0, 0), z: 825 }, halfSize: { x: 1250, y: 650, z: 850 }, rotationDeg: 0 };
 /** One step for each round, last off first in. */
 const steps: InstallSequenceInput = {
   assembly: "Pump skid",
@@ -48,9 +54,10 @@ export const SHOWCASE_SKID = {
   controller: "showcase-skid-controller", motor: "showcase-skid-motor", cover: "showcase-skid-cover",
 } as const;
 
+/** Named as a study, not as equipment: M-305 lists any family or piece called "pump" beside the real units, and these are boxes. */
 function pieceType(typeName: string, solids: readonly Box[]): PartTypeDefinition {
   const boxes = solids.map(([x0, x1, y0, y1, z0, z1]) => ({ center: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2] as [number, number, number], size: [x1 - x0, y1 - y0, z1 - z0] as [number, number, number] }));
-  return partDefinition("Pump skid", {
+  return partDefinition("Skid study", {
     typeName, category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
     geometry: boxes.map((box) => ({ kind: "box", ...box })),
     symbol: boxes.map(({ center: [x, y], size: [w, d] }) => ({ kind: "rect", center: [x, y], size: [w, d] })),
@@ -80,7 +87,7 @@ export function showcaseSkid(): readonly Command[] {
 export function showcaseTakeApartSheet(model: ModelState): readonly Command[] {
   const options = installSequenceSheetOptions(steps);
   if ("refused" in options) throw new Error(`showcase: M-740 ${options.refused}`);
-  const plan = installStepPictures(model, steps, "M-740");
+  const plan = installStepPictures(model, steps, "M-740", PICTURES);
   if (!plan) throw new Error("showcase: M-740 needs the skid in the model");
   return [
     { type: "create_sheet", sheetId, number: "M-740", name: "TAKE A PUMP SKID APART", discipline: "mechanical", group: "Mechanical", sortOrder: 446 },
@@ -92,14 +99,14 @@ export function showcaseTakeApartSheet(model: ModelState): readonly Command[] {
       const viewId = `view-m740-step-${step.number}`;
       return [
         ...stagedIsoViewCommands({
-          viewId, viewportId: `vp-m740-step-${step.number}`, sheetId, name: step.name, cropBox: plan.cropBox, scale: plan.scale, center: step.center, discipline: "mechanical",
-          hiddenElementIds: step.hidden, halftoneElementIds: step.greyed, hatchedElementIds: step.hatched,
+          viewId, viewportId: `vp-m740-step-${step.number}`, sheetId, name: step.name, cropBox: CROP, scale: PICTURE_SCALE, center: step.center, discipline: "mechanical",
+          hiddenElementIds: [SHOWCASE_SKID.floor, ...step.hidden], halftoneElementIds: step.greyed, hatchedElementIds: step.hatched,
         }),
         { type: "set_view_properties", viewId, props: { groupDisplay: { [TAKE_APART_GROUP]: "show" } } },
       ];
     }),
     {
-      type: "create_text_note", itemId: "note-m740", ownerId: sheetId, at: { x: 490, y: 395 }, width: 280, textSize: 2.4,
+      type: "create_text_note", itemId: "note-m740", ownerId: sheetId, at: { x: 410, y: 430 }, width: 375, textSize: 3.6,
       paragraphs: [
         { runs: [{ text: "HOW THIS ORDER WAS FOUND", bold: true }] },
         { runs: [{ text: "checks.takeApart tried to take each piece straight up, or straight out along x or y. A piece came off only when nothing left stood on it and one way was proven clear. Everything free in one round makes one step here, and the steps run backwards: last off, first in." }] },
