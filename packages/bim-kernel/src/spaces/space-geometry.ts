@@ -115,6 +115,32 @@ export function selfIntersects(outline: readonly Vec2[]): boolean {
   return false;
 }
 
+/** Corners are stored to 0.001 mm, so an edge ending on another one can land this far past it. */
+const TOUCH_MM = 0.01;
+
+/**
+ * True when a floor's or ceiling's outline crosses itself. As `selfIntersects` on the outline without its repeated
+ * corners, except that an edge which only reaches another one and passes it by rounding still touches it: turned off
+ * the axes, an outline lying along its own edge would otherwise read as crossed.
+ */
+export function outlineCrossesItself(points: readonly Vec2[]): boolean {
+  const outline = cleanOutline(points);
+  if (!selfIntersects(outline)) return false;
+  const n = outline.length;
+  const off = (p: Vec2, a: Vec2, b: Vec2): number => Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / Math.hypot(b.x - a.x, b.y - a.y);
+  for (let i = 0; i < n; i++) {
+    const a = geometryAt(outline, i);
+    const b = geometryAt(outline, (i + 1) % n);
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const c = geometryAt(outline, j);
+      const d = geometryAt(outline, (j + 1) % n);
+      if (segmentsProperlyCross(a, b, c, d) && Math.min(off(a, c, d), off(b, c, d), off(c, a, b), off(d, a, b)) > TOUCH_MM) return true;
+    }
+  }
+  return false;
+}
+
 /** What is wrong with an outline, as a word the caller puts its own sentence to. */
 export type OutlineFault = "too_few_corners" | "not_a_number" | "crosses_itself" | "too_small";
 
