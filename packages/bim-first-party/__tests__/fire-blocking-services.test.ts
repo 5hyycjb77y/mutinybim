@@ -201,7 +201,7 @@ describe("services through the lining under a stair, a rated wall and a chimney'
       expect(plate(put(both("1 hr", "60 min")))).toEqual(["1 hr"]);
       expect(plate(put(both("1 hr", "NR")))).toEqual(["1 hr"]);
     }
-    // The wall's own, in either field, goes before its type's.
+    // The wall's own text, in either field, goes before its type's text. Stored hours on either win over text.
     expect(plate(wall({ "arch.fire_rating": "1 hr" }, typedText({ "arch.fire_resistance": "2 hr" })))).toEqual(["1-hour"]);
     expect(plate(wall({ "arch.fire_resistance": "1 hr" }, typedText({ "arch.fire_rating": "2 hr" })))).toEqual(["1 hr"]);
     // A listing is held to the stored hours.

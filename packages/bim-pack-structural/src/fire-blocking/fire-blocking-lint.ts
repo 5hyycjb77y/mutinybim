@@ -37,7 +37,7 @@ function kindRating(elements: ModelState["elements"], host: BimElement): string 
   return written === null || PLAIN_NUMBER.test(written) || ratingHours(written) !== null ? formatRating(row, hours) : written;
 }
 /**
- * The rating a wall or floor has, in words, or null: its own before its type's, and in each the text where the hours go
+ * The rating a wall or floor has, in words, or null: stored hours first, then its own text before its type's, and in each the text where the hours go
  * before what the rating kind in force reads. Two that differ in one place are both given, so neither is taken. Text that
  * gives no hours is returned as written, so it is seen and no listing passes for it. Read only to tell a rated
  * penetration from a fireblocked one.
