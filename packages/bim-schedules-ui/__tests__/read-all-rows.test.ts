@@ -6,7 +6,7 @@ import { createScheduleUnits } from "../src/units";
 
 /** A server with `rows` at `revision`, which answers one request each time the test says so. */
 function server(count: number) {
-  const state = { revision: 1, heading: "MARK", rows: Array.from({ length: count }, (_, i) => `D-${String(i + 1).padStart(4, "0")}`) };
+  const state = { policyRevision: 0, revision: 1, heading: "MARK", rows: Array.from({ length: count }, (_, i) => `D-${String(i + 1).padStart(4, "0")}`) };
   const asked: ScheduleWindow[] = [];
   let listener: (e: ScheduleEvent) => void = () => undefined;
   let closed = 0;
@@ -17,7 +17,7 @@ function server(count: number) {
       columns: [{ id: "mark", heading: state.heading, kind: "field", valueType: "text", writer: null }],
       values: new Map([["mark", { type: "text", values: keys.map((k) => `${k}/r${state.revision}`) }]]),
     };
-    return { type: "rows", rows, total: state.rows.length, window: w };
+    return { type: "rows", rows, total: state.rows.length, window: w, policyRevision: state.policyRevision };
   };
   const connection: ScheduleConnection = {
     actor: { id: "me", name: "Casey", color: "#000" },
@@ -72,6 +72,8 @@ describe("reading every row of a schedule", () => {
     ["an edit to a row it holds, which arrives as a patch", (s) => s.patch()],
     // The server sends nothing for a row outside the page it last sent: only the revision of the next page tells.
     ["an edit to a row it has passed, which nobody reports", (s) => { s.state.revision += 1; }],
+    ["policy changes an earlier row without a commit", (s) => { s.state.policyRevision += 1; s.state.rows[0] = "POLICY"; }],
+    ["a reconnect changes an earlier row without a commit", (s) => { s.state.rows[0] = "REOPENED"; s.emit({ type: "connection", state: "connected" }); }],
     ["a row deleted", (s) => { s.state.revision += 1; s.state.rows.splice(5, 1); }],
     ["a filter changed, which sends the page again", (s) => { s.state.revision += 1; s.state.rows = s.state.rows.filter((_, i) => i % 2 === 0); s.asked.unshift({ offset: 200, limit: 2_000 }); }],
     ["a column changed with no new revision", (s) => { s.state.heading = "TAG"; }],

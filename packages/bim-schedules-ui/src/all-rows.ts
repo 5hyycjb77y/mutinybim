@@ -18,6 +18,7 @@ export function readAllRows(connection: ScheduleConnection, target: ScheduleTarg
     let pages: RowSet[] = [];
     let read = 0;
     let total = 0;
+    let policyRevision = 0;
     let restarts = 0;
     let done = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -62,13 +63,14 @@ export function readAllRows(connection: ScheduleConnection, target: ScheduleTarg
         case "rows": {
           const { rows, window } = event;
           const first = pages[0];
-          const changed = first !== undefined && (window.offset === 0 || rows.revision !== first.revision || event.total !== total || JSON.stringify(rows.columns) !== JSON.stringify(first.columns));
+          const changed = first !== undefined && (window.offset === 0 || rows.revision !== first.revision || (event.policyRevision ?? 0) !== policyRevision || event.total !== total || JSON.stringify(rows.columns) !== JSON.stringify(first.columns));
           if (changed) {
             if (!restart()) return;
             if (window.offset !== 0) return request();
           }
           // An answer to a request made before the last restart. The one for `read` is still to come.
           if (window.offset !== read) return;
+          policyRevision = event.policyRevision ?? 0;
           pages.push(rows);
           read += rows.rowCount;
           total = event.total;
@@ -76,8 +78,11 @@ export function readAllRows(connection: ScheduleConnection, target: ScheduleTarg
           if (rows.rowCount === 0 && !restart()) return;
           return request();
         }
-        case "presence":
         case "connection":
+          // A reopened subscription can have a different policy at the same revision.
+          if (event.state === "connected" && pages.length > 0 && restart()) request();
+          return;
+        case "presence":
           return;
       }
     };

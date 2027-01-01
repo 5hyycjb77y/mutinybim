@@ -235,7 +235,7 @@ export type ScheduleClientMessage =
 export type ScheduleClosedReason = "denied" | "deleted" | "closed";
 
 export type ScheduleServerMessage =
-  | { readonly type: "schedule_rows"; readonly subscriptionId: string; readonly window: ScheduleWindow; readonly total: number; readonly rows: RowSet }
+  | { readonly type: "schedule_rows"; readonly subscriptionId: string; readonly window: ScheduleWindow; readonly total: number; readonly rows: RowSet; readonly policyRevision?: number }
   | { readonly type: "schedule_patch"; readonly subscriptionId: string; readonly patch: RowPatch }
   | { readonly type: "schedule_closed"; readonly subscriptionId: string; readonly reason: ScheduleClosedReason; readonly message: string }
   | { readonly type: "editing_cell"; readonly actor: ActorRef; readonly viewId: string; readonly rowKey: RowKey; readonly columnId: ColumnId; readonly expiresAt: number }
@@ -298,7 +298,7 @@ export interface EditingPresence extends CellRef {
 
 export type ScheduleEvent =
   /** `rows` holds one window of the schedule. `total` is the row count of all of it. */
-  | { readonly type: "rows"; readonly rows: RowSet; readonly total: number; readonly window: ScheduleWindow }
+  | { readonly type: "rows"; readonly rows: RowSet; readonly total: number; readonly window: ScheduleWindow; readonly policyRevision?: number }
   /** `total`: present when the whole schedule's row count changed. */
   | { readonly type: "patch"; readonly patch: RowPatch; readonly total?: number }
   | { readonly type: "closed"; readonly reason: ScheduleClosedReason; readonly message: string }
