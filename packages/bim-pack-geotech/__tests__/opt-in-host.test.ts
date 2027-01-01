@@ -2,12 +2,13 @@
  * @jest-environment node
  *
  * The add-on as a person gets it: the local tool server started with `MUTINYBIM_OPT_IN_ADDONS=@permitzip/bim-pack-geotech` and a
- * Showcase that pins it. The script kit's own example places a boring, corrects it, previews and saves.
+ * one-level Showcase preview that pins it. The script kit's own example places a boring, corrects it, previews and saves.
  */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { OPT_IN_ADDONS_ENV } from "@permitzip/bim-kernel/packs";
-import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { createAddOnPreviewModel } from "@permitzip/bim-first-party/add-on-preview";
+import { asElementId, modelSetupOf } from "@permitzip/bim-kernel";
 import { PackSet, withPackSet } from "@permitzip/bim-pack";
 import { z } from "zod";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
@@ -43,10 +44,16 @@ describe("a tool server that lists the geotechnical add-on", () => {
         return mcp;
       },
     });
-    // Prepare the independent model while the runner bundles the add-on.
-    const campus = createShowcaseDemoModel(MODEL, { optIn: [addOnPack] });
+    // Exercise the pack's real showcase_commands, including its two logs
+    // and section. geotech-showcase.test.ts also checks the full campus
+    // both with and without this pack.
+    const preview = createAddOnPreviewModel(MODEL, { optIn: [addOnPack] });
+    expect(modelSetupOf(preview).pins).toContainEqual({ id: addOnPack.manifest.id, version: addOnPack.manifest.version });
+    const names = withPackSet(PackSet.create([addOnPack]), () => readBorings(preview)).borings.map((b) => b.name);
+    expect(names).toEqual(["B-1", "B-2"]);
+    expect(preview.elements[asElementId("geotech-section")]).toBeDefined();
     expect(await ready).toEqual({ ok: true });
-    await models.seed(campus);
+    await models.seed(preview);
   }, 120_000);
 
   afterAll(async () => {
