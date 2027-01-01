@@ -1,7 +1,8 @@
 /** @jest-environment node */
+import { parseScheduleCsv } from "@permitzip/bim-kernel/schedules";
 import { readAllRows } from "../src/all-rows";
 import type { RowSet, ScheduleConnection, ScheduleEvent, ScheduleWindow } from "../src/contracts";
-import { rowSetsToCsv } from "../src/rowset-grid";
+import { rowSetToCsv, rowSetsToCsv } from "../src/rowset-grid";
 import { createScheduleUnits } from "../src/units";
 
 /** A server with `rows` at `revision`, which answers one request each time the test says so. */
@@ -54,6 +55,25 @@ describe("reading every row of a schedule", () => {
     expect(pages).toHaveLength(4000);
     expect(pages.at(-1)?.rowKeys).toEqual(["D-4000"]);
     expect(s.closed()).toBe(1);
+  });
+
+  it("uses the same CSV cells for one or many pages, keeping line breaks, punctuation and numbers", async () => {
+    const s = server(202);
+    s.state.heading = "Level, mark";
+    const all = readAllRows(s.connection, { viewId: "v" });
+    while (s.asked.length) s.answer();
+    const [page1, page2] = await all;
+    const withMarks = (page: RowSet, values: string[]): RowSet => ({
+      ...page, values: new Map([["mark", { type: "text", values }]]),
+    });
+    const marks = [...s.state.rows.slice(0, 198), 'D-1, 3" trim', "-12.50"];
+    const first = withMarks(page1, marks);
+    const second = withMarks(page2, ["Level 2\rEast", "=1+1"]);
+    const units = createScheduleUnits();
+    const read = (csv: string) => parseScheduleCsv(csv).map((r) => r.fields);
+    const expected = [["Level, mark"], ...marks.map((m) => [m])];
+    expect(read(rowSetToCsv(first, units))).toEqual(expected);
+    expect(read(rowSetsToCsv([first, second], units))).toEqual([...expected, ["Level 2\rEast"], ["'=1+1"]]);
   });
 
   it("reads in pages the protocol allows, then closes", async () => {

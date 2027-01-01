@@ -1,3 +1,4 @@
+import { csvField } from "@permitzip/bim-kernel/csv-field";
 import { flattenTree, type GridCell, type GridColumn, type GridEditIntent, type GridRows } from "@permitzip/bim-grid";
 import type { CellEdit, CellRef, CellValue, ColumnValues, EditingPresence, RowSet, RowSetColumn } from "./contracts";
 import { rowIndexOf } from "./apply-patch";
@@ -397,11 +398,10 @@ export function rowSetToCsv(rowSet: RowSet, units: ScheduleUnits): string {
 
 /** One file from the pages of one schedule, in order. They must share their columns (see `readAllRows`). */
 export function rowSetsToCsv(pages: readonly RowSet[], units: ScheduleUnits): string {
-  const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const cols = (pages[0]?.columns ?? []).filter((c) => c.kind !== "expand");
   const head = cols.map((c) => {
     const unit = safeHeading(units, c);
-    return esc(unit ? `${c.heading} (${unit})` : c.heading);
+    return csvField(unit ? `${c.heading} (${unit})` : c.heading);
   });
   const lines = [head.join(",")];
   for (const rowSet of pages) for (let i = 0; i < rowSet.rowCount; i++) {
@@ -409,8 +409,8 @@ export function rowSetsToCsv(pages: readonly RowSet[], units: ScheduleUnits): st
     lines.push(
       cols
         .map((c) => {
-          if (key !== undefined && rowSet.varying?.get(c.id)?.has(key)) return esc(VARIES_TEXT);
-          return esc(safeFormatCell(rowSet.values.get(c.id), c, i, units).display);
+          if (key !== undefined && rowSet.varying?.get(c.id)?.has(key)) return csvField(VARIES_TEXT);
+          return csvField(safeFormatCell(rowSet.values.get(c.id), c, i, units).display);
         })
         .join(","),
     );
