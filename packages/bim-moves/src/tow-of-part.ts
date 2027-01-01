@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { ModelState } from "@permitzip/bim-kernel";
+import { GROUND_BODY, type ModelState } from "@permitzip/bim-kernel";
 import { hillTow, type HillTow, type HillTowAnswer, type HillTowInput, type StatedGrip } from "./geometry/hill-tow";
-import { aheadOf, type WheelLoadInput } from "./geometry/wheel-load";
+import { aheadOf, listed, type WheelLoadInput } from "./geometry/wheel-load";
 import { add, exactly, mul, reciprocal, sub, type Interval } from "./interval";
-import { SAME_MM } from "./round-wheel";
-import { aboveGround, readWheels, type PartWheelLoadAsk } from "./wheels-of-part";
+import { aboveGround, readWheels, SAME_MM, type PartWheelLoadAsk } from "./wheels-of-part";
 
 type Place = WheelLoadInput["center"];
 /** What the part itself can't say. Its places are in its own frame, with heights above its own origin. The tow's own are from the hitch and the ground. */
@@ -23,6 +22,8 @@ export function checkHillTow(model: ModelState, ask: PartHillTowAsk): PartHillTo
   if (odd !== undefined) return { refused: `Grip is stated for "${odd}", which isn't an axle of this vehicle.` };
   const read = readWheels(model, partId, axles);
   if ("refused" in read) return read;
+  // What else may carry some of it isn't known, and every answer here rests on what the wheels carry.
+  if (read.alsoDown.length) return { refused: `${listed(read.alsoDown.map(id => (id === GROUND_BODY ? "The fixed part of this model" : `"${id}"`)))} may reach the ground too and carry some of this, so what the wheels carry isn't known.` };
   const { wheels, forwardDeg } = read, ahead = aheadOf(forwardDeg), above = aboveGround(read.groundMm), mm = reciprocal(exactly(1000));
   const along = (x: Interval, y: Interval) => add(mul(x, ahead.x), mul(y, ahead.y)), across = (x: Interval, y: Interval) => sub(mul(y, ahead.x), mul(x, ahead.y));
 

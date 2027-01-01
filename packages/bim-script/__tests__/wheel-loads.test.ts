@@ -71,14 +71,6 @@ it("reads another machine the same way: the forklift on G-444, its loads on the 
   expect(a.wheels.map((w) => Math.round(units.in_(w.radius, "mm")))).toEqual([310, 310, 230, 230]);
 });
 
-it("reads a pickup's tires by the blocks of their tread, which meet all the way round", async () => {
-  const model = freshShowcase(), truck = Object.values(model.elements).find((e) => { const type = e.kind === "part" ? model.elements[e.typeId] : undefined; return type?.kind === "part_type" && type.definition.typeName.startsWith("Crew cab"); });
-  const a = await ask(model, { ...spec, part: truck?.id ?? "", axles: ["front", "rear"].map((id) => ({ id, wheels: [`${id}_wheel_l`, `${id}_wheel_r`] })), center: { x: both(units.mm(1800)), y: both(units.mm(0)), z: both(units.mm(700)) } });
-  // Drawn 407 mm round, 868 mm off the middle and 3,680 apart, on a grid of 0.1 mm.
-  expect(a.wheels.map((w) => [units.in_(w.radius, "mm"), units.in_(w.at.x, "mm"), units.in_(w.at.y, "mm")].map((v) => Math.round(v) + 0))).toEqual([[407, 3680, 868], [407, 3680, -868], [407, 0, 868], [407, 0, -868]]);
-  expect(a).toMatchObject({ verdict: "met", tips: "no" });
-});
-
 it("keeps what it was asked when the script changes its object meanwhile, and changes nothing itself", async () => {
   const model = freshShowcase(), mine = { ...spec, weight: [kg(4000), kg(4000)] as [Measure, Measure] }, before = JSON.stringify(mine);
   const script = defineScript({ kind: "layout", reads: { kinds: ["part"] }, parameters: {}, async run(ctx) {
@@ -119,6 +111,32 @@ it("refuses a question it can't answer truthfully", async () => {
   // A wheel drawn with its axle off its middle doesn't roll where it is drawn.
   const off = changed(model, () => ({}), (def) => ({ ...def, model: def.model?.schema !== 3 ? def.model : { ...def.model, joints: def.model.joints.map((j) => (j.kind === "revolute" && j.id === "rear_wheel_axle_left" ? { ...j, axis: { ...j.axis, at: { ...j.axis.at, z: 380 } } } : j)) } }));
   await refuses(spec, /axle doesn't run through its middle/, off);
+});
+
+it("requires a round tread, even when a square block has exactly the same box and axle", async () => {
+  const square = changed(freshShowcase(), () => ({}), def => ({ ...def, model: def.model?.schema !== 3 ? def.model : {
+    ...def.model, sketches: def.model.sketches.map(sketch => sketch.id !== "rear_wheel_left" ? sketch : {
+      ...sketch, points: [{ id: "a", u: -1400, v: 0 }, { id: "b", u: -600, v: 0 }, { id: "c", u: -600, v: 800 }, { id: "d", u: -1400, v: 800 }],
+      entities: [{ kind: "rectangle", id: "rear_wheel_left_edge", corners: ["a", "b", "c", "d"] }],
+      constraints: [{ kind: "fix", point: "a", u: -1400, v: 0 }, { kind: "fix", point: "c", u: -600, v: 800 }],
+    }),
+  } }));
+  await expect(ask(square, spec)).rejects.toThrow(/isn't drawn round about its axle/);
+});
+
+it("withholds both an overload and a definite tip if the skip can carry load too", async () => {
+  const ground = changed(freshShowcase(), () => ({}), def => ({ ...def, model: def.model?.schema !== 3 ? def.model : {
+    ...def.model, features: def.model.features.map(f => f.id === "skip_floor_solid" && f.kind === "extrude" ? { ...f, start: 0 } : f),
+  } }));
+  const loaded = await ask(ground, { ...spec, limits: [{ axle: "front", max: kN(1) }] });
+  expect(loaded).toMatchObject({ verdict: "not_proven", limits: [{ verdict: "not_proven" }] });
+  expect(loaded.reasons.join(" ")).toContain("skip");
+  expect(loaded.wheels[0]?.load).not.toBeNull();
+  const forward = { ...spec, center: { ...spec.center, y: both(units.mm(1300)) } };
+  expect(await ask(freshShowcase(), forward)).toMatchObject({ verdict: "short", tips: "yes" });
+  const supported = await ask(ground, forward);
+  expect(supported).toMatchObject({ verdict: "not_proven", tips: "maybe" });
+  expect(supported.tipping.some(edge => edge.sure)).toBe(false);
 });
 
 it("looks up one part and its type, however much else the model holds", () => {

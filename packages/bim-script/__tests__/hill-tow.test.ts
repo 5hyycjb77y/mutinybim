@@ -146,6 +146,20 @@ it("refuses a question it can't answer truthfully", async () => {
   await refuses({ ...spec, part: "showcase-hill-tow-dumper-1" }, /don't stand on one level/);
 });
 
+it("answers only for round wheels, with nothing else of the vehicle on the ground", async () => {
+  const model = freshShowcase(), grounded = (start: number) => changed(model, () => ({}), (def) => ({ ...def, model: def.model?.schema !== 3 ? def.model : { ...def.model, features: def.model.features.map((f) => (f.id === "skip_floor_solid" && f.kind === "extrude" ? { ...f, start } : f)) } }));
+  // A square as high as the tire is long, on the same axle, has the tire's own box.
+  const square = changed(model, () => ({}), (def) => ({ ...def, model: def.model?.schema !== 3 ? def.model : { ...def.model, sketches: def.model.sketches.map((sketch) => (sketch.id !== "rear_wheel_left" ? sketch : {
+    ...sketch, points: [{ id: "a", u: -1400, v: 0 }, { id: "b", u: -600, v: 0 }, { id: "c", u: -600, v: 800 }, { id: "d", u: -1400, v: 800 }],
+    entities: [{ kind: "rectangle" as const, id: "rear_wheel_left_edge", corners: ["a", "b", "c", "d"] as [string, string, string, string] }],
+    constraints: [{ kind: "fix" as const, point: "a", u: -1400, v: 0 }, { kind: "fix" as const, point: "c", u: -600, v: 800 }],
+  })) } }));
+  await expect(ask(square, spec)).rejects.toThrow(/"rear_wheel_left" can't be read as a wheel: it isn't drawn round about its axle/);
+  // The skip could carry some of the load, so the grip of what is left on the wheels isn't known.
+  for (const start of [0, -20]) await expect(ask(grounded(start), spec)).rejects.toThrow(/"skip" may reach the ground too/);
+  alike(await ask(grounded(5), spec), await ask(model, spec));
+});
+
 it("keeps what it was asked when the script changes its object meanwhile", async () => {
   const mine = { ...spec, drag: [0.025, 0.025] as [number, number] }, want = await ask(freshShowcase(), spec);
   const script = defineScript({ kind: "layout", reads: { kinds: ["part"] }, parameters: {}, async run(ctx) { const pending = checks.hillTow(ctx, mine); mine.drag[1] = 0.9; ctx.report("need", (await pending).up.gripNeeded?.[1] ?? null); } });
