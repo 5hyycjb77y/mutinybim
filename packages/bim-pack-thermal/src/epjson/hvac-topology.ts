@@ -200,6 +200,8 @@ export interface HvacTopologyPlantLoopSummary {
   readonly supplyEquipmentIds: readonly ElementId[];
   readonly primaryEquipmentType: "Chiller:Electric:EIR" | "Boiler:HotWater" | "CoolingTower:SingleSpeed";
   readonly pumpName: string;
+  /** The pump's motor efficiency as exported, 0 to 1, and where it came from. */
+  readonly pumpMotorEfficiency: { readonly value: number; readonly from: string };
   readonly hasStorageTank: boolean;
   readonly storageTankName?: string;
   readonly demandBranches: readonly string[];
@@ -1731,12 +1733,28 @@ export function compileHvacTopologyToEpJson(
 
   // ---------------------------------------------------------------- product data, control zone, unitary air loops
 
-  function fuelEfficiency(rp: ResolvedPart, label: string, stated: number | undefined, fallback: number): number {
+  function statedEfficiency(rp: ResolvedPart, label: string, stated: number | undefined, fallback: number): number {
     if (stated === undefined) return fallback;
     const fraction = combustionEfficiencyFraction(stated);
     if (fraction !== undefined) return fraction;
     warnings.push(`${rp.part.mark || rp.part.id}: ${label} efficiency ${stated} can't be used, so the simulation assumes ${fallback}. Give a fraction from 0.01 to 1, or a percent above 10 and up to 100.`);
     return fallback;
+  }
+  /** A loop pump's motor efficiency. A plain `efficiency` may be the pump's own, so the export says when it uses one as the motor's. */
+  function pumpMotorEfficiency(pump: ResolvedPart | undefined): HvacTopologyPlantLoopSummary["pumpMotorEfficiency"] {
+    const ASSUMED = 0.9;
+    if (!pump) return { value: ASSUMED, from: "assumed, no pump found for this loop" };
+    const mark = pump.part.mark || pump.part.id;
+    const motor = readPartOrSectionNum(pump, ["motor_efficiency"]);
+    const stated = motor ?? readPartOrSectionNum(pump, ["efficiency"]);
+    if (stated === undefined) return { value: ASSUMED, from: `assumed, ${mark} states none` };
+    const value = roundN(statedEfficiency(pump, "pump motor", stated, ASSUMED), 3);
+    if (combustionEfficiencyFraction(stated) === undefined) return { value, from: `assumed, ${mark} states ${stated}` };
+    if (motor !== undefined) return { value, from: `${mark} motor_efficiency` };
+    // One pump can match two loops.
+    const plain = `${mark}: the simulation uses its efficiency, ${stated}, as the pump motor's. If that is the pump's own efficiency, give motor_efficiency too.`;
+    if (!warnings.includes(plain)) warnings.push(plain);
+    return { value, from: `${mark} efficiency` };
   }
   const productDataCache = new Map<ElementId, HvacProductData>();
   const productDataOf = (rp: ResolvedPart): HvacProductData => {
@@ -3146,7 +3164,7 @@ export function compileHvacTopologyToEpJson(
     } else if (useFuelHeat) {
       heatingCoilType = "Coil:Heating:Fuel";
       const coilName = `${loopName}_HeatingCoil_Fuel`;
-      const eff = fuelEfficiency(rp, "burner", readPartOrSectionNum(rp, ["heating_efficiency", "burner_efficiency", "afue", "thermal_efficiency"], /heat|furnace|burner/), 0.82);
+      const eff = statedEfficiency(rp, "burner", readPartOrSectionNum(rp, ["heating_efficiency", "burner_efficiency", "afue", "thermal_efficiency"], /heat|furnace|burner/), 0.82);
       putObj(objects, "Coil:Heating:Fuel", coilName, {
         availability_schedule_name: heatSchedName,
         fuel_type: "NaturalGas",
@@ -3967,7 +3985,7 @@ export function compileHvacTopologyToEpJson(
       return /cw|condenser/.test(p.textKey) || hasAnyConnectorSystem(p.def, /condenser|process/);
     });
     const pumpHeadPa = loopPump ? (readPartOrSectionNum(loopPump, ["head_pa", "pump_head_pa"]) ?? 179_352) : 179_352;
-    const pumpEff = loopPump ? (readPartOrSectionNum(loopPump, ["motor_efficiency", "efficiency"]) ?? 0.9) : 0.9;
+    const pumpMotor = pumpMotorEfficiency(loopPump);
 
     putObj(objects, "Pump:VariableSpeed", pumpName, {
       inlet_node_name: supplyInletNode,
@@ -3975,7 +3993,7 @@ export function compileHvacTopologyToEpJson(
       design_maximum_flow_rate: "Autosize",
       design_pump_head: roundN(pumpHeadPa, 1),
       design_power_consumption: "Autosize",
-      motor_efficiency: roundN(pumpEff, 3),
+      motor_efficiency: pumpMotor.value,
       fraction_of_motor_inefficiencies_to_fluid_stream: 0.0,
       coefficient_1_of_the_part_load_performance_curve: 0.0,
       coefficient_2_of_the_part_load_performance_curve: 1.0,
@@ -4119,7 +4137,7 @@ export function compileHvacTopologyToEpJson(
         const boilerName = makeUnique(`Boiler_${equipTag}`, usedNames);
         const hwIn = `${boilerName}_HWInNode`;
         const hwOut = `${boilerName}_HWOutNode`;
-        const eff = sp ? fuelEfficiency(sp, "boiler", readPartOrSectionNum(sp, ["thermal_efficiency", "efficiency", "afue", "heating_efficiency", "burner_efficiency"]), 0.85) : 0.85;
+        const eff = sp ? statedEfficiency(sp, "boiler", readPartOrSectionNum(sp, ["thermal_efficiency", "efficiency", "afue", "heating_efficiency", "burner_efficiency"]), 0.85) : 0.85;
         const effCurve = resolveAndCompileCurve(ctx, `${boilerName}_EffCurve`, ["efficiency_fplr", "boiler_eff_fplr", "eir_fplr"], sp, undefined, DEFAULT_BOILER_EFF);
 
         putObj(objects, "Boiler:HotWater", boilerName, {
@@ -4455,6 +4473,7 @@ export function compileHvacTopologyToEpJson(
       supplyEquipmentIds: supplyParts.map((s) => s.part.id),
       primaryEquipmentType: primaryEquipType,
       pumpName,
+      pumpMotorEfficiency: pumpMotor,
       hasStorageTank: storageTankName !== undefined,
       ...(storageTankName ? { storageTankName } : {}),
       demandBranches: demandEquipBranchNames,

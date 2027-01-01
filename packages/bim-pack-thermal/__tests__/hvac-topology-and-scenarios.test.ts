@@ -471,6 +471,25 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
     expect(stated.map(boiler)).toEqual([[0.95, 0], [0.95, 0], [0.88, 0], [0.95, 0], [1, 0], [1, 0], [0.85, 0], [0.85, 1], [0.85, 1], [0.85, 1], [0.85, 1], [0.9, 0]]);
     expect(boiler({ heating_efficiency: 87 })).toEqual([0.87, 0]);
     expect(boiler({ afue: 95.35 })).toEqual(boiler({ afue: 0.9535 }));
+    // A pump's motor efficiency reads the same way. A plain efficiency stands in for it, and a warning says so.
+    const pump = (values: Record<string, number>, motorSection?: number) => {
+      const type = makePartType("pt-hw-pump", {
+        familyName: "HW pump", typeName: "150 gpm", category: "mechanical_equipment",
+        sections: [{ id: "motor", name: "Motor", role: "pump", order: 0, ...(motorSection !== undefined ? { params: { motor_efficiency: motorSection } } : {}) }],
+      });
+      const { objects, warnings, summary } = compileHvacTopologyToEpJson(withAddedElements(model, [type, makePart("eq-hwp-9", "pt-hw-pump", levelId, "P-9", { x: -3000, y: 2000 }, values)]), zones);
+      const loop = summary.plantLoops.find((l) => l.loopKind === "hw");
+      const exported = objects["Pump:VariableSpeed"]?.[loop?.pumpName ?? ""]?.motor_efficiency;
+      expect(loop?.pumpMotorEfficiency.value).toBe(exported);
+      return [exported, loop?.pumpMotorEfficiency.from, warnings.filter((w) => w.startsWith("P-9:")).map((w) => (w.includes("can't be used") ? "unusable" : w.includes("give motor_efficiency") ? "plain" : w))];
+    };
+    for (const [motor, value] of [[89.5, 0.895], [0.895, 0.895], [1, 1], [100, 1]] as const) expect(pump({ motor_efficiency: motor })).toEqual([value, "P-9 motor_efficiency", []]);
+    for (const motor of [0, 1.5, 8, 10, 101, -0.9]) expect(pump({ motor_efficiency: motor })).toEqual([0.9, `assumed, P-9 states ${motor}`, ["unusable"]]);
+    for (const own of [0.7, 70]) expect(pump({ efficiency: own })).toEqual([0.7, "P-9 efficiency", ["plain"]]);
+    expect(pump({ efficiency: 5 })).toEqual([0.9, "assumed, P-9 states 5", ["unusable"]]);
+    expect(pump({ efficiency: 0.7, motor_efficiency: 89.5 })).toEqual([0.895, "P-9 motor_efficiency", []]);
+    expect(pump({ efficiency: 0.7 }, 93)).toEqual([0.93, "P-9 motor_efficiency", []]);
+    expect(pump({})).toEqual([0.9, "assumed, P-9 states none", []]);
     // A fuel coil on the outdoor-air unit takes the same ratings as the plant.
     const gas = makePartType("pt-doas", {
       familyName: "DOAS Gas", typeName: "DOAS-100OA", category: "mechanical_equipment",
