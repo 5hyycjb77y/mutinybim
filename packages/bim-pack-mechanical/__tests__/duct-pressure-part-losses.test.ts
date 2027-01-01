@@ -15,6 +15,7 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
   DEFAULT_SETTINGS,
+  buildViewScene,
   builtinPartType,
   insertPartOnRun,
   planCommit,
@@ -322,6 +323,25 @@ describe("a part saved with a connector size that can't be worked out (#4886)", 
     if (!ran.ok) throw new Error(ran.reason);
     expect(ran.run.issues.map((i) => i.message)).toContain(words);
     expect(ran.run.values.find((v) => v.key === "total_pa")?.value).toBe(r.totalPa);
+  });
+
+  it("marks the fan pressure on the critical path plan as an estimate while a loss is left out", () => {
+    const entered = { "mechanical.loss_coefficient": 0.52 };
+    const words = (m: ModelState) => {
+      const plan = commit(m, { type: "create_view", viewId: "crit", name: "Critical path", viewType: "floor_plan", props: { level: "lvl-1", scale: 48, hvacOverlay: { mode: "duct_critical_path" } } } as Command);
+      return buildViewScene(plan, "crit").scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n");
+    };
+    // SD-1 and SD-2 have their drops entered, so the damper is the only thing that can be missing.
+    const complete = ["sd-a", "sd-b"].reduce((m, id) => setValues(m, id, { "mechanical.pressure_drop": 0.01 }), setValues(good, "vd-part", entered));
+    const part = complete.elements["vd-part"];
+    if (part?.kind !== "part") throw new Error("damper");
+    const partial: ModelState = { ...complete, elements: { ...complete.elements, [part.id]: { ...part, values: { ...part.values, n: 0 } } } };
+    expect(report(complete).warnings).toEqual([]);
+    expect(words(complete)).toMatch(/REQ ESP \d/);
+    expect(words(complete)).toContain("Critical Path (Governing ESP)");
+    expect(words(partial)).toMatch(/EST ESP \d/);
+    expect(words(partial)).toContain("Critical Path (Estimated ESP)");
+    expect(words(partial)).not.toContain("REQ ESP");
   });
 
   it("still counts an entered pressure drop, which needs no size", () => {

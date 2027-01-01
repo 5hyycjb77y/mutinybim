@@ -1048,18 +1048,18 @@ function buildDuctCriticalPathHeatmap(model: ModelState, levelId: ElementId | nu
         ? `Governing: ${governing.rootLabel || governing.systemName} ${governing.systemName} (${governingLossInWc.toFixed(2)} in. w.g.)`
         : 'Static-pressure critical path',
       swatches: [
-        { color: criticalPathColor(NON_CRITICAL_VALUE, true), label: governing?.hasFan ? 'Critical Path (Governing ESP)' : 'Critical Path (Estimated Loss)' },
+        { color: criticalPathColor(NON_CRITICAL_VALUE, true), label: governing?.hasFan ? `Critical Path (${governing.warnings.length > 0 ? 'Estimated' : 'Governing'} ESP)` : 'Critical Path (Estimated Loss)' },
         { color: criticalPathColor(CRITICAL_PATH_VALUE, false), label: 'Non-Critical Branch / Trunk' },
       ],
     },
   }
 
   const perSystemText = calculableReports
-    .map((r) => `${r.rootLabel || r.systemName} ${r.systemName} ${r.hasFan ? 'required ESP' : 'estimated loss'} ${r.totalInWc.toFixed(2)} in. w.g.`)
+    .map((r) => `${r.rootLabel || r.systemName} ${r.systemName} ${r.hasFan ? (r.warnings.length > 0 ? 'estimated ESP' : 'required ESP') : 'estimated loss'} ${r.totalInWc.toFixed(2)} in. w.g.`)
     .join(', ')
 
   const summary = governing
-    ? `Duct critical path: ${governing.hasFan ? 'Required ESP' : 'Estimated loss'} ${governing.totalInWc.toFixed(2)} in. w.g. ` +
+    ? `Duct critical path: ${governing.hasFan ? (governing.warnings.length > 0 ? 'Estimated ESP' : 'Required ESP') : 'Estimated loss'} ${governing.totalInWc.toFixed(2)} in. w.g. ` +
       `(${governing.rootLabel || governing.systemName} · ${governing.systemName} → ${criticalTerminal}) · ` +
       `${criticalSegmentCount}/${segments.length} segments on critical path` +
       `${calculableReports.length > 1 ? ` [${perSystemText}]` : ''}.`
