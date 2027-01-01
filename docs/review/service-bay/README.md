@@ -1,0 +1,74 @@
+# The pump swap bay
+
+One small made-up service bay. Swap its pump with one edit, and each discipline
+reads its own answer again from the same model.
+
+| Pump A | Pump B, too big on purpose |
+| --- | --- |
+| ![Pump A fits the door, has room for service and a big enough breaker](pump-a.png) | ![Pump B won't fit the door, has no room for service and overloads its breaker](pump-b.png) |
+
+Both pictures are the example's own saved 3D view, from the same camera. The two
+near walls are hidden so you can see in. The notes are part of the view, and the
+run writes them from its answers.
+
+## Run it
+
+```bash
+npm run example -- service-bay-swap
+```
+
+It reports every answer with pump A and with pump B. It also tries a pump whose
+connections have moved, which must be refused, and goes back to pump A. Set
+`pump` to `A` or `B` to choose which one stays.
+
+## Add an answer
+
+Write one small function in
+[`service-bay-swap.ts`](../../../packages/bim-script/examples/service-bay-swap.ts),
+beside `access` and `breaker`, and name it in `ANSWERS`.
+
+1. Ask one question, and answer it with one call MutinyBIM already has.
+2. Read the pump from the model, not from the pump table, so the swap can change
+   the answer.
+3. Return a status and a short sentence:
+   - `clear` or `finding`, when the call gives a verdict.
+   - `reading`, for a number with no verdict.
+   - `not known`, always with the reason.
+4. Name the call, and say in `limits` what it leaves out.
+5. Add its two statuses to
+   [the test](../../../packages/bim-script/__tests__/service-bay-swap.test.ts).
+   An answer that can be `clear` needs a case where it is a `finding`.
+6. Run `npm run docs` and `npx jest packages/bim-script/__tests__/service-bay-swap.test.ts`.
+
+```ts
+function weight(bay: Bay): Answer {
+  const lb = pumpValue(bay, "weight");
+  return {
+    question: "What does the pump weigh?", status: "reading", says: `${lb} lb in use.`, numbers: { lb },
+    call: "ctx.model.find", limits: "The pump alone, without its pipes.",
+  };
+}
+```
+
+Replace a "not known" when a call can answer it. If one day a question needs a new
+solver, a new store or a score, it belongs somewhere else. Don't change the bay to
+make a finding appear.
+
+## Hand checks
+
+[`cases.py`](cases.py) works two results by hand and uses no MutinyBIM code. Run
+`python3 cases.py`.
+
+| Check | By hand | MutinyBIM |
+| --- | --- | --- |
+| 700 lb more, shared to footings A1, B1, A2 and B2 | 172.2, 166.9, 183.3 and 177.6 lb | 172, 167, 183 and 177 lb |
+| Seal access past the wall, after the 1/2 in. the report allows | 2.77 in. | 2 3/4 in. |
+
+The same AI agents wrote the example and the hand checks. They catch slips, not a
+shared misunderstanding. Compare the pump figures with a real pump's data sheet
+before you use this on a real room.
+
+## What it leaves out
+
+The bay is not a design. Price and carbon are made-up inputs on the pump cards, not
+answers. The pump is a plain box.
