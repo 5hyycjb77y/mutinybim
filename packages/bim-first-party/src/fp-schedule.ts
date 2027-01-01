@@ -33,10 +33,14 @@ function calculate(model: ModelState, study: Study) {
   if (study.modelId !== model.modelId || study.revision !== model.revision)
     throw Error("STALE_STUDY Reconfirm model ID and revision");
   if (study.snapshotDigest !== snapshotDigestOf(model,study.snapshotDigest)) throw Error("STALE_SNAPSHOT Reconfirm the complete model");
-  return withReceipt(model,study);
+  return solvePinned(model,study);
 }
 
-function withReceipt(model: ModelState, study: Study) {
+/**
+ * The study behind a pin just made from this same immutable model, so its
+ * digest isn't taken again. A pin from anywhere else goes through FP_SCHEDULE.
+ */
+export function solvePinned(model: ModelState, study: Study) {
   const { snapshotDigest } = study;
   const algorithm = snapshotDigest.startsWith("sha384:") ? "sha384" : "sha512";
   const solved = readTree(model,study.systemId);
@@ -47,7 +51,7 @@ function withReceipt(model: ModelState, study: Study) {
 
 /** One system solved on a snapshot whose digest the caller has already taken. */
 export function studyAt(model: ModelState, systemId: string, snapshotDigest: string) {
-  return withReceipt(model,{modelId:model.modelId,revision:model.revision,systemId,snapshotDigest});
+  return solvePinned(model,{modelId:model.modelId,revision:model.revision,systemId,snapshotDigest});
 }
 
 export function readTree(model: ModelState, systemId: string) {
