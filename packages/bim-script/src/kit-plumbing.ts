@@ -1867,6 +1867,26 @@ export interface WetTreeReport {
   };
 }
 
+const WET_SYSTEMS_OPTIONS = knownOptionKeys<WetSystemsSpec>({ systemIds:true, snapshotDigest:true });
+
+export interface WetSystemsSpec {
+  /** Each system once, in the order to answer. */
+  readonly systemIds: readonly string[];
+  /** Digest from an earlier answer. A model that has changed since is refused. */
+  readonly snapshotDigest?: string;
+}
+
+/** Each system's own study. There is no total: the systems may or may not share a supply. */
+export interface WetSystemsReport {
+  readonly modelId: string;
+  readonly revision: number;
+  readonly snapshotDigest: string;
+  readonly rows: readonly (
+    | { readonly systemId: string; readonly report: WetTreeReport; readonly refused?: undefined }
+    | { readonly systemId: string; readonly refused: string; readonly report?: undefined }
+  )[];
+}
+
 export const plumbing = {
   setFixtureUnits,
   fixtureUnitSources,
@@ -1897,6 +1917,12 @@ export const plumbing = {
   wetTree(ctx: ScriptContext, systemId: string): WetTreeReport {
     const study = ctx.read("fire_protection.hydraulic_pin", {systemId});
     return ctx.read<WetTreeReport>("fire_protection.hydraulic_schedule", study);
+  },
+
+  /** Study several wet systems on one working snapshot, each alone. A refused system keeps its row. */
+  wetSystems(ctx: ScriptContext, spec: WetSystemsSpec): WetSystemsReport {
+    assertKnownOptions(spec, WET_SYSTEMS_OPTIONS, "plumbing.wetSystems");
+    return ctx.read<WetSystemsReport>("fire_protection.wet_systems", spec);
   },
 
   /** Preview a rectangular gutter and a straight gravity downpipe on one selected roof eave. */

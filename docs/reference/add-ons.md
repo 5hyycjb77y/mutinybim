@@ -70,7 +70,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Add-on library rows | 5 |
 | Agent tools | 3 |
 | Block tables | 1 |
-| Built-in part types | 137 |
+| Built-in part types | 138 |
 | Calculation sheets | 12 |
 | Calculations | 18 |
 | Catalog record types | 2 |
@@ -86,7 +86,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Drawn-source checks | 1 |
 | Field providers | 2 |
 | Field resolvers | 4 |
-| Fitting families | 67 |
+| Fitting families | 69 |
 | Form schedules | 3 |
 | Gravity outfalls | 2 |
 | Linked model categories in plans | 2 |
@@ -188,9 +188,9 @@ Fire protection and its two disciplines, fire alarm and fire suppression, each w
 | --- | --- |
 | Built-in part types | 3 |
 | Disciplines | 3 |
-| Form schedules | 3 |
+| Form schedules | 4 |
 | Linked model categories in plans | 1 |
-| Pack reads | 4 |
+| Pack reads | 5 |
 | Service inline codes | 2 |
 | Services | 2 |
 
