@@ -1060,6 +1060,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["documents.tagAudit", "tag audit", "untagged doors", "duplicate marks", "door schedule", "print proof", "sheet set", "G-035"],
   },
   {
+    name: "schedule-review",
+    title: "Review a schedule against the model",
+    builds: "Three doors on a door schedule. documents.reviewSchedules finds a stored 90 minutes that prints as 45, and a door with no rating, and counts the cells that agree. Showcase sheet G-038 shows the same review, with a door whose own rating differs from its type's.",
+    topics: ["documents.reviewSchedules", "schedule review", "door schedule", "fire rating", "blank cells", "print proof", "QA before issue", "G-038"],
+  },
+  {
     name: "set-proof",
     title: "Proof the whole set, and its drawing index",
     builds: "A plan on a sheet with three callouts: one to a placed enlarged plan, one to a plan on no sheet, and one to a view that was removed. documents.proofSet reports the two that print an unresolved head (callout_unresolved). documents.indexCheck reads an issued index against the sheets and finds a title that changed, an old revision, a number typed in another format and a sheet the index leaves out. Showcase sheet G-036 shows the same checks.",

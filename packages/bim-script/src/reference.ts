@@ -3355,6 +3355,15 @@ export interface ProofSetReport {
   readonly findings: readonly SetProofFinding[];
   readonly totalFindings: number;
 }
+export type ScheduleReviewKind = "not_printed" | "differs_from_type" | "not_stored" | "empty_column";
+export interface ReviewSchedulesReport {
+  /** Cells per schedule: checked against a stored value, agreeing with it, unchecked (nothing to hold them against), and blank with nothing stored. */
+  readonly schedules: readonly { readonly scheduleId: string; readonly scheduleName: string; readonly rows: number; readonly checked: number; readonly agree: number; readonly unchecked: number; readonly blank: number }[];
+  readonly counts: Readonly<Record<ScheduleReviewKind, number>>;
+  /** printed and stored are "" for a blank cell and for nothing stored. */
+  readonly findings: readonly { readonly kind: ScheduleReviewKind; readonly scheduleId: string; readonly scheduleName: string; readonly column: string; readonly path: string; readonly elementIds: readonly string[]; readonly printed: string; readonly stored: string; readonly message: string }[];
+  readonly totalFindings: number;
+}
 /** One line of a drawing index. A line with no title or revision is not compared on it. */
 export interface SheetIndexEntry { readonly number: string; readonly title?: string; readonly revision?: string }
 export type SheetIndexFindingKind = "not_in_set" | "not_in_index" | "title_differs" | "revision_differs" | "number_format";
