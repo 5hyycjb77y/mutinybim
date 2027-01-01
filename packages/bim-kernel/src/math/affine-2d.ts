@@ -29,3 +29,35 @@ export function composeAffine2D(outer: Affine2D, inner: Affine2D): Affine2D {
     ty: outer.c * inner.tx + outer.d * inner.ty + outer.ty,
   };
 }
+
+type Linear2D = Pick<Affine2D, "a" | "b" | "c" | "d">;
+
+/** Signed area scale. A reflection reverses the sign. */
+export function affineDeterminant2D(m: Linear2D): number {
+  return m.a * m.d - m.b * m.c;
+}
+
+/** Map a displacement or direction without translating it. */
+export function applyAffineVector2D(m: Linear2D, v: Vec2): Vec2 {
+  return { x: m.a * v.x + m.b * v.y, y: m.c * v.x + m.d * v.y };
+}
+
+/** Invert a non-singular 2D affine transform. */
+export function invertAffine2D(transform: Affine2D): Affine2D {
+  const det = affineDeterminant2D(transform);
+  if (!Number.isFinite(det) || Math.abs(det) <= 1e-18) {
+    throw new Error("The alignment transform is singular and cannot be inverted.");
+  }
+  const invA = transform.d / det;
+  const invB = -transform.b / det;
+  const invC = -transform.c / det;
+  const invD = transform.a / det;
+  return {
+    a: invA,
+    b: invB,
+    c: invC,
+    d: invD,
+    tx: -(invA * transform.tx + invB * transform.ty),
+    ty: -(invC * transform.tx + invD * transform.ty),
+  };
+}

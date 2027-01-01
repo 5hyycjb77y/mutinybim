@@ -1,4 +1,4 @@
-import { applyAffine2D as applyReferenceTransform, type Affine2D as ReferenceTransform2D } from "../math/affine-2d";
+import { invertAffine2D as invertReferenceTransform, affineDeterminant2D, applyAffine2D as applyReferenceTransform, type Affine2D as ReferenceTransform2D } from "../math/affine-2d";
 import { fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { geometryAt } from "../math/geometry-index";
 import type { RunPoint } from "../routing/types";
@@ -173,25 +173,7 @@ function requireNonNegativeFinite(value: number, label: string): number {
   return value;
 }
 
-/** Invert a non-singular 2D affine transform. */
-export function invertReferenceTransform(transform: ReferenceTransform2D): ReferenceTransform2D {
-  const det = transform.a * transform.d - transform.b * transform.c;
-  if (!Number.isFinite(det) || Math.abs(det) <= 1e-18) {
-    throw new Error("The alignment transform is singular and cannot be inverted.");
-  }
-  const invA = transform.d / det;
-  const invB = -transform.b / det;
-  const invC = -transform.c / det;
-  const invD = transform.a / det;
-  return {
-    a: invA,
-    b: invB,
-    c: invC,
-    d: invD,
-    tx: -(invA * transform.tx + invB * transform.ty),
-    ty: -(invC * transform.tx + invD * transform.ty),
-  };
-}
+export { invertReferenceTransform };
 
 /** Project a list of 2D points through a solved alignment transform. */
 export function mapReferencePoints(transform: ReferenceTransform2D, points: readonly Vec2[]): readonly Vec2[] {
@@ -307,7 +289,7 @@ interface DecomposedLinear {
 function decomposeLinear(a: number, b: number, c: number, d: number): DecomposedLinear {
   const scaleX = Math.hypot(a, c);
   const scaleY = Math.hypot(b, d);
-  const det = a * d - b * c;
+  const det = affineDeterminant2D({ a, b, c, d });
   const isotropicScale = Math.sqrt(Math.max(0, Math.abs(det)));
   const stretchRatio = scaleX > 0 && scaleY > 0 ? Math.max(scaleX / scaleY, scaleY / scaleX) : Infinity;
   const rotationDeg = (Math.atan2(c, a) * 180) / Math.PI;
@@ -478,7 +460,7 @@ export function alignReferenceRevision(
       throw new Error("Landmarks are degenerate and cannot determine a 2D affine alignment.");
     }
     ({ a, b, c, d } = solved);
-    const det = a * d - b * c;
+    const det = affineDeterminant2D({ a, b, c, d });
     if (!Number.isFinite(det) || det <= 1e-12) {
       throw new Error("Landmarks imply a mirrored or collapsed sheet transform. Check landmark pairing order between the base and revised sheets.");
     }

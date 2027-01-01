@@ -47,7 +47,7 @@ import {
   type UnderlayVectorSegment,
   type UnderlayVectorSegment3d,
   type UnderlayVectorText,
-  applyAffine2D, composeAffine2D, type Affine2D,
+  affineDeterminant2D, applyAffine2D, applyAffineVector2D, composeAffine2D, type Affine2D,
   textWidth,
 } from "@permitzip/bim-kernel";
 import { CAD_LINE_PITCH, CAP_PER_EM } from "./cad-text";
@@ -395,13 +395,10 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
       return;
     }
     track(pos.x, pos.y, pos.z);
-    const u = Math.cos(rotRad);
-    const v = Math.sin(rotRad);
-    const dx = xform.a * u + xform.b * v;
-    const dy = xform.c * u + xform.d * v;
+    const { x: dx, y: dy } = applyAffineVector2D(xform, { x: Math.cos(rotRad), y: Math.sin(rotRad) });
     const deg = Math.atan2(dy, dx) * 180 / Math.PI;
     // Area divided by baseline length gives the perpendicular height, even under shear or reflection.
-    const areaScale = Math.abs(xform.a * xform.d - xform.b * xform.c);
+    const areaScale = Math.abs(affineDeterminant2D(xform));
     const scaledH = Math.abs(height) * (areaScale / Math.hypot(dx, dy)) || 0.1;
     texts.push({
       x: roundCoord(pos.x),
