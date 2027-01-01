@@ -1053,7 +1053,7 @@ function checkPlacement(reader: TrackedReader, el: CoreElement, p: GeometricPlac
       if (a && b && b.stationMm <= a.stationMm) refuse("invalid_value", `${name}'s profile stations must go up along the path (${lengthText(b.stationMm, unitSystemOf(reader.model))} comes after ${lengthText(a.stationMm, unitSystemOf(reader.model))})`, [el.id]);
     }
   }
-  // A floor saved crossed before this was refused can still be raised, sloped or cut: only a new outline is checked.
+  // A floor saved crossed before this was refused can still be raised or sloped: only a new outline is checked.
   if (p.kind === "area" && el.kind === "slab" && !sameOutline(p.outline, el.outline) && outlineCrossesItself(p.outline)) refuse("invalid_value", FLOOR_CROSSES_ITSELF, [el.id]);
   if (p.kind === "area" && areaOf(p).planAreaMm2 <= 0) refuse("invalid_value", `${name}'s outline, less its holes, has no area`, [el.id]);
   if (p.kind === "area") {
