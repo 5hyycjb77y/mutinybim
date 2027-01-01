@@ -15,7 +15,7 @@ export const FIRE_RESISTANCE_KEY = "arch.fire_resistance";
 export const DOOR_FIRE_RATING_KEY = "arch.fire_rating";
 
 /**
- * "90 min", "1-hour", "90-minute", "1 1/2 hr", "3/4 hr" as hours; a small bare number ("2") as hours;
+ * "90 min", "1-hour", "90-minute", "1 1/2 hr", "3/4 hr", "1 hour shaft" as hours; a small bare number ("2") as hours;
  * null when it does not read as a time or needs a unit to disambiguate hours from minutes.
  */
 export function ratingHours(text: string): number | null {

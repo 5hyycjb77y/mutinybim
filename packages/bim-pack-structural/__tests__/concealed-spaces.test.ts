@@ -59,6 +59,7 @@ describe("the geometry", () => {
     expect(["wall: 1-1/2 hour", "wall 2", "not 2 hr", "-1 hour", "1 h partition"].map(ratingHours)).toEqual([1.5, null, null, null, 1]);
     expect(["1h or 2h", "0 hours", "1-2 hours", "45 min rated floor"].map(ratingHours)).toEqual([null, null, null, 0.75]);
     expect(["1/2 HR", "1-1/2 hour", "45 min", "2", "90", "1 hour shaft", "NR"].map(ratingHours)).toEqual([0.5, 1.5, 0.75, 2, null, 1, null]);
+    expect(["2-hour shaft enclosure", "1 hr wall 2 hr floor", "2 hr per UL U415"].map(ratingHours)).toEqual([2, null, null]);
     const shaft = { kind: "shaft", host: "floor", rating: "1 hour", sizeIn: null } as const;
     expect(assemblyProblems(listed, shaft)).toEqual([]);
     expect(assemblyProblems(listed, { ...shaft, rating: "2 hour" })).toEqual([expect.stringMatching(/listed for 1 h and 2 h is asked for/)]);

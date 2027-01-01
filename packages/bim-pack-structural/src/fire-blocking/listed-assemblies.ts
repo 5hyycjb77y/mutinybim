@@ -89,15 +89,9 @@ export function stampComparisons(next: readonly ListedAssembly[], had: readonly 
   });
 }
 
-/** Accept one explicit time with a construction label. Keep ranges, negations
- * and competing durations open for review. A bare number only stands alone. */
+/** Hours to compare a listing with, read as every other check reads them. Null when the text gives none. */
 export function ratingHours(text: string): number | null {
-  const exact = durationRatingHours(text, 4);
-  if (exact !== null) return exact > 0 ? exact : null;
-  const labelled = text.trim()
-    .replace(/^(?:shaft|wall|floor|ceiling|assembly|fire rating|rated)\s*:?\s+/i, "")
-    .replace(/\s+(?:rated\s+)?(?:shaft|wall|floor|ceiling|assembly|barrier|partition|rated)$/i, "");
-  const hours = durationRatingHours(labelled, null);
+  const hours = durationRatingHours(text, 4);
   return hours !== null && hours > 0 ? hours : null;
 }
 /** What a listing covers: a place or an element, or an element where it goes through one host, as `<element>@<host>`. */

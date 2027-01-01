@@ -59,6 +59,8 @@ describe("the same words on one wall mean the same thing in every check", () => 
     [{ "arch.fire_resistance": 1 }, 1],
     [{ "arch.fire_resistance": "1 HR" }, 1],
     [{ "arch.fire_rating": "1 hr" }, 1],
+    [{ "arch.fire_rating": "1 hour shaft" }, 1],
+    [{ "arch.fire_rating": "2-hour shaft enclosure" }, 2],
     [{ "arch.fire_rating": "120 min" }, 2],
   ])("%j is rated", (values, hours) => {
     expect(wallReadings(values)).toEqual({ fireBlocking: "rated", ratedOpenings: hours, crossings: hours, compartment: hours, openingsAddOn: hours });

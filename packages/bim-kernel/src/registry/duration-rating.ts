@@ -4,9 +4,21 @@ import { elementValueSource } from "../elements/types";
 import { isLiveElement } from "../store";
 import type { BimElement } from "../types";
 
-/** A bare number needs a maximum in the rating system's own scale. */
+/** What a rating is often written with: "1 hour shaft", "wall: 1-1/2 hr", "2-hour shaft enclosure". */
+const LABEL_BEFORE = /^(?:shaft|wall|floor|ceiling|assembly|fire rating|rated)\s*:?\s+/i;
+const LABEL_AFTER = /(?:\s+(?:rated|shaft|wall|floor|ceiling|assembly|enclosure|barrier|partition))+$/i;
+const MAX_LABELLED = 120;
+
+/**
+ * The one reading of a written rating. It takes one explicit time, alone or with a construction label. Ranges,
+ * negations and two times stay unread. A bare number stands only alone, and needs a maximum in the rating system's own scale.
+ */
 export function durationRatingHours(text: string, maximumBareHours: number | null): number | null {
   const duration = readDurationText(text);
+  if (duration.s === "unreadable" && text.length <= MAX_LABELLED) {
+    const inside = readDurationText(text.trim().replace(LABEL_BEFORE, "").replace(LABEL_AFTER, ""));
+    return inside.s === "minutes" ? inside.minutes / 60 : null;
+  }
   if (duration.s === "minutes") return duration.minutes / 60;
   return duration.s === "no_unit" && maximumBareHours !== null && duration.number <= maximumBareHours + 1e-9 ? duration.number : null;
 }
