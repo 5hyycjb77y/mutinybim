@@ -59,6 +59,18 @@ describe("the ground's role in circuit tool arguments", () => {
     expect(edit(feeders().head, "f-h1", conductors)).toContain(`"${key}"`);
   });
 
+  it("uses the named type on creation and refuses an omitted jumper or an unknown role", () => {
+    const model = feeders().head;
+    const make = (mark: string, conductors: Record<string, string>) =>
+      circuitCommand("bim_create_circuit", { source_id: "mdp", members: [], feeder_type: mark, conductors }, "m", model);
+    const wire = { phase_size: "250", ground_size: "2" };
+    expect(make("FJ", wire)).toMatchObject({ electrical: { conductors: { groundRole: "ssbj" } } });
+    expect(make("FE", wire)).toMatchObject({ electrical: { conductors: { groundRole: "egc" } } });
+    expect(make("FJ", { phase_size: "250" })).toMatch(/ground_size/);
+    expect(make("missing", wire)).toMatch(/ground_role/);
+    expect(make("FJ", { ...wire, ground_role: "egc" })).toMatchObject({ electrical: { conductors: { groundRole: "egc" } } });
+  });
+
   it("asks for a ground size when only the role is given", () => {
     expect(edit(feeders().head, "f-l1", { phase_size: "250", ground_role: "ssbj" })).toMatch(/ground_size/);
   });
@@ -133,6 +145,13 @@ describe("through the tool server", () => {
     expect(await call("bim_preview_circuit_edit", { tool: "bim_edit_circuit", args })).toContain("ssbj");
     expect(await call("bim_edit_circuit", args)).toContain("saved");
     expect(conductorsOf(await models.head("demo"), "f-h1")).toMatchObject({ phaseSize: "250", groundRole: "ssbj" });
+  });
+
+  it("previews and saves the same inherited jumper when creating a circuit", async () => {
+    const args = { source_id: "h1", members: [], positions: [8, 10, 12], circuit_id: "f-inherit", feeder_type: "FJ", conductors: { phase_size: "4/0", ground_size: "2" } };
+    expect(await call("bim_preview_circuit_edit", { tool: "bim_create_circuit", args })).toContain("ssbj");
+    expect(await call("bim_create_circuit", args)).toContain("saved");
+    expect(conductorsOf(await models.head("demo"), "f-inherit")).toMatchObject({ groundRole: "ssbj" });
   });
 
   it("takes ground_role and tells the client no other conductor name is accepted", async () => {
