@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { asElementId, builtinFormTemplate, canonicalJson, contentDigestOfSync, evaluateFormSchedule, formatScheduleCell, readModelSnapshot, utf8Bytes, validateModel, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, asRevision, builtinFormTemplate, canonicalJson, contentDigestOfSync, evaluateFormSchedule, formatScheduleCell, readModelSnapshot, utf8Bytes, validateModel, type ModelState } from "@permitzip/bim-kernel";
 import { WHOLE_MODEL_READ_SCOPE as whole } from "@permitzip/bim-kernel/packs";
 import { reviewWetSystems } from "../src/fp-systems";
 import { fpSupplyCommand } from "../src/fp-supply";
@@ -155,6 +155,19 @@ test("the live form lists every wet system, solved or refused, from one digest",
   expect(form({ ...m, partialRead: true }).problem).toContain("INCOMPLETE_SCOPE");
   const metric = form(apply(m, { type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" }));
   expect(metric.grid.headings).toEqual(expect.arrayContaining(["Entry kPa", "Flow L/s", "Supply margin kPa"]));
+});
+
+test("only the line the schedule adds for the saved model is a receipt, not an authored copy of it", () => {
+  const m = twoSystems(), shown = form(m), last = shown.notes.length - 1;
+  expect(Object.keys(shown.provenance ?? {})).toEqual([String(last)]);
+  const template = builtinFormTemplate(kind), text = shown.notes[last]!.replace("[D] ", "");
+  const authored = evaluateFormSchedule(m, { kind, template: { ...template, notes: [{ mark: "D", text }] } });
+  expect(authored.notes[0]).toBe(authored.notes[last + 1]);
+  expect(Object.keys(authored.provenance ?? {})).toEqual([String(last + 1)]);
+  // Another revision reads the same to a comparison and keeps the table's width.
+  const later = form({ ...m, revision: asRevision(123456) });
+  expect(later.notes[last]).not.toBe(shown.notes[last]);
+  expect({ ...later, notes: [] }).toEqual({ ...shown, notes: [] });
 });
 
 test("a system whose ID can't be printed gets its own refused row and leaves the others", () => {

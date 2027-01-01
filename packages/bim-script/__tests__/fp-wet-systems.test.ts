@@ -14,8 +14,8 @@ test("a script gets a row for each wet system, the refused one included", async 
   expect(result.report).toEqual([expect.objectContaining({ label: "Wet systems", value: {
     snapshot: expect.stringMatching(/^sha512:/),
     rows: [
-      { systemId: "ex-fp613-north", entryPsi: expect.any(Number), flowGpm: expect.any(Number) },
-      { systemId: "ex-fp613-south", refused: "Explicit Hazen-Williams system C required" },
+      { systemId: "ex-fp616-north", entryPsi: expect.any(Number), flowGpm: expect.any(Number) },
+      { systemId: "ex-fp616-south", refused: "Explicit Hazen-Williams system C required" },
     ],
   } })]);
   expect(result.batches.flatMap(b => b.commands)).toContainEqual(expect.objectContaining({ type: "create_view", props: expect.objectContaining({

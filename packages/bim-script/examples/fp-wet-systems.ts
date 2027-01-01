@@ -10,12 +10,12 @@ export default defineScript({
     const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name:"Level 1", elevation:units.mm(0) });
     const x = 331000;
     for (const [key,y] of [["north",289000],["south",292000]] as const) {
-      const system = {id:"ex-fp613-"+key,name:"Synthetic "+key+" system",kind:"fire_protection_wet"} as const;
-      const id = "S613-"+key, main = "s613-"+key;
+      const system = {id:"ex-fp616-"+key,name:"Synthetic "+key+" system",kind:"fire_protection_wet"} as const;
+      const id = "S616-"+key, main = "s616-"+key;
       ctx.edit({type:"route_run",levelId,domain:"pipe",system,elevationMm:2500,
         size:{shape:"pipe",nominalMm:25.4,material:"black_steel",spec:"sch40"},
         idPrefix:main,points:[{x,y},{x:x+5000,y}]});
-      const head = parts.part("FP-613 sprinkler",{category:"pipe_accessory",type:id});
+      const head = parts.part("FP-616 sprinkler",{category:"pipe_accessory",type:id});
       head.cylinder({diameter:units.mm(40),height:units.mm(50)});
       head.connectorAt({id:"inlet",label:"Inlet",domain:"pipe",systemKind:system.kind,shape:"round",diameter:units.in(1),
         at:[units.mm(0),units.mm(0),units.mm(50)],facing:[-1,0,0],flowDirection:"in",role:"load"});
@@ -28,10 +28,10 @@ export default defineScript({
       if (key === "north") ctx.edit({type:"set_system_design",systemId:system.id,
         design:{pipe:{hazenC:120,frictionMethod:"hazen_williams"}}});
     }
-    const result = plumbing.wetSystems(ctx,{systemIds:["ex-fp613-north","ex-fp613-south"]});
+    const result = plumbing.wetSystems(ctx,{systemIds:["ex-fp616-north","ex-fp616-south"]});
     ctx.report("Wet systems",{snapshot:result.snapshotDigest,rows:result.rows.map(({systemId,report,refused}) =>
       report ? {systemId,entryPsi:report.entryPsi,flowGpm:report.totalGpm} : {systemId,refused})});
-    const sheet = documents.sheet(ctx,{id:"sheet-fp613",number:"FP-613",name:"WET SYSTEMS",
+    const sheet = documents.sheet(ctx,{id:"sheet-fp616",number:"FP-616",name:"WET SYSTEMS",
       titleBlock:"ansi_b_mutinybim",discipline:"fire_protection",group:"Fire protection"});
     const view = documents.formSchedule(ctx,{kind:"fire_protection.wet_systems"});
     documents.place(ctx,sheet,view,{x:units.mm(165),y:units.mm(100)},1,"none");

@@ -2,7 +2,7 @@
 import { drawingCaps, formatScheduleCell, formScheduleSupport as forms, type FormScheduleDef, type ModelState } from "@permitzip/bim-kernel";
 import { activePackSet, type PackReadDef } from "@permitzip/bim-kernel/packs";
 import { z } from "zod";
-import { printed, requireColumns, wetSubjects } from "./fp-balanced";
+import { printed, requireColumns, wetSubjects, widestDigest } from "./fp-balanced";
 import { formUnits } from "./fp-form-units";
 import { complete, snapshotDigestOf, snapshotDigestSchema, snapshotRequest, solvePinned } from "./fp-schedule";
 
@@ -100,6 +100,9 @@ function systemLine({ systemId, report, refused }: ReturnType<typeof studyEach>[
   }
 }
 
+/** Which saved model the rows read. Any edit to the model changes it, so it isn't the sheet's own content. */
+const receiptText = (revision: string, digest: string) => "Model rev " + revision + ". Snapshot " + digest + ". Study only.";
+
 const title = "WET SYSTEMS / EACH SOLVED ALONE / SYNTHETIC STUDY";
 
 export const FP_SYSTEMS_FORM: FormScheduleDef = {
@@ -129,9 +132,14 @@ export const FP_SYSTEMS_FORM: FormScheduleDef = {
         return { ids: [row.systemId], value: (path: string) => values[path] ?? "" };
       });
       const notes = [...paper.template.notes,
-        { mark: "A", text: "Each system is solved alone at its own entry. Rows are never added, and no shared supply is assumed." },
-        ...(snapshotDigest ? [{ mark: "D", text: "Model rev " + model.revision + ". Snapshot " + snapshotDigest.slice(0, 23) + ". Study only." }] : [])];
-      return forms.fitSingleLineList(forms.listForm(model, { ...paper, template: { ...paper.template, notes } }, lines), paper);
+        { mark: "A", text: "Each system is solved alone at its own entry. Rows are never added, and no shared supply is assumed." }];
+      const provenance: Record<number, string> = {};
+      if (snapshotDigest) {
+        const prefix = snapshotDigest.slice(0, 23);
+        provenance[notes.length] = "[D] " + receiptText("0".repeat(10), widestDigest(prefix));
+        notes.push({ mark: "D", text: receiptText(String(model.revision), prefix) });
+      }
+      return forms.fitSingleLineList({ ...forms.listForm(model, { ...paper, template: { ...paper.template, notes } }, lines), provenance }, paper);
     } catch (err) {
       return forms.empty(def, title, err instanceof Error ? err.message : "Invalid wet systems");
     }
