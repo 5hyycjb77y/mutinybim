@@ -110,7 +110,7 @@ import { dockLeveller } from "./kit-dock-leveller";
 import { wheelLoads } from "./kit-wheel-loads";
 export type { WheelLoadInfo, WheelLoadReport, WheelLoadSpec } from "./kit-wheel-loads";
 import { hillTow } from "./kit-hill-tow";
-export type { HillGrip, HillMoveReport, HillSlopeReport, HillTowReport, HillTowSpec, HillTrailerSpec, ShareRange } from "./kit-hill-tow";
+export type { HillGrip, HillMoveReport, HillSlopeReport, HillTowReport, HillTowSpec, HillTrailerSpec, HillVerdict, ShareRange } from "./kit-hill-tow";
 export type { MeasureRange, PlaceRange } from "./measure-ranges";
 import { placedPartFit } from "./kit-placed-fit";
 export type { PlacedPartFitSpec } from "./kit-placed-fit";

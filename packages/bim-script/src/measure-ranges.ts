@@ -15,8 +15,8 @@ export const stop = (words: string): never => { throw new ScriptBuildError(words
 
 /** Reads one check's declaration. Everything is checked before it is converted, so nothing missing can turn into a zero. */
 export function rangesFor(what: string) {
-  function object<T extends object>(value: T | undefined, options: ReadonlySet<string>, name: string): T {
-    if (value === undefined || value === null || typeof value !== "object" || Array.isArray(value)) return stop(`Give ${what} ${name}.`);
+  function object<T extends object>(value: T | undefined, options: ReadonlySet<string>, name: string, like = ""): T {
+    if (value === undefined || value === null || typeof value !== "object" || Array.isArray(value)) return stop(`Give ${what} ${name}${like}.`);
     assertKnownOptions(value, options, `${what} ${name}`);
     return value;
   }

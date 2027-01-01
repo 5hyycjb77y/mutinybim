@@ -14516,7 +14516,7 @@ export interface WheelLoadReport {
 }
 /** The lowest and the highest, as plain shares of a load: [0.45, 0.55]. */
 export type ShareRange = readonly [low: number, high: number];
-/** The most a tire pushes along the ground over the load on it: before it slips, and once it slides or spins. Leave one out if nobody measured it, and what rests on it is not_proven. */
+/** The most a tire pushes along the ground over the load on it: before it slips, and once it slides or spins. Each is taken as you state it, even if spinning is the higher one. Leave one out if nobody measured it, and what rests on it is not_proven. */
 export interface HillGrip { holding?: ShareRange; spinning?: ShareRange }
 export interface HillTrailerSpec {
   /** All of it, load included: a mass or a force. */
@@ -14569,7 +14569,7 @@ export interface HillMoveReport {
   verdict: HillVerdict;
   /** What the driving or braked wheels need, as the stated grip counts it. Null when a wheel may lift or it may tip. */
   gripNeeded: ShareRange | null;
-  /** What the other axles and "the tow" need, to not slide sideways. Empty with no cross slope. */
+  /** What the other axles and "the tow" need, to not slide sideways. Empty when nothing pushes it sideways: no cross slope, and its weight on the center line. */
   sideGripNeeded: Readonly<Record<string, ShareRange>>;
   /** What those wheels must put on the ground along the slope, every other wheel's drag included. */
   force: MeasureRange | null;

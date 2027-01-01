@@ -9,7 +9,7 @@ import { onWorking } from "./working";
 
 /** The lowest and the highest, as plain shares of a load: [0.45, 0.55]. */
 export type ShareRange = readonly [low: number, high: number];
-/** The most a tire pushes along the ground over the load on it: before it slips, and once it slides or spins. Leave one out if nobody measured it, and what rests on it is not_proven. */
+/** The most a tire pushes along the ground over the load on it: before it slips, and once it slides or spins. Each is taken as you state it, even if spinning is the higher one. Leave one out if nobody measured it, and what rests on it is not_proven. */
 export interface HillGrip { holding?: ShareRange; spinning?: ShareRange }
 export interface HillTrailerSpec {
   /** All of it, load included: a mass or a force. */
@@ -56,6 +56,8 @@ export interface HillTowSpec {
   };
   tow?: HillTrailerSpec;
 }
+/** met: it works in every case of what was declared. short: in none. not_proven: in some, or a grip wasn't stated. */
+export type HillVerdict = HillMove["verdict"];
 /** gripNeeded is as the stated grip counts it, and null when a wheel may lift or it may tip. */
 export interface HillMoveReport extends Omit<HillMove, "forceN" | "axleLoadN" | "hitch" | "towAxleLoadN"> {
   force: MeasureRange | null;
@@ -92,12 +94,26 @@ function gripOf(value: HillGrip, name: string): HillGrip {
   return { ...(holding === undefined ? {} : { holding: shares(holding, `${name}.holding`) }), ...(spinning === undefined ? {} : { spinning: shares(spinning, `${name}.spinning`) }) };
 }
 function acting<T extends HillTowSpec["brakes"]>(value: T, options: ReadonlySet<string>, name: string): T {
-  const wheels = object(value, options, `${name}, such as { axles: ["front"] }`);
+  const wheels = object(value, options, name, ', such as { axles: ["front"] }');
   return isList(wheels.axles) ? wheels : stop(`Give ${WHAT} ${name}.axles as a list of axle ids.`);
 }
 
+/** Where a number is that isn't one, so a whole declaration isn't blamed for it. */
+function notNumber(value: unknown, at = "", depth = 0): string | null {
+  if (typeof value === "number") return Number.isFinite(value) ? null : at;
+  if (typeof value !== "object" || value === null || depth > 6) return null;
+  for (const [key, { value: inner }] of Object.entries(Object.getOwnPropertyDescriptors(value) as Record<string, PropertyDescriptor>)) {
+    const found = notNumber(inner, Array.isArray(value) ? at : at ? `${at}.${key}` : key, depth + 1);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
 function read(request: HillTowSpec): PartHillTowAsk {
-  const spec = object(copyPlainData(request, () => stop(`Give ${WHAT} plain data, and leave an option out instead of passing undefined.`), undefined, { optional: ["tow"] }), OPTIONS, "its options");
+  const spec = object(copyPlainData(request, () => {
+    const wrong = notNumber(request);
+    return stop(wrong ? `${WHAT} ${wrong} isn't a number.` : `Give ${WHAT} plain data, and leave an option out instead of passing undefined.`);
+  }, undefined, { optional: ["tow"] }), OPTIONS, "its options");
   const { part, axles, tow } = spec, partId = typeof part === "string" ? part : part?.id;
   if (typeof partId !== "string" || !partId) return stop(`Give ${WHAT} a placed part, or its id, as part.`);
   if (!isList(axles)) return stop(`Give ${WHAT} axles, such as [{ id: "front", wheels: ["front_wheel_left", "front_wheel_right"] }].`);
@@ -105,11 +121,11 @@ function read(request: HillTowSpec): PartHillTowAsk {
     object<HillTowSpec["axles"][number]>(axle, AXLE, "axle");
     if (typeof axle.id !== "string" || !axle.id || !isList(axle.wheels) || !axle.wheels.length) return stop(`Give each ${WHAT} axle an id and its wheels.`);
   }
-  const ground = object(spec.ground, GROUND, "ground as a grade and a crossSlope"), grip = object(spec.grip, GRIP, "grip");
+  const ground = object(spec.ground, GROUND, "ground", " as a grade and a crossSlope"), grip = object(spec.grip, GRIP, "grip");
   if (grip.counts !== "before_drag" && grip.counts !== "after_drag") return stop(`Say what the grip given to ${WHAT} counts: "before_drag" or "after_drag".`);
   const drives = acting(spec.drives, DRIVES, "drives"), brakes = acting(spec.brakes, BRAKES, "brakes");
   const trailer = (t: HillTrailerSpec): NonNullable<PartHillTowAsk["tow"]> => {
-    const { fromHitch, up } = object(object(t, TOW, "tow").center, CENTER, "tow.center as fromHitch and up");
+    const { fromHitch, up } = object(object(t, TOW, "tow").center, CENTER, "tow.center", " as fromHitch and up");
     if (!isList(t.axles)) return stop(`Give ${WHAT} tow.axles as distances from the hitch, such as [units.mm(2300)].`);
     return {
       weight: weight(t.weight, "tow.weight"), center: { awayM: lengths(fromHitch, "tow.center.fromHitch"), upM: lengths(up, "tow.center.up") },

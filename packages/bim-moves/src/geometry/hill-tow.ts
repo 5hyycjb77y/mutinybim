@@ -14,6 +14,12 @@
  * axle's load, move on a straight line as t moves, so the length of that pair is also greatest at a corner. Its least can
  * be inside, so the low end is built from the least of each part. The slope itself is cut into thin cells instead.
  *
+ * Left and right. Each wheel's push and drag go with its load, and on a cross slope more load is on the downhill wheels,
+ * while the weight's pull along the slope stays at the center of mass. So the two turn the vehicle, and the front and
+ * rear wheels must hold that turn sideways. Balance can't say which axle takes the load that moved, so it may be either
+ * one, or both in any share. Each axle's push over its load is ranged over every corner first and taken whole after, so
+ * the rest is again one sum over one load. A center of mass to one side turns it too, even with no cross slope.
+ *
  * The tire carries the whole push, its own drag included, together with any sideways push. So the need is worked out
  * whole, across and along combined, and only then is what the grip test had already lost taken off. Combining a net pull,
  * or doubling one for an open differential, gives a wrong answer.
@@ -72,7 +78,7 @@ export interface HillMove {
   readonly verdict: WheelLoadVerdict;
   /** What the driving or braked wheels need, as the stated grip counts it. Null when a wheel may lift or it may tip. */
   readonly gripNeeded: Interval | null;
-  /** What the other axles and the tow need, to not slide sideways. Empty with no cross slope. */
+  /** What the other axles and the tow need, to not slide sideways. Empty when nothing pushes it sideways: no cross slope, and its weight on the center line. */
   readonly sideGripNeeded: Readonly<Record<string, Interval>>;
   /** What those wheels must put on the ground along the slope, every other wheel's drag included. */
   readonly forceN: Interval | null;
@@ -105,11 +111,15 @@ export interface HillTowAnswer {
   };
 }
 
+/** The tow's own name among the axles' ids. */
+const TOW = "the tow";
 const ZERO: Interval = [0, 0], HALF: Interval = [0.5, 0.5];
 const hull = (a: Interval | null | undefined, b: Interval): Interval => (a ? [Math.min(a[0], b[0]), Math.max(a[1], b[1])] : b);
 const size = ([lo, hi]: Interval): Interval => (lo >= 0 ? [lo, hi] : hi <= 0 ? [-hi, -lo] : [0, Math.max(-lo, hi)]);
 const over = (a: Interval, b: Interval): Interval => mul(a, reciprocal(b));
 const middleOf = ({ axles: [front, rear] }: HillTowInput) => (middle(front.aheadM) + middle(rear.aheadM)) / 2;
+/** A cross slope pushes it sideways, and a center of mass to one side turns it. */
+const pushedAside = (q: HillTowInput) => q.crossSlope !== 0 || q.center.leftM.some(y => y !== 0);
 const signed = (plus: boolean, x: Interval): Interval => (plus ? x : neg(x));
 
 /** What is wrong with a declaration, in words for whoever wrote it. */
@@ -120,12 +130,14 @@ export function hillTowIssue(q: HillTowInput): string | null {
   const weight = (w: VehicleWeight, name: string) => { const r = "massKg" in w ? w.massKg : w.forceN; return ordered(r) && r[0] > 0 ? null : `Give ${name} weight as a lowest and a highest, both above zero.`; };
   const acting = ({ axles, between }: ActingAxles, name: string) =>
     (!axles.length || axles.some(a => !known.includes(a)) || new Set(axles).size !== axles.length ? `Name the ${name} axles: ${listed(known)}, or one of them.`
+      : between !== undefined && between !== "locked" ? `For the ${name} axles, between can only be "locked", for two axles that turn together.${name === "driving" ? " For an open differential, give lighterSide." : ""}`
       : axles.length === 2 && between !== "locked" ? `Two ${name} axles are worked out only when they are locked together. Say between: "locked", or name the one that slips first.` : null);
   const wrong = weight(q.weight, "the vehicle's") ?? within(q.center.aheadM, "the center of mass along the vehicle", -Infinity) ?? within(q.center.leftM, "the center of mass across the vehicle", -Infinity)
     ?? within(q.center.upM, "the height of the center of mass above the ground") ?? within(q.drag, "the vehicle's drag", 0, 1) ?? grip(front.grip, front.id) ?? grip(rear.grip, rear.id)
     ?? acting(q.drives, "driving") ?? acting(q.brakes, "braked");
   if (wrong) return wrong;
   if (front.id === rear.id) return "Give each axle an id of its own.";
+  if (known.includes(TOW)) return `"${TOW}" is what this check calls the tow. Give that axle another id.`;
   if (!(front.aheadM[0] - rear.aheadM[1] > 0.1)) return "The front axle must be ahead of the rear one.";
   if (![q.grade, q.crossSlope].every(s => clean(s) && Math.abs(s) <= 1)) return "Give a grade and cross slope of 100% or less.";
   const { lostInTest, drives: { lighterSide } } = q;
@@ -139,15 +151,17 @@ export function hillTowIssue(q: HillTowInput): string | null {
   if (!tow) return null;
   const [near = NaN, far] = tow.axlesAwayM, { hitch } = tow;
   const towWrong = weight(tow.weight, "the tow's") ?? within(tow.center.awayM, "how far the tow's center of mass is from the hitch") ?? within(tow.center.upM, "the height of the tow's center of mass")
-    ?? within(tow.drag, "the tow's drag", 0, 1) ?? grip(tow.grip, "the tow") ?? within(hitch.aheadM, "the hitch along the vehicle", -Infinity) ?? within(hitch.upM, "the height of the hitch above the ground");
+    ?? within(tow.drag, "the tow's drag", 0, 1) ?? grip(tow.grip, TOW) ?? within(hitch.aheadM, "the hitch along the vehicle", -Infinity) ?? within(hitch.upM, "the height of the hitch above the ground");
   if (towWrong) return towWrong;
   if (tow.axlesAwayM.length > 2 || !(near > 0) || !clean(near) || far !== undefined && !(clean(far) && far - near > 0.1)) return "Give the tow one or two axles, by distance from the hitch, nearest first.";
   if (far === undefined) { if (tow.downN) return "A one-axle tow settles its own push at the hitch. Leave down out."; }
   else if (!tow.downN || !ordered(tow.downN)) return "A two-axle tow needs its push down at the hitch stated: a lowest and a highest.";
   if (hitch.aheadM[0] <= middleOf(q) && hitch.aheadM[1] >= middleOf(q)) return "The hitch must be nearer one axle than the other.";
+  const { trackM } = tow;
+  if (trackM !== undefined && (!clean(trackM) || trackM < 0)) return "Give the track of the tow's axle, left wheel to right wheel, as zero or more.";
   if (q.crossSlope !== 0) {
     if (far !== undefined) return "A two-axle tow is worked out with no cross slope only: balance can't say how much of its sideways push the hitch takes.";
-    if (tow.trackM === undefined || !clean(tow.trackM) || tow.trackM < 0) return "On a cross slope, give the track of the tow's axle, so its tipping can be checked.";
+    if (trackM === undefined) return "On a cross slope, give the track of the tow's axle, so its tipping can be checked.";
   }
   return null;
 }
@@ -192,7 +206,7 @@ function cell(q: HillTowInput, [gentle, steep]: Interval, kind: Kind): Cell {
   // `fore` only rises with the grade and the other two only fall, so each end is taken by itself.
   const low = slopeParts(gentle, q.crossSlope), high = slopeParts(steep, q.crossSlope);
   const s = { along: hull(low.fore, high.fore), left: hull(low.left, high.left), square: hull(low.square, high.square) };
-  const { tow, axles: [front, rear] } = q, frontUp = q.grade >= 0, across = q.crossSlope !== 0, acting = drives(kind) ? q.drives : q.brakes;
+  const { tow, axles: [front, rear] } = q, frontUp = q.grade >= 0, across = q.crossSlope !== 0, aside = pushedAside(q), acting = drives(kind) ? q.drives : q.brakes;
   const acts = [front, rear].map(a => acting.axles.includes(a.id)), both = acting.axles.length === 2, own = acts[0] ? 0 : 1;
   const climbing = kind === "up", powered = climbing || kind === "drive", still = kind === "hold" || kind === "spin";
   const ahead = !!tow && tow.hitch.aheadM[0] > middleOf(q), towDownhill = frontUp !== ahead;
@@ -203,6 +217,8 @@ function cell(q: HillTowInput, [gentle, steep]: Interval, kind: Kind): Cell {
   /** What each wheel's drag adds to the push asked for. Against it, no credit is taken at the high end and all of it at the low end. */
   const adds = (e: number): Interval => (powered ? [least, drag[1]] : acts[e] ? (kind === "spin" ? [0, drag[1]] : [-drag[1], 0]) : [-drag[1], still ? 0 : -least]);
   const lighter = drives(kind) && q.drives.lighterSide ? given(q.drives.lighterSide) : HALF;
+  /** `unlike` is how far two axles' drag can differ. */
+  const open = drives(kind) && !!q.drives.lighterSide, unlike = drag[1] - (still ? 0 : least);
   // An open differential gives both wheels equal torque, so the lighter one works hardest: effort / (2 x its share).
   const uneven: Interval = [Math.max(1, reciprocal(mul([2, 2], exactly(lighter[1])))[0]), Math.max(1, reciprocal(mul([2, 2], exactly(lighter[0])))[1])];
 
@@ -211,10 +227,13 @@ function cell(q: HillTowInput, [gentle, steep]: Interval, kind: Kind): Cell {
   /** Room left before going over to either side, one pair for each body. */
   const rooms = new Map<string, Interval>();
   const lean = (body: string, support: Interval, toRight: Interval) => { [sub(support, toRight), add(support, toRight)].forEach((room, i) => { const key = `${body}|${i}`; rooms.set(key, hull(rooms.get(key), room)); }); };
-  let most = 0;
+  const fits: { readonly at: readonly Interval[]; readonly pulled: ReturnType<typeof towed>; readonly loads: readonly [Interval, Interval]; readonly wSquare: Interval; readonly wAlong: Interval; readonly total: Interval; readonly net: Interval }[] = [];
+  /** Push uphill over load, for either axle at any corner. */
+  let uphill: Interval | undefined;
   const box = [weightOf(q.weight), given(q.center.aheadM), given(q.center.upM),
     ...(tow ? [weightOf(tow.weight), given(tow.center.awayM), given(tow.center.upM), given(tow.hitch.upM), towDrag, tow.downN ? given(tow.downN) : ZERO, given(tow.hitch.aheadM)] : [])];
-  for (const [w = ZERO, x = ZERO, h = ZERO, tw = ZERO, b = ZERO, th = ZERO, z = ZERO, r = ZERO, push = ZERO, hx = ZERO] of corners(box)) {
+  for (const at of corners(box)) {
+    const [w = ZERO, x = ZERO, h = ZERO, tw = ZERO, b = ZERO, th = ZERO, z = ZERO, r = ZERO, push = ZERO, hx = ZERO] = at;
     const pulled = tow ? towed(tow.axlesAwayM, towDownhill, climbing, s, tw, b, th, z, r, push) : { loads: [], down: ZERO, pull: ZERO };
     const wSquare = mul(w, s.square), wAlong = mul(w, s.along), total = add(wSquare, pulled.down);
     const moment = add(sub(mul(wSquare, x), signed(frontUp, mul(h, wAlong))), add(mul(hx, pulled.down), signed(ahead, mul(z, pulled.pull))));
@@ -233,16 +252,34 @@ function cell(q: HillTowInput, [gentle, steep]: Interval, kind: Kind): Cell {
       if (!acts[e]) force = add(force, mul(more, n));
     });
     see("force", force); see("net", net);
+    fits.push({ at, pulled, loads, wSquare, wAlong, total, net });
+    if (!aside) continue;
+    const uphillBy = (e: number): Interval => (kind === "drive" ? adds(e) : neg(adds(e)));
+    [0, 1].forEach(e => {
+      // Both wheels of an open differential push alike, so only their drag goes with load. Two axles that share by load can still drag unalike.
+      const mine = !acts[e] || open ? uphillBy(e) : both ? add(over(train, total), [-unlike, unlike]) : over(signed(kind !== "drive", force), loads[e] ?? ZERO);
+      uphill = hull(uphill, mine);
+    });
+  }
+
+  let most = 0;
+  for (const { at: [w = ZERO, x = ZERO, h = ZERO, tw = ZERO, b = ZERO, th = ZERO, z = ZERO, r = ZERO, , hx = ZERO], pulled, loads, wSquare, wAlong, total, net } of fits) {
     // Sideways weight, and the tow's part of it at the hitch.
-    let y: Interval = ZERO, ys: readonly [Interval, Interval] = [ZERO, ZERO], roll = neg(mul(wSquare, left));
-    if (across) {
-      const mine = mul(w, s.left), all = mul(tw, s.left), [near = 1] = tow?.axlesAwayM ?? [], atAxle = over(mul(all, b), exactly(near)), atHitch = sub(all, atAxle);
-      ys = split(add(mine, atHitch), add(mul(mine, x), mul(atHitch, hx)), xf, xr);
+    let y: Interval = ZERO, atHitch: Interval = ZERO;
+    const mine = mul(w, s.left);
+    if (tow && across) {
+      // The tow's drag goes with its load too, which turns it about the hitch.
+      const all = mul(tw, s.left), turned = signed(towDownhill === climbing, r), [near = 1] = tow.axlesAwayM, [n = ZERO] = pulled.loads;
+      const atAxle = mul(all, over(add(b, mul(turned, sub(z, th))), add(exactly(near), mul(turned, z))));
+      atHitch = sub(all, atAxle);
+      see("yTow", over(atAxle, n));
+      lean("The tow", mul(n, half(tow.trackM ?? 0)), sub(mul(th, all), mul(z, atHitch)));
+    }
+    const roll = add(neg(mul(wSquare, left)), add(mul(h, mine), mul(z, atHitch)));
+    if (aside) {
+      const turn = signed(frontUp, sub(mul(uphill ?? ZERO, neg(roll)), mul(left, wAlong)));
+      const ys = split(add(mine, atHitch), add(add(mul(mine, x), mul(atHitch, hx)), turn), xf, xr);
       see("yFront", over(ys[0], loads[0])); see("yRear", over(ys[1], loads[1])); see("yAll", over(add(mine, atHitch), total));
-      // The hitch height is also in the load's divisor here, so its whole range is taken.
-      const zs = tow ? given(tow.hitch.upM) : ZERO, [n] = pulled.loads;
-      roll = add(roll, add(mul(h, mine), mul(zs, atHitch)));
-      if (n) { see("yTow", over(atAxle, n)); lean("The tow", mul(n, half(tow?.trackM ?? 0)), sub(mul(th, all), mul(zs, atHitch))); }
       if (!both) y = over(ys[own], loads[own]);
     }
     lean("It", add(mul(loads[0], half(front.trackM)), mul(loads[1], half(rear.trackM))), roll);
@@ -265,10 +302,10 @@ function cell(q: HillTowInput, [gentle, steep]: Interval, kind: Kind): Cell {
   const less = (n: Interval, credit: boolean): Interval => [Math.max(0, sub(exactly(n[0]), lost)[0]), Math.max(0, credit ? sub(exactly(n[1]), lost)[1] : n[1])];
   // The low end must hold however two axles share the pull, and however an open differential's wheels share the sideways push.
   const effort = Math.max(0, net[0]), mine = sides.filter((_, e) => acts[e]), pair = root(add(square(exactly(effort)), square(exactly(both ? size(seen.yAll ?? ZERO)[0] : mine[0]?.[0] ?? 0))))[0];
-  const from = across ? Math.max(pair, mul(exactly(effort), exactly(uneven[0]))[0], ...mine.map(n => n[0])) : mul(exactly(effort), exactly(uneven[0]))[0];
-  if (across) {
+  const from = aside ? Math.max(pair, mul(exactly(effort), exactly(uneven[0]))[0], ...mine.map(n => n[0])) : mul(exactly(effort), exactly(uneven[0]))[0];
+  if (aside) {
     [front, rear].forEach((a, e) => { if (!acts[e]) side.set(a.id, less(sides[e] ?? ZERO, false)); });
-    if (seen.yTow) side.set("the tow", less(size(seen.yTow), false));
+    if (seen.yTow) side.set(TOW, less(size(seen.yTow), false));
     if (both) most = root(add(square(exactly(Math.max(0, net[1]))), square(exactly(Math.max(...mine.map(n => n[1]))))))[1];
   }
   const need = less([from, most], drives(kind)), force = seen.force ?? ZERO;
@@ -325,7 +362,8 @@ function move(q: HillTowInput, kind: "up" | "hold" | "down"): HillDown {
 const STEEPEST = 1, FINEST = 1e-5;
 /** Slopes are claimed a whole cell at a time, so nothing between two tested slopes is assumed. */
 function slopes(q: HillTowInput, kind: "up" | "hold" | "down"): HillSlopes {
-  const at = (from: number, to: number) => judge(q, [from, to], kind).verdict, level = at(0, 0) === "met";
+  const at = (from: number, to: number) => judge(q, [from, to], kind).verdict, flat = at(0, 0), level = flat === "met";
+  if (flat === "short") return { sureUpTo: null, sureNotAt: 0 };
   let sure = 0;
   for (let step = 0.02; level && sure < STEEPEST && step >= FINEST;) {
     const next = Math.min(STEEPEST, sure + step);
@@ -347,7 +385,7 @@ export function hillTow(q: HillTowInput): HillTowAnswer | { readonly refused: st
   const { driven: _, ...up } = move(q, "up"), { driven: __, ...hold } = move(q, "hold"), down = move(q, "down");
   const spun = gripOf(q, q.drives, "spinning"), locked = gripOf(q, q.brakes, "spinning");
   // A sliding wheel pushes back only along its slide, so it can't also be trusted to stop a sideways drift.
-  const cap = (x: WheelLoadVerdict): WheelLoadVerdict => (x === "met" && q.crossSlope !== 0 ? "not_proven" : x);
+  const cap = (x: WheelLoadVerdict): WheelLoadVerdict => (x === "met" && pushedAside(q) ? "not_proven" : x);
   const climbs = cap(against(up.gripNeeded, spun)), stopsSlide = cap(against(down.gripNeeded, locked));
   const holds = climbs === "met" ? "met" : cap(against(cell(q, exactly(Math.abs(q.grade)), "spin").need, spun));
   const outcome = climbs === "met" ? "keeps climbing" : climbs === "short" && holds === "met" ? "sits and spins"

@@ -147,8 +147,49 @@ describe("what it must not get wrong", () => {
     expect([ask(same(0.167)).hold.verdict, ask(same(0.167)).down.verdict]).toEqual(["not_proven", "not_proven"]);
   });
 
+  describe("load moving to the downhill wheels, which push harder there and turn it", () => {
+    /** 50 kN, axles 2 m apart, center of mass halfway and 1.2 m up, drag 0.02. */
+    const tall = (driver: "front" | "rear", one: number, other = one, more: Partial<HillTowInput> = {}) => solved({
+      ...rig({ weight: { forceN: same(5e4) }, center: { aheadM: same(1), leftM: same(0), upM: same(1.2) }, drag: same(0.02), drives: { axles: [driver] }, brakes: LOCKED, grade: 0.2, crossSlope: 0.15, ...more }),
+      axles: [{ id: "front", aheadM: same(2), trackM: 1.8, grip: front(one) }, { id: "rear", aheadM: same(0), trackM: 1.8, grip: front(other) }],
+    });
+    // Worked out apart from this check, as four wheels with every force and moment in balance.
+    it("counts it in the driving axle's need", () => {
+      const { up } = tall("rear", 0.38);
+      expect(up.verdict).toBe("not_proven");
+      expect(up.gripNeeded?.[1]).toBeCloseTo(0.394, 3);
+      expect(tall("rear", 0.396).up.verdict).toBe("met");
+      // The same vehicle with its left side downhill.
+      expect(tall("rear", 0.38, 0.38, { crossSlope: -0.15 }).up.gripNeeded?.[1]).toBeCloseTo(up.gripNeeded?.[1] ?? NaN, 12);
+    });
+    it("counts it in what the other axle needs sideways", () => {
+      const { up } = tall("front", 0.7, 0.13);
+      expect(up.verdict).toBe("not_proven");
+      expect(up.sideGripNeeded.rear?.[1]).toBeGreaterThan(0.157);
+    });
+    it("counts it for a lower vehicle, and with its center of mass anywhere near the middle", () => {
+      const low = (leftM: Range) => solved({
+        ...rig({ weight: { massKg: same(4400) }, center: { aheadM: same(0.27), leftM, upM: same(0.9) }, drag: same(0.025), grade: 0.2, crossSlope: 0.15 }),
+        axles: [{ id: "front", aheadM: same(0.9), trackM: 1.3, grip: front(0.545) }, { id: "rear", aheadM: same(-1), trackM: 1.3, grip: front(0.545) }],
+      }).up;
+      expect(low(same(0)).verdict).toBe("not_proven");
+      expect(low(same(0)).gripNeeded?.[1]).toBeGreaterThan(0.561);
+      expect(low([-0.05, 0.05]).gripNeeded?.[1]).toBeGreaterThan(low(same(0)).gripNeeded?.[1] ?? NaN);
+    });
+    it("isn't turned by an open differential, which pushes alike on both sides", () => {
+      const along = 0.2 / Math.sqrt(1.04), square = 1 / Math.sqrt(1.0625), left = 0.15 / Math.sqrt(1.04 * 1.0625);
+      near(tall("rear", 0.9, 0.9, { drag: same(0), drives: { axles: ["rear"], lighterSide: same(0.3) } }).up.sideGripNeeded.front, left / (square - 1.2 * along));
+    });
+    it("counts an off-center load with no cross slope at all", () => {
+      const off = tall("rear", 0.9, 0.9, { crossSlope: 0, center: { aheadM: same(1), leftM: same(0.2), upM: same(1.2) } });
+      expect(off.up.sideGripNeeded.front?.[1]).toBeGreaterThan(0.01);
+      expect(off.spinning.climbs).not.toBe("met");
+      expect(tall("rear", 0.9, 0.9, { crossSlope: 0 }).up.sideGripNeeded).toEqual({});
+    });
+  });
+
   it("waits for the kindest sharing before it calls two locked axles short", () => {
-    const tow = cart({ weight: { forceN: same(60) }, axlesAwayM: [3], center: { awayM: same(2.4), upM: same(0.5) }, downN: undefined, hitch: at(-1.5, 0.3), trackM: 3 });
+    const tow = cart({ weight: { forceN: same(60) }, axlesAwayM: [3], center: { awayM: same(2.4), upM: same(1) }, downN: undefined, hitch: at(-1.5, 0.3), trackM: 3 });
     const ask = (holding: number) => solved(rig({ grade: 0.1, crossSlope: 0.25, drives: LOCKED, brakes: LOCKED, tow }, front(holding), 3)).up;
     const need = ask(1).gripNeeded;
     if (!need) throw new Error("no need");
@@ -175,6 +216,10 @@ it("gives the need without a stated grip, and never calls it met", () => {
   expect(a.slopes.up).toEqual({ sureUpTo: null, sureNotAt: null });
 });
 
+it("calls level itself the slope that is sure not to work when it is", () => {
+  expect(solved(rig({ ...byFront, grade: 0.05, drag: same(0.3) }, { holding: same(0.05) })).slopes.up).toEqual({ sureUpTo: null, sureNotAt: 0 });
+});
+
 /* A second balance, sharing no formula: real vectors in a level world, one cross product per force, and every row for
    both bodies solved together. */
 type Vec = readonly [number, number, number];
@@ -194,14 +239,28 @@ function gauss(rows: readonly (readonly number[])[]): number[] {
 }
 interface Case {
   w: number; x: number; left: number; h: number; xf: number; xr: number; drag: readonly [number, number]; grade: number; side: number; climbs: boolean; acting: readonly boolean[];
+  /** The front axle's part of the load moved sideways, and whether an open differential gives left and right the same push. */
+  toFront: number; open: boolean;
   tow?: { w: number; b: number; h: number; axles: readonly number[]; drag: number; down?: number | undefined; front: boolean; x: number; z: number };
 }
 /** Loads, the push the acting wheels give uphill, sideways pushes, the hitch force, and the couple each body needs from left and right wheels. */
 function balance(c: Case) {
+  // Each axle's load sits off its middle once left and right differ, and a wheel's push and drag go with its load. How
+  // far off follows from the loads, so it is solved again until it settles.
+  let offs: readonly number[] = [0, 0, 0, 0.5];
+  for (let i = 0; ; i++) {
+    const s = balanced(c, offs), next = [c.toFront * s.roll / s.front, (1 - c.toFront) * s.roll / s.rear, c.tow?.axles.length === 1 ? s.towRoll / s.tow[0]! : 0, s.front / (s.front + s.rear)];
+    if (i > 60) throw new Error("doesn't settle");
+    if (!next.every(Number.isFinite) || next.every((x, k) => Math.abs(x - offs[k]!) <= 1e-13 * (1 + Math.abs(x)))) return s;
+    offs = next;
+  }
+}
+function balanced(c: Case, offs: readonly number[]) {
+  const [offFront = 0, offRear = 0, offTow = 0, part = 0.5] = offs;
   // X is uphill in plan, Y left of the climb and Z up. Ahead may be either way along the slope, and left turns with it.
   const up = c.grade >= 0 ? 1 : -1, steep = Math.abs(c.grade), side = c.side * up, uphill = unit([1, 0, steep]), normal = unit([-steep, -side, 1]), toLeft = times(cross(normal, uphill), up), ahead = times(uphill, up);
   const spot = (x: number, z: number, y = 0) => plus(times(ahead, x), times(normal, z), times(toLeft, y)), pulls = times(uphill, c.climbs ? -1 : 1), weigh = (w: number): Vec => [0, 0, -w];
-  const names = ["front", "rear", "push", "yFront", "yRear", "roll", ...(c.tow ? ["pull", "down", "side", "towRoll", ...c.tow.axles.flatMap((_, i) => [`n${i}`, `y${i}`])] : [])], rows: number[][] = [];
+  const names = ["front", "rear", "pushFront", "pushRear", "yFront", "yRear", "roll", ...(c.tow ? ["pull", "down", "side", "towRoll", ...c.tow.axles.flatMap((_, i) => [`n${i}`, `y${i}`])] : [])], rows: number[][] = [];
   type Force = readonly [name: string | null, dir: Vec, at: Vec];
   const body = (forces: readonly Force[], couple: string) => {
     for (let k = 0; k < 6; k++) {
@@ -211,21 +270,25 @@ function balance(c: Case) {
       rows.push(row);
     }
   };
-  const wheel = (e: 0 | 1, name: string, x: number): Force => [name, plus(normal, c.acting[e] ? [0, 0, 0] : times(pulls, c.drag[e])), spot(x, 0)];
-  const own: Force[] = [[null, weigh(c.w), spot(c.x, c.h, c.left)], wheel(0, "front", c.xf), wheel(1, "rear", c.xr), ["push", uphill, spot(c.acting[0] ? c.xf : c.xr, 0)], ["yFront", toLeft, spot(c.xf, 0)], ["yRear", toLeft, spot(c.xr, 0)]];
-  // With its center of mass off the middle, the weight along the slope also turns the vehicle. Wheels that push by load
-  // turn it back as much, so only that turn is taken out: the same pull is moved to the middle.
-  const along = plus(weigh(c.w), times(normal, c.w * normal[2]));
-  own.push([null, times(along, -1), spot(c.x, c.h, c.left)], [null, along, spot(c.x, c.h)]);
+  // Every wheel drags. What the engine or brake adds goes with the load too, or is the same left and right.
+  const wheel = (name: string, e: 0 | 1, x: number, off: number): Force[] => [[name, plus(normal, times(pulls, c.drag[e])), spot(x, 0, off)], [`push${name[0]!.toUpperCase()}${name.slice(1)}`, uphill, spot(x, 0, c.open ? 0 : off)]];
+  const own: Force[] = [[null, weigh(c.w), spot(c.x, c.h, c.left)], ...wheel("front", 0, c.xf, offFront), ...wheel("rear", 1, c.xr, offRear), ["yFront", toLeft, spot(c.xf, 0)], ["yRear", toLeft, spot(c.xr, 0)]];
   const t = c.tow;
   if (t) {
-    const away = times(ahead, t.front ? 1 : -1), hitch = spot(t.x, t.z), place = (d: number, z: number) => plus(spot(t.x, 0), times(away, d), times(normal, z));
+    const away = times(ahead, t.front ? 1 : -1), hitch = spot(t.x, t.z), place = (d: number, z: number, y = 0) => plus(spot(t.x, 0, y), times(away, d), times(normal, z));
     body([...own, ["pull", away, hitch], ["down", times(normal, -1), hitch], ["side", toLeft, hitch]], "roll");
-    body([[null, weigh(t.w), place(t.b, t.h)], ["pull", times(away, -1), hitch], ["down", normal, hitch], ["side", times(toLeft, -1), hitch], ...t.axles.flatMap((d, i): Force[] => [[`n${i}`, plus(normal, times(pulls, t.drag)), place(d, 0)], [`y${i}`, toLeft, place(d, 0)]])], "towRoll");
+    body([[null, weigh(t.w), place(t.b, t.h)], ["pull", times(away, -1), hitch], ["down", normal, hitch], ["side", times(toLeft, -1), hitch], ...t.axles.flatMap((d, i): Force[] => [[`n${i}`, plus(normal, times(pulls, t.drag)), place(d, 0, offTow)], [`y${i}`, toLeft, place(d, 0)]])], "towRoll");
     if (t.axles.length === 2) for (const [name, value] of [["down", t.down ?? 0], ["side", 0]] as const) rows.push([...names.map(n => (n === name ? 1 : 0)), value]);
   } else body(own, "roll");
-  const x = gauss(rows), get = (name: string) => x[names.indexOf(name)] ?? 0;
-  return { front: get("front"), rear: get("rear"), push: get("push"), yFront: get("yFront"), yRear: get("yRear"), pull: get("pull"), down: get("down"), roll: get("roll"), towRoll: get("towRoll"), tow: (t?.axles ?? []).map((_, i) => get(`n${i}`)), yTow: (t?.axles ?? []).map((_, i) => get(`y${i}`)) };
+  // An axle that only rolls pushes nothing. Two that act share by load.
+  rows.push(c.acting[0] && c.acting[1] ? [...names.map(n => (n === "pushFront" ? 1 - part : n === "pushRear" ? -part : 0)), 0] : [...names.map(n => (n === (c.acting[0] ? "pushRear" : "pushFront") ? 1 : 0)), 0]);
+  const x = gauss(rows), get = (name: string) => x[names.indexOf(name)] ?? 0, tow = (t?.axles ?? []).map((_, i) => get(`n${i}`)), helps = c.climbs ? -1 : 1;
+  return {
+    front: get("front"), rear: get("rear"), yFront: get("yFront"), yRear: get("yRear"), pull: get("pull"), down: get("down"), tow, yTow: (t?.axles ?? []).map((_, i) => get(`y${i}`)),
+    // What the acting wheels put on the ground, their own drag taken off.
+    push: ([["Front", "front", 0], ["Rear", "rear", 1]] as const).reduce((sum, [big, name, e]) => sum + (c.acting[e] ? get(`push${big}`) + helps * c.drag[e] * get(name) : 0), 0),
+    roll: get("roll") + offFront * get("front") + offRear * get("rear"), towRoll: get("towRoll") + offTow * tow.reduce((sum, n) => sum + n, 0),
+  };
 }
 
 /** Repeatable, so a failure can be looked at. */
@@ -258,11 +321,11 @@ const KINDS: readonly Kind[] = ["up", "hold", "down", "drive"];
 const least = (works: (grip: number) => boolean) => { let lo = 0, hi = 1e6; for (let i = 0; i < 80; i++) { const mid = (lo + hi) / 2; if (works(mid)) hi = mid; else lo = mid; } return hi; };
 const force = (w: HillTowInput["weight"]): Range => ("forceN" in w ? w.forceN : [NaN, NaN]);
 /** One exact case drawn from the ranges. `need` is the grip to call it met, and `could` the least that could ever do. */
-function drawn(q: HillTowInput, kind: Kind, d: Dice, grade = q.grade) {
+function drawn(q: HillTowInput, kind: Kind, d: Dice, grade = q.grade, toFront = d.draw([0, 1])) {
   const [front, rear] = q.axles, { tow } = q, powered = kind === "up" || kind === "drive", wheels = powered ? q.drives : q.brakes, acting = [front, rear].map(a => wheels.axles.includes(a.id)), both = acting[0] === acting[1];
   const drag: [number, number] = [d.draw(q.drag), d.draw(q.drag)], rest = () => (kind === "hold" ? d.draw([0, 1]) : 1), lost = q.lostInTest ? d.draw(q.lostInTest) : 0;
   const c: Case = {
-    w: d.draw(force(q.weight)), x: d.draw(q.center.aheadM), left: d.draw(q.center.leftM), h: d.draw(q.center.upM), xf: front.aheadM[0], xr: rear.aheadM[0], drag: [drag[0] * rest(), drag[1] * rest()], grade, side: q.crossSlope, climbs: kind === "up", acting,
+    w: d.draw(force(q.weight)), x: d.draw(q.center.aheadM), left: d.draw(q.center.leftM), h: d.draw(q.center.upM), xf: front.aheadM[0], xr: rear.aheadM[0], drag: [drag[0] * rest(), drag[1] * rest()], grade, side: q.crossSlope, climbs: kind === "up", acting, toFront, open: powered && !!q.drives.lighterSide,
     ...(tow ? { tow: { w: d.draw(force(tow.weight)), b: d.draw(tow.center.awayM), h: d.draw(tow.center.upM), axles: tow.axlesAwayM, drag: d.draw(tow.drag) * rest(), down: tow.downN && d.draw(tow.downN), front: tow.hitch.aheadM[0] > 0, x: d.draw(tow.hitch.aheadM), z: d.draw(tow.hitch.upM) } } : {}),
   };
   const s = balance(c), load = (acting[0] ? s.front : 0) + (acting[1] ? s.rear : 0), own = ((acting[0] ? drag[0] * s.front : 0) + (acting[1] ? drag[1] * s.rear : 0)) / load;
@@ -276,9 +339,9 @@ function drawn(q: HillTowInput, kind: Kind, d: Dice, grade = q.grade) {
   const atLeast = powered ? effort : Math.max(0, effort - own);
   const could = both ? least(mu => side.every(y => y <= mu) && s.front * Math.sqrt(mu * mu - side[0] ** 2) + s.rear * Math.sqrt(mu * mu - side[1] ** 2) >= atLeast * load) : powered ? need : Math.hypot(atLeast, acting[0] ? side[0] : side[1]);
   const across: Record<string, number> = {};
-  if (q.crossSlope !== 0) { if (!acting[0]) across.front = side[0]; if (!acting[1]) across.rear = side[1]; if (tow) across["the tow"] = Math.abs(s.yTow[0]! / s.tow[0]!); }
+  if (q.crossSlope !== 0 || q.center.leftM.some(y => y !== 0)) { if (!acting[0]) across.front = side[0]; if (!acting[1]) across.rear = side[1]; if (tow && q.crossSlope !== 0) across["the tow"] = Math.abs(s.yTow[0]! / s.tow[0]!); }
   const room = (s.front * front.trackM + s.rear * rear.trackM) / 2 - Math.abs(s.roll), towRoom = tow && q.crossSlope !== 0 ? s.tow[0]! * tow.trackM! / 2 - Math.abs(s.towRoll) : 1;
-  return { s, pushes, need: Math.max(0, powered ? need - lost : need), could: Math.max(0, could - lost), across, lost, stands: s.front > 0 && s.rear > 0 && s.tow.every(n => n > 0) && room > 0 && towRoom > 0 };
+  return { s, pushes, need: Math.max(0, powered ? need - lost : need), could: Math.max(0, could - lost), atLeast, own: acting[0] ? s.yFront : s.yRear, across, lost, stands: s.front > 0 && s.rear > 0 && s.tow.every(n => n > 0) && room > 0 && towRoom > 0 };
 }
 const isIn = (x: number, r: Range | null | undefined) => !!r && x >= r[0] - 1e-8 * (1 + Math.abs(x)) && x <= r[1] + 1e-8 * (1 + Math.abs(x));
 const held = (good: boolean, what: string) => { if (!good) throw new Error(what); };
@@ -295,21 +358,32 @@ describe("against a second balance", () => {
     if (kind !== "drive") for (const [id, y] of Object.entries(one.across)) held(isIn(y, m.sideGripNeeded[id]) && Math.max(0, y - one.lost) >= (m.sideGripNeeded[id]?.[0] ?? NaN) - 1e-8, `${what} sideways ${id}`);
   };
 
+  // The need is furthest from the middle with all of the load moved sideways on one axle, or none of it.
   it("matches 3,000 exact rigs, and is tight on them", () => {
     const d = dice(11);
-    let same0 = 0, tips = 0, driven = 0;
+    let same0 = 0, below = 0, plain = 0, tips = 0, driven = 0;
     for (let n = 0; n < 3000; n++) {
-      const q = question(d, 0), a = solved(q);
+      // One in three has its center of mass right on the middle, so with no cross slope nothing pushes it sideways.
+      const asked = question(d, 0), q = n % 3 ? asked : { ...asked, center: { ...asked.center, leftM: same(0) } }, a = solved(q);
       for (const kind of KINDS) {
         const one = drawn(q, kind, d), m = answerOf(a, kind);
         if (!one.stands) { tips++; held(m.verdict !== "met", `${n} ${kind} falls, called met`); continue; }
         if (m.stands !== "yes") { held(kind === "hold", `${n} ${kind} stands, called ${m.stands}`); continue; }
         agrees(a, kind, one, `${n} ${kind}`);
         if (kind === "drive") { held((one.pushes > 1e-9) === (a.down.driven.needed === "yes"), `${n} driven`); if (one.pushes > 1e-9) driven++; }
-        if (kind === "up" && !q.drives.lighterSide && !(q.crossSlope && q.drives.axles.length === 2)) { held(Math.abs((m.gripNeeded?.[1] ?? NaN) - one.need) < 1e-9 && Math.abs((m.gripNeeded?.[0] ?? NaN) - one.could) < 1e-9, `${n} loose`); same0++; }
+        if (kind !== "up" || q.drives.lighterSide) continue;
+        const ends = [0, 1].map(toFront => drawn(q, kind, d, q.grade, toFront)), most = Math.max(...ends.map(e => e.need)), passes = ends[0]!.own * ends[1]!.own <= 0;
+        held(Math.abs((m.gripNeeded?.[1] ?? NaN) - most) < 1e-9, `${n} loose, ${m.gripNeeded?.[1]} for ${most}`);
+        same0++;
+        if (q.drives.axles.length === 2) { if (q.crossSlope !== 0 || q.center.leftM[0] !== 0) continue; plain++; }
+        const fewest = passes ? Math.max(0, one.atLeast - one.lost) : Math.min(...ends.map(e => e.could));
+        held(Math.abs((m.gripNeeded?.[0] ?? NaN) - fewest) < 1e-9, `${n} loose below, ${m.gripNeeded?.[0]} for ${fewest}`);
+        below++;
       }
     }
     expect(same0).toBeGreaterThan(1500);
+    expect(below).toBeGreaterThan(1400);
+    expect(plain).toBeGreaterThan(50);
     expect(tips).toBeGreaterThan(100);
     expect(driven).toBeGreaterThan(300);
   });
@@ -385,6 +459,13 @@ it("refuses what it can't answer, in words", () => {
   says({ lostInTest: same(0.1) }, /had lost nothing/);
   says({ drives: { axles: ["front"], lighterSide: [0, 0.4] } }, /may carry nothing/);
   says({ drives: { ...LOCKED, lighterSide: [0.3, 0.4] } }, /one driving axle only/);
+  for (const between of ["open", true]) {
+    says({ drives: { axles: ["front"], between } as unknown as HillTowInput["drives"] }, /between can only be "locked".*lighterSide/);
+    says({ brakes: { axles: ["rear"], between } as unknown as HillTowInput["brakes"] }, /between can only be "locked"/);
+  }
+  const { axles: [ahead, behind] } = rig();
+  says({ axles: [{ ...ahead, id: "the tow" }, behind], drives: { axles: ["rear"] } }, /"the tow" is what this check calls the tow/);
+  says({ tow: cart({ trackM: -0.005 }) }, /track of the tow's axle/);
   says({ tow: cart({ downN: undefined }) }, /needs its push down/);
   says({ tow: cart({ axlesAwayM: [3] }) }, /settles its own push/);
   says({ tow: cart({ axlesAwayM: [1, 2, 3] }) }, /one or two axles/);

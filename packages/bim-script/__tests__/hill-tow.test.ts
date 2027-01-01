@@ -11,7 +11,7 @@ import type { Measure } from "@permitzip/bim-units";
 import { HILL_TOW_MM } from "../../bim-first-party/src/seed/showcase-hill-tow";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import example from "../examples/check-hill-tow";
-import { checks, defineScript, kitDeclarations, runScript, searchReference, sliceModel, units, type HillTowReport, type HillTowSpec } from "../src";
+import { checks, defineScript, kitDeclarations, runScript, searchReference, sliceModel, units, type HillTowReport, type HillTowSpec, type HillVerdict } from "../src";
 
 const freshShowcase = withShowcaseFixture();
 const sliceOf = (model: ModelState) => sliceModel(model, { kinds: ["part"] }, [], Object.values(PROTOCOL_FEATURES), {}, {});
@@ -58,6 +58,8 @@ const alike = (a: HillTowReport, b: HillTowReport) => {
 it("is found by what people call it, and says its types", () => {
   for (const query of ["checks.hillTow", "can it pull the trailer up the ramp", "G-481"]) expect(searchReference(query, 3).map((hit) => hit.name)).toContain("checks.hillTow");
   expect(kitDeclarations()).toContain("export interface HillTowSpec");
+  const verdict: HillVerdict = "met";
+  expect(kitDeclarations()).toContain(`export type HillVerdict = "${verdict}"`);
 });
 
 it("works the modeled dumper and trailer out by leverage", async () => {
@@ -128,6 +130,11 @@ it("refuses a question it can't answer truthfully", async () => {
   await refuses({ ...spec, weight: [4400, 4400] }, /units\.of\("mass"/);
   await refuses({ ...spec, surface: "snow" }, /surface/);
   await refuses({ ...spec, drives: { axles: ["front", "rear"] } }, /only when they are locked together/);
+  await refuses({ ...spec, drives: { axles: ["front"], between: "open" } }, /between can only be "locked"/);
+  await refuses({ ...spec, drives: { axles: ["front"], lightside: both(0.4) } }, /^Unknown checks\.hillTow drives option "lightside"/);
+  await refuses({ ...spec, drives: null }, /drives, such as \{ axles: \["front"\] \}/);
+  await refuses({ ...spec, ground: { grade: percent(1), slope: percent(1) } }, /^Unknown checks\.hillTow ground option "slope"/);
+  await refuses({ ...spec, grip: { ...spec.grip, axles: { front: tires, rear: { holding: [0.4, NaN] } } } }, /grip\.axles\.rear\.holding isn't a number/);
   await refuses({ ...spec, part: "nothing" }, /isn't a placed part/);
   await refuses({ ...spec, axles: [spec.axles[0]], grip: { ...spec.grip, axles: { front: tires } } }, /Only a vehicle on two axles/);
   await refuses({ ...spec, axles: [spec.axles[0], { id: "rear", wheels: ["rear_wheel_left"] }] }, /"rear_wheel_right" stands on the ground too/);

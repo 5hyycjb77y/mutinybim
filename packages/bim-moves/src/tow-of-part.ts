@@ -41,9 +41,11 @@ export function checkHillTow(model: ModelState, ask: PartHillTowAsk): PartHillTo
   const hitchOff = tow && fromMiddle(tow.hitch);
   if (hitchOff && Math.max(...hitchOff.map(Math.abs)) > SAME_MM / 1000) return { refused: "The hitch must be on the vehicle's center line: one to the side also turns it." };
 
+  // Turning a part's frame rounds, and a last digit isn't a center of mass to one side.
+  const left = fromMiddle(center), leftM: Interval = Math.max(...left.map(Math.abs)) <= SAME_MM / 1000 ? [0, 0] : left;
   const axle = ({ id, ahead: at, left }: typeof front) => ({ id, aheadM: mul(at, mm), trackM: (left[1] - left[0]) / 1000, grip: grip[id] ?? {} });
   const answer = hillTow({
-    ...rest, axles: [axle(front), axle(rear)], center: { aheadM: along(center.x, center.y), leftM: fromMiddle(center), upM: above(center.z) },
+    ...rest, axles: [axle(front), axle(rear)], center: { aheadM: along(center.x, center.y), leftM, upM: above(center.z) },
     ...(tow ? { tow: { ...tow, hitch: { aheadM: along(tow.hitch.x, tow.hitch.y), upM: above(tow.hitch.z) } } } : {}),
   });
   return "refused" in answer ? answer : { ...answer, partId, forwardDeg };
