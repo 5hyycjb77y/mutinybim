@@ -1,6 +1,6 @@
 import LampCeiling from 'lucide-react/icons/lamp-ceiling'
 import { containsPoint, planeHeightAt, spaceAt, spaceLabel, spaceOutlines, type CeilingSlope, type Command, type ElementId, type ModelState, type UnitSystem, type Vec2 } from '@permitzip/bim-kernel'
-import { feetInches } from '../placement'
+import { feetInches, MM_PER_FT } from '../placement'
 import { parseLengthMm } from '../parse-feet'
 import type { RibbonCommand } from '../ribbon/types'
 
@@ -32,6 +32,8 @@ export interface CeilingToolSettings {
   readonly units: UnitSystem
   /** Height above the floor, as typed (`9`, `9'6"`; `2700`, `2.7 m` in a metric model). */
   readonly height: string
+  /** An explicit height can equal the tool's starting value. */
+  readonly heightEdited?: true
   /** Rise in inches per 12 of run, for a sloped or tilted ceiling. */
   readonly rise: string
   /** Direction it rises toward, degrees counter-clockwise from east (0 east, 90 north). */
@@ -45,12 +47,19 @@ export function startingCeilingSettings(units: UnitSystem): CeilingToolSettings 
   return { how: 'outline', form: 'flat', units, height: START_HEIGHT[units], rise: '3', towardDeg: '90' }
 }
 
-/** The settings for a model shown in `units`. A height typed in the other units is rewritten as the same height, so a bare number never changes meaning; one nobody changed, or that doesn't read, starts over. */
+/** The same rounding rule for placement and a mid-edit change of display units. */
+function placedHeight(s: CeilingToolSettings): number | null {
+  const mm = parseLengthMm(s.height, s.units)
+  return mm !== null && Number.isFinite(mm) && mm >= 0.5 ? Math.round(mm) : null
+}
+
+/** Untouched defaults follow the model. A typed height keeps the same elevation, and an incomplete edit must still block placement. */
 export function ceilingSettingsIn(s: CeilingToolSettings, units: UnitSystem): CeilingToolSettings {
   if (s.units === units) return s
-  const mm = s.height.trim() === START_HEIGHT[s.units] ? null : parseLengthMm(s.height, s.units)
-  if (mm === null || !(mm > 0)) return { ...s, units, height: START_HEIGHT[units] }
-  return { ...s, units, height: String(units === 'metric' ? Math.round(mm) : Math.round((mm / 304.8) * 1e4) / 1e4) }
+  if (!s.heightEdited && s.height.trim() === START_HEIGHT[s.units]) return { ...s, units, height: START_HEIGHT[units] }
+  const mm = placedHeight(s)
+  if (mm === null) return { ...s, units, height: '' }
+  return { ...s, units, height: String(units === 'metric' ? mm : Math.round((mm / MM_PER_FT) * 1e4) / 1e4), heightEdited: true }
 }
 
 /** Forms whose plane may slope (the kernel refuses a slope on the others). */
@@ -69,12 +78,10 @@ export type ParsedCeilingSettings =
 
 /** The typed values as a height and a slope, or what to fix in words. A cloud slopes only when a rise is typed; a sloped ceiling must have one. */
 export function parseCeilingSettings(s: CeilingToolSettings): ParsedCeilingSettings {
-  const typedMm = parseLengthMm(s.height, s.units)
-  // Under half a millimetre rounds to no height at all: 0.2 typed in a metric model.
-  if (typedMm === null || typedMm <= 0 || (s.units === 'metric' && typedMm < 0.5)) {
+  const heightMm = placedHeight(s)
+  if (heightMm === null) {
     return { ok: false, message: s.units === 'metric' ? 'Type the ceiling height above the floor in millimetres or metres, like 2700 or 2.7 m.' : "Type the ceiling height above the floor in feet, like 9 or 9'6\"." }
   }
-  const heightMm = Math.round(typedMm)
   if (!formSlopes(s.form)) return { ok: true, heightMm, slope: null }
   const riseText = s.rise.trim()
   if (riseText === '' && s.form === 'cloud') return { ok: true, heightMm, slope: null }

@@ -183,9 +183,24 @@ describe('the height typed in the Ceiling tool', () => {
     expect(ceilingSettingsIn(settings('imperial', '10'), 'metric')).toMatchObject({ units: 'metric', height: '3048' })
     expect(heightOf(ceilingSettingsIn(settings('metric', '3000'), 'imperial'))).toBe(3000)
     expect(ceilingSettingsIn(settings('imperial', '9'), 'metric').height).toBe('2700')
-    expect(ceilingSettingsIn(settings('metric', 'tall'), 'imperial').height).toBe('9')
+    for (const bad of ['tall', '0.2', '', '0']) {
+      expect(parseCeilingSettings(ceilingSettingsIn(settings('metric', bad), 'imperial')).ok).toBe(false)
+    }
+    expect(heightOf(ceilingSettingsIn(settings('metric', '2700.5'), 'imperial'))).toBe(2701)
     const same = settings('imperial', '10')
     expect(ceilingSettingsIn(same, 'imperial')).toBe(same)
+  })
+
+  it('keeps a height explicitly typed to match the metric default when changing to feet', () => {
+    const onChange = jest.fn()
+    const s = settings('metric', '2800')
+    render(<Shell><CeilingToolBar settings={s} parsed={parseCeilingSettings(s)} onChange={onChange} last={null} onStop={jest.fn()} /></Shell>)
+    type(screen.getByLabelText('Height above floor'), '2700')
+    const next = ceilingSettingsIn(onChange.mock.calls[0]![0], 'imperial')
+    expect(heightOf(next)).toBe(2700)
+    expect(heightOf(ceilingSettingsIn(next, 'metric'))).toBe(2700)
+    expect(heightOf(ceilingSettingsIn(settings('imperial', '9', { heightEdited: true }), 'metric'))).toBe(2743)
+    expect(screen.getByRole('status')).toHaveTextContent('2800 mm. For metres type 2.7 m.')
   })
 
   it('shows the height at the cursor in the model’s units, and leaves the slope alone', () => {
