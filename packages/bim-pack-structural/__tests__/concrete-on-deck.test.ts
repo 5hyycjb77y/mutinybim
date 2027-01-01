@@ -10,7 +10,7 @@
  *   5 in average of 145 pcf concrete          145 × 5/12       =    60.42 psf
  *   one slab, 2.2 + 60.42 + 15 = 77.62 psf    26 + 77.62 × 25  = 1,966.4 plf
  */
-import { asElementId, type ElementId, type ElementTypeElement, type ModelState, type ParamValue, type Slab } from "@permitzip/bim-kernel/types";
+import { asElementId, type ElementId, type ElementTypeElement, type ModelState, type ParamValue, type Slab, type Vec2 } from "@permitzip/bim-kernel/types";
 import { leastConcretePsf } from "../src/floor-weight-gaps";
 import { METAL_DECK_CLASS, steelDeckSdi, steelDeckSdiInputSchema, structuralLoadPath } from "../src";
 import { STEEL_DECK_SDI_PROFILES } from "../src/steel-deck-sdi";
@@ -22,7 +22,7 @@ const PROFILE = "struct.deck_profile";
 const CONCRETE = (145 * 5) / 12;
 const N_PER_M_PER_PLF = 4.4482216152605 / 0.3048;
 type Values = Readonly<Record<string, ParamValue>>;
-interface Floor { readonly id?: string; readonly classId?: string; readonly values: Values; readonly span?: boolean; readonly type?: Values; readonly levelId?: ElementId; readonly shiftMm?: number; readonly phases?: Partial<Pick<Slab, "phaseCreated" | "phaseDemolished">> }
+interface Floor { readonly id?: string; readonly classId?: string; readonly values: Values; readonly span?: boolean; readonly type?: Values; readonly levelId?: ElementId; readonly shiftMm?: number; readonly outline?: readonly Vec2[]; readonly phases?: Partial<Pick<Slab, "phaseCreated" | "phaseDemolished">> }
 
 /** The two-bay frame with these floors in place of its roof deck. */
 function floors(...list: readonly Floor[]): ModelState {
@@ -30,8 +30,8 @@ function floors(...list: readonly Floor[]): ModelState {
   const { "DECK-1": deck, ...rest } = model.elements as Record<string, ModelState["elements"][string]>;
   if (deck?.kind !== "slab" || deck.placement?.kind !== "area") throw new Error("DECK-1 is not a slab");
   const elements: Record<string, ModelState["elements"][string]> = { ...rest };
-  for (const { id = "DECK-1", classId = METAL_DECK_CLASS, values, span = true, type, levelId, shiftMm = 0, phases } of list) {
-    const outline = deck.outline.map((p) => ({ x: p.x + shiftMm, y: p.y }));
+  for (const { id = "DECK-1", classId = METAL_DECK_CLASS, values, span = true, type, levelId, shiftMm = 0, outline: drawn = deck.outline, phases } of list) {
+    const outline = drawn.map((p) => ({ x: p.x + shiftMm, y: p.y }));
     const { spanDirectionDeg, ...flat } = deck.placement;
     const typeId = asElementId(`type-${id}`);
     if (type) elements[typeId] = { id: typeId, version: 1, authoredRev: {}, kind: "element_type", name: id, classId, values: type, forKinds: ["slab"] } satisfies ElementTypeElement;
@@ -117,8 +117,49 @@ describe("concrete on a composite deck", () => {
   });
 });
 
+describe("concrete entered as a floor of its own", () => {
+  const box = (x0: number, y0: number, x1: number, y1: number): Vec2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x = 0, y = 0]) => ({ x: x * FT, y: y * FT }));
+  const composite = (problems: readonly string[]) => problems.filter((p) => p.includes("composite deck"));
+  const PANELS: Floor[] = [{ id: "P1", values: BARE, outline: box(0, 0, 15, 50) }, { id: "P2", values: BARE, outline: box(15, 0, 30, 50) }];
+
+  it.each<[string, Floor[], Vec2[]]>([
+    ["two deck panels under one topping", PANELS, box(0, 0, 30, 50)],
+    ["a topping with a point along a straight side", [{ values: BARE }], [...box(0, 0, 30, 50), { x: 0, y: 25 * FT }]],
+    ["a topping run 6 in. past the deck", [{ values: BARE }], box(-0.5, -0.5, 30.5, 50.5)],
+  ])("is in the loads, so no deck is named: %s", (_name, decks, outline) => {
+    const { problems, dead } = read(floors(...decks, { ...TOPPING, outline }));
+    expect(composite(problems)).toEqual([]);
+    expect(dead).toBeCloseTo(26 + (17.2 + CONCRETE) * 25, 6);
+  });
+
+  it("names a topping that covers only part of the deck, and doesn't say to replace the deck", () => {
+    const { problems } = read(floors({ values: BARE }, { ...TOPPING, outline: box(0, 0, 15, 50) }));
+    expect(composite(problems)).toEqual([
+      "DECK-1 is on 3VL composite deck and counts 2.2 psf self-weight and 15 psf superimposed dead load, too little to include concrete. Part of it is covered by TOP, which states enough weight to be its concrete. Any other concrete on it isn't in the beam, column or footing loads. Check what TOP includes before adding weight here, or concrete may count twice.",
+    ]);
+  });
+
+  it("is in the loads when it is poured in two parts, but not when both parts lie on the same half", () => {
+    const half = { ...TOPPING, outline: box(0, 0, 15, 50) };
+    expect(composite(read(floors({ values: BARE }, half, { ...TOPPING, id: "TOP-2", outline: box(15, 0, 30, 50) })).problems)).toEqual([]);
+    expect(composite(read(floors({ values: BARE }, half, { ...half, id: "TOP-2" })).problems)).toEqual([expect.stringContaining("covered by TOP, TOP-2, which state enough weight")]);
+  });
+
+  it("gets one cure, not two, when the topping has no span direction", () => {
+    const { problems } = read(floors({ values: BARE }, { ...TOPPING, span: false }));
+    expect(problems).toEqual([expect.stringMatching(/^TOP states a self-weight.*Set its span direction/)]);
+  });
+
+  it("doesn't answer for a deck beside it, on another level, or under too light a topping", () => {
+    const wide = floors({ values: BARE }, { id: "FAR", values: BARE, shiftMm: 3000 * FT }, { ...TOPPING, shiftMm: 30 * FT }, { ...TOPPING, id: "LOW", levelId: GROUND }, { ...TOPPING, id: "THIN", values: { [WEIGHT]: 10 } });
+    const said = composite(read(wide).problems);
+    expect(said).toHaveLength(2);
+    for (const text of said) expect(text).toMatch(/replace this deck with one arch\.slab/);
+  });
+});
+
 describe("a stated weight with no span direction", () => {
-  const SAID = "TOP states a self-weight of 60.4 psf but has no span direction, so no beam, column or footing gets it. Set its span direction if beams carry it.";
+  const SAID = "TOP states a self-weight of 60.4 psf but has no span direction, so no beam, column or footing gets it. Set its span direction if beams carry it, or state that it is on grade.";
 
   it("is named, its own or its type's, and no load changes", () => {
     for (const top of [{ ...TOPPING, span: false }, { ...TOPPING, span: false, values: {}, type: { [WEIGHT]: CONCRETE } }]) {
@@ -146,6 +187,11 @@ describe("two floors on one spot", () => {
     expect(problems).toEqual([TWICE]);
     expect(dead).toBeCloseTo(26 + (17.2 + CONCRETE) * 25, 6);
     expect(live).toBeCloseTo(2500, 6);
+  });
+
+  it("are named when one outline has a point along a straight side", () => {
+    const outline = [[0, 0], [30, 0], [30, 50], [0, 50], [0, 25]].map(([x = 0, y = 0]) => ({ x: x * FT, y: y * FT }));
+    expect(read(floors({ values: BARE }, { ...used, outline })).problems).toEqual([TWICE]);
   });
 
   it("are not named when one states no use, and the topping's weight answers for the deck's concrete", () => {

@@ -677,10 +677,12 @@ and criteria records.
   `structural.steelDeckSdiFromModel` doesn't read that slab, so give the
   composite check its values with `structural.steelDeckSdiCheck`. The model
   can't know whether a deck holds concrete: other profile names, `struct.roof_deck`
-  and a superimposed dead load heavy enough to hold concrete stay quiet. (2) A
+  and a superimposed dead load heavy enough to hold concrete stay quiet. So does
+  a deck covered by other floors on its level that state that much; if they
+  cover only part of it, the message names them. (2) A
   slab that states a weight but no span direction, on a level with beams, unless
   it is stated to be on grade. (3) Two floors on one level with the same corners
-  that both state a use. Floors that only partly overlap aren't compared.
+  that both state a use. Floors that only partly overlap aren't compared for this.
 - A post standing on a beam: when a column's base meets a single measured beam's
   top face (centre within 50 mm and never past the post's edge, outlines
   overlapping in plan, base within 1 in. above or 1/2 in. below the beam top),

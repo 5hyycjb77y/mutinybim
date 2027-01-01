@@ -185,8 +185,10 @@ export interface FrameDeck {
 
 /** A slab that states its weight but no span direction, so the load path can't hand that weight to a beam. */
 export interface UnspannedFloor {
+  readonly id: string;
   readonly label: string;
   readonly levelId: ElementId;
+  readonly outline: readonly Vec2[];
   readonly selfWeightPsf: number;
 }
 
@@ -467,7 +469,7 @@ function readUnspanned(elements: Elements, placementOf: PlacementOf, el: BimElem
   if (typeof weight !== "number" || !Number.isFinite(weight) || weight <= 0) return null;
   if (saysYes(elementTypeValue(elements, el, SLAB_ON_GRADE_KEY))) return null;
   const p = placementOf(el)?.p;
-  return p?.kind === "area" ? { label: nameOf(el, el.id), levelId: p.levelId, selfWeightPsf: weight } : null;
+  return p?.kind === "area" ? { id: el.id, label: nameOf(el, el.id), levelId: p.levelId, outline: p.outline, selfWeightPsf: weight } : null;
 }
 
 function read(elements: Elements): Frame {

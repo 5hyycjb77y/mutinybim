@@ -92,7 +92,7 @@ const FLOOR_WEIGHT_WARNINGS = ["slab-l2-main", "slab-l2-terrace", "deck-roof-eas
 
 /** S-552 A states a weight and no span. D is a composite deck with the bare sheet's weight. */
 export const S552_WEIGHT_WARNINGS: readonly string[] = [
-  "S552 A states a self-weight of 60 psf but has no span direction, so no beam, column or footing gets it. Set its span direction if beams carry it.",
+  "S552 A states a self-weight of 60 psf but has no span direction, so no beam, column or footing gets it. Set its span direction if beams carry it, or state that it is on grade.",
   "S552 D is on 1.5VL composite deck and counts 1.9 psf self-weight and 15 psf superimposed dead load, too little to include concrete. Any concrete on it isn't in the beam, column or footing loads. To count it, replace this deck with one arch.slab: On metal deck set to yes, the same span direction and use, and the deck, concrete and other dead load together as its self-weight.",
 ];
 
