@@ -21,8 +21,8 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Block dependencies | 1 |
 | Block hops | 1 |
 | Built-in part types | 183 |
-| Calculation sheets | 2 |
-| Calculations | 13 |
+| Calculation sheets | 17 |
+| Calculations | 28 |
 | Catalog record types | 6 |
 | Commands | 2 |
 | Connection fields | 3 |
@@ -160,7 +160,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Occupant density tables | 1 |
 | Occupant diversity | 1 |
 | Outdoor-air readers | 1 |
-| Pack reads | 17 |
+| Pack reads | 18 |
 | Parameter sets | 7 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
@@ -188,9 +188,9 @@ Fire protection and its two disciplines, fire alarm and fire suppression, each w
 | --- | --- |
 | Built-in part types | 3 |
 | Disciplines | 3 |
-| Form schedules | 4 |
+| Form schedules | 5 |
 | Linked model categories in plans | 1 |
-| Pack reads | 5 |
+| Pack reads | 6 |
 | Service inline codes | 2 |
 | Services | 2 |
 
@@ -241,12 +241,12 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 21 |
-| Block dependencies | 29 |
+| Block dependencies | 30 |
 | Bodies by class | 26 |
 | Built-in graphic styles | 7 |
 | Built-in part types | 83 |
-| Calculation sheets | 48 |
-| Calculations | 65 |
+| Calculation sheets | 49 |
+| Calculations | 66 |
 | Catalog record types | 1 |
 | Commands | 6 |
 | Derived-zone rules | 1 |
@@ -260,7 +260,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 60 |
+| Lint rules | 61 |
 | Materials | 12 |
 | Measure rules | 9 |
 | Network adapters | 1 |

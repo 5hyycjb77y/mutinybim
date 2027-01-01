@@ -49,6 +49,11 @@ export function solvePinned(model: ModelState, study: Study) {
     receipt:{ snapshotDigest,studyDigest,resultDigest:digest({ snapshotDigest,studyDigest,solved },algorithm) } };
 }
 
+/** One system solved on a snapshot whose digest the caller has already taken. */
+export function studyAt(model: ModelState, systemId: string, snapshotDigest: string) {
+  return solvePinned(model,{modelId:model.modelId,revision:model.revision,systemId,snapshotDigest});
+}
+
 export function readTree(model: ModelState, systemId: string) {
   const e = model.elements;
   const sys = e[systemId];

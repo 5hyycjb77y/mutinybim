@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { drawingCaps, formatScheduleCell, formScheduleSupport as forms, type FormScheduleDef, type ModelState } from "@permitzip/bim-kernel";
+import { drawingCaps, isLiteralScheduleCell, formScheduleSupport as forms, type FormScheduleDef, type ModelState } from "@permitzip/bim-kernel";
 import { activePackSet, type PackReadDef } from "@permitzip/bim-kernel/packs";
 import { z } from "zod";
-import { printed, requireColumns, wetSubjects, widestDigest } from "./fp-balanced";
+import { printed, requireColumns, wetSubjects, widestDigest, widestRevision } from "./fp-balanced";
 import { formUnits } from "./fp-form-units";
-import { complete, snapshotDigestOf, snapshotDigestSchema, snapshotRequest, solvePinned } from "./fp-schedule";
+import { complete, snapshotDigestOf, snapshotDigestSchema, snapshotRequest, studyAt } from "./fp-schedule";
 
 const selection = z.strictObject({
   systemIds: z.array(z.string().min(1)).min(1).max(200),
@@ -13,10 +13,9 @@ const selection = z.strictObject({
 
 /** Each system solved alone on the one snapshot. A system that refuses keeps its row and says why. */
 function studyEach(model: ModelState, systemIds: readonly string[], snapshotDigest: string) {
-  const { modelId, revision } = model;
   return systemIds.map(systemId => {
     try {
-      return { systemId, report: solvePinned(model, { modelId, revision, systemId, snapshotDigest }) };
+      return { systemId, report: studyAt(model, systemId, snapshotDigest) };
     } catch (error) {
       return { systemId, refused: error instanceof Error ? error.message : "Invalid hydraulic data" };
     }
@@ -63,14 +62,8 @@ function solveSystems(model: ModelState) {
   return { snapshotDigest, rows: studyEach(model, systemIds, snapshotDigest) };
 }
 
-// A schedule cell can turn a link or a reference into its label. Some hosts resolve every reference, some none.
-const HOSTS = [{}, { resolveDocumentUrl: () => "https://example.invalid/" }];
-
-/** One ASCII line that the schedule renderer prints as written, with no link. */
-const printsAsWritten = (text: string) => /^[\x20-\x7e]+$/.test(text) && HOSTS.every(host => {
-  const shown = formatScheduleCell(text, host);
-  return shown.text === text && !shown.href;
-});
+/** A single printable ASCII line that remains literal on every host. */
+const printsAsWritten = (text: string) => /^[\x20-\x7e]+$/.test(text) && isLiteralScheduleCell(text);
 
 /** IDs a drawing can print, and tell apart from every other one in the list. */
 function printableIds(ids: readonly string[]): ReadonlySet<string> {
@@ -136,7 +129,7 @@ export const FP_SYSTEMS_FORM: FormScheduleDef = {
       const provenance: Record<number, string> = {};
       if (snapshotDigest) {
         const prefix = snapshotDigest.slice(0, 23);
-        provenance[notes.length] = "[D] " + receiptText("0".repeat(10), widestDigest(prefix));
+        provenance[notes.length] = "[D] " + receiptText(widestRevision, widestDigest(prefix));
         notes.push({ mark: "D", text: receiptText(String(model.revision), prefix) });
       }
       return forms.fitSingleLineList({ ...forms.listForm(model, { ...paper, template: { ...paper.template, notes } }, lines), provenance }, paper);
