@@ -586,6 +586,7 @@ import { showcaseEquipmentBelowSlab } from "./showcase-equipment-below-slab";
 import { showcaseDrainageAnglesRuns, showcaseDrainageAnglesSheet, DRAINAGE_ANGLES_SYSTEM } from "./showcase-drainage-angles";
 import { showcaseLineCodesRuns, showcaseLineCodesSheet, LINE_CODES_SANITARY_SYSTEM, LINE_CODES_CONDENSATE_SYSTEM } from "./showcase-line-codes";
 import { showcaseUnequalDrainsRuns, showcaseUnequalDrainsSheet, UNEQUAL_DRAINS_SYSTEM } from "./showcase-unequal-drains";
+import { showcaseLabelOffPipe } from "./showcase-label-off-pipe";
 import { CROSS_LEVEL_SYSTEM, showcaseCrossLevelJoins, showcaseCrossLevelRuns, showcaseCrossLevelSheet } from "./showcase-cross-level-branch";
 import { PIPE_PLAN_HEADINGS_SYSTEM, showcasePipePlanHeadingsRuns, showcasePipePlanHeadingsSheet } from "./showcase-pipe-plan-headings";
 import { PIPE_GROUND_SYSTEM, showcasePipeGroundModel, showcasePipeGroundSheet } from "./showcase-pipe-ground";
@@ -10331,6 +10332,9 @@ function buildShowcase(modelId: string): ModelState {
   // P-159 (#405): three branches tied into one stack, from its centre, its face and a pipe drawn to its centre.
   m = runCmds(m, showcaseStackTieInRuns());
   m = runCmds(m, showcaseStackTieInSheet(m));
+
+  // P-165 (#415): the same pipes on two plans, with their codes in the line and moved off it.
+  m = runCmds(m, showcaseLabelOffPipe());
   // P-157 (#403): one room on two plumbing plans, one with its walls hidden.
   m = runCmds(m, showcaseHideCategories());
   // P-164 (#414): two drains filed on Level 2 joined to a trunk filed on Level 1, at one true height.
