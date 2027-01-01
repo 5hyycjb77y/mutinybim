@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, executeCommand, partTypeDefinitionSchema, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { LintEngine, readLintConfig, ruleParamDefaults } from "@permitzip/bim-lint";
 import { ARCHITECTURE_PACK, BUILDING_CODE_CHECKS, BUILDING_CODE_UNVERIFIED_RULE, STAIR_BLOCKED_RULE, STAIR_HEADROOM_RULE, reviewBuildingCode, type CodeParams } from "../src";
@@ -186,25 +186,30 @@ describe("a wall or column standing in a stair", () => {
     }
 
     // An imported column kept as a mesh file that isn't loaded: only a box round it is known.
-    const type = (entity: string) => ({
-      id: "piece", kind: "part_type", version: 0, authoredRev: {}, partition: { level: "" },
-      definition: {
+    const type = (entity: string): BimElement => ({
+      id: asElementId("piece"), kind: "part_type", version: 0, authoredRev: {},
+      definition: partTypeDefinitionSchema.parse({
         familyName: "Piece", typeName: "Piece", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
         geometry: [{ kind: "box", center: [0, 0, 1800], size: [300, 300, 3600] }], symbol: [], tagFields: ["mark"],
         source: { kind: "ifc", entity, typeName: "Piece", boundingBoxGeometry: true },
-        ...(entity === "IfcColumn" ? { model: { units: "mm", features: [{ id: "body", kind: "mesh_file", digest: "sha256:none", triangles: 12, min: [-150, -150, 0], max: [150, 150, 3600] }] } } : {}),
-      },
+        ...(entity === "IfcColumn" ? { model: {
+          schema: 2, id: "column", planDisplay: "model", referencePlanes: [], symbols: [], types: [], sketches: [], profiles: [],
+          features: [{ kind: "imported", id: "body", name: "Body", operation: "join",
+            body: { fileId: "file", format: "gltf", contentHash: "sha256:" + "a".repeat(64), mmPerUnit: 1, upAxis: "y" },
+            at: { x: 0, y: 0, z: 0 } }],
+        } } : {}),
+      }),
     });
-    const piece = { id: "c", kind: "part", version: 0, authoredRev: {}, partition: { level: "L1" }, typeId: "piece", levelId: "L1", position: { x: 2000, y: 0 }, offsetMm: 0, rotationDeg: 0, mark: "", values: {} };
+    const piece: BimElement = { id: asElementId("c"), kind: "part", version: 0, authoredRev: {}, typeId: asElementId("piece"), levelId: asElementId("L1"), position: { x: 2000, y: 0 }, offsetMm: 0, rotationDeg: 0, mark: "", values: {} };
     const imported = (entity: string) => {
       const plain = build([...levels, stair()]);
-      return { ...plain, elements: { ...plain.elements, piece: type(entity), c: piece } as unknown as ModelState["elements"] };
+      return { ...plain, elements: { ...plain.elements, piece: type(entity), c: piece } };
     };
     expect(review(imported("IfcColumn")).filter((i) => i.rule === STAIR_BLOCKED_RULE)).toMatchObject([{ status: "unverified", elementIds: ["st", "c"] }]);
     expect(lint(imported("IfcColumn"), BUILDING_CODE_UNVERIFIED_RULE)).toContainEqual(expect.objectContaining({ elementIds: ["c", "st"], subject: `${STAIR_BLOCKED_RULE} flight 1 unverified` }));
     // Two of them are one item that names both.
     const two = imported("IfcColumn");
-    const pair = { ...two, elements: { ...two.elements, d: { ...piece, id: "d" } } as unknown as ModelState["elements"] };
+    const pair = { ...two, elements: { ...two.elements, d: { ...piece, id: asElementId("d") } } };
     expect(review(pair).filter((i) => i.rule === STAIR_BLOCKED_RULE)).toMatchObject([{ status: "unverified", elementIds: ["st", "c", "d"], message: "Stair flight 1 not checked against 2 walls and columns whose shapes can't be read, c among them." }]);
     // A plain box is its real shape.
     expect(review(imported("IfcWall"))).toMatchObject([{ status: "fail", elementIds: ["st", "c"], message: expect.stringContaining("blocked by wall c") }]);
@@ -213,7 +218,7 @@ describe("a wall or column standing in a stair", () => {
   it("follows the wall when it moves off the stair", () => {
     const model = build([...levels, stair(), across]);
     withPackSet(packs, () => {
-      const moved = executeCommand(model, { type: "move_elements", ids: ["w"], delta: { x: 0, y: 3000 } } as unknown as Command);
+      const moved = executeCommand(model, { type: "move_elements", ids: [asElementId("w")], delta: { x: 0, y: 3000 } });
       if (!moved.ok) throw new Error(moved.error.message);
       expect(review(moved.model)).toMatchObject([{ status: "pass" }]);
     });

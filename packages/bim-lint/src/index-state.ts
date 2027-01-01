@@ -904,7 +904,7 @@ export class IndexState {
    * of them is in `changedIds`. Its role also depends on the classes in force, so that is read again.
    */
   private unchangedPart(next: Elements, el: BimElement, changedIds: ReadonlySet<string>): Pick<ElementShape, "role" | "layer" | "assumed" | "box"> | undefined {
-    if (el.kind !== "part" || changedIds.has(el.id) || changedIds.has(el.typeId) || changedIds.has(el.levelId)) return undefined;
+    if (el.kind !== "part" || this.unread.has(el.id) || changedIds.has(el.id) || changedIds.has(el.typeId) || changedIds.has(el.levelId)) return undefined;
     const slot = this.slotOf.get(el.id);
     const box = slot === undefined ? undefined : this.grid.box(slot);
     const type = next[el.typeId];
@@ -921,8 +921,9 @@ export class IndexState {
     const type = this.elements[el.typeId];
     const box = type?.kind === "part_type" ? kept.boxOf(this.elements, el, source ?? undefined) : undefined;
     if (box && type?.kind === "part_type") return { role: partBodyRole(this.elements, el, type), box };
-    const shape = elementShape(this.elements, el, (n) => this.elevationOfLevel(n));
-    if (shape) kept.keep(this.elements, el, source ?? undefined, shape.box);
+    const shape = elementShape(this.elements, el, (n) => this.elevationOfLevel(n), (err) => this.unread.set(el.id, err));
+    // A partial box can find a real clash, but reusing it would hide the missing body.
+    if (shape && !this.unread.has(el.id)) kept.keep(this.elements, el, source ?? undefined, shape.box);
     return shape ?? undefined;
   }
 

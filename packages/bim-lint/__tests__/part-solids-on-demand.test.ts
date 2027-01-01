@@ -92,6 +92,13 @@ it("a part with an imported body that isn't loaded here is read as its boxes, an
   const { elements } = model.head;
   const pieces = (id: string) => elementShape(elements, elements[id]!, () => 0)!.pieces();
   const mesh = pieces("far"), boxes = pieces("near");
+  // The cached primitive read must warn about the missing portion each time.
+  for (let pass = 0; pass < 2; pass++) {
+    const unread: unknown[] = [];
+    const shape = elementShape(elements, elements.near!, () => 0, (message) => unread.push(message));
+    expect(shape?.pieces().length).toBeGreaterThan(0);
+    expect(unread).toEqual([expect.stringContaining("body file")]);
+  }
   for (const bodies of [[mesh, boxes], [boxes, mesh]]) {
     expect(measuredFinding("error", "Check clearance", bodies)).toEqual({
       severity: "warning",

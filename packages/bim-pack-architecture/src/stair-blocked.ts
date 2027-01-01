@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { clipPolygonToConvex, hostSolidBlocks, hostVoidsOf, organizationOf, phaseCoversOverlap, phasesCoexist, signedPolygonArea, unloadedMeshBoundsMm, wallBaseAtMm, wallBodyProfile, type BimElement, type ModelState, type Tilt, type Vec2, type Wall } from "@permitzip/bim-kernel";
+import { clipPolygonToConvex, coveredStretchLength, hostSolidBlocks, hostVoidsOf, organizationOf, phaseCoversOverlap, phasesCoexist, signedPolygonArea, unloadedMeshBoundsMm, wallBaseAtMm, wallBodyProfile, type BimElement, type ModelState, type Tilt, type Vec2, type Wall } from "@permitzip/bim-kernel";
 import { aabbOfPoints, loftConvex, measuredOnOutline, p3, penetration, visitClippedEdges, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { overlaps, type CodeScene, type CodeSolid } from "./building-code-geometry";
 import type { StairFlightLayout, StairLandingLayout } from "./kinds";
@@ -124,16 +124,6 @@ function overlapCorners(pieces: readonly Convex[], space: Convex, floorEdge?: Wa
   return out;
 }
 
-/** Total length of a set of ranges, overlaps counted once. */
-function covered(ranges: readonly (readonly [number, number])[]): number {
-  let total = 0, end = -Infinity;
-  for (const [lo, hi] of [...ranges].sort((a, b) => a[0] - b[0])) {
-    total += Math.max(0, hi - Math.max(lo, end));
-    end = Math.max(end, hi);
-  }
-  return total;
-}
-
 /** True when an element with no readable body is placed well away from a box. One with no clear place never is. */
 function isAway(model: ModelState, el: BimElement, box: Aabb): boolean {
   if (el.kind === "part") {
@@ -195,7 +185,7 @@ export function blockersIn(scene: CodeScene, stair: BimElement, zone: WalkingZon
       const at = piece.map((q) => across.at(q));
       return [Math.min(...at), Math.max(...at)] as const;
     });
-    out.set(el.id, { id: el.id, what, read: true, p, z: zone.walk(p), underMm: underMm <= SURFACE_GAP_MM + TOUCH_MM ? 0 : underMm, ...(ranges ? { takesMm: covered(ranges) } : {}) });
+    out.set(el.id, { id: el.id, what, read: true, p, z: zone.walk(p), underMm: underMm <= SURFACE_GAP_MM + TOUCH_MM ? 0 : underMm, ...(ranges ? { takesMm: coveredStretchLength(ranges) } : {}) });
   }
   return [...out.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
