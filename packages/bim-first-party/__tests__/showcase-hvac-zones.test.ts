@@ -34,8 +34,8 @@ describe("Showcase M-305: HVAC systems in the energy model", () => {
   });
 
   it("prints each plant loop pump's motor efficiency and its source", () => {
-    expect(showcaseHvacZones(model).plantLoops.map((l) => [l.pumpName, l.pumpMotorEfficiency])).toEqual([["CHW_PlantLoop_Pump", { value: 0.9, from: "assumed, no pump found for this loop" }]]);
-    expect(JSON.stringify(model.elements[HVAC_ZONES_NOTE])).toContain("CHW_PlantLoop_Pump: motor efficiency 0.9 (assumed, no pump found for this loop).");
+    expect(showcaseHvacZones(model).plantLoops.map((l) => [l.pumpName, l.pumpMotorEfficiency])).toEqual([["CHW_PlantLoop_Pump", { value: 0.9, from: "assumed, P-160A states none" }]]);
+    expect(JSON.stringify(model.elements[HVAC_ZONES_NOTE])).toContain("CHW_PlantLoop_Pump: motor efficiency 0.9 (assumed, P-160A states none).");
   });
 
   it("reads no unit from the M218-A curb, plenum boxes or Q-211 skid, and says why for each", () => {
