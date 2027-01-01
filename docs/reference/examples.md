@@ -2238,7 +2238,7 @@ export default defineScript({
 
 ## Review a coupled room study before running the solvers
 
-Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Set withOutdoorAir with terminals for a live outdoor-air system.
+Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. Set withOutdoorAir with terminals for a live outdoor-air system.
 
 Run it: `npm run example -- room-exchange --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-exchange.ts`](../../packages/bim-script/examples/room-exchange.ts).
 
@@ -2255,6 +2255,7 @@ export default defineScript({
     spaceId: { type: "text", label: "Space ID", default: "sp-217" },
     withRadiation: { type: "boolean", label: "Review radiant and operative temperatures", default: false },
     withOutdoorAir: { type: "boolean", label: "Review outdoor air mixed into the live supply", default: false },
+    withOpenings: { type: "boolean", label: "Review scheduled window and door airflow", default: false },
     withLiveJets: { type: "boolean", label: "Request variable-flow jets with terminals", default: false },
     withTerminals: { type: "boolean", label: "Use the approved case's air terminals", default: false },
     caseId: { type: "text", label: "Host thermal case ID", default: "example-only" },
@@ -2263,13 +2264,13 @@ export default defineScript({
     intervals: { type: "number", label: "Intervals", default: 2 },
     substeps: { type: "number", label: "Air steps per interval", default: 600 },
   },
-  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withLiveJets, withRadiation, withTerminals }) {
+  run(ctx, { spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, withLiveJets, withRadiation, withTerminals }) {
     if (!ctx.model.find(spaceId)) {
-      ctx.report("Input", "Select a sealed rectangular space in the active model and supply its host thermal case ID.");
+      ctx.report("Input", "Select a rectangular space in the active model and supply its host thermal case ID.");
       return;
     }
     ctx.report("Review the exchange before running", thermal.planRoomExchange(ctx, {
-      spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withLiveJets, withRadiation, withTerminals,
+      spaceId, caseId, maxCellM, start, intervals, substeps, withOutdoorAir, withOpenings, withLiveJets, withRadiation, withTerminals,
     }));
   },
 });
@@ -42520,6 +42521,51 @@ export default defineScript({
 });
 ```
 
+## A line code on one run
+
+Synthetic drains: a condensate system that prints CD by itself, and one run of a sanitary system labelled CD while the system's other run still prints SAN. A reset option puts the system's code back.
+
+Run it: `npm run example -- run-line-codes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/run-line-codes.ts`](../../packages/bim-script/examples/run-line-codes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Synthetic drains: a condensate system prints CD by itself; one leg of a sanitary system is labelled CD, then reset. */
+import { building, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Synthetic pipes that show line codes. A label does not make a pipe a condensate drain." },
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {
+    label: { type: "text", label: "Code to print on the selected leg", default: "CD" },
+    reset: { type: "boolean", label: "Go back to the system's code", default: false },
+  },
+  run(ctx, { label, reset }) {
+    const level = building.level(ctx, { name: "Synthetic line codes", elevation: ft(120), buildingStory: false });
+    const pipe = (id: string, y: number, system: { id: string; kind: string; name: string }) => routes.along(ctx, {
+      id, level, domain: "pipe", system, size: routes.pipe(units.in(2), "pvc"), height: ft(8),
+      slope: { rise: units.in(0.25), per: ft(1) }, flow: "with_points", points: [{ x: ft(5000), y: ft(5000 + y) }, { x: ft(5030), y: ft(5000 + y) }] });
+
+    // 1. The usual way: condensate on a condensate system. Nothing to set.
+    const own = pipe("example-code-condensate", 0, { id: "example-code-cd", kind: "condensate", name: "Synthetic condensate" });
+
+    // 2. Two runs on one sanitary system. Only the first is labelled; it stays on the sanitary system.
+    const sanitary = { id: "example-code-san", kind: "sanitary", name: "Synthetic sanitary" };
+    const leg = pipe("example-code-leg", 6, sanitary);
+    const other = pipe("example-code-other", 12, sanitary);
+    routes.setLineCode(ctx, { handle: leg, lineCode: label });
+    if (reset) routes.setLineCode(ctx, { handle: leg, lineCode: null });
+
+    for (const [name, run] of [["Condensate system", own], ["Labelled leg", leg], ["Other sanitary run", other]] as const) {
+      const code = routes.lineCode(ctx, run.segment(1));
+      ctx.report(name, { printed: code.printed, own: code.own, system: code.systemName });
+    }
+  },
+});
+```
+
 ## Drains of different sizes
 
 A synthetic 1½ in. drain made 3 in. before a 3 in. drain joins it, and a 1½ in. drop that grows through a reducer into a 3 in. drain.
@@ -51782,7 +51828,7 @@ export default defineScript({
     const fabrication = structural.woodEngineering(ctx, {
       kind: "truss_fabrication", name: "T1 fabrication layout", revision: "A", level: l2,
       input: {
-        analysis: truss(plates),
+        analysis: truss(plates), stock: { longest_in: 288, source: "SAMPLE: the yard's longest 2x6" },
         pieces: [
           cut("TC1", heel, 0, -2, 0.5), cut("TC2", 0, heel, -0.5, 2), cut("BC", 0, 0, 0, 0),
           cut("W1", halfChord / 0.8, 3 * Math.sqrt(5), 0.75, 2),

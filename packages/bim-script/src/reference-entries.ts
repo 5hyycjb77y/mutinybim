@@ -8,6 +8,7 @@
  * A kit file that adds a function adds its entry here in the same change.
  */
 import { kitExampleSource } from "./example-source";
+import { OPT_IN_EXAMPLE_SOURCES } from "./examples.generated";
 import { REFERENCE_SOURCE } from "./reference-source";
 
 const { calcCodeEditions: CALC_CODE_EDITION_WORDS, maxMergeIntoChoices: MAX_MERGE_INTO_CHOICES, maxMergeResolutions: MAX_MERGE_RESOLUTIONS } = REFERENCE_SOURCE;
@@ -1975,6 +1976,20 @@ export default defineScript({
     signature: "setSystemGraphics(ctx: ScriptContext, systemId: string, changes: { colour?: string | null; pattern?: SystemLinePattern | null; weight?: SystemLineWeight | null; lineCode?: string | null }): void",
     example: route(`    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(4), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(-1), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });\n    routes.setSystemGraphics(ctx, "san-1", { pattern: "solid", weight: "medium", lineCode: "SAN" });`),
     topics: ["showLineCodes", "inline code", "system graphics", "line pattern", "line weight", "line code", "schematic", "colour", "piping style"],
+  },
+  {
+    name: "routes.setLineCode",
+    summary: "Print a line code of its own on chosen runs (\"CD\" on a condensate leg drawn on a sanitary system). Only the label changes, in plans, sheets, PDF, tags and stacked callouts: the runs stay on their system, with its slope, sizing and connections, and the system's other runs print as before. Name pieces with `segments`, a drawn run with `handle`, or a connected run with `run` (branches off it are left alone). `null` goes back to the system's code; \"\" prints none. Draw condensate on a condensate system where you can: it prints CD by itself. To change a whole system use routes.setSystemGraphics. Read run_segment, run_fitting and mep_system. See the run-line-codes example.",
+    signature: "setLineCode(ctx: ScriptContext, spec: LineCodeSpec): readonly string[]",
+    example: route(`    const leg = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(8), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    routes.setLineCode(ctx, { handle: leg, lineCode: "CD" });`),
+    topics: ["condensate label", "SAN", "CD", "line code", "inline code", "override label", "relabel pipe", "one run", "wrong label", "service code", "reset label"],
+  },
+  {
+    name: "routes.lineCode",
+    summary: "What a straight piece prints on drawings, whether that is a code of its own (`own`), the code its system gives (`systemCode`), and the system it is on. Read run_segment and mep_system.",
+    signature: "lineCode(ctx: ScriptContext, segmentId: string): LineCodeReadout",
+    example: route(`    const leg = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(8), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    ctx.report("printed", routes.lineCode(ctx, leg.segment(1)));`),
+    topics: ["line code", "inline code", "label", "condensate label", "what does it print"],
   },
   {
     name: "routes.reachableFrom",
@@ -10859,6 +10874,31 @@ export default defineScript({
     topics: ["pool", "swimming pool", "water", "coping", "deck", "steps", "bench", "ledge", "freeform", "depth", "C-136", "shallow end", "deep end", "waterline"],
     searchPhrases: ["lay out a swimming pool", "freeform pool", "pool steps and bench", "pool coping and deck"],
     example: kitExampleSource("pool"),
+  },
+  {
+    name: "civil.soilBoring",
+    summary: "Place a soil boring as it was logged and return its id (requires the @permitzip/bim-pack-geotech opt-in add-on). Give layers, samples and every water reading by depth in the log's own unit, and the collar elevation with its datum. A stretch nobody logged stays a gap, and nothing is drawn between holes. Sections draw it at its real place with its offset from the cut. Read geotech.borings for contacts, elevations and cover under the proposed ground.",
+    signature: "soilBoring(ctx: ScriptContext, spec: SoilBoringSpec): string",
+    topics: ["soil boring", "borehole", "geotechnical", "boring log", "soil layers", "groundwater", "water level", "test boring", "subsurface"],
+    searchPhrases: ["add a soil boring", "draw boring logs on a section", "enter a borehole log", "depth to groundwater"],
+    example: layout(`    civil.soilBoring(ctx, { level: "L1", at: { x: units.ft(10), y: units.ft(20) }, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 8, description: "Made ground" }, { top: 8, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });`),
+  },
+  {
+    name: "civil.reviseSoilBoring",
+    summary: "Correct a soil boring's log (requires the @permitzip/bim-pack-geotech opt-in add-on). Give the whole log: it takes the place of the old one, and the boring keeps its place.",
+    signature: "reviseSoilBoring(ctx: ScriptContext, spec: ReviseSoilBoringSpec): void",
+    topics: ["soil boring", "borehole", "geotechnical", "boring log", "soil layers", "groundwater", "water level", "test boring", "subsurface"],
+    searchPhrases: ["correct a boring log", "change a soil layer depth"],
+    example: layout(`    const boring = civil.soilBoring(ctx, { level: "L1", at: { x: units.ft(10), y: units.ft(20) }, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 8, description: "Made ground" }, { top: 8, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });
+    civil.reviseSoilBoring(ctx, { boring, log: { name: "B-1", tiltDeg: 0, collar: { elevation: 100, unit: "ft", datum: "project" }, depthUnit: "ft", totalDepth: 20, layers: [{ top: 0, bottom: 9, description: "Made ground" }, { top: 9, bottom: 20, description: "Dense sand", code: "SP" }], samples: [], water: [{ depth: 12, date: "2026-03-02", method: "Open hole" }], stopped: { reason: "target_depth" }, source: { document: "Synthetic log B-1" } } });`),
+  },
+  {
+    name: "civil.readDiggs",
+    summary: "Read the boreholes in the text of a DIGGS file (requires the @permitzip/bim-pack-geotech opt-in add-on). Each comes back as a log for civil.soilBoring, or with log null and the problems that stop it. Units and datums stay as written, and notes and notRead give the line of whatever was left out: show them before saving. You give each boring's place in the model, because the file's coordinates aren't converted. holes settles by borehole id what the file leaves open: the collar, that a hole is vertical, or which set of layers to use. Edits nothing. An inline script holds 200,000 characters, so cut a larger file down to the boreholes you need.",
+    signature: "readDiggs(ctx: ScriptContext, spec: ReadDiggsSpec): DiggsBoringsReport",
+    topics: ["DIGGS", "soil boring", "borehole", "geotechnical", "boring log", "XML", "import", "subsurface"],
+    searchPhrases: ["import borings from a DIGGS file", "read a DIGGS XML file", "import borehole logs"],
+    example: OPT_IN_EXAMPLE_SOURCES["geotech-diggs-borings"] ?? "",
   },
   {
     name: "civil.poolReport",
