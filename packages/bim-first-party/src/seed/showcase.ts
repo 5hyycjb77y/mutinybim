@@ -300,6 +300,7 @@ import { showcaseFinishSchedule } from "./showcase-finish-schedule";
 import { showcaseAreaGround, showcaseAreaGroundNote } from "./showcase-area-ground";
 import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
 import { showcaseEmergencySourcePorts, showcaseEmergencySourceRuns, showcaseEmergencySourceSheet } from "./showcase-emergency-source-ports";
+import { showcaseOpeningsAtEnds, showcaseOpeningsAtEndsSheet } from "./showcase-openings-at-ends";
 import { showcaseSweepPrecision, showcaseSweepPrecisionSheet } from "./showcase-sweep-precision";
 import { showcaseFixtureUnitSources } from "./showcase-fixture-unit-sources";
 import { airRing, airRingSheet } from "./showcase-compressed-air";
@@ -9676,6 +9677,9 @@ function buildShowcase(modelId: string): ModelState {
   // A-1187: small trims keep the size they were given (#363).
   m = runCmds(m, showcaseSweepPrecision());
   m = runCmds(m, showcaseSweepPrecisionSheet(m));
+  // A-1195: openings whose jambs lie on their wall's ends (#485).
+  m = runCmds(m, showcaseOpeningsAtEnds());
+  m = runCmds(m, showcaseOpeningsAtEndsSheet(m));
   // P-148: where the fixtures' supply and drainage units come from (#259).
   m = runCmds(m, showcaseFixtureUnitSources(m));
   // C-143: two flat planting beds against a sloping bank (#256).
