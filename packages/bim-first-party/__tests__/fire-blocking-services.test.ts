@@ -175,10 +175,12 @@ describe("services through the lining under a stair, a rated wall and a chimney'
     // The message is cut at 160 characters, so only its start is matched.
     const shown = (m: ModelState) => found(m, [SERVICES]).filter((f) => f.elementIds.includes(id) && f.message.includes("plate")).map((f) => /rated (.+): it needs a listed/.exec(f.message)?.[1]);
     for (const field of ["arch.fire_resistance", "arch.fire_rating"]) {
-      for (const unread of ["two hours 30 minutes", "2\u20111/2 hr", "1 hr/2 hr", "2/2 hr", "0.75 hr walls, 1 hr shaft", "NR walls, 2 hr shaft"]) expect([field, shown(wall({ [field]: unread }))]).toEqual([field, [`${unread} (not read)`]]);
-      for (const none of ["NR", "None", "Not rated", "N/A", "0 hr"]) expect([field, none, plate(wall({ [field]: none }))]).toEqual([field, none, []]);
+      for (const unread of ["two hours 30 minutes", "2\u20111/2 hr", "1 hr/2 hr", "2/2 hr", "0.75 hr walls, 1 hr shaft", "NR walls, 2 hr shaft", "2/2", "3/2", "2/3", "1/2", "1-1/2", "90"]) expect([field, shown(wall({ [field]: unread }))]).toEqual([field, [`${unread} (not read)`]]);
+      for (const none of ["NR", "None", "Not rated", "N/A", "0 hr", "N.R.", "N.A.", "No rating", "Not required", "Not applicable", "0 (none)", "0 hr (none)", "\u2013", "\u2014"]) expect([field, none, plate(wall({ [field]: none }))]).toEqual([field, none, []]);
     }
     expect(plate(wall({ "arch.fire_resistance": "0.5" }))).toEqual(["0.5 (not read)"]);
+    // A bare whole or decimal number is hours in the fire rating field, as Architecture reads it.
+    for (const [bare, said] of [["2", "2-hour"], ["1.5", "1.5-hour"]]) expect(plate(wall({ "arch.fire_rating": bare }))).toEqual([said]);
     // The hours come from the wall's type when it has none of its own.
     const typed = apply(noted, [
       { type: "create_element_type", typeId: "wt-rated", name: "Rated wall", forKinds: ["wall"], values: { "arch.fire_resistance": 1 } } as Command,
@@ -189,6 +191,19 @@ describe("services through the lining under a stair, a rated wall and a chimney'
     expect(plate(typedText({ "arch.fire_rating": "2-hour shaft enclosure" }))).toEqual(["2-hour shaft enclosure"]);
     expect(plate(typedText({ "arch.fire_resistance": "1 HR" }))).toEqual(["1 HR"]);
     expect(plate(typedText({ "arch.fire_resistance": "NR" }))).toEqual([]);
+    for (const unread of ["2/2", "2/3", "3/2"]) expect(shown(typedText({ "arch.fire_rating": unread }))).toEqual([`${unread} (not read)`]);
+    // Both fields written in one place and different: neither is taken. The same time in both is one rating.
+    const both = (a: string, b: string) => ({ "arch.fire_resistance": a, "arch.fire_rating": b });
+    for (const put of [wall, typedText]) {
+      expect(shown(put(both("2 hr", "1 hr")))).toEqual(["2 hr or 1-hour (not read)"]);
+      expect(shown(put(both("1 hr", "2 hr")))).toEqual(["1 hr or 2-hour (not read)"]);
+      expect(shown(put(both("1 hr", "two hours")))).toEqual(["1 hr or two hours (not read)"]);
+      expect(plate(put(both("1 hr", "60 min")))).toEqual(["1 hr"]);
+      expect(plate(put(both("1 hr", "NR")))).toEqual(["1 hr"]);
+    }
+    // The wall's own, in either field, goes before its type's.
+    expect(plate(wall({ "arch.fire_rating": "1 hr" }, typedText({ "arch.fire_resistance": "2 hr" })))).toEqual(["1-hour"]);
+    expect(plate(wall({ "arch.fire_resistance": "1 hr" }, typedText({ "arch.fire_rating": "2 hr" })))).toEqual(["1 hr"]);
     // A listing is held to the stored hours.
     const listed = { id: "F1", kind: "penetration" as const, covers: [id], design: "TEST 001", document: "test listing", standard: "UL 1479" as const, hours: 2, permits: { host: "wall" as const, constructions: ["2x6 studs"], penetrant: { what: "copper pipe", maxIn: 2, materials: ["copper"] }, annularIn: { min: 0, max: 0.5 }, insulationIn: { min: 0, max: 0 }, sleeve: "either" as const }, built: { construction: "2x6 studs" }, builtAnnularIn: 0.25, limits: "test limits", matched: { text: "compared", source: "test" }, source: "test" };
     const withListing = await run(piped, (ctx) => { fire(ctx, { assemblies: [listed] }, ids.fb); });
@@ -200,6 +215,9 @@ describe("services through the lining under a stair, a rated wall and a chimney'
       const said = found(wall({ [field]: unread }, withListing), [SERVICES]).find((f) => f.message.includes("plate"))?.message;
       expect(said).toContain(`rated ${unread} (not read): assembly F1 doesn't settle it`);
     }
+    // Nor for text with no unit that could be two ratings; and an ordinary note is settled by a listing for its hours.
+    for (const unread of ["2/2", "3/2", "2/3"]) expect(found(wall({ "arch.fire_rating": unread }, withListing), [SERVICES]).find((f) => f.message.includes("plate"))?.message).toContain(`rated ${unread} (not read): assembly F1 doesn't settle it`);
+    for (const field of ["arch.fire_resistance", "arch.fire_rating"]) for (const note of ["2 HR SMOKE BARRIER", "2 HR TYP."]) expect([note, plate(wall({ [field]: note }, withListing)), shown(wall({ [field]: note }))]).toEqual([note, [], [note]]);
     // An edit to the wall's hours, or its type's, says what a full check does.
     const retyped = apply(typed, [{ type: "set_element_values", elementIds: ["wt-rated"], values: { "arch.fire_resistance": 0 } } as unknown as Command]);
     for (const [before, after, changed] of [[noted, wall({ "arch.fire_resistance": 1 }), ids.south!], [typed, retyped, "wt-rated"], [retyped, typed, "wt-rated"]] as const) {

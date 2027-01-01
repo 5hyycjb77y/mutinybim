@@ -12,6 +12,7 @@ const ONE: readonly (readonly [string, number])[] = [
 const AROUND: readonly (readonly [string, string])[] = [
   ["", ""], ["rated ", ""], ["fire rated ", ""], ["Rating: ", ""], ["FRR ", ""], ["fire-resistance rating of ", ""], ["minimum ", ""], ["not less than ", ""], ["(", ") shaft"], ["shaft - ", ""],
   ["UL U419, ", ""], ["UL 263 ", ""], ["", " shaft enclosure"], ["", " rated wall"], ["", " fire-rated floor/ceiling assembly"], ["", " minimum"], ["", " per UL U415"], ["", " per UL Design No. U415"], ["", ", ASTM E119"], ["", " (UL 263)"], ["", " per IBC 713.4"], ["", "."],
+  ["(E) ", " wall"], ["FIRE RATING = ", ""], ["", " @ corridor"], ["", " smoke barrier"], ["", " typ."], ["", "/UL U305"], ["", ", UL #U305"], ["", " UL DES. U305"], ["", " load bearing"],
 ];
 /** What makes two numbers out of one rating, or one rating out of two numbers. */
 const BETWEEN = [" ", "  ", "-", " - ", "\u2010", "\u2011", "\u2012", "\u2013", " \u2013 ", "\u2014", "\u2212", "/", " / ", "\u2044", ",", ", ", ";", "; ", ":", " + ", "+", " & ", "~", "..", "...", " to ", " or ", " and ", " and/or ", " thru ", " through ", " up to ", " plus ", " x ", "\n", " (", " [", " walls, ", " walls,", " walls/"];
@@ -26,6 +27,13 @@ describe("ratingHours", () => {
     ["2 hr (120 min) shaft", 2], ["120 min (2 hr)", 2], ["rated 90 min", 1.5], ["90 min fire rated wall", 1.5], ["60 min", 1], ["8 min", 8 / 60], ["0 hr", 0], ["2 hr. rated shaft", 2], ["2 hr, GA File No. WP 1070", 2], ["2 hr per W-L-1001", 2],
     ["2 hr min.", 2], ["min. 2 hr", 2], ["2 HR MIN", 2], ["(2 hr.)", 2], ["2 hr per UL U415 or U419", 2], ["2 hr per IBC Table 721.1(2)", 2], ["2 hr F-rating", 2], ["existing 1 hr wall", 1],
   ])("reads %j", (text, hours) => { expect(ratingHours(text)).toBeCloseTo(hours, 12); });
+
+  // Ordinary wall notes: each of these has one rating and words that can't change it.
+  it.each([
+    "1 HR SMOKE BARRIER", "1-hour smoke partition", "1 HR RATED GYP. BD. PARTITION", "1 HR RATED GWB", "1 HR DRYWALL PARTITION", "1 HR FIREWALL", "1 HR AREA SEPARATION WALL", "1-hour rated shaft wall system", "1 HR, UL #U305", "1 HR UL DES. U305", "1 HR UL NO. U305", "1 HR/UL U305",
+    "FIRE RATING = 1 HR", "1 HR F.R.", "1 HR F.R.R.", "1 HR TYP.", "1 HR RATED TYP", "1 HR TYPICAL", "1 HR LOAD BEARING", "1 HR NON-LOAD BEARING", "1 HR CONTINUOUS", "1 hr proposed", "(E) 1 HR WALL", "1 HR WALL (N)", "1 HR STORAGE ROOM", "1 HR @ CORRIDOR", "1 hr (Table 721.1(2))", "1 hr per code",
+    "1 hr fire resistant", "1 HR WALL TYPE A", "1 hr rated, UL U305 or equal", "1 HR MTL. STUD PARTITIONS", "1 HR CONC. COLUMN", "1 HR HORIZONTAL ASSEMBLY",
+  ])("reads %j as 1 hour", (text) => { expect(ratingHours(text)).toBe(1); });
 
   it("gives none for two durations, or a number beside one, however they are joined", () => {
     const wrong: unknown[] = [];
@@ -48,6 +56,10 @@ describe("ratingHours", () => {
     "two hours 30 minutes", "one hour and 30 minutes", "two-hour 30-minute", "2 hours, 30 minutes", "2h 30m", "2 hr 30m", "2h30", "1:30 hr", "1:30 hr shaft", "1 hr 60 min", "1 hr thirty min", "thirty min. 2 hr", "2 hr min 30", "2 hours and a half", "2 and a half hr", "2 hr 1/2",
     // Two numbers over a slash are two ratings, or a slip for 1-1/2.
     "2/2 hr", "3/2 hr", "2/1 hr", "0/1 hr", "1/3 hr", "2/3 hr", "F/T 2/2 hr", "F/T 1/2 hr", "11/2 hr", "1 3/2 hr", "1-2/3 hr", "1 hr/2 hr", "rated 2/2 hr",
+    // A slash pair after two things can be one rating for each.
+    "Wall/floor 1/2 hr", "walls/floors 3/4 hr", "walls and floors 1/2 hr", "1/2 hr wall/floor", "1/2 hr floor/ceiling/wall", "3/4 hr walls and floors",
+    // The signs and words above, with something else beside them.
+    "1 = 2 hr", ">= 1 hr", "!= 1 hr", "=/= 1 hr", "rating=1 hr", "1 hr @ 2", "1 hr #2", "1 hr/2", "1 hr/U3051", "UL U305/1 hr", "1 hr/wall", "1 hr smoke, two fire", "1 hr table 2", "1 hr (two)", "1 hr or equal to two", "1 hr both sides", "1 hr, both sides",
     // Ranges and limits.
     "1-2 hr", "1 thru 2 hr", "1 through 2 hr", "1 up to 2 hr", "1~2 hr", "1 to 2 hr", "up to 2 hr", "less than 2 hr", "2 hr or less", "2 hr maximum", "over 1 hr", "under 2 hr", "<2 hr", ">1 hr", "\u22651 hr", "1 hr+", "1+ hr", "~1 hr", "\u00b11 hr", "about 2 hr", "not 2 hr", "2 hr not required",
     // Numbers that follow.
@@ -55,7 +67,7 @@ describe("ratingHours", () => {
     // A number cut out of something longer, or written in other signs.
     "1,5 hr", "1,5 hr wall", "1 .5 hr", "1. 5 hr", "rated 1-1/0 hr", "rated 1.5 1/2 hr", "1\u20442 hr", "2\u00bd hr", "2 \u00bd hr wall", "U415 hr wall", "-2 hr", "-2 hr wall", "- 2 hr wall", "\u22122 hr", "\u0661 1 hr", "\uff12 1/2 hr", "2\u200b1/2 hr", "l/2 hr", "2_1/2 hr", "2' 1/2 hr", "2- 1/2 hr", "2 -1/2 hr", "2 - 1/2 hr shaft", "2 hr -", "2 hr/",
     // Not a time, or minutes that are more likely a minimum.
-    "2 hose streams", "5 horizontal joints", "5/8 min", "5/8 min gypsum", "1-1/2 min", "2 min", "2 min.", "rated 2 min", "6 min. concrete cover", "90 rated", "two hours", "300 hr wall", "2", "90", "rated", "", "  ",
+    "2 hose streams", "5 horizontal joints", "5/8 min", "5/8 min gypsum", "1-1/2 min", "2 min", "2 min.", "rated 2 min", "6 min. concrete cover", "fire rating, 6 min concrete", "rated 10 min. concrete", "90 rated", "two hours", "300 hr wall", "2", "90", "rated", "", "  ",
   ])("gives none for %j", (text) => { expect(ratingHours(text)).toBeNull(); });
 
   it("takes long text without slowing down", () => {

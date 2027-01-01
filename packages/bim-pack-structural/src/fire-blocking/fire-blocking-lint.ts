@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { WALL_RATING_KEY } from "../wood-framing/wall-contact";
 import { areaConvexPieces, elementValueSource, isLiveElement, planHostHoles, recordsOfKinds, unitSystemOf, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
-import { formatRating, ratingKindRow, ratingOf } from "@permitzip/bim-kernel/rated-routes";
+import { formatRating, ratingKindRow, ratingOf, ratingSourceOf } from "@permitzip/bim-kernel/rated-routes";
 import { penetration, type Convex, type P3, type PairMeasure, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { floorFramingOf } from "../wood-floor/floor-framing-from-model";
 import { fireBlockingOf } from "./fire-blocking-from-model";
@@ -16,7 +16,7 @@ export const FIRE_BLOCKING_REVIEW_RULE_ID = "struct.fire_blocking_review";
 export const FIRE_BLOCKING_SERVICES_RULE_ID = "struct.fire_blocking_services";
 const FT = 304.8;
 /** Text that says there is no rating. */
-const NO_RATING = /^(?:-|no|na|n\/a|(?:un|not |non[- ]?)rated|0+(?:\.0+)?)$/i;
+const NO_RATING = /^(?:[-\u2013\u2014]|no(?: rating)?|n\/?a|n\.a\.?|n\.r\.?|not (?:rated|required|applicable)|(?:un|non[- ]?)rated|0+(?:\.0+)?(?: ?(?:h|hrs?|hours?))?(?: \(none\))?)$/i;
 /** Written rating text, or null when it is blank or says there is none. Text that only starts that way and goes on to a time ("NR walls, 2 hr shaft") is kept, to be shown as written. */
 function statedRating(text: unknown): string | null {
   if (typeof text !== "string" || !text.trim()) return null;
@@ -25,26 +25,33 @@ function statedRating(text: unknown): string | null {
   if (NO_RATING.test(text.trim())) return null;
   return /^(?:none|non-rated|nr)\b/i.test(text) && !/\d.*(?:h|min)|hour/i.test(text) ? null : text;
 }
+/** A bare whole or decimal number. Architecture also takes "2/2" and "1-1/2" with no unit, which can be two ratings. */
+const PLAIN_NUMBER = /^(?:\d+(?:\.\d+)?|\.\d+)$/;
+/** What the rating kind in force reads from a wall or floor, or its type, in words. Text it takes hours from must give hours here too, or be a bare number. */
+function kindRating(elements: ModelState["elements"], host: BimElement): string | null {
+  const row = ratingKindRow("fire_resistance");
+  if (!row) return null;
+  const hours = ratingOf(elements, host, row.id);
+  const written = row.sourceLabel?.(host, elements) ?? null;
+  if (hours === null || hours <= 0) return statedRating(written);
+  return written === null || PLAIN_NUMBER.test(written) || ratingHours(written) !== null ? formatRating(row, hours) : written;
+}
 /**
- * The rating a wall or floor has, in words, or null: its own text where the hours go, then what the rating kind in force
- * reads from it or its type, then its type's text. Text that gives no hours is returned as written, so it is seen
- * and no listing passes for it. Read only to tell a rated penetration from a fireblocked one.
+ * The rating a wall or floor has, in words, or null: its own before its type's, and in each the text where the hours go
+ * before what the rating kind in force reads. Two that differ in one place are both given, so neither is taken. Text that
+ * gives no hours is returned as written, so it is seen and no listing passes for it. Read only to tell a rated
+ * penetration from a fireblocked one.
  */
 function hostRating(elements: ModelState["elements"], host: BimElement | undefined): string | null {
   if (host?.kind !== "wall" && host?.kind !== "slab") return null;
-  const text = elementValueSource(elements, host, WALL_RATING_KEY);
-  const own = text.from === "instance" ? statedRating(text.value) : null;
-  if (own !== null) return own;
-  const row = ratingKindRow("fire_resistance");
-  if (row) {
-    const hours = ratingOf(elements, host, row.id);
-    const written = row.sourceLabel?.(host, elements) ?? null;
-    // Hours read from text with a unit must read the same here ("2/2 hr" doesn't).
-    if (hours !== null && hours > 0) return written !== null && /[a-z]/i.test(written) && ratingHours(written) === null ? written : formatRating(row, hours);
-    const unread = statedRating(written);
-    if (unread !== null) return unread;
-  }
-  return text.from === "type" && host.typeId && isLiveElement(elements[host.typeId]) ? statedRating(text.value) : null;
+  const source = elementValueSource(elements, host, WALL_RATING_KEY);
+  const text = source.from === "instance" || (host.typeId && isLiveElement(elements[host.typeId])) ? statedRating(source.value) : null;
+  const kind = kindRating(elements, host);
+  if (text === null || kind === null) return text ?? kind;
+  const kindFrom = ratingSourceOf(elements, host, "fire_resistance")?.ownKeys.some((key) => key !== WALL_RATING_KEY) ? "instance" : "type";
+  if (kindFrom !== source.from) return source.from === "instance" ? text : kind;
+  const hours = ratingHours(text);
+  return hours === null || hours === ratingHours(kind) ? text : `${text} or ${kind}`;
 }
 const levelIdOf = (el: BimElement) => (el.kind === "component" && el.placement?.kind === "point" ? el.placement.levelId : "");
 const dependencyIds = (model: ModelState, el: BimElement): readonly string[] => fireBlockingOf(model.elements, el)?.dependsOn ?? [];

@@ -12,21 +12,26 @@ import { readDurationText } from "@permitzip/bim-units";
 const DURATION = /(?:(?:\d+(?:\.\d+)?|\.\d+)(?:[ -]\d+\/\d+)?|\d+\/\d+) ?(?:- ?)?(?:minutes?|mins?|hours?|hrs?|h)(?![a-z\d_])/gi;
 
 /** Numbers that name a document, not a time. Each must end at a space, punctuation or the end of the text. */
-const LISTING = new RegExp(String.raw`(?<![^ (,;:])(?:${[
-  String.raw`(?:UL )?design (?:no\.? )?[A-Z]\d{3}`, String.raw`UL [A-Z]\d{3}`, String.raw`[UV]\d{3}`, // UL designs. A bare F120 or R120 is a rating somewhere else.
+const LISTING = new RegExp(String.raw`(?<![^ (,;:/])(?:${[
+  String.raw`(?:UL )?des(?:ign|\.)? (?:no\.? |# ?)?[A-Z]\d{3}`, String.raw`UL (?:no\.? |# ?)?[A-Z]\d{3}`, String.raw`#?[UV]\d{3}`, // UL designs. A bare F120 or R120 is a rating somewhere else.
   String.raw`(?:UL )?(?:system )?(?:no\.? )?[A-Z]{1,2}-[A-Z]{1,2}-\d{4}`, String.raw`GA(?: file)?(?: no\.?)? [A-Z]{2} \d{4}`, // Firestop systems and gypsum association files.
-  "UL (?:263|1479)", "ASTM E ?(?:119|814)", String.raw`I[BR]C (?:section |table )?R?\d{3,4}(?:\.\d+)*(?:\(\d\))?`,
+  "UL (?:263|1479)", "ASTM E ?(?:119|814)", String.raw`(?:I[BR]C (?:section |table )?|table )R?\d{3,4}(?:\.\d+)*(?:\(\d\))?`,
 ].join("|")})(?=$|[ ,;:)]|\.(?: |$))`, "gi");
 
-/** Words that go with a rating and leave its length alone. "Or", "to", "each" and "maximum" are left out on purpose. */
+/** Words that go with a rating and leave its length alone. "Or", "to", "each", "both" and "maximum" are left out on purpose. */
 const SAFE = new Set((
   "fire rated rating resistance resistive frr minimum required construction assembly enclosure separation barrier partition protection listed listing " +
   "existing new access tower lobby shaft shafts wall walls floor floors ceiling roof stair stairs stairway stairwell exit corridor chase hoistway elevator duct plumbing mechanical electrical " +
   "room garage dwelling unit tenant party demising occupancy interior exterior bearing nonbearing loadbearing gypsum board concrete masonry cmu block brick wood steel metal stud framed " +
+  "smoke firewall area system typ typical gyp bd gwb drywall storage continuous proposed resistant code table horizontal vertical building structural structure column beam " +
+  "partitions barriers assemblies enclosures ceilings corridors corr conc mtl mech elec elev assy const shaftwall " +
   "per of for at the in is and with by ul astm ibc irc"
 ).split(" "));
-/** Two words that read differently apart. */
-const PHRASES = /\b(?:not less than|at least|f-rat(?:ed|ing)|(?:as|where) shown|see plans?|tested to|type [xc]|non-(?:load-)?bearing|load-bearing)\b/gi;
+/** Words and signs that say nothing about the time as they stand here, and might apart: a lone "=" or "@", "(E)" for existing and "(N)" for new. */
+const PHRASES = /\b(?:not less than|at least|f-rat(?:ed|ing)|(?:as|where) shown|see plans?|tested to|type [a-dx]|or (?:approved )?equal|(?:non[- ])?(?:load[- ])?bearing)\b|\bf\.r\.(?:r\.)?(?!\w)|(?<= )[=@](?= )|\([en]\)/gi;
+/** Two things, which a lone "1/2" beside them may rate one each. A floor/ceiling and a roof/ceiling are one assembly. */
+const PAIR = /[a-z]\/[a-z]| and /i;
+const ONE_ASSEMBLY = /(?<![\w/])(?:floor|roof)\/ceiling(?![\w/])/gi;
 /** Stands for the duration, and for a listing, once each is found. */
 const TIME = "\u0001";
 const NAME = "\u0002";
@@ -56,9 +61,12 @@ export function ratingHours(text: string): number | null {
   const [before, after, ...more] = rest.split(TIME);
   if (!first || first.hours === null || first.hours > 24 || before === undefined || after === undefined || more.length) return null;
   // Nothing may touch the number but a space, punctuation or a word's own hyphen.
-  if (!/(?:^|[ (:,;]|[a-z]-)$/i.test(before) || !/^(?:$|[ ,;:)]|\.(?:[ ,;:)]|$)|-[a-z])/i.test(after)) return null;
+  if (!/(?:^|[ (:,;]|[a-z]-)$/i.test(before) || !/^(?:$|[ ,;:)]|\.(?:[ ,;:)]|$)|-[a-z]|\/\u0002)/i.test(after)) return null;
   // A dash at either end joined it to something that isn't there.
   if (/^[ (]*[-\u2013\u2014]/.test(before) || /[-\u2013\u2014] ?$/.test(after)) return null;
+  if (/^\d+\/\d/.test(first.text) && (PAIR.test(before) || PAIR.test(after.replace(ONE_ASSEMBLY, "")))) return null;
+  // A few minutes among other words are more likely a minimum size: "rated, 6 min. concrete".
+  if (first.hours > 0 && first.hours < 0.25) return null;
   // "Min" is short for "minimum" too.
   if (found.length === 1 && /mins?$/i.test(first.text) && !/\brat(?:ed|ing)[ :(,-]*$/i.test(before) && !/^[ .),-]*(?:fire|rat(?:ed|ing))\b/i.test(after)) return null;
   // Beside the time, "min" with no number of its own is "minimum".
