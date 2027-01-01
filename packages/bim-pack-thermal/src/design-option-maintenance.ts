@@ -4,9 +4,14 @@ import {
   assetRegisterOptionsProblem,
   elementValues,
   isLiveElement,
+  readElementHandoverMaintenance,
+  UNCLEAR_YEARLY_RATE,
+  yearlyMaintenanceReader,
   type AppliedScenario,
   type AssetRegisterOptions,
+  type MaintenanceTask,
   type ModelState,
+  type YearlyMaintenance,
 } from "@permitzip/bim-kernel";
 
 /**
@@ -20,7 +25,8 @@ import {
  * Two honest modes:
  * - `"cost_and_schedule"`: caller supplied `maintenance: { currency, rates }`.
  *   Computes annual preventive maintenance (`costPerOccurrenceMinor × 12 / intervalMonths`
- *   plus per-type `annualCostMinor`) and annualized replacement reserve
+ *   and per-type `annualCostMinor`, by the kernel's `yearlyMaintenanceReader`,
+ *   the rule the design value report prices by too) and annualized replacement reserve
  *   (`replacementCostMinor / expectedLifeYears` — ONLY when `expectedLifeYears`
  *   is actually modeled, never guessed!).
  * - `"schedule_only"`: no caller rates supplied, but modeled parts carry
@@ -45,8 +51,10 @@ export interface DesignOptionMaintenanceRate {
   readonly task?: string;
   /** Cost per single task occurrence (minor units), multiplied by `12 / task.intervalMonths`. Requires `task`. */
   readonly costPerOccurrenceMinor?: number;
-  /** Fixed annual preventive maintenance cost per unit of `typeId` (minor units/yr). Requires `typeId` without `task`. */
+  /** Yearly preventive maintenance cost per unit of `typeId` (minor units/yr). Requires `typeId` without `task`. */
   readonly annualCostMinor?: number;
+  /** With `annualCostMinor`: whether it pays for the maintenance tasks listed on the unit (true), or comes on top of them (false). Needed where a unit lists tasks. */
+  readonly coversTasks?: boolean;
   /** Replacement cost per unit at end of `expectedLifeYears` (minor units), annualized as `replacementCostMinor / expectedLifeYears`. Requires `typeId` without `task`, and never guesses missing `expectedLifeYears`. */
   readonly replacementCostMinor?: number;
   /** Required source attribution for this rate (e.g. `"FM service contract"`, `"Illustrative synthetic"`). */
@@ -112,7 +120,7 @@ export interface DesignOptionMaintenance {
 
 const MAINT_INPUT_KEYS = new Set(["filter", "currency", "rates", "sourceId"]);
 const MAINT_FILTER_KEYS = new Set(["categories", "families", "spaces"]);
-const MAINT_RATE_KEYS = new Set(["typeId", "task", "costPerOccurrenceMinor", "annualCostMinor", "replacementCostMinor", "source"]);
+const MAINT_RATE_KEYS = new Set(["typeId", "task", "costPerOccurrenceMinor", "annualCostMinor", "coversTasks", "replacementCostMinor", "source"]);
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null && !Array.isArray(v);
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
@@ -161,6 +169,8 @@ function readRate(raw: unknown, where: string): DesignOptionMaintenanceRate {
     annualCostMinor = readNonNegative(raw.annualCostMinor, `${where}.annualCostMinor`);
     if (raw.typeId === undefined || raw.task !== undefined) fail(`${where}.annualCostMinor requires typeId (without task).`);
   }
+  if (raw.coversTasks !== undefined && typeof raw.coversTasks !== "boolean") fail(`${where}.coversTasks must be true or false when given.`);
+  if (raw.coversTasks !== undefined && !hasAnnual) fail(`${where}.coversTasks goes with annualCostMinor.`);
   if (hasReplacement) {
     replacementCostMinor = readNonNegative(raw.replacementCostMinor, `${where}.replacementCostMinor`);
     if (raw.typeId === undefined || raw.task !== undefined) fail(`${where}.replacementCostMinor requires typeId (without task).`);
@@ -170,6 +180,7 @@ function readRate(raw: unknown, where: string): DesignOptionMaintenanceRate {
     ...(nonEmpty(raw.task) ? { task: raw.task } : {}),
     ...(costPerOccurrenceMinor !== undefined ? { costPerOccurrenceMinor } : {}),
     ...(annualCostMinor !== undefined ? { annualCostMinor } : {}),
+    ...(typeof raw.coversTasks === "boolean" ? { coversTasks: raw.coversTasks } : {}),
     ...(replacementCostMinor !== undefined ? { replacementCostMinor } : {}),
     source: raw.source,
   };
@@ -259,19 +270,15 @@ function evaluateMaintenanceSide(
   const problems = new Map<string, string>();
   for (const p of reg.problems) problems.set(`${p.elementId}|${p.message}`, p.message);
 
-  const taskRateByTypeAndName = new Map<string, DesignOptionMaintenanceRate>();
-  const taskRateByName = new Map<string, DesignOptionMaintenanceRate>();
-  const annualByType = new Map<string, DesignOptionMaintenanceRate>();
   const replacementByType = new Map<string, DesignOptionMaintenanceRate>();
-
-  for (const r of rates ?? []) {
-    if (r.task !== undefined && r.costPerOccurrenceMinor !== undefined) {
-      if (r.typeId !== undefined) taskRateByTypeAndName.set(`${r.typeId}\u0000${normTask(r.task)}`, r);
-      else taskRateByName.set(normTask(r.task), r);
-    }
-    if (r.typeId !== undefined && r.annualCostMinor !== undefined) annualByType.set(r.typeId, r);
-    if (r.typeId !== undefined && r.replacementCostMinor !== undefined) replacementByType.set(r.typeId, r);
-  }
+  for (const r of rates ?? []) if (r.typeId !== undefined && r.replacementCostMinor !== undefined) replacementByType.set(r.typeId, r);
+  const yearly = yearlyMaintenanceReader((rates ?? []).map((r) => ({
+    ...(r.typeId !== undefined ? { typeId: r.typeId } : {}),
+    ...(r.task !== undefined ? { task: r.task } : {}),
+    ...(r.costPerOccurrenceMinor !== undefined ? { perVisit: r.costPerOccurrenceMinor } : {}),
+    ...(r.annualCostMinor !== undefined ? { perYear: r.annualCostMinor } : {}),
+    ...(r.coversTasks !== undefined ? { coversTasks: r.coversTasks } : {}),
+  })));
 
   let taskCount = 0;
   let annualTaskEvents = 0;
@@ -295,6 +302,22 @@ function evaluateMaintenanceSide(
     let s = scopeTokens.get(id);
     if (!s) scopeTokens.set(id, (s = new Set()));
     s.add(token);
+  };
+
+  /** Add one element's preventive maintenance, and name what the rates leave out. */
+  const price = (elementId: string, typeId: string, label: string, tasks: readonly MaintenanceTask[], scope: string): YearlyMaintenance => {
+    const cost = yearly(typeId, tasks);
+    preventiveExact += cost.visitsCost + cost.yearlyRateCost;
+    ratedItems += cost.pricedTasks + (cost.hasYearlyRate ? 1 : 0);
+    for (const t of cost.unpriced) {
+      unrated.set(`task|${typeId}|${normTask(t.task)}|${t.intervalMonths}`, `${label}: ${t.task} (no maintenance rate)`);
+      if (touched.has(elementId)) addScope(elementId, `${scope}:unrated_task:${normTask(t.task)}`);
+    }
+    if (cost.unclear) {
+      unrated.set(`unclear|${typeId}`, `${label}: ${UNCLEAR_YEARLY_RATE}`);
+      if (touched.has(elementId)) addScope(elementId, `${scope}:unclear_yearly_rate`);
+    }
+    return cost;
   };
 
   for (const row of reg.rows) {
@@ -321,31 +344,10 @@ function evaluateMaintenanceSide(
     }
 
     if (rates !== undefined) {
-      const typeAnnual = annualByType.get(row.type.id);
+      const cost = price(row.elementId, row.type.id, row.type.label, tasks, "part");
       const typeRepl = replacementByType.get(row.type.id);
-      let partPreventiveRated = false;
+      const partPreventiveRated = cost.pricedTasks > 0 || cost.hasYearlyRate;
       let partReplacementRated = false;
-
-      if (typeAnnual?.annualCostMinor !== undefined) {
-        preventiveExact += typeAnnual.annualCostMinor;
-        ratedItems += 1;
-        partPreventiveRated = true;
-      }
-
-      for (const t of tasks) {
-        const taskRate = taskRateByTypeAndName.get(`${row.type.id}\u0000${normTask(t.task)}`) ?? taskRateByName.get(normTask(t.task));
-        if (taskRate?.costPerOccurrenceMinor !== undefined) {
-          preventiveExact += taskRate.costPerOccurrenceMinor * (12 / t.intervalMonths);
-          ratedItems += 1;
-          partPreventiveRated = true;
-        } else if (!typeAnnual) {
-          unrated.set(
-            `task|${row.type.id}|${normTask(t.task)}|${t.intervalMonths}`,
-            `${row.type.label}: ${t.task} (no maintenance rate)`,
-          );
-          if (touched.has(row.elementId)) addScope(row.elementId, `part:unrated_task:${normTask(t.task)}`);
-        }
-      }
 
       if (partPreventiveRated) {
         addCount("part:preventive");
@@ -376,19 +378,34 @@ function evaluateMaintenanceSide(
     }
   }
 
-  // Non-part typed elements (e.g. windows, doors, walls) when caller supplies explicit `annualCostMinor` by `typeId`.
-  if (rates !== undefined && annualByType.size > 0) {
+  // Other typed elements (windows, doors, walls): a yearly rate for the type, and the tasks listed on it.
+  // A filter names parts, so with one only the types given a yearly rate are read here.
+  const yearlyTypes = new Set((rates ?? []).flatMap((r) => (r.typeId !== undefined && r.annualCostMinor !== undefined ? [r.typeId] : [])));
+  const readsTasks = filter === undefined && rates?.some((r) => r.costPerOccurrenceMinor !== undefined) === true;
+  if (yearlyTypes.size > 0 || readsTasks) {
     for (const el of elementValues(model.elements)) {
       if (el.kind === "part" || !isLiveElement(el)) continue;
       const typeId = "typeId" in el && typeof el.typeId === "string" ? el.typeId : undefined;
       if (!typeId) continue;
-      const rate = annualByType.get(typeId);
-      if (rate?.annualCostMinor !== undefined) {
-        preventiveExact += rate.annualCostMinor;
-        ratedItems += 1;
+      if (!readsTasks && !yearlyTypes.has(typeId)) {
+        if (touched.has(el.id)) addScope(el.id, `element:unrated:${el.kind}:${typeId}`);
+        continue;
+      }
+      const care = readElementHandoverMaintenance(model.elements, el);
+      if (care.problem) {
+        problems.set(`${el.id}|${care.problem}`, care.problem);
+        continue;
+      }
+      const type = model.elements[typeId];
+      const cost = price(el.id, typeId, type && "name" in type && typeof type.name === "string" ? type.name : typeId, care.tasks ?? [], `element:${el.kind}`);
+      for (const t of care.tasks ?? []) {
+        taskCount += 1;
+        annualTaskEvents += 12 / t.intervalMonths;
+      }
+      if (cost.pricedTasks > 0 || cost.hasYearlyRate) {
         addCount(`element:${el.kind}`);
         if (touched.has(el.id)) addScope(el.id, `element:annual:${el.kind}`);
-      } else if (touched.has(el.id)) {
+      } else if (yearlyTypes.size > 0 && touched.has(el.id)) {
         addScope(el.id, `element:unrated:${el.kind}:${typeId}`);
       }
     }

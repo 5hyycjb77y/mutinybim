@@ -33255,6 +33255,8 @@ export interface DesignOptionMaintenanceRate {
   readonly task?: string;
   readonly costPerOccurrenceMinor?: number;
   readonly annualCostMinor?: number;
+  /** With annualCostMinor: true when it pays for the tasks listed on the unit, false when it comes on top of them. */
+  readonly coversTasks?: boolean;
   readonly replacementCostMinor?: number;
   readonly source: string;
 }
@@ -33451,6 +33453,8 @@ export interface MaintenanceCostRate {
   readonly task?: string;
   readonly costPerVisit?: number;
   readonly annualCost?: number;
+  /** With annualCost: true when it pays for the tasks listed on the asset, false when it comes on top of them. */
+  readonly coversTasks?: boolean;
   readonly source?: string;
 }
 export interface MaintenanceCostSource {
