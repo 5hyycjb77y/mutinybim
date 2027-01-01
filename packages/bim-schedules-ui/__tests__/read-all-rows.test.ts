@@ -63,6 +63,7 @@ describe("reading every row of a schedule", () => {
     const all = readAllRows(s.connection, { viewId: "v" });
     while (s.asked.length) s.answer();
     const [page1, page2] = await all;
+    if (!page1 || !page2) throw new Error("Expected both schedule windows for the CSV check.");
     const withMarks = (page: RowSet, values: string[]): RowSet => ({
       ...page, values: new Map([["mark", { type: "text", values }]]),
     });
