@@ -51,7 +51,7 @@ export function CeilingToolBar({ settings, parsed, onChange, last, onStop }: Pro
         </Field>
         <Field className="w-28">
           <FieldLabel htmlFor="bm-ceiling-height">{slopes ? 'Height at first corner' : 'Height above floor'}</FieldLabel>
-          <Input id="bm-ceiling-height" inputMode="decimal" value={settings.height} onChange={(e) => set({ height: e.target.value })} aria-invalid={!parsed.ok} placeholder={`9'6"`} />
+          <Input id="bm-ceiling-height" inputMode="decimal" value={settings.height} onChange={(e) => set({ height: e.target.value })} aria-invalid={!parsed.ok} placeholder={settings.units === 'metric' ? '2900' : `9'6"`} />
         </Field>
         {slopes ? (
           <Field className="w-52">
