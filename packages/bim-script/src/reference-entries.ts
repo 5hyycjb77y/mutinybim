@@ -5998,6 +5998,14 @@ export default defineScript({
     topics: ["moment balance", "deck hinge", "torsion spring", "checks.momentBalance", "G-446"],
   },
   {
+    name: "checks.wheelLoads",
+    summary: "How hard each wheel of a placed vehicle presses on the ground, level or on a grade and cross slope together, and whether it tips. Wheel places and sizes come from the part's own model. Say which wheels are on which axle, and give its weight and center of mass as ranges: nothing is assumed for them. Each load is the lowest and the highest over every case of what you gave. Balance can't settle how four wheels share, so each gets a range, never an even split. `balanced` names wheels a linkage makes share alike, such as a tandem's two on one side. It is refused on a slope or under a pull, where that no longer holds: leave it out there. `springs` narrows it with spring rates on a stiff frame, if no wheel can leave the ground. `drawbar` adds a steady pull: it takes load off the front. `limits` answers met, short or not_proven. `mayLift` marks a wheel or axle that may carry nothing, and `tipping` says over which wheels it goes. Steady only: no sliding, braking, turning, bumps, tire squash or floor strength. Compare it with wheel scales.",
+    signature: "wheelLoads(ctx: ScriptContext, spec: WheelLoadSpec): Promise<WheelLoadReport>",
+    example: kitExampleSource("check-wheel-loads"),
+    searchPhrases: ["how much load is on each wheel", "axle weight on a ramp", "will the forklift tip", "weight transfer when towing"],
+    topics: ["wheel load", "axle load", "center of mass", "center of gravity", "ramp", "grade", "cross slope", "tip over", "towing", "drawbar", "tandem", "tire", "forklift", "floor load", "checks.wheelLoads", "G-480"],
+  },
+  {
     name: "checks.trailerHitch",
     summary: "Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle and its hitch is over the middle of the towing vehicle's rear axle. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven. Pass { witness } to replay a receipt against the current declaration. This is the angle only: no swept path, clearance, tire slip, offset hitch or equipment rating.",
     signature: "trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>",
