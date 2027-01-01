@@ -6294,6 +6294,7 @@ export interface BranchCheckoutSpec { readonly target: string }
  * a choice among several, or uses personal ownership with no memberships. For company ownership
  * choose an organization (optional with one membership). Company members have edit access.
  * A personal model can have both organization and grant to share it, or neither for private access.
+ * Use linkedProjects on "new" to check each project host and optionally filter by exact source projectId.
  * Read companyStatus on Main for eligible companies, partner grants and direct shares before changes.
  * Only the owning organization’s owner and admins can manage a company model.
  * For legacy recovery, status on "new" lists up to 100 recoveries. Check moreRecoveries and read
@@ -6313,6 +6314,7 @@ export interface BranchCheckoutSpec { readonly target: string }
  * To check for upstream changes, run forkStatus on your independent copy and read modelAccess.upstream. */
 export type ModelAccessRequest =
   | { action: "status" }
+  | { action: "linkedProjects"; projectId?: string; page?: number }
   | { action: "inbox" }
   | { action: "forkRequests" }
   | { action: "outgoing" }
