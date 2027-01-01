@@ -38,7 +38,7 @@ import WebSocket from "ws";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react/pure";
 import { JSDOM } from "jsdom";
 import { createElement } from "react";
-import { branchApprovalsOf, commandSchema, type BranchApprovals } from "@permitzip/bim-kernel";
+import { branchApprovalsOf, commandSchema, pullRuleFor, type BranchApprovals } from "@permitzip/bim-kernel";
 import { confirmAddress, shareByInvitation } from "../__fixtures__/invitation";
 import { seedTeamShare } from "../__fixtures__/team-share";
 import { ApprovalNotices } from "../client/ApprovalNotices";
@@ -157,6 +157,16 @@ async function waitingApproval(cookie: string, attempts = 60): Promise<string> {
     await new Promise((r) => setTimeout(r, 50));
   }
   throw new Error("no approval request appeared");
+}
+
+// Export preparation can outlast the waiting-list poll window. The apply reply
+// identifies the request that must still be waiting for this person.
+async function waitingExportApproval(client: Client, args: Body, cookie: string): Promise<string> {
+  const pending = await call(client, "bim_apply_output", args);
+  expect(pending).toMatchObject({ status: "not_approved", nothing_changed: true });
+  const id = await waitingApproval(cookie);
+  expect(pending.message).toContain(`/approvals/${id}`);
+  return id;
 }
 
 /** #1402: the model owner's branch approval rule, set on Main. */
@@ -455,10 +465,7 @@ test("the hosted files list and downloads stay empty until the exact export-bear
     expect(await listFiles()).toEqual([]);
     const originalArgs = (original.apply_with as { args: Body }).args;
     expect(await call(other, "bim_apply_output", originalArgs)).not.toMatchObject({ status: "saved" });
-    const request = call(client, "bim_apply_output", originalArgs);
-    void request.catch(() => {});
-    const id = await waitingApproval(owner);
-    expect(await request).toMatchObject({ status: "not_approved" });
+    const id = await waitingExportApproval(client, originalArgs, owner);
     expect(await savedHead()).toEqual(before);
     expect(await listFiles()).toEqual([]);
     expect((await post(`/approvals/${id}`, { decision: "approve" }, unintended)).ok).toBe(false);
@@ -519,10 +526,7 @@ test("revoking a shared editor after approval blocks the exact pending export an
       status: "previewed", export_manifest: { destination: { model_id: modelId }, status: "pending_approval" },
     });
     const args = (preview.apply_with as { args: Body }).args;
-    const pending = call(client, "bim_apply_output", args);
-    void pending.catch(() => {});
-    const approvalId = await waitingApproval(editor);
-    expect(await pending).toMatchObject({ status: "not_approved" });
+    const approvalId = await waitingExportApproval(client, args, editor);
     await approveOnPage(editor, approvalId);
     expect(await app!.models.head(modelId)).toEqual(before);
     expect(await app!.db.files.of(modelId)).toEqual([]);
@@ -1091,10 +1095,7 @@ test("exact private copy exports wait for approval and live only under their own
     expect(original.exported_files).toBeUndefined();
     await expect(readdir(exportsRoot)).rejects.toMatchObject({ code: "ENOENT" });
     const args = (original.apply_with as { args: Body }).args;
-    const asked = call(client, "bim_apply_output", args);
-    void asked.catch(() => {});
-    const approvalId = await waitingApproval(author);
-    expect(await asked).toMatchObject({ status: "not_approved" });
+    const approvalId = await waitingExportApproval(client, args, author);
     expect((await app!.models.headFor(baseId, modelId))?.revision).toBe(before.revision);
     await expect(readdir(exportsRoot)).rejects.toMatchObject({ code: "ENOENT" });
     const card = await (await fetchFor(`/approvals/${approvalId}`, author)).text();
@@ -5524,4 +5525,142 @@ test("headless reconciliation stages under destination branch rules without gran
     expect((await app.models.head(model_id)).revision).toBe(3);
     expect(await (await app.models.host(model_id)).registry.list(model_id)).toHaveLength(3);
   } finally { await client.close(); }
+}, 180_000);
+
+test("the verified company co-owner can approve their own ordinary Main merge through MCP while custody stays put", async () => {
+  await app?.close();
+  app = createApp(config(port), {
+    editor: false, scripts, approvalWaitMs: 10_000,
+    storage: context => createLocalWebStorage(context, undefined, undefined,
+      hostedChecks(async (model, { changedIds, ...options }) => mergeProposalChecks(model, changedIds, options))),
+  });
+  await app.listen();
+  const { db, owner, designer, guest, team, model } = await legacyStudio();
+  const actor = (await db.userByEmail(guest.email))!;
+  // The personal owner can record internal context before company adoption.
+  const original = (await db.userByEmail(designer.email))!;
+  const note = {
+    type: "record_determination", subject: { kind: "model" }, key: "test.datum", value: true,
+    reasoning: "Coordination study.", publicNote: "Check the roof datum.", decidedBy: "Engineer", confidence: "high",
+  } as const;
+  const main = await openMain(designer.cookie, model, original);
+  expect(await main.edit({ ...note, determinationId: "baseline", privateNote: "Existing Main detail" },
+    { idempotencyKey: "main-note" })).toMatchObject({ status: "saved" });
+  const made = await main.request({ type: "branch_create", name: "Site option" }).finally(() => main.close());
+  if (made.type !== "branch_saved") throw new Error("No branch");
+  const modelId = made.branch.modelId;
+  const originalBranch = await openMain(designer.cookie, modelId, original);
+  const privateNote = "Branch-only field measurement";
+  expect(await originalBranch.edit({ ...note, key: "test.roof", determinationId: "roof-note", privateNote },
+    { idempotencyKey: "branch-note" }).finally(() => originalBranch.close())).toMatchObject({ status: "saved" });
+  const branch = await openMain(guest.cookie, modelId, actor);
+  const client = await connect(await signInAssistant(guest.cookie), () => "accept");
+  const run = (body: string) => mergeScriptCall(client, "bim_run_script", { model_id: modelId,
+    script: { source: `import { defineScript, branches } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { ${body} } });` } });
+  const apply = (preview: Body) => mergeScriptCall(client, "bim_apply_output", (preview.apply_with as { args: Body }).args);
+  const approve = "branches.approveMerge(ctx);";
+  const changeRole = (enabled: boolean) => {
+    const sql = new DatabaseSync(path.join(dataDir, "accounts.sqlite"));
+    try {
+      if (enabled) sql.prepare("INSERT INTO organization_co_owners(team_id,user_id,granted_at) VALUES(?,?,?)")
+        .run(team, guest.id, new Date().toISOString());
+      else sql.prepare("DELETE FROM organization_co_owners WHERE team_id=? AND user_id=?").run(team, guest.id);
+    } finally { sql.close(); }
+  };
+  try {
+    expect(await branch.edit({ type: "create_level", levelId: "roof", name: "Roof", elevationMm: 7500 },
+      { idempotencyKey: "roof-study" })).toMatchObject({ status: "saved" });
+    const before = await app.models.head(model);
+    // Even owners of the sharing team cannot approve a personally owned model.
+    expect(await run(approve)).toMatchObject({ status: "has_issues", nothing_changed: true });
+    expect(await db.companyModels.adopt(designer.id, model, team, 10)).toBe(true);
+    const proposed = await run("branches.proposeMerge(ctx);");
+    expect(proposed).toMatchObject({ status: "previewed" });
+    const saved = await apply(proposed);
+    expect(saved).toMatchObject({ status: "saved", action: "propose_merge" });
+    const merges = async (user: typeof guest, request: Body) => {
+      const response = await fetch(base + "/api/hosted/merges", {
+        method: "POST", headers: { cookie: user.cookie, origin: base, "x-merge-user": user.id, "content-type": "application/json" },
+        body: JSON.stringify({ projectId: model, request }),
+      });
+      expect(response.status).toBe(200);
+      return await response.json() as Body;
+    };
+    const detail = () => merges(guest, { action: "pullGet", id: saved.proposal_id });
+    const defaults = pullRuleFor(undefined, null);
+    const setMain = (version: number, main: typeof defaults) =>
+      merges(owner, { action: "pullRules", rules: { version, defaults, branches: { main } } });
+    await setMain(0, { ...defaults, minimumApprovals: 1 });
+    expect(await detail()).toMatchObject({ pull: { canReview: false } });
+    expect(await run(approve)).toMatchObject({ status: "has_issues", nothing_changed: true });
+    await setMain(1, { ...defaults, reviewerIds: [owner.id] });
+    expect(await detail()).toMatchObject({ pull: { canReview: false } });
+    expect(await run(approve)).toMatchObject({ status: "has_issues", nothing_changed: true });
+    await setMain(2, defaults);
+    expect(await detail()).toMatchObject({ canConfigure: false, pull: { canReview: true, reviewers: [{ id: guest.id }] } });
+    const preview = await run(approve);
+    expect(preview).toMatchObject({ status: "previewed", approval: "ask_every_time" });
+    expect(preview).not.toHaveProperty("lands_without_approval");
+    changeRole(false);
+    expect((await db.accessTo(guest.id, model))?.access).toBe("edit");
+    expect(await apply(preview)).toMatchObject({ status: "refused", nothing_changed: true });
+    expect(await run(approve)).toMatchObject({ status: "has_issues", nothing_changed: true });
+    expect(await app.models.head(model)).toEqual(before);
+    changeRole(true);
+    const fresh = await run(approve);
+    expect(fresh).toMatchObject({ status: "previewed" });
+    expect(fresh.message).toContain("Private notes on new determinations stay on the source branch");
+    const result = await apply(fresh);
+    expect(result).toMatchObject({ status: "saved", action: "approve_merge", all_landed: true });
+    const landed = await app.models.head(model);
+    expect(landed).toMatchObject({ elements: {
+      roof: { kind: "level" },
+      "roof-note": { determination: { publicNote: note.publicNote } },
+      baseline: before.elements.baseline,
+    } });
+    expect(landed.revision).toBeGreaterThan(before.revision);
+    expect(JSON.stringify([preview, fresh, result, landed, await detail()])).not.toContain(privateNote);
+    expect((await app.models.headFor(model, modelId))?.elements["roof-note"]).toMatchObject({ determination: { privateNote } });
+    expect((await db.accessTo(guest.id, model))?.model.owner_id).toBe(owner.id);
+    expect(await detail()).toMatchObject({ pull: { status: "merged", reviewers: expect.arrayContaining([
+      expect.objectContaining({ id: guest.id, state: "approved" }),
+    ]) } });
+  } finally { branch.close(); await client.close(); }
+}, 180_000);
+
+test("a company merge with no determinations resumes once through the approvals page and a fresh MCP client", async () => {
+  const { db, designer, guest, team, model } = await legacyStudio();
+  expect(await db.companyModels.adopt(designer.id, model, team, 10)).toBe(true);
+  const actor = (await db.userByEmail(guest.email))!;
+  const main = await openMain(guest.cookie, model, actor);
+  const made = await main.request({ type: "branch_create", name: "Equipment datum" }).finally(() => main.close());
+  if (made.type !== "branch_saved") throw new Error("Missing branch");
+  const model_id = made.branch.modelId;
+  const branch = await openMain(guest.cookie, model_id, actor);
+  expect(await branch.edit({ type: "create_level", levelId: "equipment", name: "Equipment", elevationMm: 4200 },
+    { idempotencyKey: "equipment" }).finally(() => branch.close())).toMatchObject({ status: "saved" });
+  const access = await signInAssistant(guest.cookie);
+  const client = await connect(access);
+  const script = { source: `import { defineScript, branches } from "@permitzip/bim-script";
+    export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { branches.approveMerge(ctx); } });` };
+  const before = await app!.models.head(model);
+  const args = await (async () => {
+    const preview = await mergeScriptCall(client, "bim_run_script", { model_id, script });
+    expect(preview.status).toBe("previewed");
+    expect(preview.message).not.toContain("Private notes on new determinations");
+    const request = (preview.apply_with as { args: Body }).args;
+    expect(await mergeScriptCall(client, "bim_apply_output", request)).toMatchObject({ status: "not_approved" });
+    return request;
+  })().finally(() => client.close());
+  const id = await waitingApproval(guest.cookie);
+  await approveOnPage(guest.cookie, id);
+  expect(await app!.models.head(model)).toEqual(before);
+  const fresh = await connect(access);
+  try {
+    const saved = await mergeScriptCall(fresh, "bim_apply_output", args);
+    expect(saved).toMatchObject({ status: "saved", action: "approve_merge", all_landed: true });
+    expect(await app!.models.head(model)).toMatchObject({ revision: before.revision + 1, elements: { equipment: { kind: "level" } } });
+    expect((await db.assistantApprovalsOf(guest.id)).filter(row => row.model_id === model_id).map(row => row.state)).toEqual(["landed"]);
+  } finally { await fresh.close(); }
 }, 180_000);
