@@ -291,6 +291,16 @@ describe("with a duct on the part", () => {
     undoes(model, definition, run);
   });
 
+  it.each<[string, Partial<PartTypeDefinition["connectors"][number]>]>([
+    ["size", { diameter: { formula: "gap / n * 2" } }],
+    ["position", { position: [{ formula: "0 * gap / n" }, 200, 200] }],
+  ])("whose %s failed when it was saved, still refuses a type edit that takes its joined connector off the duct's service", (_what, over) => {
+    const model = held(routed(unit(over)).head, { n: 0 });
+    const serving = (systemKind: "supply_air" | "exhaust_air"): Command => ({ type: "save_part_types", label: "Edit", types: [{ typeId: "t", definition: unit({ ...over, systemKind }, { typeName: "Renamed" }) }] }) as Command;
+    expect(refusal(model, serving("supply_air"))).toContain("U-2's outlet is supply air; this run is EA");
+    expect(refusal(model, serving("exhaust_air"))).toBe("");
+  });
+
   it("joins a part's good connector when another fails, and says why the failed one can't be", () => {
     const facing = (over: Partial<PartTypeDefinition["connectors"][number]>) => duct({ id: "b", label: "Second", position: [0, -200, 200], direction: [0, -1, 0], ...over });
     const m = drawn(unit({}, { connectors: [duct({}), facing({ diameter: { formula: "gap / n * 2" } })] }));

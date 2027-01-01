@@ -71,7 +71,24 @@ function systemOf(elements: Elements, el: RunSegment | RunFitting, issues: RunIs
 /** One link: the far side exists, points back, meets at the same point, and fits (size, system, kind of connector). */
 function linkIssues(elements: Elements, el: BimElement, port: string, link: PortRef, tol: number, issues: RunIssue[], units: UnitSystem, coverage: ValidationCoverage = "whole-model"): void {
   const failed = formulaIssue(el, () => linkedIssues(elements, el, port, link, tol, issues, units, coverage));
-  if (failed) issues.push(failed);
+  if (failed) issues.push(partServiceIssue(elements, el, link) ?? failed);
+}
+
+/** A run joined to a part's connector of another kind or service, which needs no place or size to tell. */
+function partServiceIssue(elements: Elements, el: BimElement, link: PortRef): RunIssue | null {
+  const other = elements[link.elementId];
+  if ((el.kind !== "run_segment" && el.kind !== "run_fitting") || other?.kind !== "part") return null;
+  const conn = livePartType(elements, other)?.definition.connectors.find((c) => c.id === link.port);
+  const system = elements[el.systemId];
+  if (!conn || system?.kind !== "mep_system") return null;
+  const partName = partLabelOf(elements, other);
+  if (conn.domain !== connectorDomainOf(el.domain)) {
+    return { code: "profile_incompatible", message: `${partName}'s ${conn.label.toLowerCase()} takes ${conn.domain}, not ${domainWord(el.domain)}`, elementIds: [el.id, other.id] };
+  }
+  if (!partConnectorAcceptsSystem(elements, other, conn, system)) {
+    return { code: "profile_incompatible", message: `${partName}'s ${conn.label.toLowerCase()} is ${systemRules(conn.systemKind).label.toLowerCase()}; this run is ${system.name}`, elementIds: [el.id, other.id] };
+  }
+  return null;
 }
 
 /** A connector whose place or size has no answer: nothing can say whether what is joined there meets or fits it, so that is the issue, and it names the part. */
@@ -136,10 +153,9 @@ function linkedIssues(elements: Elements, el: BimElement, port: string, link: Po
     const system = elements[el.systemId];
     if (!conn || system?.kind !== "mep_system") return;
     const partName = partLabelOf(elements, other);
-    if (conn.domain !== connectorDomainOf(el.domain)) {
-      issues.push({ code: "profile_incompatible", message: `${partName}'s ${conn.label.toLowerCase()} takes ${conn.domain}, not ${domainWord(el.domain)}`, elementIds: [el.id, other.id] });
-    } else if (!partConnectorAcceptsSystem(elements, other, conn, system)) {
-      issues.push({ code: "profile_incompatible", message: `${partName}'s ${conn.label.toLowerCase()} is ${systemRules(conn.systemKind).label.toLowerCase()}; this run is ${system.name}`, elementIds: [el.id, other.id] });
+    const service = partServiceIssue(elements, el, link);
+    if (service) {
+      issues.push(service);
     } else {
       const fit = connectorRunFit(conn, mine);
       if (fit === "direct") return;
