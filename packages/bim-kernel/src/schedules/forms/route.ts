@@ -1,4 +1,4 @@
-import type { UnitCode } from "@permitzip/bim-units";
+import { isUnitCode, type UnitCode } from "@permitzip/bim-units";
 import type { UnitSystem } from "../../display-units";
 import { withDefaultModelStatePacks } from "../../packs/scope";
 import type { ModelState, RunPoint } from "../../types";
@@ -51,11 +51,18 @@ const finite = (p: RunPoint) => [p.x, p.y, p.z].every(Number.isFinite);
 /** Nothing missing from a list. `every` alone skips a hole. */
 const whole = (items: readonly unknown[]) => Array.from(items).every((item) => item !== undefined && item !== null);
 
-function drawable({ snapshot, quantities, sections, marks }: FormRoute): boolean {
-  return snapshot !== "" && quantities.length > 0 && sections.length > 0
+function drawable({ snapshot, units, quantities, sections, marks }: FormRoute): boolean {
+  return typeof snapshot === "string" && snapshot.trim() !== "" && (units === "imperial" || units === "metric") && quantities.length > 0 && sections.length > 0
     && [quantities, sections, marks].every(whole)
+    && new Set(quantities.map((q) => q.id)).size === quantities.length
+    && quantities.every((q) => q.id.trim() !== "" && isUnitCode(q.unit)
+      && Number.isInteger(q.places) && q.places >= 0 && q.places <= 100)
     && sections.every((s, i) => Number.isInteger(s.parent) && s.parent < i && s.parent >= -1 && s.lengthMm > 0 && Number.isFinite(s.lengthMm) && finite(s.from) && finite(s.to) && quantities.every((q) => Number.isFinite(s.values[q.id])))
-    && marks.every((m) => sections[m.section] !== undefined && finite(m.at) && Number.isFinite(m.alongMm));
+    && marks.every((m) => {
+      const section = sections[m.section];
+      return Number.isInteger(m.section) && section !== undefined && finite(m.at)
+        && Number.isFinite(m.alongMm) && m.alongMm >= 0 && m.alongMm <= section.lengthMm;
+    });
 }
 
 /** The route a form schedule solved at this model state, from the add-on that evaluates the form, or why there is none. */
