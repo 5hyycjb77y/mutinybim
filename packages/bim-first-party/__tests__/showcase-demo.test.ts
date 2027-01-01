@@ -2342,6 +2342,7 @@ describe("createShowcaseDemoModel", () => {
       "S-701",
       "S-702",
       "S-703",
+      "S-704",
       "S-705",
       sweepPrecisionSheet,
       doorHoleSheet,
@@ -3799,6 +3800,12 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["DIAPHRAGM SHEAR (SYNTHETIC CASE)", "SHEAR WALL UNIT SHEAR (SYNTHETIC CASE)", "0.800", "3.80"]) expect(printed.toUpperCase()).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s703-diaphragm-shear-wall")).toBe(true);
+      } else if (sh.number === "S-704") {
+        // A live concrete beam block with no stirrups, and its note (showcase-rc-beam.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const text of ["CONCRETE BEAM CHECK (SYNTHETIC CASE)", "NOT PROVEN"]) expect(printed.toUpperCase()).toContain(text);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-s704-concrete-beam")).toBe(true);
       } else if (sh.number === "S-705") {
         // A live concrete beam torsion block with a thin flange, and its note (showcase-rc-beam-torsion.test.ts).
         expect(scene.primitives.length).toBeGreaterThan(100);
