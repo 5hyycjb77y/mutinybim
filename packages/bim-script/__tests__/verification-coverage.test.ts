@@ -10,6 +10,7 @@ import {
   building, checks, defineScript, evaluateClashReport, evaluateVerificationCoverage, runScript, sliceModel, units,
   type ScriptContext,
 } from "../src";
+import { kitDeclarations } from "../src/reference";
 
 installFirstPartyAddOns();
 
@@ -303,5 +304,10 @@ describe("Issue #950: script kit stair continuity & trade-neutral verification c
     expect(evaluateVerificationCoverage(m.head, { onlyRules: ["structural-part-clash"] }).uncovered_rules)
       .toEqual({ count: 1, rules: ["structural-part-clash"] });
     expect(evaluateVerificationCoverage(m.head, { types: ["structural_parts"] }).summary).toMatchObject({ complete: true, certified: false });
+  });
+
+  it("the script declarations carry uncovered_rules, so a script can read it", () => {
+    const report = kitDeclarations().split("export interface VerificationCoverageReport {")[1]?.split("\n}")[0];
+    expect(report).toContain("readonly uncovered_rules?: { readonly count: number; readonly rules: readonly string[] };");
   });
 });
