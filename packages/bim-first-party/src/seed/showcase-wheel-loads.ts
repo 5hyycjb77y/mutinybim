@@ -37,7 +37,7 @@ export function showcaseWheelLoadsSheet(): readonly Command[] {
     },
     { type: "set_view_properties", viewId, props: { ...show, visualStyle: "shaded_edges", detailLevel: "fine" } },
     { type: "create_view", viewId: planId, name: "From above, front at the top", viewType: "floor_plan", crop: { min: at(-1900, -2400), max: at(5700, 2800) }, props: { ...show, level: "Level 1", scale: 50 } },
-    { type: "create_sheet", sheetId, number: "G-480", name: "HOW HARD EACH WHEEL PRESSES", discipline: "general", group: "Coordination", sortOrder: 8480, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId, number: "G-480", name: "LOAD ON EACH WHEEL", discipline: "general", group: "Coordination", sortOrder: 8480, titleBlock: "ansi_b_mutinybim" },
     { type: "place_viewport", viewportId: "vp-g480-dumpers", sheetId, viewId, center: { x: 102, y: 71 }, scale: 58 },
     { type: "place_viewport", viewportId: "vp-g480-plan", sheetId, viewId: planId, center: { x: 264, y: 71 }, scale: 50 },
     { type: "set_viewport_north_arrow", viewportId: "vp-g480-plan", show: false },
