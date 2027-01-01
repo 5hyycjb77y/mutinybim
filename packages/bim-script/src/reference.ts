@@ -12289,6 +12289,8 @@ export interface VerificationCoverageReport {
   readonly by_rule: Readonly<Record<string, VerificationRuleCoverageCounts>>;
   readonly items: readonly VerificationCoverageItem[];
   readonly disabled_rules?: readonly string[];
+  /** Rules named in onlyRules that have no coverage, so nothing here verifies them: how many, and the first ten ids. */
+  readonly uncovered_rules?: { readonly count: number; readonly rules: readonly string[] };
   readonly partial?: boolean;
   readonly note?: string;
 }
