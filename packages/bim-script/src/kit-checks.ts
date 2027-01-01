@@ -107,6 +107,8 @@ export type { AssemblyFireEvidenceInput, AssemblyFireEvidenceReport, AssemblyFir
 import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { refuseExtraUnit } from "./length-option";
 import { dockLeveller } from "./kit-dock-leveller";
+import { wheelLoads } from "./kit-wheel-loads";
+export type { MeasureRange, PlaceRange, WheelLoadInfo, WheelLoadReport, WheelLoadSpec } from "./kit-wheel-loads";
 import { placedPartFit } from "./kit-placed-fit";
 import { fitOrder, takeApart } from "./kit-take-apart";
 export type { FitOrderSpec, TakeApartSpec } from "./kit-take-apart";
@@ -2528,6 +2530,7 @@ export const checks = {
   timedVehiclePair,
   drivenMotion,
   trailerHitch,
+  wheelLoads,
   move,
   placedPartFit,
   takeApart,
