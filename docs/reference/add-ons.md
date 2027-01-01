@@ -71,8 +71,8 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Agent tools | 3 |
 | Block tables | 1 |
 | Built-in part types | 138 |
-| Calculation sheets | 12 |
-| Calculations | 18 |
+| Calculation sheets | 23 |
+| Calculations | 29 |
 | Catalog record types | 2 |
 | Commands | 4 |
 | Connection fields | 2 |
@@ -124,8 +124,8 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Add-on library rows | 7 |
 | Block tables | 7 |
 | Built-in part types | 44 |
-| Calculation sheets | 8 |
-| Calculations | 27 |
+| Calculation sheets | 23 |
+| Calculations | 42 |
 | Catalog record types | 3 |
 | Chart coordinate spaces | 1 |
 | Chart data sources | 5 |
@@ -216,7 +216,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | IFC import rules | 3 |
 | IFC relationships | 3 |
 | Linked model categories in plans | 5 |
-| Lint rules | 30 |
+| Lint rules | 31 |
 | Material layer sets | 9 |
 | Materials | 43 |
 | Measure rules | 2 |
