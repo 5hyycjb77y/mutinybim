@@ -100,6 +100,12 @@ describe("the time step", () => {
     expect(issues(3)).toEqual([expect.objectContaining({ severity: "warning", message: expect.stringContaining("0.25") })]);
   });
 
+  it("checks the response duration even when the rain fits in one step", () => {
+    const tiny = { ...pond, tc_min: 120, dt_min: 0.01 };
+    expect(refusal({ ...tiny, storm: { blocks: blocksOf(0.01, [1]) } })).toMatch(/unit hydrograph.*longer dt_min/);
+    expect(refusal({ ...tiny, rainfall_in: 1 })).toMatch(/unit hydrograph.*longer dt_min/);
+  });
+
   it("refuses a storm cut into more steps than it can route", () => {
     expect(refusal({ ...pond, storm: day, dt_min: 0.01 })).toMatch(/144000 steps.*longer dt_min/);
   });

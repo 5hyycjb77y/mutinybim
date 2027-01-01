@@ -164,6 +164,9 @@ export interface HydrographPoint {
   readonly flowCfs: number;
 }
 
+/** Limit each time grid (rainfall and response) independently: ten days at half a minute, with room to spare. */
+const MAX_HYDROGRAPH_STEPS = 30_000;
+
 export interface HydrographResult {
   readonly points: readonly HydrographPoint[];
   readonly dtMin: number;
@@ -198,6 +201,11 @@ export function tr55UnitHydrograph(
 
   const endTimeMin = Math.max(dt * 4, Math.ceil((5.0 * timeToPeakMin) / dt) * dt);
   const stepCount = Math.round(endTimeMin / dt);
+  // A short storm can still have a very long response. Check the response
+  // itself before allocating points, including for the single-burst path.
+  if (!Number.isSafeInteger(stepCount) || stepCount > MAX_HYDROGRAPH_STEPS) {
+    throw new RangeError(`[civil/detention] unit hydrograph exceeds ${MAX_HYDROGRAPH_STEPS} steps. Give a longer dt_min or check tc_min`);
+  }
 
   const raw: Array<{ timeMin: number; u: number }> = [];
   for (let i = 0; i <= stepCount; i++) {
@@ -244,9 +252,6 @@ export interface StormRainBlock {
   readonly depthIn: number;
 }
 
-/** Most time steps a storm can be cut into: ten days at half a minute, with room to spare. */
-const MAX_STORM_STEPS = 30_000;
-
 function refuseStorm(message: string): never {
   throw new RangeError(`[civil/detention] storm: ${message}`);
 }
@@ -276,6 +281,7 @@ function stormBlockMin(blocks: readonly StormRainBlock[]): number {
     previousEnd = b.endMin;
     total += b.depthIn;
   });
+  if (!Number.isFinite(total)) refuseStorm("total rainfall must be finite");
   if (!(total > 0)) refuseStorm("there is no rain in its blocks");
   return previousEnd / blocks.length;
 }
@@ -304,7 +310,7 @@ export function tr55StormHydrograph(
   const dt = dtMin ?? blockMin / Math.ceil(blockMin / (0.133 * tcMin));
   requirePositive(dt, "time step dt (min)");
   const steps = Math.max(1, Math.ceil((blocks.length * blockMin) / dt - 1e-9));
-  if (steps > MAX_STORM_STEPS) refuseStorm(`a ${shownMin(blocks.length * blockMin)}-minute storm in ${shownMin(dt)}-minute steps has ${steps} steps, more than ${MAX_STORM_STEPS}. Give a longer dt_min`);
+  if (steps > MAX_HYDROGRAPH_STEPS) refuseStorm(`a ${shownMin(blocks.length * blockMin)}-minute storm in ${shownMin(dt)}-minute steps has ${steps} steps, more than ${MAX_HYDROGRAPH_STEPS}. Give a longer dt_min`);
 
   const cumulativeIn = [0];
   let totalIn = 0;
@@ -318,14 +324,15 @@ export function tr55StormHydrograph(
   };
 
   const unit = tr55UnitHydrograph(areaAcres, 1, tcMin, dt).points;
-  const flow = new Float64Array(steps + unit.length - 1);
+  const rates = Float64Array.from(unit, p => p.flowCfs);
+  const flow = new Float64Array(steps + rates.length - 1);
   let runoffIn = 0;
   for (let i = 0; i < steps; i++) {
     const soFar = tr55RunoffDepthIn(i === steps - 1 ? totalIn : rainBy((i + 1) * dt), curveNumber).runoffDepthIn;
     const added = soFar - runoffIn;
     if (added <= 0) continue;
     runoffIn = soFar;
-    unit.forEach((p, k) => { flow[i + k] = (flow[i + k] ?? 0) + added * p.flowCfs; });
+    for (let k = 0; k < rates.length; k++) flow[i + k] = (flow[i + k] ?? 0) + added * (rates[k] ?? 0);
   }
 
   let peakCfs = 0;
