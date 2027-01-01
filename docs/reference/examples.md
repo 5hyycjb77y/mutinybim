@@ -43672,6 +43672,33 @@ export default defineScript({
 });
 ```
 
+## Walk presentation deck
+
+Record public design intent in Storybook and read the slide in Walk.
+
+Run it: `npm run example -- walk-deck`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/walk-deck.ts`](../../packages/bim-script/examples/walk-deck.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const id = ctx.decisions.record({
+      subject: { kind: "model" }, key: "walk.intent.entry", title: "Arrival sequence",
+      value: "Courtyard", reasoning: "Keep the street entrance clear.",
+      publicNote: "Visitors enter through the courtyard to keep the street entrance clear.",
+      decidedBy: "Design team", confidence: "high",
+    });
+    const deck = documents.walkDeck(ctx, { ids: [id] });
+    ctx.report("Walk presentation", { revision: deck.revision, slide: deck.slide?.text ?? "No public note" });
+  },
+});
+```
+
 ## Design value report
 
 One office unit and three recorded window decisions (triple glazing, a window the price book has no rate for, a shading film): each decision's first cost with the script's own book, annual energy and energy cost at its own made-up prices, a simple payback, "not compared" with a reason where a column can't be read, totals that name what they leave out, and the report on a sheet as a live block.
@@ -54606,6 +54633,9 @@ Run it: `npm run example -- residential-sloped-members`, or paste it to an assis
  *    when wind lifts the roof.
  * 2. A 16 ft wide hip roof. A hip stands on the ridge beam's post and carries the jacks along it.
  *
+ * 3. The same hip roof on a ridge board. Nothing holds the hips' tops up, and the gravity path says what each would
+ *    need. Then the bearing partition under the ridge is stated as their brace, and takes it.
+ *
  * Both designs are saved and read back; they go stale when the roof, the framing or a Code of Record changes. Every
  * load, design value and capacity is a synthetic number, not a real product, species or grade. Not for construction.
  *
@@ -54678,7 +54708,21 @@ export default defineScript({
       structural.saveWoodDesign(ctx, d, { revision: "A" });
       ctx.report(name, { member: d.memberKey, size: d.size, status: d.status, governing: d.governing, maxUtilisation: d.maxUtilisation, checks: d.checks.map((c) => `${c.label}: ${c.words}`), problems: d.problems });
     }
-    ctx.report("3. Saved", { designs: [tied, hipped].flatMap((f) => structural.woodDesigns(ctx, f)).map((d) => `${d.memberKey ?? ""}: ${d.status}, ${d.stale ? "stale" : "current"}, ${d.codeOfRecord}`) });
+    // 3. The hip roof again, on a ridge board over a partition. The hips lean until the brace under each is stated.
+    const outer = [wall([720, 2.75], [1008, 2.75]), wall([720, 189.25], [1008, 189.25]), wall([722.75, 5.5], [722.75, 186.5]), wall([1005.25, 5.5], [1005.25, 186.5])];
+    const partition = wall([725.5, 96], [1002.5, 96]);
+    const onBoard = structural.frameRoof(ctx, { roof: roof("hip", 720, 288, 192, 0), rafterSize: "2x8", spacing: inch(16), supports: outer, hipSize: "2-2x10", ridge: { kind: "board", size: "2x10" } });
+    const spec = { framing: [onBoard], roofLoads: { dead: { psf: 15, source: SAMPLE }, snow: { psf: 25, source: SAMPLE } } };
+    const transfer = structural.gravityTransfer(ctx, spec);
+    const tops = () => {
+      const g = structural.gravityTransferOf(ctx, transfer);
+      const lb = (f: { readonly dead: { readonly value: number }; readonly snow: { readonly value: number } }) => Math.round((f.dead.value + f.snow.value) / 4.4482216);
+      return { hips: g.members.filter((m) => m.role === "hip_rafter").map((m) => `${m.label}: low end ${lb(m.reactions[0])} lb, top ${lb(m.reactions[1])} lb`), says: g.findings.filter((f) => f.code.startsWith("hip")).map((f) => f.message) };
+    };
+    ctx.report("3a. On a ridge board", tops());
+    structural.gravityTransfer(ctx, { ...spec, id: transfer, hipBraces: structural.roofFraming(ctx, onBoard).members.filter((m) => m.role === "hip_rafter" && /^H\d+$/.test(m.key)).map((m) => ({ hip: m.key, on: partition, source: "SAMPLE detail: 2-2x4 brace from the ridge" })) });
+    ctx.report("3b. With a brace under each hip's top", tops());
+    ctx.report("4. Saved", { designs: [tied, hipped].flatMap((f) => structural.woodDesigns(ctx, f)).map((d) => `${d.memberKey ?? ""}: ${d.status}, ${d.stale ? "stale" : "current"}, ${d.codeOfRecord}`) });
     ctx.label("A tied rafter pair and a hip, checked with their axial force. Sample values, not for construction.");
   },
 });
