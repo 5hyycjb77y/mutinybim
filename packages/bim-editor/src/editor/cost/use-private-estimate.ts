@@ -2,6 +2,32 @@
 import { useEffect, useState } from 'react'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
 import { privateEstimateAnswer, type PrivatePriceBook } from '@permitzip/bim-editor-contracts/bim/cost-source/private-book'
+import type { ConnectionStatus } from '@permitzip/bim-sync'
+import type { ConnectionProblemKind } from '../operator-messages'
+
+/** A large model reports progress through onProblem. Keep the scoped read alive through
+ * those messages but never expose a book until the editable copy has connected. */
+export function estimateAccess({
+  status, problem, canEdit, modelId, authorityModelId, pageBranch, connectedBranch, preparingModel,
+}: {
+  status: ConnectionStatus | 'read_only'
+  problem?: ConnectionProblemKind
+  canEdit: boolean
+  preparingModel: boolean
+  modelId: string | undefined
+  authorityModelId: string | null
+  pageBranch: string | null
+  connectedBranch: string | null
+}) {
+  if (problem && problem !== 'loading' && problem !== 'waiting') return 'off'
+  // Config may still be on the way. The caller defers the read until it has an authority.
+  if (status === 'connecting' || status === 'catching_up') return 'opening'
+  if (!authorityModelId || (status !== 'live' && status !== 'degraded')) return 'off'
+  // The socket can be live while ModelSession prepares shapes for the first onModel callback.
+  if (problem || (preparingModel && !modelId && connectedBranch === pageBranch)) return 'opening'
+  // A settled socket alone promises no further progress for a viewer or a different copy.
+  return canEdit && modelId === authorityModelId && connectedBranch === pageBranch ? 'ready' : 'off'
+}
 
 type Port = EditorDataHost['privateEstimate']
 interface Snapshot {
