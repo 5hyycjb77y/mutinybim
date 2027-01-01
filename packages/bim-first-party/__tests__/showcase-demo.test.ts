@@ -2039,6 +2039,7 @@ describe("createShowcaseDemoModel", () => {
       "G-477",
       "G-478",
       "G-479",
+      "G-480",
       "G-499",
       "G-700",
       "G-704",
@@ -2771,6 +2772,11 @@ describe("createShowcaseDemoModel", () => {
         expect(printedEnd).toBeLessThanOrEqual(proofEnd);
         expect(printedEnd).toBeGreaterThan(proofEnd - 0.001);
         expect(sheetProof(model, sh.id).findings).toEqual([]);
+      } else if (sh.number === "G-480") {
+        // The dumper from G-452, twice. bim-script's wheel-loads test works the recorded loads out again.
+        const printed = joined(sceneToSvg(scene)).replace(/\u00a0/g, " ");
+        for (const text of ["WHEELS-1", "WHEELS-2", "Front left", "4.0 to 24.1", "MET", "NOT PROVEN", "SHORT", "never an even split"]) expect(printed).toContain(drawingCaps(text));
+        for (const show of [model, showcaseInUnits(model, "metric")]) expect(sheetProof(show, sh.id, { projectName: "Showcase" }).findings).toEqual([]);
       } else if (sh.number === "G-499") {
         const printed = joined(sceneToSvg(scene)).replace(/\u00a0/g, " ");
         for (const text of ["SERVICE BAY", "1,200 mm", "900 mm", "No lifting capacity is implied"]) expect(printed).toContain(drawingCaps(text));
