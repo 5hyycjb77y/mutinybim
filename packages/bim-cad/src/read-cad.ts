@@ -50,6 +50,7 @@ import {
   textWidth,
 } from "@permitzip/bim-kernel";
 import { CAD_LINE_PITCH, CAP_PER_EM } from "./cad-text";
+import { keepBlockBasePointsApart } from "./dxf-block-base-points";
 
 export interface ReadCadOptions {
   /** Override format auto-detection (`"dwg"` or `"dxf"`). */
@@ -305,6 +306,7 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   try {
     const config = format === "dwg" ? new DwgReaderConfiguration() : new DxfReaderConfiguration();
     config.keepUnknownEntities = true;
+    if (format === "dxf") keepBlockBasePointsApart();
     doc = config instanceof DwgReaderConfiguration
       ? DwgReader.readFromStreamWithConfig(new Uint8Array(bytes).buffer, config)
       : DxfReader.readFromStreamWithConfig(bytes, config);
@@ -649,6 +651,8 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
       const sy = Number(ent.yScale ?? 1) || 1;
       const sz = Number(ent.zScale ?? 1) || 1;
       const rotRad = Number(ent.rotation ?? 0);
+      // The block turns about its base point, which stands on the insert's own point.
+      const base = applyTransform(origin, { tx: 0, ty: 0, tz: 0, sx, sy, sz, rotRad });
       const rows = Math.max(1, Math.min(100, Number(ent.rowCount ?? 1)));
       const cols = Math.max(1, Math.min(100, Number(ent.columnCount ?? 1)));
       const rowSpace = Number(ent.rowSpacing ?? 0);
@@ -656,9 +660,9 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const local: Transform3 = {
-            tx: ins.x + c * colSpace - origin.x * sx,
-            ty: ins.y + r * rowSpace - origin.y * sy,
-            tz: ins.z - origin.z * sz,
+            tx: ins.x + c * colSpace - base.x,
+            ty: ins.y + r * rowSpace - base.y,
+            tz: ins.z - base.z,
             sx,
             sy,
             sz,
