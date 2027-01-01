@@ -172,6 +172,16 @@ describe('the height typed in the Ceiling tool', () => {
     expect(heightOf(settings(units, height))).toBe(mm)
   })
 
+  it.each(['metric', 'imperial'] as const)('rounds a half millimetre consistently across length suffixes in %s', (units) => {
+    for (const text of ['2.3145 m', '231.45 cm', '2314.5 mm']) {
+      const typed = settings(units, text, { heightEdited: true })
+      expect(heightOf(typed)).toBe(2315)
+      expect(heightOf(ceilingSettingsIn(typed, units === 'metric' ? 'imperial' : 'metric'))).toBe(2315)
+    }
+    expect(heightOf(settings(units, '2.4395 m'))).toBe(2440)
+    expect(heightOf(settings(units, '2.3144999 m'))).toBe(2314)
+  })
+
   it('starts at a real ceiling height, and says what to type', () => {
     expect(heightOf(startingCeilingSettings('metric'))).toBe(2700)
     expect(startingCeilingSettings('imperial')).toEqual({ how: 'outline', form: 'flat', units: 'imperial', height: '9', rise: '3', towardDeg: '90' })

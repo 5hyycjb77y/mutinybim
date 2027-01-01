@@ -50,7 +50,10 @@ export function startingCeilingSettings(units: UnitSystem): CeilingToolSettings 
 /** The same rounding rule for placement and a mid-edit change of display units. */
 function placedHeight(s: CeilingToolSettings): number | null {
   const mm = parseLengthMm(s.height, s.units)
-  return mm !== null && Number.isFinite(mm) && mm >= 0.5 ? Math.round(mm) : null
+  if (mm === null || !Number.isFinite(mm) || mm <= 0) return null
+  // Converting metres to mm can put a half millimetre just below the rounding threshold.
+  const rounded = Math.round(mm + Math.min(2 * mm * Number.EPSILON, 1e-7))
+  return rounded > 0 ? rounded : null
 }
 
 /** Untouched defaults follow the model. A typed height keeps the same elevation, and an incomplete edit must still block placement. */
