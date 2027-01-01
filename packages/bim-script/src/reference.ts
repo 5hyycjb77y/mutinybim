@@ -31928,7 +31928,10 @@ export interface MeasuredEnergyMeterBreakdown {
   readonly systemLinkStatus: "linked" | "shared" | "unlinked";
   readonly systems: readonly MeasuredEnergySystemRef[];
   readonly measuredKwh: number;
+  /** Total of the adjusted months. Null unless every month with a reading was adjusted, so it always covers the same months as \`measuredKwh\`. */
   readonly normalizedMeasuredKwh?: number | null;
+  /** How many of \`monthsWithReadings\` were adjusted for weather. Present whenever \`normalizedMeasuredKwh\` is. */
+  readonly monthsNormalized?: number;
   readonly monthsWithReadings: number;
   readonly missingMonths: readonly string[];
   readonly monthly: readonly MeasuredEnergyMeterMonthBreakdown[];
@@ -31946,7 +31949,10 @@ export interface MeasuredEnergySystemBreakdown {
   readonly fuel: MeasuredEnergyFuel;
   readonly meters: readonly string[];
   readonly measuredKwh: number;
+  /** Total of the adjusted months. Null unless every month with a reading was adjusted, so it always covers the same months as \`measuredKwh\`. */
   readonly normalizedMeasuredKwh?: number | null;
+  /** How many of \`monthsWithReadings\` were adjusted for weather. Present whenever \`normalizedMeasuredKwh\` is. */
+  readonly monthsNormalized?: number;
   readonly monthsWithReadings: number;
   readonly missingMonths: readonly string[];
   readonly monthly: readonly MeasuredEnergySystemMonthBreakdown[];
