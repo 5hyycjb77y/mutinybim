@@ -97,3 +97,13 @@ describe("a floor that doesn't cross itself is drawn and edited as before", () =
     }
   });
 });
+
+it.each([1, 1000])("checks a notch past a boundary with %i segments on the far edge", (count) => {
+  const outline = (depth: number): Vec2[] => [
+    { x: 0, y: 0 }, { x: 6000, y: 0 },
+    ...Array.from({ length: count }, (_, i) => ({ x: 6000, y: (i + 1) * 4000 / count })),
+    { x: 3500, y: 4000 }, { x: 3000, y: -depth }, { x: 2500, y: 4000 }, { x: 0, y: 4000 },
+  ];
+  expect(outlineCrossesItself(outline(0.005))).toBe(false);
+  expect(outlineCrossesItself(outline(0.015))).toBe(true);
+});
