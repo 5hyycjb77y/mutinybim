@@ -1,4 +1,5 @@
-import { turnedConnector, type LocalBox, type ResolvedConnector, type ResolvedPrimitive, type ResolvedSymbol, type Vec3 } from "./parts";
+import { turnedConnector } from "./part-connector-failures";
+import type { LocalBox, ResolvedConnector, ResolvedPrimitive, ResolvedSymbol, Vec3 } from "./parts";
 import type { Vec2 } from "./types";
 
 /**

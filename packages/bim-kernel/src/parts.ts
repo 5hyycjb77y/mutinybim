@@ -29,6 +29,7 @@ import { PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX } from "./text-limits";
 import { clearanceZoneIssues, clearanceZonesSchema, partPositionIssues, partPositionsSchema } from "./part-model/clearance";
 import { INTAKE_KINDS, type IntakeKind } from "./part-model/intake-hood";
 import { mountedGeometry } from "./part-mount";
+import { connectorFormulaFailures, withConnectorFailures } from "./part-connector-failures";
 import { lyingCorners } from "./part-lying";
 import { signedPolygonArea } from "./placement/area-pieces";
 import { MIN_AREA_MM2, outlineProblem, unionRegion } from "./placement/outline-union";
@@ -454,6 +455,27 @@ export const connectorSchema = z.object({
   endType: z.custom<string>(isRegistryIdShape, { message: "an end type is a lower-case registry id (<pack>.<name>)" }).optional(),
 });
 export type PartConnector = z.infer<typeof connectorSchema>;
+
+type ConnectorDimField = { [K in keyof PartConnector]-?: Dim extends NonNullable<PartConnector[K]> ? K : never }[keyof PartConnector];
+
+/** The connector fields that hold one dimension each, in the schema's order, so a reader of all of them needs no list of its own. */
+const CONNECTOR_DIM_FIELDS = Object.entries(connectorSchema.shape).flatMap(([field, schema]) => (schema instanceof z.ZodOptional && schema.unwrap() === dimSchema ? [field as ConnectorDimField] : []));
+const CONNECTOR_SIZE_FIELDS: ReadonlySet<ConnectorDimField> = new Set<ConnectorDimField>(["width", "height", "diameter"]);
+
+/** The dimensions a connector gives besides its place. A `rating` is any that isn't a size: what passes through it. */
+function connectorDims(c: PartConnector): { readonly field: ConnectorDimField; readonly dim: Dim; readonly rating: boolean }[] {
+  return CONNECTOR_DIM_FIELDS.flatMap((field) => {
+    const dim = c[field];
+    return dim === undefined ? [] : [{ field, dim, rating: !CONNECTOR_SIZE_FIELDS.has(field) }];
+  });
+}
+
+/** The connector without its ratings, for a reader of its opening only. */
+export function connectorOpening(c: PartConnector): PartConnector {
+  const out = { ...c };
+  for (const { field, rating } of connectorDims(c)) if (rating) delete out[field];
+  return out;
+}
 
 /** A checked class mapping keeps the occurrence and type classifications separate, including an unset occurrence. */
 const partExportClassSchema = z.object({
@@ -2344,17 +2366,16 @@ function formulaReason(work: () => unknown): FormulaError | null {
 }
 
 /**
- * Each value of a connector that can't be worked out, its place and size first. A rating (flow, voltage, horsepower) that
+ * Each value of a connector that can't be worked out, its place and size first. A rating that
  * only waits for a value nobody has given yet isn't one: equipment is placed before its loads are known.
  */
 function failedConnectorValues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, connector: PartConnector): { readonly value: string; readonly reason: string }[] {
-  const { position: [x, y, z], width, height, diameter, flow, voltage, motorHp } = connector;
-  const out: { value: string; reason: string }[] = [];
-  for (const [value, dim] of Object.entries({ x, y, z, width, height, diameter, flow, voltage, motorHp })) {
-    const err = dim === undefined ? null : formulaReason(() => resolveDim(def, values, dim));
-    if (err && !(err.unset && (dim === flow || dim === voltage || dim === motorHp))) out.push({ value, reason: err.message });
-  }
-  return out;
+  const [x, y, z] = connector.position;
+  const place = Object.entries({ x, y, z }).map(([field, dim]) => ({ field, dim, rating: false }));
+  return [...place, ...connectorDims(connector)].flatMap(({ field, dim, rating }) => {
+    const err = formulaReason(() => resolveDim(def, values, dim));
+    return err && !(err.unset && rating) ? [{ value: field, reason: err.message }] : [];
+  });
 }
 
 /** Each connector that can't be worked out at these values, and why. */
@@ -2400,7 +2421,7 @@ const formulaDims = new WeakMap<PartTypeDefinition, boolean>();
 export function symbolOrConnectorReadsFormula(def: PartTypeDefinition): boolean {
   let reads = formulaDims.get(def);
   if (reads === undefined) {
-    const dims = [...drawingDimensions({ ...def, geometry: [] }), ...def.connectors.flatMap((c) => [...c.position, c.width, c.height, c.diameter, c.flow, c.voltage, c.motorHp].filter((d) => d !== undefined))];
+    const dims = [...drawingDimensions({ ...def, geometry: [] }), ...def.connectors.flatMap((c) => [...c.position, ...connectorDims(c).map(({ dim }) => dim)])];
     reads = dims.some((d) => typeof d !== "number" && ("formula" in d || paramNamed(def, d.param)?.formula !== undefined));
     formulaDims.set(def, reads);
   }
@@ -2420,14 +2441,6 @@ export function workedOutConnectors(def: PartTypeDefinition, values: Readonly<Re
   return all;
 }
 
-const connectorFailures = new WeakMap<ResolvedConnector, FormulaError[]>();
-const NO_FAILURES: readonly FormulaError[] = [];
-
-/** Why each value of a resolved connector that has no answer has none. */
-export function connectorFormulaFailures(c: ResolvedConnector): readonly FormulaError[] {
-  return connectorFailures.get(c) ?? NO_FAILURES;
-}
-
 /**
  * One of the type's connectors with its sizes worked out. A value whose formula has no answer throws its `FormulaError`
  * when it is read, and not before: its service, its place and its size each stand without the others, and a flow nobody
@@ -2441,9 +2454,7 @@ export function resolveConnector(def: PartTypeDefinition, values: Readonly<Recor
   }
   const out: ResolvedConnector = connectorWith(c, () => NaN);
   const failed: FormulaError[] = [];
-  const { position, width, height, diameter, flow, voltage, motorHp } = c;
-  for (const [key, dim] of Object.entries({ position, width, height, diameter, flow, voltage, motorHp })) {
-    if (dim === undefined) continue;
+  for (const { field, dim } of [{ field: "position", dim: c.position }, ...connectorDims(c)]) {
     const found: PropertyDescriptor = { enumerable: true, configurable: true };
     try {
       found.value = Array.isArray(dim) ? dim.map((d) => resolveDim(def, values, d)) : resolveDim(def, values, dim);
@@ -2455,10 +2466,9 @@ export function resolveConnector(def: PartTypeDefinition, values: Readonly<Recor
         throw err;
       };
     }
-    Object.defineProperty(out, key, found);
+    Object.defineProperty(out, field, found);
   }
-  connectorFailures.set(out, failed);
-  return out;
+  return withConnectorFailures(out, failed);
 }
 
 function connectorWith(c: PartConnector, r: (d: Dim) => number): ResolvedConnector {
@@ -2486,20 +2496,6 @@ function connectorWith(c: PartConnector, r: (d: Dim) => number): ResolvedConnect
     ...(c.values !== undefined ? { values: c.values } : {}),
     ...(c.endType !== undefined ? { endType: c.endType } : {}),
   };
-}
-
-/** `c` with its place and facing turned. What can't be worked out stays so, and the rest is as it was. */
-export function turnedConnector(c: ResolvedConnector, turn: (v: Vec3) => Vec3): ResolvedConnector {
-  const failed = connectorFailures.get(c);
-  if (!failed) return { ...c, position: turn(c.position), direction: turn(c.direction) };
-  const { position, direction, ...rest } = Object.getOwnPropertyDescriptors(c);
-  const out = Object.defineProperties({}, {
-    ...rest,
-    direction: { ...direction, value: turn(c.direction) },
-    position: position.get ? position : { ...position, value: turn(c.position) },
-  }) as ResolvedConnector;
-  connectorFailures.set(out, failed);
-  return out;
 }
 
 export interface LocalBox {

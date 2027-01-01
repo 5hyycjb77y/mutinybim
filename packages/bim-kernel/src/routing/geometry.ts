@@ -1,6 +1,7 @@
 import { isLiveElement } from "../store";
 import { withoutOpenEndMark } from "../connections/open-end-keys";
-import { connectorFormulaFailures, livePartType, partToWorld, resolveConnectors, type ResolvedConnector } from "../parts";
+import { connectorFormulaFailures } from "../part-connector-failures";
+import { livePartType, partToWorld, resolveConnectors, type ResolvedConnector } from "../parts";
 import { mountPoint } from "../part-mount";
 import type { BimElement, ElementId, PartInstance, PartTypeElement } from "../types";
 import type { HostedOn, PortRef, RunFitting, RunPoint, RunPort, RunSegment, RunSize } from "./types";

@@ -52,6 +52,8 @@ describe("an edit that leaves a formula with no answer", () => {
     ["a connector's size", type({ connectors: [duct({ diameter: ratio })] }), 'U-2: with these values its connector "Outlet" can\'t be worked out: Division by zero'],
     ["a connector's position", type({ connectors: [duct({ position: [ratio, 0, 0] })] }), 'U-2: with these values its connector "Outlet" can\'t be worked out: Division by zero'],
     ["a connector's flow", type({ connectors: [duct({ flow: ratio })] }), 'U-2: with these values its connector "Outlet" can\'t be worked out: Division by zero'],
+    ["a connector's voltage", type({ connectors: [duct({ voltage: ratio })] }), 'U-2: with these values its connector "Outlet" can\'t be worked out: Division by zero'],
+    ["a connector's horsepower", type({ connectors: [duct({ motorHp: ratio })] }), 'U-2: with these values its connector "Outlet" can\'t be worked out: Division by zero'],
     ["the 3D geometry, as before", type({ geometry: [{ kind: "box", center: [0, 0, 200], size: [ratio, 400, 400] }] }), "U-2: with these values its geometry is invalid: Division by zero"],
   ])("is refused for %s", (_name, definition, message) => {
     const m = drawn(definition);

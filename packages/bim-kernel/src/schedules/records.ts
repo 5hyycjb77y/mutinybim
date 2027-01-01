@@ -195,10 +195,10 @@ const typeAirflow = new WeakMap<PartTypeDefinition, number | null>();
 function airflowOf(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, order: readonly SystemKind[]): number | null {
   const ducts = resolveConnectors(def, values).filter((c) => c.domain === "duct");
   for (const kind of order) {
-    // A flow with no answer leaves the cell blank: the rest of them isn't the part's airflow, nor is another service's.
-    const cfm = unlessFormulaFails(() => ducts.filter((c) => c.systemKind === kind).reduce((sum, { flow }) => (flow !== undefined && flow > 0 ? sum + flow : sum), 0));
-    if (cfm === null) return null;
-    if (cfm > 0) return cfm;
+    // A flow with no answer leaves the cell blank: the rest of them isn't the part's total, nor is another service's.
+    const total = unlessFormulaFails(() => ducts.filter((c) => c.systemKind === kind).reduce((sum, { flow }) => (flow !== undefined && flow > 0 ? sum + flow : sum), 0));
+    if (total === null) return null;
+    if (total > 0) return total;
   }
   return null;
 }
