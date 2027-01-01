@@ -14482,16 +14482,21 @@ export interface WheelLoadSpec {
   center: PlaceRange;
   /** Flat ground the wheels stand on. grade rises ahead and crossSlope rises to the left, both rise over run in plan. */
   ground: "level" | { grade: Measure; crossSlope: Measure };
-  /** Wheels one linkage makes share alike: both on one side of a tandem, or both on an axle that pivots at its middle. */
+  /**
+   * Wheels one linkage makes share alike: both on one side of a tandem, or both on an axle that pivots at its middle.
+   * Only on level ground with no pull. On a slope or under a pull the tires push along the ground below the pivot, and
+   * that loads one wheel more than the other, so this is refused. Leave it out there and the loads still hold. tips then
+   * covers the whole vehicle going over its outside wheels, not the body leaning over on a pivot.
+   */
   balanced?: readonly (readonly string[])[];
   /** A steady pull straight back along the ground at this place, and a push down square to it. A negative pull shoves from behind. */
   drawbar?: { pull: MeasureRange; down: MeasureRange; at: PlaceRange };
-  /** Each wheel's load over how far it sinks, tire and spring together, and how far any contact may be off one flat plane. */
+  /** Each wheel's load over how far it sinks, tire and spring together, and how far any contact may be off one flat plane. It takes the frame as stiff: one that twists shares differently. */
   springs?: { rates: Readonly<Record<string, MeasureRange>>; offFlat: Measure };
   /** The most, or the least, an axle or a wheel should carry. */
   limits?: readonly ({ axle: string; max?: Measure; min?: Measure } | { wheel: string; max?: Measure; min?: Measure })[];
 }
-/** load is null when it tips in every case. When it only may tip, load covers the cases where it stands. */
+/** load is null when it tips in every case, or no case was found where it stands. When it only may tip, load covers the cases where it stands. */
 export interface WheelLoadInfo { id: string; load: MeasureRange | null; mayLift: boolean }
 export interface WheelLoadReport {
   partId: string;

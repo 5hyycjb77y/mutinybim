@@ -21,16 +21,21 @@ export interface WheelLoadSpec {
   center: PlaceRange;
   /** Flat ground the wheels stand on. grade rises ahead and crossSlope rises to the left, both rise over run in plan. */
   ground: "level" | { grade: Measure; crossSlope: Measure };
-  /** Wheels one linkage makes share alike: both on one side of a tandem, or both on an axle that pivots at its middle. */
+  /**
+   * Wheels one linkage makes share alike: both on one side of a tandem, or both on an axle that pivots at its middle.
+   * Only on level ground with no pull. On a slope or under a pull the tires push along the ground below the pivot, and
+   * that loads one wheel more than the other, so this is refused. Leave it out there and the loads still hold. tips then
+   * covers the whole vehicle going over its outside wheels, not the body leaning over on a pivot.
+   */
   balanced?: readonly (readonly string[])[];
   /** A steady pull straight back along the ground at this place, and a push down square to it. A negative pull shoves from behind. */
   drawbar?: { pull: MeasureRange; down: MeasureRange; at: PlaceRange };
-  /** Each wheel's load over how far it sinks, tire and spring together, and how far any contact may be off one flat plane. */
+  /** Each wheel's load over how far it sinks, tire and spring together, and how far any contact may be off one flat plane. It takes the frame as stiff: one that twists shares differently. */
   springs?: { rates: Readonly<Record<string, MeasureRange>>; offFlat: Measure };
   /** The most, or the least, an axle or a wheel should carry. */
   limits?: readonly ({ axle: string; max?: Measure; min?: Measure } | { wheel: string; max?: Measure; min?: Measure })[];
 }
-/** load is null when it tips in every case. When it only may tip, load covers the cases where it stands. */
+/** load is null when it tips in every case, or no case was found where it stands. When it only may tip, load covers the cases where it stands. */
 export interface WheelLoadInfo { id: string; load: MeasureRange | null; mayLift: boolean }
 export interface WheelLoadReport extends Pick<PartWheelLoads, "verdict" | "sharing" | "tips" | "tipping" | "limits" | "reasons" | "partId" | "forwardDeg"> {
   wheels: readonly (WheelLoadInfo & { axle: string; at: { x: Measure; y: Measure }; radius: Measure })[];
@@ -61,7 +66,8 @@ function amount(value: Measure | undefined, kind: Kind, unit: UnitCode, name: st
 function range(value: MeasureRange | undefined, kind: Kind, unit: UnitCode, name: string, example: string): readonly [number, number] {
   if (!Array.isArray(value) || value.length !== 2) return stop(`Give ${WHAT} ${name} as [lowest, highest], such as [${example}, ${example}].`);
   const [low, high]: readonly (Measure | undefined)[] = value;
-  return [amount(low, kind, unit, name, example), amount(high, kind, unit, name, example)];
+  const from = amount(low, kind, unit, name, example), to = amount(high, kind, unit, name, example);
+  return from <= to ? [from, to] : stop(`Give ${WHAT} ${name} lowest first. Its first number is larger than its second.`);
 }
 const lengths = (value: MeasureRange | undefined, name: string) => range(value, "length", "m", name, "units.mm(900)");
 const forces = (value: MeasureRange | undefined, name: string) => range(value, "force", "N", name, 'units.of("force", 5, "kN")');
@@ -84,6 +90,8 @@ function read(request: WheelLoadSpec): PartWheelLoadAsk {
     if (typeof axle.id !== "string" || !axle.id || !isList(axle.wheels) || !axle.wheels.length) return stop(`Give each ${WHAT} axle an id and its wheels.`);
   }
   if (new Set(axles.map(a => a.id)).size !== axles.length) return stop(`Give each ${WHAT} axle an id of its own.`);
+  if (!isList(balanced) || !balanced.every(set => isList(set) && set.every(id => typeof id === "string"))) return stop(`Give ${WHAT} balanced as a list of sets, such as [["rear_wheel_left", "rear_wheel_right"]].`);
+  if (!isList(limits)) return stop(`Give ${WHAT} limits as a list, such as [{ axle: "front", max: units.of("force", 15, "kN") }].`);
   const { weight } = spec, byForce = Array.isArray(weight) && (weight as MeasureRange)[0]?.kind === "force";
   const slope = (value: Measure | undefined, name: string) => amount(value, "slope", "m/m", name, 'units.of("slope", 5, "%")');
   const slopes = ground === "level" ? null : object(ground, GROUND, 'ground as "level", or as a grade and a crossSlope');

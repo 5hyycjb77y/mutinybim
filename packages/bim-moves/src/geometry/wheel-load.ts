@@ -5,10 +5,15 @@
  * Only balance is used. The ground is a plane, a wheel can push and never pull, and each pushes at the middle of its
  * tread, square to the ground. Four wheels leave one thing balance can't settle: a low spot under one wheel moves load
  * to the others. So a wheel gets every load balance allows, whatever the frame, the springs or the floor do, and never
- * an even split. Wheels on a balancing beam, and spring rates, are two facts that narrow it.
+ * an even split. Wheels on a balancing beam, and spring rates on a stiff frame, are two facts that narrow it.
  *
- * Along the ground nothing is worked out: what drives, brakes or holds the vehicle acts in the ground plane, so it
- * moves no load between wheels. Left out: speeding up, braking hard, turning, wind, rolling drag and a shifting load.
+ * Along the ground nothing is worked out, not even whether the tires grip. What drives, brakes or holds the vehicle acts
+ * in the ground plane, so it can't change the balance of the whole vehicle. Inside a linkage it can: the tires push at
+ * the ground and the frame pushes back at the pivot above it, which loads one wheel more than the other by an amount the
+ * pivot's height and each axle's part of the push decide. So wheels share alike only where nothing pushes along the
+ * ground, level and with no pull, and it is refused anywhere else.
+ *
+ * Left out: sliding, speeding up, braking hard, turning, wind, rolling drag and a shifting load.
  */
 import { add, cosine, DEG_TO_RAD, exactly, middle, mul, neg, outward, reciprocal, root, sine, square, sub, type Interval } from "../interval";
 import { openSureMost, type LinearRow } from "./sure-most";
@@ -29,11 +34,11 @@ export interface WheelLoadInput {
   /** Rise over run, in plan. Above zero the ground rises ahead, and to the left. */
   readonly grade: number;
   readonly crossSlope: number;
-  /** Wheels one linkage makes share alike, such as both on one side of a tandem. */
+  /** Wheels one linkage makes share alike, such as both on one side of a tandem. Only level, with no pull. */
   readonly balanced: readonly (readonly string[])[];
   /** A steady pull straight back along the ground, and a push down square to it. Below zero the pull is a shove from behind. */
   readonly drawbar?: { readonly backN: Interval; readonly downN: Interval; readonly at: { readonly x: Interval; readonly y: Interval; readonly z: Interval } };
-  /** Each wheel's load over how far it sinks, and how far any contact may sit above or below one flat plane. */
+  /** Each wheel's load over how far it sinks, and how far any contact may sit above or below one flat plane. The frame between them doesn't twist. */
   readonly springs?: { readonly rateNPerM: Readonly<Record<string, Interval>>; readonly offFlatM: number };
   readonly limits: readonly WheelLoadLimit[];
 }
@@ -71,6 +76,9 @@ const total = (all: readonly Interval[]): Interval => all.reduce(add, ZERO);
 /** An input in its base unit was rounded once getting there. */
 const given = ([lo, hi]: Interval): Interval => outward(lo, hi);
 
+/** "a", "a and b", or "a, b and c". */
+export const listed = (all: readonly string[]): string => (all.length < 3 ? all.join(" and ") : `${all.slice(0, -1).join(", ")} and ${all.at(-1) ?? ""}`);
+
 /** What is wrong with a declaration, in words for whoever wrote it. */
 export function wheelLoadIssue(q: WheelLoadInput): string | null {
   const ids = q.wheels.map(w => w.id), known = new Set(ids), axles = new Set(q.wheels.map(w => w.axle));
@@ -87,6 +95,8 @@ export function wheelLoadIssue(q: WheelLoadInput): string | null {
   if (q.balanced.some(set => set.length < 2) || paired.some(id => !known.has(id)) || new Set(paired).size !== paired.length)
     return "Each balanced set needs two or more of the named wheels, and a wheel can be in one set.";
   const { drawbar, springs } = q;
+  if (q.balanced.length && (q.grade !== 0 || q.crossSlope !== 0 || drawbar?.backN.some(n => n !== 0)))
+    return "Balanced wheels share alike only on level ground with no pull. On a slope or under a pull the tires also push along the ground, below the linkage's pivot, and that loads one wheel more than the other. Leave balanced out for loads that hold either way. Whether the body leans over on its pivot isn't checked then.";
   if (drawbar && ![drawbar.backN, drawbar.downN, drawbar.at.x, drawbar.at.y, drawbar.at.z].every(ordered)) return "Give the drawbar's force and place as a lowest and a highest.";
   if (drawbar && (drawbar.downN[0] < 0 || drawbar.at.z[0] < 0)) return "The drawbar can't pull up, or sit below the ground.";
   if (springs) {
@@ -299,9 +309,12 @@ export function wheelLoads(q: WheelLoadInput): WheelLoadAnswer | { readonly refu
     return { on: limit.on, id: limit.id, verdict: load ? against(load, limit) : "not_proven" as const };
   });
   const verdict = tips === "yes" || limits.some(l => l.verdict === "short") ? "short" : tips === "no" && limits.every(l => l.verdict === "met") ? "met" : "not_proven";
+  const light = tips === "no" ? wheels.filter(w => w.mayLift).map(w => w.id) : [];
   const reasons = [
-    ...tipping.filter(t => t.sure || tips !== "yes").map(t => `${t.sure ? "It tips" : "It may tip"} over ${t.over.join(" and ")}, lifting ${t.lifts.join(" and ")}.`),
+    ...tipping.filter(t => t.sure || tips !== "yes").map(t => `${t.sure ? "It tips" : "It may tip"} over ${listed(t.over)}, lifting ${listed(t.lifts)}.`),
     ...limits.filter(l => l.verdict !== "met" && tips !== "yes").map(l => (l.verdict === "short" ? `The load on ${l.id} breaks its limit in every case.` : `The load on ${l.id} isn't inside its limit in every case.`)),
+    ...(loadOf || tips === "yes" ? [] : ["No case was found where it stands, so there are no loads to give."]),
+    ...(light.length ? [`It doesn't tip, but ${listed(light)} may ${light.length > 1 ? "each " : ""}carry nothing.`] : []),
     ...(q.springs && sharing === "range" ? ["A wheel may leave the ground, so the spring rates weren't used."] : []),
   ];
   return { verdict, wheels, axles, totalN: kept(add(mul(forces.weight, forces.up.z), forces.down)), sharing, tips, tipping, limits, reasons };

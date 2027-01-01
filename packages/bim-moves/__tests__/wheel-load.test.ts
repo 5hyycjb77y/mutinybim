@@ -144,6 +144,21 @@ describe("by hand", () => {
     expect(solved({ ...high, drawbar: { backN: same(9000), downN: same(0), at: at(0, -1.5, 0.5) } }).tips).toBe("yes");
   });
 
+  it("says when a wheel may carry nothing though it stands, and when no case stands", () => {
+    expect(solved(dumper).reasons).toEqual(["It doesn't tip, but rear_left and rear_right may each carry nothing."]);
+    // Past the corner of a diamond: every case goes over one edge or the other, and neither edge is sure.
+    const diamond = [["ahead", 0, 1000], ["behind", 0, -1000], ["left", -1000, 0], ["right", 1000, 0]].map(([id, x, y]) => ({ id: String(id), axle: String(id), xMm: Number(x), yMm: Number(y) }));
+    const corner = solved({ ...dumper, wheels: diamond, center: { x: [1.05, 1.2], y: [-0.5, 0.5], z: same(0.8) } });
+    expect(corner).toMatchObject({ verdict: "not_proven", tips: "maybe", tipping: [{ sure: false }, { sure: false }] });
+    expect(corner.wheels.every(w => w.loadN === null)).toBe(true);
+    expect(corner.reasons).toContain("No case was found where it stands, so there are no loads to give.");
+  });
+
+  it("names three or more wheels with commas", () => {
+    const wheels = [...FOUR, { id: "side", axle: "side", xMm: 1500, yMm: 0 }];
+    expect(solved({ ...dumper, wheels, center: at(-1, 0, 0.8) }).reasons).toEqual(["It tips over front_left and rear_left, lifting front_right, rear_right and side."]);
+  });
+
   it("answers met, short or not proven against a limit, and never met when a case might tip", () => {
     const front = 20_000 * 1000 / 1900, verdict = (limits: WheelLoadInput["limits"], more: Partial<WheelLoadInput> = {}) => solved({ ...dumper, limits, ...more }).verdict;
     expect(verdict([{ on: "axle", id: "front", maxN: same(front + 1) }])).toBe("met");
@@ -164,6 +179,25 @@ describe("what narrows the sharing", () => {
     for (const id of ["rear_left", "rear_right"]) expectLoad(a, id, 4500 / 0.95);
     // The front axle then carries the whole side to side lean.
     expectLoad(a, "front_right", 10_000 / 1.9 + 20_000 * 0.1 / 1.56);
+  });
+
+  it("doesn't call a pivoting axle's wheels equal on a cross slope, where its downhill wheel carries more", () => {
+    const crossSlope = 0.1, sloped = { ...dumper, crossSlope }, pivot = [["rear_left", "rear_right"]], free = solved(sloped);
+    const q = Math.atan(crossSlope), square = 20_000 * Math.cos(q), along = 20_000 * Math.sin(q);
+    // Two bodies: the axle by itself, and the whole. Each axle holds its lever share of the push along the ground.
+    const rear = square * 0.9 / 1.9, side = along * 0.9 / 1.9;
+    for (const pin of [0, 0.3, 0.4, 0.6]) {
+      // About the pin: the two loads 780 mm either side, and the side push `pin` below it. The right is downhill.
+      const more = side * pin / 1.56, right = rear / 2 + more, left = rear / 2 - more;
+      // The front wheels carry what is left, and the whole vehicle's lean.
+      const front = square - rear, lean = along * 0.8 / 1.56 - more;
+      held([front / 2 - lean, front / 2 + lean, left, right], free, sloped);
+      if (pin === 0.4) expect(right / (rear / 2)).toBeCloseTo(1.051, 3);
+    }
+    for (const more of [{ crossSlope }, { grade: 0.1 }, { grade: -0.1 }, ...[5000, -5000].map(n => ({ drawbar: { backN: same(n), downN: same(0), at: at(0, -1.5, 0.5) } }))])
+      expect(wheelLoads({ ...dumper, balanced: pivot, ...more })).toMatchObject({ refused: expect.stringMatching(/only on level ground with no pull/) });
+    // A push straight down leaves nothing along the ground.
+    expect(solved({ ...dumper, balanced: pivot, drawbar: { backN: same(0), downN: same(1000), at: at(0, -1.5, 0.5) } }).sharing).toBe("statics");
   });
 
   it("gives a tandem's load as a group, its wheels alike, and a range to single axles nothing links", () => {
@@ -195,7 +229,7 @@ describe("what narrows the sharing", () => {
   it("goes back to what balance allows when a wheel might leave the ground", () => {
     const rateNPerM = Object.fromEntries(FOUR.map(w => [w.id, same(700_000)]));
     const a = solved({ ...dumper, springs: { rateNPerM, offFlatM: 0.02 } });
-    expect(a).toMatchObject({ ...solved(dumper), reasons: ["A wheel may leave the ground, so the spring rates weren't used."] });
+    expect(a).toMatchObject({ ...solved(dumper), reasons: [...solved(dumper).reasons, "A wheel may leave the ground, so the spring rates weren't used."] });
   });
 });
 

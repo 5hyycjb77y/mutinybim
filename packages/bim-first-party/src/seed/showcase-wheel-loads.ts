@@ -55,10 +55,10 @@ export function showcaseWheelLoadsSheet(): readonly Command[] {
     {
       type: "create_text_note", itemId: "note-g480-wheel-loads", ownerId: sheetId, at: { x: 22, y: 208 }, width: 318, textSize: 2.6,
       paragraphs: [
-        { runs: [{ text: "READING IT. ", bold: true }, { text: "Balance settles each axle, but not how four wheels share. A low spot under one sends its load to the others, so each wheel has a range, never an even split. From 0.0 means that wheel may carry nothing. An axle that pivots at its middle leaves three supports, and the ranges close in." }] },
+        { runs: [{ text: "READING IT. ", bold: true }, { text: "Balance settles each axle, but not how four wheels share. A low spot under one sends its load to the others, so each wheel has a range, never an even split. From 0.0 means that wheel may carry nothing. An axle that pivots at its middle leaves three supports, so on level ground the ranges close in." }] },
         { runs: [{ text: "THE ANSWER ", bold: true }, { text: "is against sample limits: at most 34 kN on the front axle and at least 9 kN on the rear. Going down 15% some of the cases keep to them and some don't, so it isn't proven. In the last row the center of mass is ahead of the front wheels: WHEELS-2 tips over them and its rear wheels lift, so it has no loads to give." }] },
         { runs: [{ text: "INPUTS. ", bold: true }, { text: "Wheel places come from the modeled dumper. Made up, no maker's: 4,200 to 4,600 kg with its load, and a center of mass 50 mm either side of the middle, 200 to 350 mm ahead of it and 850 to 1,000 mm up. Raised, that is 950 to 1,100 mm ahead and 1,200 to 1,500 mm up. The tow pulls back 450 to 550 mm up." }] },
-        { runs: [{ text: "NOT CHECKED: ", bold: true }, { text: "braking, turning, bumps, a load that shifts, tire squash, or what the floor can take. Compare it with the machine on wheel scales. Run check-wheel-loads to work these out again, or give checks.wheelLoads your own." }] },
+        { runs: [{ text: "NOT CHECKED: ", bold: true }, { text: "sliding, braking, turning, bumps, a load that shifts, tire squash, or what the floor can take. Compare it with the machine on wheel scales. Run check-wheel-loads to work these out again, or give checks.wheelLoads your own." }] },
       ],
     },
   ];

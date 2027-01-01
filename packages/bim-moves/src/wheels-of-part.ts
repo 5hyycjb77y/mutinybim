@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { applyMat4, DEFAULT_DRIVE_FORWARD_DEG, driveOf, isPartModel3, partBodyPoses, resolveDim, type ModelState, type PartModel3 } from "@permitzip/bim-kernel";
-import { wheelLoads, type WheelContact, type WheelLoadAnswer, type WheelLoadInput } from "./geometry/wheel-load";
+import { listed, wheelLoads, type WheelContact, type WheelLoadAnswer, type WheelLoadInput } from "./geometry/wheel-load";
 import { exactly, mul, reciprocal, sub, type Interval } from "./interval";
 
 /** A wheel as it is modeled and posed: where it touches, in the part's own frame, and its drawn radius. */
@@ -101,7 +101,7 @@ export function checkWheelLoads(model: ModelState, ask: PartWheelLoadAsk): PartW
     wheels: answer.wheels.map(w => { const { xMm, yMm, radiusMm } = places.get(w.id) ?? { xMm: NaN, yMm: NaN, radiusMm: NaN }; return { ...w, xMm, yMm, radiusMm }; }),
     ...(alsoDown.length ? {
       verdict: answer.verdict === "met" ? "not_proven" as const : answer.verdict,
-      reasons: [...answer.reasons, `${alsoDown.join(" and ")} may reach the ground too and carry some of this.`],
+      reasons: [...answer.reasons, `${listed(alsoDown)} may reach the ground too and carry some of this.`],
     } : {}),
   };
 }

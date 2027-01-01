@@ -97,6 +97,11 @@ it("refuses a question it can't answer truthfully", async () => {
   await refuses({ ...spec, ground: undefined }, /instead of passing undefined/);
   await refuses({ ...spec, wieght: 1 }, /did you mean "weight"/);
   await refuses({ ...spec, limits: [{ axle: "front", maximum: kN(1) }] }, /maximum/);
+  await refuses({ ...spec, weight: [kg(5000), kg(4000)] }, /weight lowest first\. Its first number is larger/);
+  const rear = ["rear_wheel_left", "rear_wheel_right"], percent = (v: number) => units.of("slope", v, "%");
+  for (const balanced of [5, null, rear, [[1, 2]]]) await refuses({ ...spec, balanced }, /balanced as a list of sets/);
+  await refuses({ ...spec, limits: { axle: "front", max: kN(1) } }, /limits as a list/);
+  await refuses({ ...spec, balanced: [rear], ground: { grade: percent(0), crossSlope: percent(10) }, limits: [{ wheel: "rear_wheel_right", max: kN(9.4) }] }, /only on level ground with no pull/);
   await refuses({ ...spec, part: "nothing" }, /isn't a placed part/);
   await refuses({ ...spec, part: "showcase-yard-barrier-2" }, /no moving pieces/);
   await refuses({ ...spec, axles: [spec.axles[0], { id: "rear", wheels: ["rear_wheel_left", "rear_whel_right"] }] }, /no piece "rear_whel_right"/);

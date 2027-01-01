@@ -33,7 +33,9 @@ export const RECORDED_WHEEL_LOADS: readonly (readonly [string, { readonly verdic
           16.7
         ]
       },
-      "reasons": []
+      "reasons": [
+        "It doesn't tip, but rear_wheel_left and rear_wheel_right may each carry nothing."
+      ]
     }
   ],
   [
@@ -103,7 +105,9 @@ export const RECORDED_WHEEL_LOADS: readonly (readonly [string, { readonly verdic
           20
         ]
       },
-      "reasons": []
+      "reasons": [
+        "It doesn't tip, but front_wheel_left, rear_wheel_left and rear_wheel_right may each carry nothing."
+      ]
     }
   ],
   [
@@ -140,7 +144,8 @@ export const RECORDED_WHEEL_LOADS: readonly (readonly [string, { readonly verdic
       },
       "reasons": [
         "The load on front isn't inside its limit in every case.",
-        "The load on rear isn't inside its limit in every case."
+        "The load on rear isn't inside its limit in every case.",
+        "It doesn't tip, but rear_wheel_left and rear_wheel_right may each carry nothing."
       ]
     }
   ],
@@ -176,7 +181,9 @@ export const RECORDED_WHEEL_LOADS: readonly (readonly [string, { readonly verdic
           19.6
         ]
       },
-      "reasons": []
+      "reasons": [
+        "It doesn't tip, but rear_wheel_left and rear_wheel_right may each carry nothing."
+      ]
     }
   ],
   [
