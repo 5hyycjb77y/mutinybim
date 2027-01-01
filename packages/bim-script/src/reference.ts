@@ -1767,7 +1767,7 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.rankThermostats",
-    summary: "Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves.",
+    summary: "Choose among surveyed mounting points using worst-case absolute bias against occupied temperatures, then weighted RMS bias. Keep rejected sites and per-case evidence. No sensor moves. tiedWith names any other with exactly the same score.",
     topics: ["thermostat placement", "thermostat bias", "representative temperature", "rank thermostats"],
     searchPhrases: ["thermostat placement", "thermostat bias", "representative temperature", "rank thermostats"],
     signature: "rankThermostats(spec: RankThermostatsSpec): RankThermostatsResult",
@@ -1783,7 +1783,7 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.rankSupplyLayouts",
-    summary: "Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases. Reject blocked layouts and missing or excessive values. No terminal moves.",
+    summary: "Rank simulated supply layouts by worst occupied-point deviation and total squared deviation across identical load cases. Reject blocked layouts and missing or excessive values. No terminal moves. tiedWith names any other with exactly the same score.",
     topics: ["diffuser placement", "rank supply layouts", "drafts at desks"],
     searchPhrases: ["diffuser placement", "rank supply layouts", "drafts at desks"],
     signature: "rankSupplyLayouts(spec: RankSupplyLayoutsSpec): RankSupplyLayoutsResult",
@@ -1798,7 +1798,7 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.rankReturnSites",
-    summary: "Compare steady-state tracer removal effectiveness across return grille options. Require matching cases and balanced flow. Keep exclusions for review without editing grilles.",
+    summary: "Compare steady-state tracer removal effectiveness across return grille options. Require matching cases and balanced flow. Keep exclusions for review without editing grilles. tiedWith names any other with exactly the same score.",
     topics: ["return grille placement", "return sites", "contaminant removal"],
     searchPhrases: ["return grille placement", "return sites", "contaminant removal"],
     signature: "rankReturnSites(spec: RankReturnSitesSpec): RankReturnSitesResult",
@@ -7833,6 +7833,7 @@ export type CompareToBaseMetricsResult =
       readonly baseline: DesignOptionRow;
       readonly options: readonly CompareToBaseOptionMetricsReview[];
       readonly rankedBy: { readonly energy?: readonly string[]; readonly cost?: readonly string[]; readonly carbon?: readonly string[] };
+      readonly ties: DesignOptionComparison["ties"];
       readonly warnings: readonly string[];
     };
 /** Options for branches.savedVersionGuard (#2353 / #3485). */
@@ -19527,6 +19528,8 @@ export interface RacewayCostComparison {
   readonly rateSource: string;
   readonly currency: string;
   readonly winner: string | null;
+  /** The other options at exactly the winner's price. */
+  readonly tiedWith: readonly string[];
   readonly alternatives: readonly {
     readonly id: string;
     readonly issues: readonly string[];
@@ -32633,6 +32636,8 @@ export interface RankThermostatsSpec {
 }
 export interface RankThermostatsResult {
   readonly proposedSite: string | null;
+  /** The other sites with exactly the same score as the proposal. */
+  readonly tiedWith: readonly string[];
   readonly ranked: readonly {
     readonly id: string; readonly xyzMm: readonly [number,number,number]; readonly worstK: number; readonly rmsK: number;
     readonly biases: readonly { readonly runId: string; readonly caseId: string; readonly biasK: number }[];
@@ -32769,6 +32774,8 @@ export interface RankSupplyLayoutsSpec {
 }
 export interface RankSupplyLayoutsResult {
   readonly proposal: string | null;
+  /** The other layouts with exactly the same score as the proposal. */
+  readonly tiedWith: readonly string[];
   readonly ranked: readonly { readonly id: string; readonly worst: number; readonly controllingProbe: string;
     readonly squared: number; readonly runs: readonly string[]; readonly diffusers: RankSupplyLayoutsSpec["layouts"][number]["diffusers"] }[];
   readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
@@ -32942,6 +32949,8 @@ export interface RankReturnSitesSpec {
 }
 export interface RankReturnSitesResult {
   readonly proposal: string | null;
+  /** The other sites with exactly the same score as the proposal. */
+  readonly tiedWith: readonly string[];
   readonly ranked: readonly { readonly id: string; readonly xyzMm: readonly [number,number,number]; readonly worst: number;
     readonly cases: readonly { readonly caseId: string; readonly runId: string; readonly returnPpm: number; readonly effectiveness: number }[] }[];
   readonly excluded: readonly { readonly id: string; readonly reasons: readonly string[] }[];
@@ -33386,6 +33395,13 @@ export interface DesignOptionComparison {
     readonly cost?: readonly string[];
     readonly carbon?: readonly string[];
     readonly maintenance?: readonly string[];
+  };
+  /** Per metric, each group of rows with exactly the same figure. A metric with no tie is absent. */
+  readonly ties: {
+    readonly energy?: readonly (readonly string[])[];
+    readonly cost?: readonly (readonly string[])[];
+    readonly carbon?: readonly (readonly string[])[];
+    readonly maintenance?: readonly (readonly string[])[];
   };
   readonly warnings: readonly string[];
 }
