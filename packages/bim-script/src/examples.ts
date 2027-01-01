@@ -2215,6 +2215,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "mark-one-trade", title: "Mark only one trade's parts on a plan",
     builds: "Two plans of a small room with a floor drain, a lavatory and a panel. The plumbing plan sets partMarkFilter: { disciplines: [\"plumbing\"] }, so the panel still draws but prints no mark. The second plan has no filter and marks all three.",
     topics: ["partMarkFilter", "part marks", "filter marks", "marks by trade", "marks by discipline", "marks by category", "hide background marks", "equipment marks", "documents.setView", "plumbing plan"] },
+  { name: "full-ink-element", title: "Draw one greyed element in full ink in one view",
+    builds: "Two electrical devices on a mechanical plan, both grey because of the plan's discipline. documents.elementInk says so, clearing halftoneElements changes nothing, and fullInkElements puts CO-1 alone in full ink. See Showcase FP-613.",
+    topics: ["fullInkElements", "full ink", "grey element", "ungrey", "halftone", "elementInk", "discipline halftone", "documents.setView", "FP-613"] },
   {
     name: "stagger-door-window-marks",
     title: "Stagger or hide door and window marks",
