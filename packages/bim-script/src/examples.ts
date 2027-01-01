@@ -2199,6 +2199,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Two plans of a small room with a floor drain, a lavatory and a panel. The plumbing plan sets partMarkFilter: { disciplines: [\"plumbing\"] }, so the panel still draws but prints no mark. The second plan has no filter and marks all three.",
     topics: ["partMarkFilter", "part marks", "filter marks", "marks by trade", "marks by discipline", "marks by category", "hide background marks", "equipment marks", "documents.setView", "plumbing plan"] },
   {
+    name: "stagger-door-window-marks",
+    title: "Stagger or hide door and window marks",
+    builds: "One wall with three doors and a window, printed twice on a sheet: with every mark where the plan puts it, and with the door marks staggered 4 mm apart and the window's mark left off. The doors, the window and their stored marks are the same in both.",
+    topics: ["door mark", "window mark", "stagger marks", "hide one mark", "overlapping marks", "documents.placeOpeningMark", "documents.resetOpeningTags"],
+  },
+  {
     name: "room-labels-on-one-line",
     title: "Room names and numbers on one line",
     builds: "Two rooms on four plans of one sheet, labelled the usual way with the number under the name, on one line, by name only and by number only. The rooms' own names and numbers never change.",
