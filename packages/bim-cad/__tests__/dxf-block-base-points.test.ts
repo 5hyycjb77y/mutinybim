@@ -76,7 +76,9 @@ it("keeps a rotated child's origin on its insertion under unequal parent scales"
   const outer = block("OUTER", [30, 3], insert({ block: "B", at: [55, 3], turn: 90 }));
   const bytes = dxf([B, outer], [{ block: "OUTER", at: [100, 50], scale: 3, yScale: 2 }]);
   expect(starts(bytes)).toEqual([[175, 50]]);
-  const [x, y, endX, endY] = parseCadFile(bytes, { format: "dxf" }).vectors.segments[0];
+  const segment = parseCadFile(bytes, { format: "dxf" }).vectors.segments[0];
+  if (!segment) throw new Error("Expected a line from the nested block");
+  const [x, y, endX, endY] = segment;
   expect(endX - x).toBeCloseTo(0);
   expect(endY - y).toBeCloseTo(10);
 });
