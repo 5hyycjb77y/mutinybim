@@ -8,13 +8,13 @@
  * proposals from the old free-text circuit / fed-from values. The NEC
  * demand and capacity figures are in packages/bim-calc/__tests__.
  */
-import { accumulateBelow, executeCommand, resolveField, sumMonoid, type Command, type PartInstance } from "@permitzip/bim-kernel";
+import { accumulateBelow, executeCommand, GLOBAL_PARTITION, resolveField, sumMonoid, type BimElement, type Command, type PartInstance } from "@permitzip/bim-kernel";
 import { CONNECTED_LOAD_ONLY, demandLoads, ELECTRICAL_SCRIPT_READS, electricalConnections, ElectricalLoadEngine, proposeLinksFromText, type ElectricalNodeReport } from "@permitzip/bim-pack-electrical";
 import { electricalAdapter } from "../src/connections/adapter";
 import { electricalLoadOf } from "../src/connections/loads";
 import { distributionEquipment } from "../src/connections/panel";
 import { partTypeSnapshots } from "../../bim-kernel/__tests__/fixtures/part-type-snapshots";
-import { Building, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
+import { Building, loadType, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 function report(engine: ElectricalLoadEngine, b: Building, id: string): ElectricalNodeReport {
   const r = engine.report(b.head, id);
@@ -308,5 +308,86 @@ describe("proposals from free-text circuit and fed-from values", () => {
     b.place("r2", "receptacle", { voltage: 120, load_va: 180, circuit: "L1-3" }, "R-2");
     const [p] = proposeLinksFromText(b.head);
     expect(p).toMatchObject({ status: "ready", command: { type: "add_link_members", linkId: "c-3" }, reason: "Add R-2 to L1-3, as their circuit text says" });
+  });
+});
+
+describe("a typed load beside horsepower", () => {
+  const base = loadType("Pump", "mechanical_equipment", 3);
+  const number = (name: string, unit: "w" | "va" | "a" | "hp") => ({ name, label: name, kind: "number" as const, unit, min: 0 });
+  const PUMP = {
+    ...base,
+    instanceParams: [...base.instanceParams.filter((p) => p.name !== "load_va"), number("load_va", "va"), number("load_w", "w"), number("motor_hp", "hp")],
+    connectors: base.connectors.map(({ flow: _flow, ...c }) => c),
+  };
+  type Read = { readonly connectedVa: number; readonly connectedA: number; readonly demand: { readonly notes: readonly string[] } };
+  const pumps = (...rows: readonly Record<string, number | string>[]) => {
+    const b = new Building();
+    b.place("PP1", "panel208");
+    rows.forEach((values, i) => {
+      b.ok({ type: "place_part", partId: `p${i + 1}`, typeId: "type-pump", ...(i === 0 ? { partType: PUMP } : {}), levelId: "lvl-1", position: { x: 2000 * (i + 1), y: 4000 }, mark: `P-${i + 1}`, values: { voltage: 208, ...values } });
+      b.ok({ type: "create_service_link", linkId: `c${i + 1}`, sourceId: "PP1", members: [{ elementId: `p${i + 1}`, connector: "power" }] });
+    });
+    return b.head;
+  };
+  const read = (id: string, model: Building["head"], nec: string | null = "2023") =>
+    ELECTRICAL_SCRIPT_READS.find((r) => r.id === id)!.run(model, { panel: "PP1", ...(nec ? { nec_edition: nec } : {}) });
+  const loads = (...rows: readonly Record<string, number>[]) => read("electrical.loads", pumps(...rows)) as Read;
+  const setAside = (r: Read) => r.demand.notes.filter((n) => n.includes("typed load"));
+
+  it("keeps the typed watts and says what the horsepower gives", () => {
+    // 5 hp at 208 V, three phase: 16.7 A, so 16.7 x 208 x 1.732 = 6,016 VA.
+    const byHp = loads({ motor_hp: 5 });
+    expect([Math.round(byHp.connectedVa), setAside(byHp)]).toEqual([6016, []]);
+    const typed = loads({ motor_hp: 5, load_w: 3154 });
+    expect(typed.connectedVa).toBe(3154);
+    expect(setAside(typed)).toEqual(["P-1 counts its typed load, 3,154 VA, not the 6,016 VA its 5 hp gives."]);
+    // The load on the panel is volt-amperes: 3,154 W at 0.8.
+    expect(setAside(loads({ motor_hp: 5, load_va: 3942.5 }))[0]).toContain("3,943 VA");
+  });
+
+  it("says so on the feeder proposal, which is sized from the same load", () => {
+    const proposal = read("electrical.feeder_proposal", pumps({ motor_hp: 5, load_w: 3154 })) as { readonly loadBasis: { readonly notes: readonly string[] } };
+    expect(proposal.loadBasis.notes.filter((n) => n.includes("typed load"))).toHaveLength(1);
+  });
+
+  it("names the horsepower alone when no table gives its load", () => {
+    const plain = read("electrical.loads", pumps({ motor_hp: 5, load_w: 3154 }), null) as Read;
+    expect(setAside(plain)).toEqual(["P-1 counts its typed load, 3,154 VA, not its 5 hp."]);
+    expect(setAside(loads({ motor_hp: 4.9, load_w: 3154 }))).toEqual(["P-1 counts its typed load, 3,154 VA, not its 4.9 hp."]);
+  });
+
+  it("names the connection type's horsepower when no table gives its load", () => {
+    const model = pumps({ load_w: 3154, connection_type: "M.10" });
+    const entry = { type: "connection_type", designator: "M.10", description: "Pump", connection: "Hardwired", comments: "", continuous: false, loadVa: 0, motorHp: 5, voltage: 208, poles: 3, loadClass: "motor" };
+    const catalog = { id: "etype:connection:M.10", kind: "service_catalog", version: 1, authoredRev: {}, partition: GLOBAL_PARTITION, trade: "electrical", entry } as BimElement;
+    const rules = (va: number | null) => ({ motorLoad: () => (va === null ? null : { va, text: "table", cite: [] }) });
+    const elements = { ...model.elements, [catalog.id]: catalog };
+    const load = (va: number | null) => electricalLoadOf(elements, {}, { elementId: "p1", connector: "power" }, "P-1", rules(va));
+    expect(load(6016)).toMatchObject({ va: 6016, from: "motor_table" });
+    expect(load(6016).motorSetAside).toBeUndefined();
+    expect(load(null)).toMatchObject({ va: 3154, from: "parameter", motorSetAside: { hp: 5 } });
+  });
+
+  it("stays quiet when nothing is set aside", () => {
+    expect(setAside(loads({ load_w: 3154 }))).toEqual([]);
+    expect(setAside(loads({ motor_hp: 0, load_w: 3154 }))).toEqual([]);
+    expect(setAside(loads({ motor_hp: 5, load_va: 6016.44 }))).toEqual([]);
+  });
+
+  it("keeps a typed load when a formula can't work out the horsepower", () => {
+    const b = pumps({ load_w: 3154, load_class: "motor" });
+    const type = b.elements["type-pump"];
+    if (type?.kind !== "part_type") throw new Error("Missing pump type");
+    const instanceParams = type.definition.instanceParams.map((p) => (p.name === "motor_hp" ? { ...p, formula: "mca * 2" } : p));
+    const broken = { ...b, elements: { ...b.elements, [type.id]: { ...type, definition: { ...type.definition, instanceParams } } } };
+    const load = electricalLoadOf(broken.elements, {}, { elementId: "p1", connector: "power" }, "P-1");
+    expect(load).toMatchObject({ va: 3154, from: "parameter" });
+    expect(load.motorSetAside).toBeUndefined();
+  });
+
+  it("names three and counts the rest", () => {
+    const notes = setAside(loads(...Array.from({ length: 5 }, () => ({ motor_hp: 5, load_w: 3154 }))));
+    expect(notes).toHaveLength(4);
+    expect(notes[3]).toBe("2 more motors on this panel count a typed load, not their horsepower.");
   });
 });
