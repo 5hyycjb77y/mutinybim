@@ -112,6 +112,7 @@ export * from "./documents/spec-census";
 export * from "./documents/metrics-package";
 export * from "./documents/anonymised-facts";
 export * from "./documents/change-summary";
+export * from "./documents/location-density";
 export * from "./commands/views";
 export * from "./commands/batch";
 export * from "./schedules/schedule";
@@ -611,6 +612,7 @@ export type {
 } from "./branches/merge-types";
 export * from "./branches/rebase";
 export * from "./branches/history-graph";
+export * from "./branches/revision-status";
 // Dated coordination over explicitly supplied, content-pinned native models.
 export * from "./coordination/federation";
 export * from "./coordination/federation-scene";
