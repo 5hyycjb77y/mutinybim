@@ -3,6 +3,8 @@ import {
   doorwayObstructions,
   findPathsOfTravel,
   floorHolesOnLevel,
+  linkedDoubts,
+  linkedTravel,
   measureRouteOfTravel,
   openingThroat,
   phaseStandingOf,
@@ -12,6 +14,7 @@ import {
   unitSystemOf,
   type UnitSystem,
   type Command,
+  type LinkedTravelReads,
   type ModelState,
   type PathOfTravel,
   type PlanObstacleRead,
@@ -170,7 +173,17 @@ export function temporaryCrossing(model: ModelState): string {
   return `D101 wall alone, fixed points 1 m each side. Before the cut, ${results[0]}. With a temporary door, ${results[1]}.`;
 }
 
-export function showcasePathOfTravel(model: ModelState): Command[] {
+/** What linked models leave open about the routes drawn. Empty when they were all read and none stands on a route. */
+function linkedLine(model: ModelState, routes: readonly (readonly Vec2[])[], reads: LinkedTravelReads): string {
+  const links = linkedTravel(model, reads);
+  if ("refused" in links) throw new Error(`showcase: A-1099 ${links.refused}`);
+  const near = [...new Set(routes.flatMap((route) => links.near("L1", route, WIDTH / 2, { bottomMm: 50, topMm: 2000 })))];
+  const doubts = linkedDoubts(near, links.unread);
+  return doubts.length ? `LINKED MODELS LEAVE THESE ROUTES NOT CHECKED: ${doubts.join("; ")}.`
+    : reads.linked?.length ? `Linked models checked: ${reads.linked.map((l) => l.label || l.modelId).join(", ")}. None stands on a route.` : "No linked models.";
+}
+
+export function showcasePathOfTravel(model: ModelState, reads: LinkedTravelReads = {}): Command[] {
   // The note is a fixed study snapshot. Label SI inputs and results together so it
   // stays accurate when the model is later switched to another display system.
   const study = showcasePathsOfTravel(model, "metric");
@@ -239,6 +252,7 @@ export function showcasePathOfTravel(model: ModelState): Command[] {
         { runs: [{ text: "PATH OF TRAVEL: LEVEL 1 ROOMS TO D101, D105 AND D107", bold: true }] },
         { runs: [{ text: `Study inputs: ${WIDTH} mm route, ${DOOR_WIDTH} mm in doorways. Obstacles checked from 50 mm to 2 m above the floor, and holes in it. Widths sampled outside doorways.${targetShift}` }] },
         ...(study.unread.length ? [{ runs: [{ text: `Incomplete check. Review ${study.unread.slice(0, 3).join(", ")}${study.unread.length > 3 ? " and " + (study.unread.length - 3) + " more" : ""} before relying on these routes.`, bold: true }] }] : []),
+        { runs: [{ text: linkedLine(model, [...study.routes.flatMap((r) => r.status === "reached" ? [r.route] : []), MEASURED_ROUTE], reads) }] },
         ...lines.map((text) => ({ runs: [{ text }] })),
         ...study.obstructed.map((d) => ({ runs: [{ text: `In doorway ${study.exits[d.opening] ?? d.opening}: ${d.by.map((id) => nameOf(model, id)).join(", ")}.`, bold: true }] })),
         ...(STUDIO_BASE_IDS.every((id) => model.elements[id]) ? [{ runs: [{ text: "Wall bases WB-1 and WB-2 run round the design studio. Each blocks the strip it stands on, not the floor inside it." }] }] : []),

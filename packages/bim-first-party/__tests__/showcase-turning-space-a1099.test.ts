@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { planObstaclesInBand, pointOutlineDistance, sheetProof } from "@permitzip/bim-kernel";
-import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
+import { createShowcaseDemoModel, SHOWCASE_LINKS, showcaseInUnits } from "../src/seed/showcase";
 import { TURNING_SPACE_NOTE, TURNING_SPACE_PLAN, showcaseTurningSpaces } from "../src/seed/showcase-turning-space";
 
 describe("Showcase A-1099 turning space", () => {
   const model = createShowcaseDemoModel();
 
   it("finds a circle that fits in 201 and proves none does in 202, clear of everything read", () => {
-    const [conference, restroom] = showcaseTurningSpaces(model);
+    const [conference, restroom] = showcaseTurningSpaces(model, SHOWCASE_LINKS);
     expect(conference).toMatchObject({ spaceId: "sp-201", result: "fits", unread: [] });
     expect(restroom).toMatchObject({ spaceId: "sp-202", result: "too_small", unread: [] });
     const read = planObstaclesInBand(model, "L2", { bottomMm: 50, topMm: 2000 });
@@ -17,6 +17,13 @@ describe("Showcase A-1099 turning space", () => {
       if (!r || !centre) throw new Error("no circle");
       expect(Math.min(...read.obstacles.map((o) => pointOutlineDistance(centre, o.outline)))).toBeGreaterThanOrEqual(r.diameterMm.found / 2 - 0.01);
     }
+  });
+
+  it("doesn't say a circle fits while the linked models the model names weren't read, and still proves one doesn't", () => {
+    const [conference, restroom] = showcaseTurningSpaces(model);
+    expect(conference?.result).toBe("uncertain");
+    expect(conference?.linkedUnread.length).toBeGreaterThan(0);
+    expect(restroom?.result).toBe("too_small");
   });
 
   it("draws and notes the circles the finished model gives", () => {

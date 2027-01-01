@@ -13,3 +13,4 @@ export {
 } from "./path-of-travel";
 export { standingSpots, STANDING_SPOTS_BAND, type LookPoint, type StandingSpot, type StandingSpotRefusal, type StandingSpots, type StandingSpotsInput } from "./standing-spots";
 export { largestClearCircle, turningSpace, type ClearCircle, type TurningSpace, type TurningSpaceLimit, type TurningSpaceQuery } from "./turning-space";
+export { crossesNear, linkedDoubts, linkedTravel, unreadLinkedModels, type LinkedTravel, type LinkedTravelReads } from "./linked-travel";

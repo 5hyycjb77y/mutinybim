@@ -6,7 +6,7 @@
  * call a way clear that another one blocks, or that something it didn't read could block.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, withUpgradePolicy, type LinkedSurfaceSource, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { serverProtocol } from "@permitzip/bim-sync";
 import { building, defineScript, runScript, sliceModel, units, type ScriptContext, type SliceModelOptions } from "../src";
 
@@ -36,15 +36,15 @@ function floor(ctx: ScriptContext, { holes, extra }: Floor): string {
   extra?.(ctx, level);
   return level;
 }
-const answers = (setup: Floor = {}, links: SliceModelOptions = {}) => ask((ctx) => {
-  const level = floor(ctx, setup), width = mm(900);
+const answers = (setup: Floor = {}, links: SliceModelOptions = {}, setAside?: readonly string[]) => ask((ctx) => {
+  const level = floor(ctx, setup), width = mm(900), aside = setAside ? { setAside } : {};
   const ends = { from: { at: at(1000, 3000), label: "West" }, to: { at: at(11_000, 3000), label: "East" } };
-  const egress = building.egressRoutes(ctx, { routes: [{ name: "A", stops: ["W", "E"] }], width }).routes[0];
-  const found = building.pathOfTravel(ctx, { level, from: [{ space: "W" }], to: [ends.to], width });
+  const egress = building.egressRoutes(ctx, { routes: [{ name: "A", stops: ["W", "E"] }], width, ...aside }).routes[0];
+  const found = building.pathOfTravel(ctx, { level, from: [{ space: "W" }], to: [ends.to], width, ...aside });
   return {
-    egress, found, phase: building.pathOfTravelInPhases(ctx, { level, ...ends, width, phaseIds: ["phase-new"] }).phases[0],
-    straight: building.measurePathOfTravel(ctx, { level, points: [ends.from.at, ends.to.at], width }),
-    turn: building.turningSpace(ctx, { space: "M", diameter: mm(900), band: { bottom: mm(50), top: mm(2000) } }),
+    egress, found, phase: building.pathOfTravelInPhases(ctx, { level, ...ends, width, phaseIds: ["phase-new"], ...aside }).phases[0],
+    straight: building.measurePathOfTravel(ctx, { level, points: [ends.from.at, ends.to.at], width, ...aside }),
+    turn: building.turningSpace(ctx, { space: "M", diameter: mm(900), band: { bottom: mm(50), top: mm(2000) }, ...aside }),
   };
 }, links);
 type Answers = Awaited<ReturnType<typeof answers>>;
@@ -94,5 +94,53 @@ describe("holes in the floor", () => {
       expect(a.turn).toMatchObject({ result: "fits" });
       expect(Math.abs(metres(a) * 1000 - (a.egress?.lengthMm ?? 0))).toBeLessThan(150);
     }
+  });
+});
+
+describe("linked models", () => {
+  /** A linked architect's model with one wall across the floor at x, or nothing. */
+  const source = (x: number | null, more: Partial<LinkedSurfaceSource> = {}): LinkedSurfaceSource => ({
+    modelId: "link-a", linkId: "link-a", label: "Architect", ...more,
+    elements: x === null ? [] : [{ globalId: "wall", name: "Wall", ifcClass: "IfcWall", kind: "wall", box: [x, 0, 3000, x + 100, 6000, 5800] }],
+  });
+  const KEY = "linked:link-a:wall";
+
+  it("no check calls a way clear through a linked wall, until a person sets that wall aside", async () => {
+    // Across Middle, where the circle turns too.
+    const links = { linkedSources: [source(6000)] };
+    const a = await answers({}, links);
+    expect(a.egress).toMatchObject({ status: "unknown" });
+    expect(a.found).toMatchObject({ linkedUnread: [], routes: [{ status: "reached", clear: false, linkedNear: [KEY], message: expect.stringContaining("1 linked body stands on it") }] });
+    expect(a.phase).toMatchObject({ verdict: "not_proven", reason: expect.stringContaining("1 linked body stands on it") });
+    expect(a.straight).toMatchObject({ status: "not_checked", blockedBy: [], linkedNear: [KEY], message: expect.stringContaining("isn't known to be clear") });
+    expect(a.turn).toMatchObject({ result: "uncertain", linkedNear: [KEY] });
+    const aside = await answers({}, links, [KEY]);
+    expect(aside).toMatchObject({ egress: { status: "continuous" }, found: { routes: [{ clear: true }] }, phase: { verdict: "clear" }, straight: { status: "clear", linkedNear: [] }, turn: { result: "fits", linkedNear: [] } });
+  });
+
+  it("no check calls a way clear while a linked model is unread, partly read or not supplied", async () => {
+    for (const [links, name] of [
+      [{ linkedUnread: ["Structure"] }, "Structure"],
+      [{ linkedIncomplete: true }, "some not named"],
+      [{ linkedSources: [source(50_000, { partlyRead: true })] }, "Architect"],
+      [{ linkedSources: [source(null)] }, "Architect"],
+    ] as const) {
+      const a = await answers({}, links);
+      expect(a).toMatchObject({
+        egress: { status: "unknown" }, found: { linkedUnread: [name], routes: [{ status: "reached", clear: false }] },
+        phase: { verdict: "not_proven" }, straight: { status: "not_checked", linkedUnread: [name] }, turn: { result: "uncertain", linkedUnread: [name] },
+      });
+    }
+  });
+
+  it("passes a linked body off the way, and keeps a proven no", async () => {
+    const away = await answers({}, { linkedSources: [source(50_000)] });
+    expect(away).toMatchObject({ egress: { status: "continuous" }, found: { routes: [{ clear: true }] }, straight: { status: "clear" }, turn: { result: "fits" } });
+    const both = await answers({ holes: [rect(4000, 2000, 8000, 4000)] }, { linkedUnread: ["Structure"] });
+    expect(both).toMatchObject({ straight: { status: "blocked" }, turn: { result: "too_small" } });
+  });
+
+  it("refuses to set aside something that isn't there", async () => {
+    await expect(answers({}, {}, ["linked:link-a:other"])).rejects.toThrow("linked:link-a:other");
   });
 });

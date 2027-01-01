@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { floorHolesOnLevel, FLOOR_HOLE_MM, polygonBounds, spaceOutlines, turningSpace, type Command, type ModelState, type TurningSpace } from "@permitzip/bim-kernel";
+import { floorHolesOnLevel, FLOOR_HOLE_MM, polygonBounds, spaceOutlines, turningSpace, type Command, type LinkedTravelReads, type ModelState, type TurningSpace } from "@permitzip/bim-kernel";
 
 /**
  * A-1099, second plan: the largest clear circle in two Level 2 rooms, against a sample diameter. The circles and the
@@ -12,8 +12,8 @@ const MAIN_FLOOR = "slab-l2-main";
 const SHEET = "sheet-a1099-path-of-travel";
 const SAMPLE = { diameterMm: 1525, band: { bottomMm: 50, topMm: 2000 } } as const;
 
-export function showcaseTurningSpaces(model: ModelState): TurningSpace[] {
-  return TURNING_SPACE_ROOMS.filter((id) => model.elements[id]?.kind === "space").map((spaceId) => turningSpace(model, { spaceId, ...SAMPLE }));
+export function showcaseTurningSpaces(model: ModelState, reads: LinkedTravelReads = {}): TurningSpace[] {
+  return TURNING_SPACE_ROOMS.filter((id) => model.elements[id]?.kind === "space").map((spaceId) => turningSpace(model, { spaceId, ...SAMPLE }, reads));
 }
 
 function lineOf(model: ModelState, r: TurningSpace): string {
@@ -24,8 +24,8 @@ function lineOf(model: ModelState, r: TurningSpace): string {
   return `${room}: ${said}. Largest circle ${Math.floor(r.diameterMm.found)} mm, between ${by}.`;
 }
 
-export function showcaseTurningSpace(model: ModelState): Command[] {
-  const found = showcaseTurningSpaces(model);
+export function showcaseTurningSpace(model: ModelState, reads: LinkedTravelReads = {}): Command[] {
+  const found = showcaseTurningSpaces(model, reads);
   const outlines = TURNING_SPACE_ROOMS.flatMap((id) => {
     const space = model.elements[id];
     return space?.kind === "space" ? spaceOutlines(model.elements, space).flat() : [];
@@ -48,7 +48,7 @@ export function showcaseTurningSpace(model: ModelState): Command[] {
       type: "create_text_note", itemId: TURNING_SPACE_NOTE, ownerId: SHEET, at: { x: 126, y: 34 }, width: 106, textSize: 2.05,
       paragraphs: [
         { runs: [{ text: "TURNING SPACE: LEVEL 2", bold: true }] },
-        { runs: [{ text: `Sample input: ${SAMPLE.diameterMm} mm circle, clear from ${SAMPLE.band.bottomMm} mm to 2 m above the floor. Layout check only.` }] },
+        { runs: [{ text: `Sample input: ${SAMPLE.diameterMm} mm circle, clear from ${SAMPLE.band.bottomMm} mm to 2 m above the floor, linked models included. Layout check only.` }] },
         ...found.map((r) => ({ runs: [{ text: lineOf(model, r) }] })),
         ...(open ? [{ runs: [{ text: `The stair opening in ${MAIN_FLOOR} isn't floor. No circle or route may cross a hole ${FLOOR_HOLE_MM} mm wide or wider.` }] }] : []),
       ],

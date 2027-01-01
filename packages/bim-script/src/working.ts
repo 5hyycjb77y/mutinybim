@@ -1,4 +1,4 @@
-import { segmentsKeepingStoredFlow, withUpgradePolicy, type ModelState, type ReviewDelegationLookup, type SurfaceCoverageConfirmation } from "@permitzip/bim-kernel";
+import { segmentsKeepingStoredFlow, withUpgradePolicy, type LinkedTravelReads, type ModelState, type ReviewDelegationLookup, type SurfaceCoverageConfirmation } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { policyForModel, withModelPolicy, type PolicyContext } from "@permitzip/bim-kernel/policy";
 import type { ScriptContext } from "./context";
@@ -151,6 +151,12 @@ export function onCompleteWorking<T>(
     );
   }
   return runInWorkingScope(w, () => read(w.model(), w.touchedIds ? w.touchedIds() : []));
+}
+
+/** What the host read of the linked models, for a check that must not call a way clear past one it didn't read. */
+export function linkedReadsOf(ctx: ScriptContext): LinkedTravelReads {
+  const slice = sliceOf(ctx);
+  return { linked: slice?.linkedSources ?? [], linkedUnread: slice?.linkedUnread ?? [], linkedIncomplete: !!slice?.linkedIncomplete };
 }
 
 /** Like `onWorking`, also supplying the unedited initial model snapshot and the element IDs created/edited so far. */

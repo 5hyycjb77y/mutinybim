@@ -11,6 +11,7 @@ import { pointInOutline, pointSegmentDistanceMm } from "../geometry";
 import { spaceOutlines } from "../spaces/space-geometry";
 import type { ElementId, ModelState, Vec2 } from "../types";
 import { floorHolesOnLevel } from "./floor-holes";
+import { linkedTravel, type LinkedTravelReads } from "./linked-travel";
 import { pointOutlineDistance } from "./path-of-travel";
 import { planObstaclesInBand, type HeightBand, type PlanObstacle } from "./plan-obstacles";
 
@@ -135,12 +136,17 @@ export interface TurningSpace {
   readonly outerOnly: readonly string[];
   /** Elements on the level whose body, or a hole in it, couldn't be read. While any is listed, nothing is said to fit. */
   readonly unread: readonly string[];
+  /** Linked bodies in the band where the circle would turn. An opening in one can't be seen, so it isn't said to fit. */
+  readonly linkedNear: readonly string[];
+  /** Linked models that weren't read, or not all of them. While any is listed, nothing is said to fit. */
+  readonly linkedUnread: readonly string[];
 }
 
 const down = (mm: number): number => Math.floor(mm * 10 + 1e-6) / 10;
 const up = (mm: number): number => (Math.ceil(mm * 10 - 1e-6) + 0) / 10;
 
-export function turningSpace(model: ModelState, query: TurningSpaceQuery): TurningSpace {
+/** Give `reads` what the host read of the linked models. A linked model the model names and `reads` leaves out counts as unread. */
+export function turningSpace(model: ModelState, query: TurningSpaceQuery, reads: LinkedTravelReads = {}): TurningSpace {
   const space = model.elements[query.spaceId];
   if (space?.kind !== "space") throw new Error(`"${query.spaceId}" isn't a room in this model.`);
   const levelId = space.levelId;
@@ -149,15 +155,17 @@ export function turningSpace(model: ModelState, query: TurningSpaceQuery): Turni
   if (!(Number.isFinite(query.diameterMm) && query.diameterMm > 0)) throw new Error("The diameter must be above zero.");
   if (!(Number.isFinite(tolerance) && tolerance >= 0.1)) throw new Error("The tolerance must be at least 0.1 mm.");
   const read = planObstaclesInBand(model, levelId, query.band), floor = floorHolesOnLevel(model, levelId, query.band.topMm);
-  const obstacles = [...read.obstacles, ...floor.holes], unread = [...new Set([...read.unread, ...floor.unread])].sort();
+  const obstacles = [...read.obstacles, ...floor.holes], links = linkedTravel(model, reads);
+  if ("refused" in links) throw new Error(links.refused);
+  const unread = [...new Set([...read.unread, ...floor.unread])].filter((id) => !links.aside.has(id)).sort();
   const about = {
     spaceId: space.id, levelId, requiredMm: query.diameterMm,
-    bandMm: { bottom: query.band.bottomMm, top: query.band.topMm }, toleranceMm: tolerance, unread,
+    bandMm: { bottom: query.band.bottomMm, top: query.band.topMm }, toleranceMm: tolerance, unread, linkedUnread: links.unread,
   };
   // An open bounded space retains its last closed outline for display.
   const outlines = space.bounds.kind === "bounded" && space.bounds.open ? [] : spaceOutlines(model.elements, space);
   if (outlines.length === 0 || outlines.some((o) => o.length < 3 || areaRingsProblem(o, []) !== null)) {
-    return { ...about, result: "no_outline", centre: null, diameterMm: { found: 0, atMost: 0 }, limitedBy: [], outerOnly: [] };
+    return { ...about, result: "no_outline", centre: null, diameterMm: { found: 0, atMost: 0 }, limitedBy: [], outerOnly: [], linkedNear: [] };
   }
 
   let found: (ClearCircle & { readonly outline: readonly Vec2[] }) | null = null;
@@ -178,9 +186,12 @@ export function turningSpace(model: ModelState, query: TurningSpaceQuery): Turni
     atMost = Math.max(atMost, most?.atMostMm ?? 0);
   }
   const diameterMm = { found: down(2 * (found?.radiusMm ?? 0)), atMost: outlines.length > 1 ? null : up(2 * atMost) };
+  const linkedNear = found ? links.near(levelId, [found.at], Math.min(found.radiusMm, query.diameterMm / 2), query.band) : [];
+  const allRead = unread.length === 0 && linkedNear.length === 0 && links.unread.length === 0;
   return {
     ...about,
-    result: diameterMm.atMost !== null && diameterMm.atMost < query.diameterMm ? "too_small" : diameterMm.found >= query.diameterMm && unread.length === 0 ? "fits" : "uncertain",
+    linkedNear,
+    result: diameterMm.atMost !== null && diameterMm.atMost < query.diameterMm ? "too_small" : diameterMm.found >= query.diameterMm && allRead ? "fits" : "uncertain",
     centre: found ? { x: Math.round(found.at.x * 1000) / 1000, y: Math.round(found.at.y * 1000) / 1000 } : null,
     diameterMm,
     limitedBy: found ? limitsOf(found, found.outline, read.obstacles, floor.holes, tolerance) : [],
