@@ -1,5 +1,6 @@
 import { partConnectorWarnings } from "../part-model/connector-placement";
 import { livePartType, resolveConnectors, workedOutConnectors, type PartTypeDefinition, type ResolvedConnector } from "../parts";
+import { FormulaError } from "../part-model/formula";
 import type { PackSet } from "../packs/set";
 import { dist3, dot3, worldConnector } from "../routing/geometry";
 import { levelElevationOf } from "../routing/levels-across";
@@ -155,14 +156,14 @@ function connectorsOf(def: PartTypeDefinition, values: PartInstance["values"]): 
   return known;
 }
 
-/** Throws when the part's connectors can't be resolved (a formula reads a parameter it doesn't have). */
-function resolvedPartPorts(elements: Elements, part: PartInstance): IntegrityPort[] {
+/** `left` is called for a connector whose place or size has no answer, which is left out. Without it, that throws. */
+function resolvedPartPorts(elements: Elements, part: PartInstance, left?: (err: FormulaError) => void): IntegrityPort[] {
   if (part.planned !== undefined) return [];
   const type = livePartType(elements, part);
   if (!type) return [];
   const connectors = connectorsOf(type.definition, part.values);
   const name = partLabelOf(elements, part);
-  return connectors.map((c) => {
+  const portOf = (c: ResolvedConnector): IntegrityPort => {
     const w = worldConnector(part, c);
     const link = part.links?.[c.id];
     const profile = profileOfConnector(c);
@@ -180,12 +181,21 @@ function resolvedPartPorts(elements: Elements, part: PartInstance): IntegrityPor
       owner: "part" as const,
       words: `${name}'s ${c.label.toLowerCase()}`,
     };
+  };
+  return connectors.flatMap((c) => {
+    try {
+      return [portOf(c)];
+    } catch (err) {
+      if (!left || !(err instanceof FormulaError)) throw err;
+      left(err);
+      return [];
+    }
   });
 }
 
 function partPorts(elements: Elements, part: PartInstance): IntegrityPort[] {
   try {
-    return resolvedPartPorts(elements, part);
+    return resolvedPartPorts(elements, part, (err) => console.error("[bim-kernel/connector-integrity] a connector's formula has no answer; its end is not checked", { partId: part.id, err }));
   } catch (err) {
     console.error("[bim-kernel/connector-integrity] a part's connectors could not be resolved; its ends are not checked", { partId: part.id, err });
     return [];

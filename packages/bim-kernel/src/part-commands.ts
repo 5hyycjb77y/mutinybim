@@ -1831,6 +1831,15 @@ function wholeImportChange(history: readonly Changeset[], first: Changeset): { r
   };
 }
 
+/** Each element as it stood just before `revision`, whose own prior records are `before`: what the first later change to it found, or what the model holds now. */
+function heldBefore(model: ModelState, before: Readonly<Record<string, BimElement | null>>, history: readonly Changeset[], revision: number): (id: ElementId) => BimElement | undefined {
+  const later = history.filter((cs) => cs.revision > revision).sort((a, b) => a.revision - b.revision);
+  return (id) => {
+    const found = [before, ...later.map((cs) => cs.before ?? {})].find((records) => Object.hasOwn(records, id));
+    return (found ? found[id] : model.elements[id]) ?? undefined;
+  };
+}
+
 /**
  * Collaborative undo: apply the inverse of one of your own changes (or of a
  * whole import, `wholeImport`) against the current revision. Refused, and
@@ -1947,6 +1956,7 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
   const result = finish(reader, working, restored, authored, fieldIntents(authored), {
     removedIds: removed,
     restoredIds: restored,
+    heldBefore: heldBefore(model, before, history, target.revision),
     removedConnections: target.addedConnections ?? [],
     addedConnections: target.removedConnections ?? [],
   });

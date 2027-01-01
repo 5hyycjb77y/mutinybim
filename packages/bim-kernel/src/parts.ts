@@ -1394,7 +1394,7 @@ function primitiveGeometryIssue(def: PartTypeDefinition, values: Readonly<Record
   return null;
 }
 
-/** Validate parametric geometry, standing pose, plan symbol, connectors and travels at the values being written. */
+/** Validate parametric geometry, standing pose and travels at the values being written. The plan symbol and connectors are `partFormulaFailures`. */
 export function partValuesIssue(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, units?: UnitSystem): string | null {
   // A formula can express a clearance between features whose individual solids are still valid.
   // Its declared bounds apply to the computed value, never to a caller-supplied override.
@@ -1420,10 +1420,6 @@ export function partValuesIssue(def: PartTypeDefinition, values: Readonly<Record
   } else if (def.geometry.length > 0) {
     const geom = primitiveGeometryIssue(def, values, units);
     if (geom) return `with these values its geometry is invalid: ${geom}`;
-  }
-  if (symbolOrConnectorReadsFormula(def)) {
-    const [first] = partFormulaIssues(def, values);
-    if (first) return `with these values ${first}`;
   }
   return partTravelIssue(def, values, units);
 }
@@ -2333,21 +2329,25 @@ function formulaReason(work: () => unknown): FormulaError | null {
   }
 }
 
-/** Why the plan symbol can't be worked out at these values, or null. */
-export function partSymbolIssue(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): string | null {
-  return formulaReason(() => resolveSymbol(def, values))?.message ?? null;
+/**
+ * Each value of a connector that can't be worked out, its place and size first. A rating (flow, voltage, horsepower) that
+ * only waits for a value nobody has given yet isn't one: equipment is placed before its loads are known.
+ */
+function failedConnectorValues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, connector: PartConnector): { readonly value: string; readonly reason: string }[] {
+  const { position: [x, y, z], width, height, diameter, flow, voltage, motorHp } = connector;
+  const out: { value: string; reason: string }[] = [];
+  for (const [value, dim] of Object.entries({ x, y, z, width, height, diameter, flow, voltage, motorHp })) {
+    const err = dim === undefined ? null : formulaReason(() => resolveDim(def, values, dim));
+    if (err && !(err.unset && (dim === flow || dim === voltage || dim === motorHp))) out.push({ value, reason: err.message });
+  }
+  return out;
 }
 
-/**
- * Each connector that can't be worked out at these values, and why. A rating (flow, voltage, horsepower) that only
- * waits for a value nobody has given yet isn't one: equipment is placed before its loads are known.
- */
+/** Each connector that can't be worked out at these values, and why. */
 export function partConnectorIssues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): { readonly connector: PartConnector; readonly reason: string }[] {
   return def.connectors.flatMap((connector) => {
-    const { flow, voltage, motorHp, position, width, height, diameter } = connector;
-    const failed = (dims: readonly (Dim | undefined)[]) => dims.map((d) => (d === undefined ? null : formulaReason(() => resolveDim(def, values, d)))).find((err) => err !== null);
-    const found = failed([...position, width, height, diameter]) ?? [flow, voltage, motorHp].map((d) => failed([d])).find((err) => err && !err.unset);
-    return found ? [{ connector, reason: found.message }] : [];
+    const [first] = failedConnectorValues(def, values, connector);
+    return first ? [{ connector, reason: first.reason }] : [];
   });
 }
 
@@ -2359,13 +2359,25 @@ export function formulaRefusal({ part, connector, message }: FormulaError): stri
   return part ? `${part.name}: with these values ${what}` : connector === undefined ? `A part's formula can't be worked out: ${message}` : `A part can't be used here: ${what}`;
 }
 
+/** One thing of a part that can't be worked out: `key` is the same for the same thing failing for the same reason, whatever its label says. */
+export interface PartFormulaFailure {
+  readonly key: string;
+  readonly words: string;
+}
+
+/** Each value of a part's plan symbol and connectors that can't be worked out at these values. */
+export function partFormulaFailures(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): PartFormulaFailure[] {
+  if (!symbolOrConnectorReadsFormula(def)) return [];
+  const symbol = formulaReason(() => resolveSymbol(def, values));
+  return [
+    ...(symbol === null ? [] : [{ key: JSON.stringify(["symbol", symbol.message]), words: `its plan symbol can't be worked out: ${symbol.message}` }]),
+    ...def.connectors.flatMap((c) => failedConnectorValues(def, values, c).map(({ value, reason }) => ({ key: JSON.stringify([c.id, value, reason]), words: connectorFormulaWords(c.label, reason) }))),
+  ];
+}
+
 /** What of a part's plan symbol and connectors can't be worked out at these values, in plain words. */
 export function partFormulaIssues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): string[] {
-  const symbol = partSymbolIssue(def, values);
-  return [
-    ...(symbol === null ? [] : [`its plan symbol can't be worked out: ${symbol}`]),
-    ...partConnectorIssues(def, values).map(({ connector, reason }) => connectorFormulaWords(connector.label, reason)),
-  ];
+  return [...new Set(partFormulaFailures(def, values).map((f) => f.words))];
 }
 
 const formulaDims = new WeakMap<PartTypeDefinition, boolean>();

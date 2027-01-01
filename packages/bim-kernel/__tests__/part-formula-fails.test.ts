@@ -114,10 +114,75 @@ describe("a model that already holds such a part", () => {
   it("takes the edit that puts it right, and draws as before", () => {
     const before = drawn(badSymbol).head;
     const model = held(before, { n: 0 });
-    expect(refusal(model, { type: "move_elements", ids: [asElementId("bad")], delta: { x: 10, y: 0 } })).not.toBe("");
     const fixed = executeCommand(model, set(2));
     if (!fixed.ok) throw new Error(fixed.error.message);
     expect(plan(fixed.model)).toEqual(plan(before));
+  });
+});
+
+/** Good edits to what a bad part shares with the good ones. */
+const shared = (definition: PartTypeDefinition): Command[] => [
+  { type: "update_level", levelId: "L1", name: "Ground" },
+  { type: "update_level", levelId: "L1", elevationMm: 100 },
+  { type: "save_part_types", label: "Edit", types: [{ typeId: "t", definition: { ...definition, typeName: "Renamed", connectors: definition.connectors.map((c) => ({ ...c, label: `${c.label} air` })) } }] },
+  { type: "set_parameters", id: "t", scope: "type", values: { gap: 100.5 } },
+] as Command[];
+
+/** Deleting the part, putting it right and (with one) deleting its duct each undo to the model as it was held, and redo. */
+function undoes(model: ModelState, definition: PartTypeDefinition, run?: string): void {
+  const repaired = { ...definition, instanceParams: definition.instanceParams.map((p) => (p.name === "n" ? { ...p, default: 2 } : p)), symbol: type().symbol, connectors: definition.connectors.map((c) => duct({ id: c.id })) };
+  const edits: Command[] = [
+    { type: "delete_elements", ids: [asElementId("bad")], policy: "disconnect" },
+    set(2),
+    { type: "save_part_types", label: "Fix", types: [{ typeId: "t", definition: repaired }] } as Command,
+    ...(run ? [{ type: "delete_elements", ids: [asElementId(run)], policy: "disconnect" } as Command, { type: "delete_elements", ids: [asElementId("bad"), asElementId(run)], policy: "disconnect" } as Command] : []),
+  ];
+  for (const edit of edits) {
+    const m = new Log(model);
+    const done = m.ok(edit);
+    const after = m.head;
+    const back = m.ok({ type: "undo", revision: done.revision });
+    const at = (s: ModelState) => ({ part: s.elements["bad"] && { ...s.elements["bad"], version: 0, authoredRev: {} }, type: { ...s.elements["t"], version: 0, authoredRev: {} } });
+    expect(at(m.head)).toEqual(at(model));
+    expect(validateModel(m.head).map((i) => i.message)).toEqual(validateModel(model).map((i) => i.message));
+    m.ok({ type: "undo", revision: back.revision });
+    expect(at(m.head)).toEqual(at(after));
+  }
+}
+
+describe("good edits beside a saved part with no answer", () => {
+  const FAILS: [string, PartTypeDefinition][] = [
+    ["symbol", badSymbol],
+    ["connector size", type({ connectors: [duct({ diameter: ratio })] })],
+    ["connector flow", type({ connectors: [duct({ flow: ratio })] })],
+  ];
+
+  it.each(FAILS)("a level, a type and another value can be edited, and the part moved, when its %s fails", (_what, definition) => {
+    const model = held(drawn(definition).head, { n: 0 });
+    const own: Command[] = [{ type: "move_elements", ids: [asElementId("bad")], delta: { x: 10, y: 0 } }, { type: "set_parameters", id: "bad", scope: "instance", values: { load: 5 } }];
+    for (const edit of [...shared(definition), ...own]) expect(refusal(model, edit)).toBe("");
+  });
+
+  it.each(FAILS)("deleting it and putting it right undo and redo when its %s fails", (_what, definition) => {
+    undoes(held(drawn(definition).head, { n: 0 }), definition);
+  });
+
+  it("still refuses an edit that makes something else of it fail, a copy of it, or the same failure on a good part", () => {
+    const model = held(drawn(badSymbol).head, { n: 0 });
+    const second = { ...badSymbol, connectors: [duct({ flow: ratio })] };
+    expect(refusal(model, { type: "save_part_types", label: "Edit", types: [{ typeId: "t", definition: second }] } as Command)).toBe('U-2: with these values its connector "Outlet" can\'t be worked out: Division by zero');
+    const both = type({ connectors: [duct({ flow: ratio, diameter: { formula: "gap / (load - 5)" } })] });
+    expect(refusal(held(drawn(type()).head, {}), { type: "save_part_types", label: "Edit", types: [{ typeId: "t", definition: both }] } as Command)).toMatch(/load has no value$/);
+    expect(refusal(model, { type: "copy_elements", ids: [asElementId("bad")], newIds: ["copy"], delta: { x: 0, y: 900 } } as Command)).toMatch(/plan symbol can't be worked out: Division by zero$/);
+    expect(refusal(model, { type: "set_parameters", id: "good", scope: "instance", values: { n: 0 } })).toBe("U-1: with these values its plan symbol can't be worked out: Division by zero");
+  });
+
+  it("refuses an undo that would make a failure the model never held", () => {
+    const m = drawn(type({ instanceParams: [{ name: "n", label: "Count", kind: "number", default: 0 }] }));
+    const given = m.ok({ type: "set_parameters", id: "bad", scope: "instance", values: { n: 2 } });
+    m.ok({ type: "set_parameters", id: "good", scope: "instance", values: { n: 2 } });
+    m.ok({ type: "save_part_types", label: "Edit", types: [{ typeId: "t", definition: { ...badSymbol, instanceParams: [{ name: "n", label: "Count", kind: "number", default: 0 }] } }] });
+    expect(m.refused({ type: "undo", revision: given.revision })).toBe("U-2: with these values its plan symbol can't be worked out: Division by zero");
   });
 });
 
@@ -167,8 +232,8 @@ describe("with a duct on the part", () => {
       expect(() => openEndsOf(model.elements)).not.toThrow();
       const move = (...ids: string[]): Command => ({ type: "move_elements", ids: ids.map(asElementId), delta: { x: 10, y: 0 } });
       expect(refusal(model, move("good"))).toBe("");
-      expect(refusal(model, move("bad"))).toContain(`${NAMED}Division by zero`);
-      expect(refusal(model, move("good", "bad"))).toContain(`${NAMED}Division by zero`);
+      // Nothing can say whether the duct still meets a connector with no place or size, so that part stays put.
+      for (const ids of [["bad"], ["good", "bad"]]) expect(refusal(model, move(...ids))).toEqual(joint.length ? expect.stringContaining(joint[0]!) : "");
       const fixed = executeCommand(model, set(2));
       if (!fixed.ok) throw new Error(fixed.error.message);
       expect(plan(fixed.model)).toEqual(plan(before));
@@ -204,11 +269,38 @@ describe("with a duct on the part", () => {
     expect(() => c!.flow).toThrow("load has no value");
   });
 
-  it("moves with the group it is in, and a group holding one saved with no answer is refused by name", () => {
+  it("moves with the group it is in, one saved with no flow too", () => {
     const m = routed(unit({ flow: ratio }));
     const all = Object.values(m.head.elements).filter((el) => ["part", "run_segment", "run_fitting"].includes(el.kind)).map((el) => el.id);
     const move: Command = { type: "move_elements", ids: all, delta: { x: 500, y: 0 } };
     expect(refusal(m.head, move)).toBe("");
-    expect(refusal(held(m.head, { n: 0 }), move)).toContain(`${NAMED}Division by zero`);
+    expect(refusal(held(m.head, { n: 0 }), move)).toBe("");
+  });
+
+  it.each<[string, PartTypeDefinition]>([
+    ["symbol", unit({}, { symbol: badSymbol.symbol })],
+    ["flow", unit({ flow: ratio })],
+    ["size", unit({ diameter: { formula: "gap / n * 2" } })],
+    ["position", unit({ position: [{ formula: "0 * gap / n" }, 200, 200] })],
+  ])("whose %s failed when it was saved, lets its duct be deleted or disconnected, and its level and type be edited", (_what, definition) => {
+    const model = held(routed(definition).head, { n: 0 });
+    const run = ductOf(model).id;
+    expect(shared(definition).map((edit) => refusal(model, edit))).toEqual(shared(definition).map(() => ""));
+    expect(refusal(model, { type: "delete_elements", ids: [run], policy: "disconnect" })).toBe("");
+    expect(refusal(model, { type: "disconnect_run", elementId: run, port: "start" })).toBe("");
+    undoes(model, definition, run);
+  });
+
+  it("joins a part's good connector when another fails, and says why the failed one can't be", () => {
+    const facing = (over: Partial<PartTypeDefinition["connectors"][number]>) => duct({ id: "b", label: "Second", position: [0, -200, 200], direction: [0, -1, 0], ...over });
+    const m = drawn(unit({}, { connectors: [duct({}), facing({ diameter: { formula: "gap / n * 2" } })] }));
+    m.ok({ type: "save_part_types", label: "Plain", types: [{ typeId: "plain", definition: unit({}, { connectors: [duct({}), facing({})] }) }] });
+    m.ok({ type: "place_part", partId: "north", typeId: "plain", levelId: "L1", position: { x: 1000, y: 400 }, mark: "U-3" });
+    m.ok({ type: "place_part", partId: "south", typeId: "plain", levelId: "L1", position: { x: 1000, y: -400 }, mark: "U-4" });
+    const model = held(m.head, { n: 0 });
+    const join = (port: string, elementId: string, other: string): Command => ({ type: "join_parts", a: { elementId: "bad", port }, b: { elementId, port: other } });
+    expect(refusal(model, join("out", "north", "b"))).toBe("");
+    expect(refusal(model, join("b", "south", "out"))).toBe('U-2: with these values its connector "Second" can\'t be worked out: Division by zero');
+    expect(refusal(model, join("c", "south", "out"))).toBe("U-2 has no connector c");
   });
 });
