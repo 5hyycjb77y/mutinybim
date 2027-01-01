@@ -71,6 +71,14 @@ it("reads another machine the same way: the forklift on G-444, its loads on the 
   expect(a.wheels.map((w) => Math.round(units.in_(w.radius, "mm")))).toEqual([310, 310, 230, 230]);
 });
 
+it("reads a pickup's tires by the blocks of their tread, which meet all the way round", async () => {
+  const model = freshShowcase(), truck = Object.values(model.elements).find((e) => { const type = e.kind === "part" ? model.elements[e.typeId] : undefined; return type?.kind === "part_type" && type.definition.typeName.startsWith("Crew cab"); });
+  const a = await ask(model, { ...spec, part: truck?.id ?? "", axles: ["front", "rear"].map((id) => ({ id, wheels: [`${id}_wheel_l`, `${id}_wheel_r`] })), center: { x: both(units.mm(1800)), y: both(units.mm(0)), z: both(units.mm(700)) } });
+  // Drawn 407 mm round, 868 mm off the middle and 3,680 apart, on a grid of 0.1 mm.
+  expect(a.wheels.map((w) => [units.in_(w.radius, "mm"), units.in_(w.at.x, "mm"), units.in_(w.at.y, "mm")].map((v) => Math.round(v) + 0))).toEqual([[407, 3680, 868], [407, 3680, -868], [407, 0, 868], [407, 0, -868]]);
+  expect(a).toMatchObject({ verdict: "met", tips: "no" });
+});
+
 it("keeps what it was asked when the script changes its object meanwhile, and changes nothing itself", async () => {
   const model = freshShowcase(), mine = { ...spec, weight: [kg(4000), kg(4000)] as [Measure, Measure] }, before = JSON.stringify(mine);
   const script = defineScript({ kind: "layout", reads: { kinds: ["part"] }, parameters: {}, async run(ctx) {
