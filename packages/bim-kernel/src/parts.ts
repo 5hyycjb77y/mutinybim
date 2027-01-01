@@ -1718,9 +1718,14 @@ function numericParam(def: PartTypeDefinition, values: Readonly<Record<string, P
 }
 
 export function resolveDim(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, d: Dim): number {
+  return dimensionValue(def, values, d, false);
+}
+
+/** Drawing dimensions retain their default. A connector rating needs a supplied number even for a plain parameter link. */
+function dimensionValue(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, d: Dim, rating: boolean): number {
   if (typeof d === "number") return d;
   if ("formula" in d) return evaluateFormula(parseFormula(d.formula), (n) => numericParam(def, values, n));
-  const v = paramValue(def, values, d.param);
+  const v = rating ? numericParam(def, values, d.param) : paramValue(def, values, d.param);
   const n = typeof v === "number" ? v : typeof v === "boolean" ? (v ? 1 : 0) : 0;
   return n * (d.scale ?? 1) + (d.add ?? 0);
 }
@@ -2373,7 +2378,7 @@ function failedConnectorValues(def: PartTypeDefinition, values: Readonly<Record<
   const [x, y, z] = connector.position;
   const place = Object.entries({ x, y, z }).map(([field, dim]) => ({ field, dim, rating: false }));
   return [...place, ...connectorDims(connector)].flatMap(({ field, dim, rating }) => {
-    const err = formulaReason(() => resolveDim(def, values, dim));
+    const err = formulaReason(() => dimensionValue(def, values, dim, rating));
     return err && !(err.unset && rating) ? [{ value: field, reason: err.message }] : [];
   });
 }
@@ -2448,16 +2453,16 @@ export function workedOutConnectors(def: PartTypeDefinition, values: Readonly<Re
  */
 export function resolveConnector(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, c: PartConnector): ResolvedConnector {
   try {
-    return connectorWith(c, (d) => resolveDim(def, values, d));
+    return connectorWith(c, (d, rating = false) => dimensionValue(def, values, d, rating));
   } catch (err) {
     if (!(err instanceof FormulaError)) throw err;
   }
   const out: ResolvedConnector = connectorWith(c, () => NaN);
   const failed: FormulaError[] = [];
-  for (const { field, dim } of [{ field: "position", dim: c.position }, ...connectorDims(c)]) {
+  for (const { field, dim, rating } of [{ field: "position", dim: c.position, rating: false }, ...connectorDims(c)]) {
     const found: PropertyDescriptor = { enumerable: true, configurable: true };
     try {
-      found.value = Array.isArray(dim) ? dim.map((d) => resolveDim(def, values, d)) : resolveDim(def, values, dim);
+      found.value = Array.isArray(dim) ? dim.map((d) => resolveDim(def, values, d)) : dimensionValue(def, values, dim, rating);
     } catch (err) {
       if (!(err instanceof FormulaError)) throw err;
       err.connector = c.label;
@@ -2471,7 +2476,12 @@ export function resolveConnector(def: PartTypeDefinition, values: Readonly<Recor
   return withConnectorFailures(out, failed);
 }
 
-function connectorWith(c: PartConnector, r: (d: Dim) => number): ResolvedConnector {
+function connectorWith(c: PartConnector, r: (d: Dim, rating?: boolean) => number): ResolvedConnector {
+  const dims: Partial<Record<ConnectorDimField, number>> = {};
+  for (const field of CONNECTOR_DIM_FIELDS) {
+    const d = c[field];
+    if (d !== undefined) dims[field] = r(d, !CONNECTOR_SIZE_FIELDS.has(field));
+  }
   return {
     id: c.id,
     label: c.label,
@@ -2480,16 +2490,11 @@ function connectorWith(c: PartConnector, r: (d: Dim) => number): ResolvedConnect
     position: [r(c.position[0]), r(c.position[1]), r(c.position[2])],
     direction: c.direction,
     shape: c.shape,
-    ...(c.width !== undefined ? { width: r(c.width) } : {}),
-    ...(c.height !== undefined ? { height: r(c.height) } : {}),
-    ...(c.diameter !== undefined ? { diameter: r(c.diameter) } : {}),
-    ...(c.flow !== undefined ? { flow: r(c.flow) } : {}),
+    ...dims,
     ...(c.flowDirection !== undefined ? { flowDirection: c.flowDirection } : {}),
-    ...(c.voltage !== undefined ? { voltage: r(c.voltage) } : {}),
     ...(c.poles !== undefined ? { poles: c.poles } : {}),
     ...(c.loadClass !== undefined ? { loadClass: c.loadClass } : {}),
     ...(c.continuous !== undefined ? { continuous: c.continuous } : {}),
-    ...(c.motorHp !== undefined ? { motorHp: r(c.motorHp) } : {}),
     ...(c.role !== undefined ? { role: c.role } : {}),
     ...(c.openAsDesigned !== undefined ? { openAsDesigned: c.openAsDesigned } : {}),
     ...(c.intake !== undefined ? { intake: c.intake } : {}),

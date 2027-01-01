@@ -6,7 +6,7 @@
  * it is for 3D geometry, and a model that already holds such a part still
  * draws: that part is its own body with a note naming it, and the rest is as it was.
  */
-import { asElementId, buildSheetSceneFor, buildViewScene, connectorLoadOf, executeCommand, openEndsOf, resolveConnectors, terminalFlowOf, validateModel, withUpgradePolicy, type BimElement, type Command, type ModelState, type PartTypeDefinition } from "../src";
+import { asElementId, buildSheetSceneFor, buildViewScene, connectorLoadOf, executeCommand, openEndsOf, partTypeImportReport, previewTypeChangeImpact, resolveConnectors, terminalFlowOf, validateModel, withUpgradePolicy, type BimElement, type Command, type ModelState, type PartTypeDefinition } from "../src";
 import { elementRecord } from "../src/schedules/records";
 import { elementSolid } from "../src/drawing/solids";
 import { Log, twoLevels } from "./a13a-fixtures";
@@ -242,8 +242,21 @@ describe("with a duct on the part", () => {
     });
   });
 
-  it("routes to a part whose load isn't given yet, leaves its flow unknown, and counts it once given", () => {
-    const m = routed(unit({ flow: waiting, role: "load" }));
+  it("reports a failed port without discarding the sizes of the other ports", () => {
+    const def = unit({}, { connectors: [duct({}), duct({ id: "other", label: "Other", diameter: { formula: "gap / (n - 2)" } })] });
+    const missing = partTypeImportReport(def).problems.filter((item) => item.check === "missing_size");
+    expect(missing.map((item) => item.connectorId)).toEqual(["other"]);
+    expect(missing[0]?.message).toMatch(/Division by zero/);
+  });
+
+  it.each([waiting, { param: "load" }])("keeps opening sizes in an import report with pending rating %p", (flow) => {
+    const def = unit({}, { connectors: [duct({ flow }), duct({ id: "other", label: "Other", diameter: undefined })] });
+    const missing = partTypeImportReport(def).problems.filter((item) => item.check === "missing_size");
+    expect(missing.map((item) => item.connectorId)).toEqual(["other"]);
+  });
+
+  it.each([waiting, { param: "load", scale: 2 }])("routes to a part with a pending rating %p and counts it once given", (flow) => {
+    const m = routed(unit({ flow, role: "load" }));
     const run = ductOf(m.head);
     const part = () => m.head.elements["bad"] as Extract<BimElement, { kind: "part" }>;
     expect(connectorLoadOf(m.head.elements, part(), "out")).toEqual({ value: 0, known: false, role: "load" });
@@ -263,6 +276,25 @@ describe("with a duct on the part", () => {
     expect(airflow(two(50))).toBe(150);
     expect(airflow(held(two(waiting), { load: 25 }))).toBe(150);
     expect(airflow(two(waiting))).toBeUndefined();
+  });
+
+  it.each([waiting, { param: "load", scale: 2 }])("previews a pending type rating %p without calling it zero", (flow) => {
+    const m = drawn(unit({ flow }, {
+      typeParams: [{ name: "load", label: "Load", kind: "number" }], typeValues: {},
+      instanceParams: [],
+    }));
+    const impact = previewTypeChangeImpact(m.head, { typeId: "t", values: { load: 0 } });
+    expect(impact.changed).toHaveLength(2);
+    for (const part of impact.changed) {
+      expect(part.changes).toContainEqual(expect.objectContaining({ name: "connector:out.flow", before: null, after: 0 }));
+    }
+    expect(previewTypeChangeImpact(m.head, { typeId: "t", values: { load: 15 } }).changed[0]?.changes)
+      .toContainEqual(expect.objectContaining({ name: "connector:out.flow", before: null, after: 30 }));
+  });
+
+  it("refuses a genuine formula failure during a type preview", () => {
+    const m = drawn(unit({ flow: ratio }));
+    expect(() => previewTypeChangeImpact(held(m.head, { n: 0 }), { typeId: "t", values: { gap: 120 } })).toThrow(/zero/i);
   });
 
   it("reads a connector's place and service without its flow, and never reads the flow as a number", () => {

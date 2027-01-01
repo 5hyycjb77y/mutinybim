@@ -1,5 +1,6 @@
 import { partConnectorWarnings } from "../part-model/connector-placement";
-import { livePartType, resolveConnectors, workedOutConnectors, type PartTypeDefinition, type ResolvedConnector } from "../parts";
+import { connectorFormulaFailures } from "../part-connector-failures";
+import { connectorOpening, livePartType, resolveConnectors, type PartTypeDefinition, type ResolvedConnector } from "../parts";
 import { FormulaError } from "../part-model/formula";
 import type { PackSet } from "../packs/set";
 import { dist3, dot3, worldConnector } from "../routing/geometry";
@@ -505,11 +506,26 @@ export function partImportReport(
 
 /** `partImportReport` for a definition as the part editor and the library hold it: its connectors at default values, its placement warnings, the registry's systems. */
 export function partTypeImportReport(def: PartTypeDefinition, options: { readonly notes?: readonly ConverterConnectorNote[]; readonly set?: PackSet } = {}): PartImportReport {
+  const failures: PartImportProblem[] = [];
   let resolved: ResolvedConnector[];
   let placement: string[];
   try {
-    resolved = workedOutConnectors(def);
-    placement = partConnectorWarnings(def);
+    // The report checks opening sizes, facing, end types and service. An unassigned load
+    // cannot establish that any of those are missing, let alone all ports on the type.
+    const openings = { ...def, connectors: def.connectors.map(connectorOpening) };
+    const failedIds = new Set<string>();
+    resolved = resolveConnectors(openings).filter((port) => {
+      const [failure] = connectorFormulaFailures(port);
+      if (!failure) return true;
+      failedIds.add(port.id);
+      failures.push({
+        connectorId: port.id, connectorLabel: port.label, check: "missing_size",
+        message: `${port.label}'s opening can't be worked out: ${failure.message}`,
+        nextStep: "Check the opening's size and position formulas and the type's values",
+      });
+      return false;
+    });
+    placement = partConnectorWarnings({ ...openings, connectors: openings.connectors.filter((c) => !failedIds.has(c.id)) });
   } catch (err) {
     console.error("[bim-kernel/part-import-report] the part type's connectors could not be resolved", { typeName: def.typeName, err });
     return {
@@ -519,5 +535,6 @@ export function partTypeImportReport(def: PartTypeDefinition, options: { readonl
       problems: def.connectors.map((c) => ({ connectorId: c.id, connectorLabel: c.label, check: "missing_size" as const, message: `${c.label}'s size doesn't work out from the type's values`, nextStep: "Check the size formulas and the type's values" })),
     };
   }
-  return partImportReport(def, resolved, { placement, ...(options.notes ? { notes: options.notes } : {}), isKnownSystem: (kind) => isKnownSystemKind(kind), ...(options.set ? { set: options.set } : {}) });
+  const report = partImportReport(def, resolved, { placement, ...(options.notes ? { notes: options.notes } : {}), isKnownSystem: (kind) => isKnownSystemKind(kind), ...(options.set ? { set: options.set } : {}) });
+  return failures.length ? { ...report, problems: [...report.problems, ...failures] } : report;
 }
