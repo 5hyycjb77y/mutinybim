@@ -11075,6 +11075,13 @@ export default defineScript({
     topics: ["civil", "parcel", "setback", "easement", "parking bay", "open space", "esc", "lod", "landscape bed"],
   },
   {
+    name: "civil.redrawSiteZone",
+    summary: "Change a drawn parcel, parking bay or setback outline without deleting it. The same ID, level, heights and parameters remain. A zone made of spaces or derived from equipment cannot be redrawn.",
+    signature: 'redrawSiteZone(ctx: ScriptContext, zoneId: string, points: CivilSiteZoneSpec["outline"]): string',
+    example: layout(`    const point = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });\n    const outline = (depth: number) => [point(0, 0), point(90, 0), point(90, depth), point(0, depth)];\n    const bay = civil.siteZone(ctx, { level: "L1", name: "North row", purpose: "civil.parking_bay", outline: outline(17) });\n    civil.redrawSiteZone(ctx, bay, outline(18));`, '{ levels: true, kinds: ["zone"] }'),
+    topics: ["civil", "redraw existing site zone outline", "edit parking bay", "reshape parcel", "setback", "change boundary"],
+  },
+  {
     name: "civil.siteStatistics",
     summary: "Live Site Statistics, zoning/FAR/open-space, metes-and-bounds, parking/ADA §208.2 & ITE trips (`civil.site_statistics`). Use `parcelId` to select the parcel for its boundary and limits. Omit it for the first parcel. A missing ID gives CHECK. Building and parking totals still cover the model. An option wins over the parcel's own limit. A limit nobody set falls back to a built-in value, which isn't the site's zoning: a warning names it, `status` stays CHECK, and `detail.limits` gives each limit's source (`option`, `parcel` or `built_in`). With no parcel, or one with no area, FAR and the percentages can't be measured, so `status` stays CHECK whatever the limits. See the zoning-limit-sources example.",
     signature: "siteStatistics(ctx: ScriptContext, options?: CivilSiteStatisticsSpec): RunResult",
