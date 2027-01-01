@@ -15,6 +15,8 @@ describe("Showcase A-1156 fire compartments", () => {
     // The line between 219A and 219B is inside the compartment, so it isn't one of its sides.
     expect(office?.sides.map((s) => s.elementId)).not.toContain("sp-219-line");
     expect(office?.sides.filter((s) => s.beyond.some((b) => b.kind === "compartment")).map((s) => [s.elementId, s.hours]).sort()).toEqual(expect.arrayContaining([["w-dh-noc-s", 2], ["w-dh-ops-w", 2]]));
+    // The pier says 120 with no unit. It is asked about, not passed.
+    expect(office?.sides.find((s) => s.elementId === "w-dh-s-pier-e")).toMatchObject({ hours: null, notRead: "120", issues: expect.arrayContaining(["rating_not_read"]) });
     expect(halls?.problems.map((p) => p.problem)).toEqual(["room_has_no_walls"]);
   });
 

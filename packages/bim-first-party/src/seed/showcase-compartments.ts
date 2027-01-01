@@ -11,6 +11,8 @@ const PLAN = "view-a1156-plan";
 
 export function showcaseCompartments(): readonly Command[] {
   return [
+    // Minutes typed with no unit. Nobody can tell 120 hours from 120 minutes, so the table asks.
+    { type: "set_element_values", elementIds: ["w-dh-s-pier-e"], values: { "arch.fire_rating": "120" } },
     { type: "set_element_values", elementIds: ["w-dh-noc-s"], values: { "arch.fire_resistance": "2-hour wall" } },
     { type: "create_zone", zoneId: SHOWCASE_COMPARTMENTS[0], name: "Operations office", purpose: "fire_area", spaceIds: ["sp-219a", "sp-219b"] },
     { type: "create_zone", zoneId: SHOWCASE_COMPARTMENTS[1], name: "Operations support", purpose: "fire_area", spaceIds: ["sp-217", "sp-218"] },
@@ -27,6 +29,7 @@ export function showcaseCompartments(): readonly Command[] {
         { runs: [{ text: "Someone put each room in its compartment. The table reads the walls, doors and ratings each time this sheet draws. Change a wall's type and it changes. One wall here is typed as \"2-hour wall\" and reads as 2 hours." }] },
         { runs: [{ text: "The hours are examples. Use the ones from your own code analysis. Walls with no room beyond them are listed and not compared." }] },
         { runs: [{ text: "Rooms 217 and 218 were typed in as outlines, so their walls can't be told apart. The table says so instead of passing them." }] },
+        { runs: [{ text: "The pier's rating is typed as 120, with no unit. A rating that isn't a time up to 4 hours is listed to sort out, never passed." }] },
         { runs: [{ text: "Run the example fire-compartments, or call building.compartmentReport(ctx, spec)." }] },
       ],
     },

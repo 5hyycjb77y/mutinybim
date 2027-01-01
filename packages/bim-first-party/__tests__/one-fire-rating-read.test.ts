@@ -49,10 +49,33 @@ function wallReadings(values: Values) {
     fireBlocking: isRatedWall(elements, wall) ? "rated" : "none",
     ratedOpenings: openings.walls[0]?.hours ?? (openings.problems.some((p) => p.problem === "wall_rating_not_read") ? "not read" : "none"),
     crossings: crossings.notRead.some((n) => n.id === "mid") ? "not read" : host?.hours ?? "none",
-    compartment: bound.hours ?? "none",
+    compartment: bound.hours ?? (bound.issues.includes("rating_not_read") ? "not read" : "none"),
     openingsAddOn: door.s === "rated" ? door.hours : door.s === "unrated" ? "none" : "not read",
   };
 }
+
+/** What each check says of the door in a 1-hour wall that asks for 45 minutes: its hours, "none", or "not read". */
+function doorReadings(text: string) {
+  const m = model({ "arch.fire_resistance": 1 }, { "arch.fire_rating": text }), { elements } = m;
+  const openings = ok(ratedOpenings(elements, { levelId: "L1", source: "Test", rows: [{ wall: "1 hr", door: "45 min" }] }));
+  const bound = ok(compartmentReport(m, { ids: ["A"], openingHours: 0.75 })).compartments[0]!.sides.find((s) => s.elementId === "mid")!.openings[0]!;
+  const state = withPackSet(PackSet.create([OPENINGS_PACK]), () => ratingState(elements, elements.door!));
+  return {
+    ratedOpenings: openings.openings[0]?.hours ?? (openings.problems.some((p) => p.problem === "rating_not_read") ? "not read" : "none"),
+    compartment: bound.hours ?? (bound.issues.includes("rating_not_read") ? "not read" : "none"),
+    openingsAddOn: state.s === "rated" ? state.hours : state.s === "unrated" ? "none" : "not read",
+  };
+}
+
+describe("the same words on one door mean the same thing in every check", () => {
+  it.each<[string, number | "none" | "not read"]>([
+    ["45 min", 0.75], ["3/4 hr", 0.75], ["20 min", 1 / 3],
+    ["NR", "none"], ["0 min", "none"],
+    ["5 hr", "not read"], ["90", "not read"], ["B-label", "not read"],
+  ])("%s", (text, read) => {
+    expect(doorReadings(text)).toEqual({ ratedOpenings: read, compartment: read, openingsAddOn: read });
+  });
+});
 
 describe("the same words on one wall mean the same thing in every check", () => {
   it.each<[Values, number]>([
@@ -68,5 +91,10 @@ describe("the same words on one wall mean the same thing in every check", () => 
 
   it.each<Values>([{}, { "arch.fire_resistance": 0 }])("%j is not rated", (values) => {
     expect(wallReadings(values)).toEqual({ fireBlocking: "none", ratedOpenings: "none", crossings: "none", compartment: "none", openingsAddOn: "none" });
+  });
+
+  // 120 is minutes typed where hours belong. Fire blocking still asks for a listed firestop: it can't say the wall isn't rated.
+  it.each<Values>([{ "arch.fire_resistance": 120 }, { "arch.fire_rating": "120" }, { "arch.fire_rating": "5 hr" }, { "arch.fire_rating": "UL U419" }, { "arch.fire_rating": "1 hr or 2 hr" }])("%j is a question, not a pass", (values) => {
+    expect(wallReadings(values)).toEqual({ fireBlocking: "rated", ratedOpenings: "not read", crossings: "not read", compartment: "not read", openingsAddOn: "not read" });
   });
 });

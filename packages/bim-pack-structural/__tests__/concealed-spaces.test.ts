@@ -63,6 +63,7 @@ describe("the geometry", () => {
     const shaft = { kind: "shaft", host: "floor", rating: "1 hour", sizeIn: null } as const;
     expect(assemblyProblems(listed, shaft)).toEqual([]);
     expect(assemblyProblems(listed, { ...shaft, rating: "2 hour" })).toEqual([expect.stringMatching(/listed for 1 h and 2 h is asked for/)]);
+    expect(assemblyProblems(listed, { ...shaft, rating: "120 hour" })).toEqual(['the rating asked for, "120 hour", is above 4 hours: check how it is written']);
     expect(assemblyProblems(again({ ...listed, standard: "UL 1479" }), shaft)).toEqual([expect.stringMatching(/tests firestops/)]);
     const { matched: _, ...unread } = listed;
     expect(assemblyProblems(unread, shaft)).toEqual([expect.stringMatching(/nobody is stated to have compared/)]);

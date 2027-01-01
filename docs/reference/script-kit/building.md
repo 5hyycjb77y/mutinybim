@@ -6022,7 +6022,8 @@ Topics: fire compartment, fire area, smoke compartment, put rooms in a fire area
  * Two fire compartments over three rooms, and what their walls and doors still need, before and after a door is rated.
  *
  * You say which room goes in which compartment, and the hours to compare with. Neither is guessed. The report reads
- * the ratings on the walls and doors as they are modeled. It knows no code, and says so on the sheet.
+ * the ratings on the walls and doors as they are modeled. A rating that isn't a time up to 4 hours, such as 45 with
+ * no unit, is never passed: it comes back as rating_not_read. It knows no code, and says so on the sheet.
  *
  * Run it: `npm run example -- fire-compartments`.
  */
@@ -6060,6 +6061,8 @@ export default defineScript({
       ctx.report(title, read.compartments.map((c) => ({ name: c.name, rooms: c.roomIds.length, sides: c.sides.map((s) => ({ wall: s.name, hours: s.hours, issues: s.issues, doors: s.openings.map((d) => ({ door: d.name, hours: d.hours, issues: d.issues })) })) })));
     };
     tell("Before the door is rated");
+    ctx.edit({ type: "set_element_values", elementIds: [door], values: { "arch.fire_rating": "45" } });
+    tell("With 45 typed and no unit");
     ctx.edit({ type: "set_element_values", elementIds: [door], values: { "arch.fire_rating": "45 min" } });
     tell("After");
 
@@ -6073,7 +6076,7 @@ export default defineScript({
 
 ## building.compartmentReport
 
-Reads each compartment (building.compartment, or a fire area drawn as an outline) as the model stands: its rooms, every wall round it with its length, fire rating, where the rating comes from, what is beyond it, and how far its top stops below the floor above, and each door, window and hole in those walls with its own rating. Give wallHours and openingHours from your code analysis to compare with; without them nothing is called too low. Give evidenceKey, the parameter where you keep each tested assembly number, to list ratings with no source. issues names a separation line or gap that isn't built, a missing or lower rating, a wall that stops short, a height that can't be checked, and an open hole. problems names a room in two compartments, gone, or with no walls to check. shared lists the walls two compartments share. Floors, ceilings, joints, pipes and ducts through a wall, and anything inside it are not read, so nothing found is not a pass, and this is not a code check. For a live sheet: documents.placeCalcBlock(ctx, sheet, "architecture.compartments", at, { options: { wallHours: 2, openingHours: 1.5 } }). Set reads: { all: true }. Edits nothing.
+Reads each compartment (building.compartment, or a fire area drawn as an outline) as the model stands: its rooms, every wall round it with its length, fire rating, where the rating comes from, what is beyond it, and how far its top stops below the floor above, and each door, window and hole in those walls with its own rating. Give wallHours and openingHours from your code analysis to compare with; without them nothing is called too low. Give evidenceKey, the parameter where you keep each tested assembly number, to list ratings with no source. issues names a separation line or gap that isn't built, a missing or lower rating, a rating that isn't a time up to 4 hours (rating_not_read, with the words in notRead: 120 typed for 120 min is asked about, never passed), a wall that stops short, a height that can't be checked, and an open hole. problems names a room in two compartments, gone, or with no walls to check. shared lists the walls two compartments share. Floors, ceilings, joints, pipes and ducts through a wall, and anything inside it are not read, so nothing found is not a pass, and this is not a code check. For a live sheet: documents.placeCalcBlock(ctx, sheet, "architecture.compartments", at, { options: { wallHours: 2, openingHours: 1.5 } }). Set reads: { all: true }. Edits nothing.
 
 ```ts
 compartmentReport(ctx: ScriptContext, spec?: CompartmentReportSpec): CompartmentReport
@@ -6088,7 +6091,8 @@ Topics: fire compartment, fire area, fire area walls rating, rated wall, fire ba
  * Two fire compartments over three rooms, and what their walls and doors still need, before and after a door is rated.
  *
  * You say which room goes in which compartment, and the hours to compare with. Neither is guessed. The report reads
- * the ratings on the walls and doors as they are modeled. It knows no code, and says so on the sheet.
+ * the ratings on the walls and doors as they are modeled. A rating that isn't a time up to 4 hours, such as 45 with
+ * no unit, is never passed: it comes back as rating_not_read. It knows no code, and says so on the sheet.
  *
  * Run it: `npm run example -- fire-compartments`.
  */
@@ -6126,6 +6130,8 @@ export default defineScript({
       ctx.report(title, read.compartments.map((c) => ({ name: c.name, rooms: c.roomIds.length, sides: c.sides.map((s) => ({ wall: s.name, hours: s.hours, issues: s.issues, doors: s.openings.map((d) => ({ door: d.name, hours: d.hours, issues: d.issues })) })) })));
     };
     tell("Before the door is rated");
+    ctx.edit({ type: "set_element_values", elementIds: [door], values: { "arch.fire_rating": "45" } });
+    tell("With 45 typed and no unit");
     ctx.edit({ type: "set_element_values", elementIds: [door], values: { "arch.fire_rating": "45 min" } });
     tell("After");
 

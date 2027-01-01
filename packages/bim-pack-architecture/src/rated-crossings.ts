@@ -266,6 +266,8 @@ export function ratedCrossings(model: ModelState, options: RatedCrossingOptions 
     const hours = "hours" in written ? written.hours : fireResistanceOf(el, elements)?.hours;
     if (hours === undefined) return { unread: unreadFireRating("raw" in written ? written.raw : "") };
     rated.push({ el, hours });
+    // Minutes typed where hours belong still mean a rated wall: list what goes through it, and ask.
+    if ("raw" in written) notRead.push({ id: el.id, reason: `${unreadFireRating(written.raw)}. Check how it is written.` });
     return true;
   };
   const bounds = new Map<ElementId, { id: ElementId; name: string }[]>();
