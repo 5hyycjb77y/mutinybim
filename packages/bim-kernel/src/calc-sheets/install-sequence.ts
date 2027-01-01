@@ -603,7 +603,7 @@ export function installSequenceSheetSpec(model: Pick<ModelState, "elements" | "s
     template: INSTALL_SEQUENCE_SHEET_ID,
     title: `Install sequence for ${seq.assembly}`,
     inputs: [
-      { key: "steps", label: "Steps", unit: "1", bind: { from: "typed", value: seq.steps.length }, basis: `${n.members.length} member${n.members.length === 1 ? "" : "s"}; the order is the person's, read from the block${seq.on ? `; checkpoints as of ${seq.on}` : ""}` },
+      { key: "steps", label: "Steps", unit: "1", bind: { from: "typed", value: seq.steps.length }, basis: `${n.members.length} member${n.members.length === 1 ? "" : "s"}; the order is read from the block${seq.on ? `; checkpoints as of ${seq.on}` : ""}` },
       { key: "findings", label: "Findings", unit: "1", bind: { from: "typed", value: findings }, basis: findings === 0 ? "every member is in exactly one step" : "listed under CHECK" },
     ],
     lookups: [],

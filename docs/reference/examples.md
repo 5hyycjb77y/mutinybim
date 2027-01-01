@@ -20472,7 +20472,8 @@ Run it: `npm run example -- take-apart-skid`, or paste it to an assistant connec
  * The order goes on two install sheets, because one holds eight steps. Beside
  * it is the order `documents.proposeInstallSequence` reads from what is
  * mounted on and wired to what. That one puts the controller in before the motor it runs,
- * but the controller sits on the cover, and the cover shuts the motor out.
+ * and stops there, because the controller sits on the cover and the cover isn't in yet.
+ * With the cover put in first, the controller fits and the motor is shut out.
  *
  * It is an order the geometry allows, for a person to review. It says nothing
  * about strength, balance, lifting or room for hands and tools. The script
@@ -20530,6 +20531,8 @@ export default defineScript({
     ctx.report("Taken apart", {
       answer: apart.state,
       rounds: apart.off.map((p) => `${p.round}: ${named([p.partId])}, ${p.direction}`),
+      // Free only this far past the skid. What comes after that on the same line is for a person to look at.
+      furtherOn: apart.off.flatMap((p) => (p.beyond ? [`${named([p.partId])}: ${p.beyond.id} at ${Math.round(p.beyond.atMm)} mm`] : [])),
       stuck: apart.stuck.map((s) => `${named([s.partId])}: ${s.says}`),
       notHeld: apart.supports.filter((s) => s.state !== "held").map((s) => `${named([s.partId])}: ${s.state}`),
       movesAsked: apart.checks,
@@ -20557,7 +20560,10 @@ export default defineScript({
     const connected = proposal.steps.flatMap((s) => s.elements);
     const rest = order.map((p) => p.partId).filter((id) => !connected.includes(id));
     const asked = await checks.fitOrder(ctx, { order: [...connected, ...rest].map((partId) => ({ partId })) });
-    const stopped = asked.refusedAt === null ? null : asked.steps[asked.refusedAt];
+    const stopsAt = (a: typeof asked) => {
+      const step = a.refusedAt === null ? undefined : a.steps[a.refusedAt];
+      return step ? `${titleOf(step.partId)}: ${step.why}, ${named(step.by)}` : null;
+    };
     const place = new Map(order.map((p, i) => [p.partId, i]));
     ctx.report("Order from connections", {
       order: connected.map(titleOf),
@@ -20565,9 +20571,12 @@ export default defineScript({
       // Something it puts first that the geometry needs later.
       disagrees: proposal.edges.filter((e) => (place.get(e.from) ?? 0) > (place.get(e.to) ?? 0)).map((e) => `${titleOf(e.from)} before ${titleOf(e.to)} (${e.reason})`),
       asked: asked.state,
-      stopsAt: stopped ? `${titleOf(stopped.partId)}: ${stopped.why}, ${named(stopped.by)}` : null,
+      stopsAt: stopsAt(asked),
       reviewRequired: proposal.reviewRequired,
     });
+    // The controller still goes in before the motor it runs, but this time everything it stands on is there.
+    const motorLast = await checks.fitOrder(ctx, { order: [...order.filter((p) => p.partId !== "skid-motor"), { partId: "skid-motor" }].map(({ partId }) => ({ partId })) });
+    ctx.report("Motor after the controller", { asked: motorLast.state, stopsAt: stopsAt(motorLast) });
     ctx.label("An order the geometry allows, for a person to review");
   },
 });

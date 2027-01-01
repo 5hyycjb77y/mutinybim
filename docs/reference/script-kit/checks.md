@@ -773,7 +773,7 @@ export default defineScript({
 
 ## checks.takeApart
 
-Find an order that takes 1 to 40 placed parts apart along straight lines. Each piece is tried up and both ways along x and y. It comes off only when nothing left rests on it and one way is proven clear. `off` lists the pieces by round, and within a round any order works. `stuck` names what stops each piece that stays. A support is one recorded in the model or one the piece is proven to touch. A piece that hovers reads `unsupported`, with the gap. The order is then read backwards and asked again in `putBack`. The rounds don't depend on how the pieces are listed. One object nearby that can't be read makes the answer `not-proven`. Parts that aren't pieces stay in the way. It tries no bends, turns or two pieces at once, and checks no strength, balance, lifting or room for people. It's an order the geometry allows, for a person to review, and it changes nothing. Requires reads: { all: true }.
+Find an order that takes 1 to 40 placed parts apart along straight lines. Each piece is tried up and both ways along x and y. It comes off only when nothing left rests on it and one way is proven clear. `off` lists the pieces by round, and within a round any order works. `stuck` names what stops each piece that stays. A support is one recorded in the model or one the piece is proven to touch. A piece that hovers reads `unsupported`, with the gap. The order is then read backwards and asked again in `putBack`. The rounds don't depend on how the pieces are listed. One object nearby that can't be read makes the answer `not-proven`. Parts that aren't listed stay where they are and in the way, and a piece that one of them is mounted on stays too, and names it. Only mounts and contact count as carrying, not wires or pipes connected to it. Out means `past` beyond the box round the listed pieces, 100 mm when left out. Nothing further off stops a piece, so list the case it sits in, or raise `past`. `beyond` names what comes next on the same line, and how far off. `order-found` holds for that distance only. It tries no bends, turns or two pieces at once, and checks no strength, balance, lifting or room for people. It's an order the geometry allows, for a person to review, and it changes nothing. Requires reads: { all: true }.
 
 ```ts
 takeApart(ctx: ScriptContext, spec: TakeApartSpec): Promise<TakeApartAnswer>
@@ -798,7 +798,8 @@ Search phrases: take an assembly apart, disassembly order, what order do the pie
  * The order goes on two install sheets, because one holds eight steps. Beside
  * it is the order `documents.proposeInstallSequence` reads from what is
  * mounted on and wired to what. That one puts the controller in before the motor it runs,
- * but the controller sits on the cover, and the cover shuts the motor out.
+ * and stops there, because the controller sits on the cover and the cover isn't in yet.
+ * With the cover put in first, the controller fits and the motor is shut out.
  *
  * It is an order the geometry allows, for a person to review. It says nothing
  * about strength, balance, lifting or room for hands and tools. The script
@@ -856,6 +857,8 @@ export default defineScript({
     ctx.report("Taken apart", {
       answer: apart.state,
       rounds: apart.off.map((p) => `${p.round}: ${named([p.partId])}, ${p.direction}`),
+      // Free only this far past the skid. What comes after that on the same line is for a person to look at.
+      furtherOn: apart.off.flatMap((p) => (p.beyond ? [`${named([p.partId])}: ${p.beyond.id} at ${Math.round(p.beyond.atMm)} mm`] : [])),
       stuck: apart.stuck.map((s) => `${named([s.partId])}: ${s.says}`),
       notHeld: apart.supports.filter((s) => s.state !== "held").map((s) => `${named([s.partId])}: ${s.state}`),
       movesAsked: apart.checks,
@@ -883,7 +886,10 @@ export default defineScript({
     const connected = proposal.steps.flatMap((s) => s.elements);
     const rest = order.map((p) => p.partId).filter((id) => !connected.includes(id));
     const asked = await checks.fitOrder(ctx, { order: [...connected, ...rest].map((partId) => ({ partId })) });
-    const stopped = asked.refusedAt === null ? null : asked.steps[asked.refusedAt];
+    const stopsAt = (a: typeof asked) => {
+      const step = a.refusedAt === null ? undefined : a.steps[a.refusedAt];
+      return step ? `${titleOf(step.partId)}: ${step.why}, ${named(step.by)}` : null;
+    };
     const place = new Map(order.map((p, i) => [p.partId, i]));
     ctx.report("Order from connections", {
       order: connected.map(titleOf),
@@ -891,9 +897,12 @@ export default defineScript({
       // Something it puts first that the geometry needs later.
       disagrees: proposal.edges.filter((e) => (place.get(e.from) ?? 0) > (place.get(e.to) ?? 0)).map((e) => `${titleOf(e.from)} before ${titleOf(e.to)} (${e.reason})`),
       asked: asked.state,
-      stopsAt: stopped ? `${titleOf(stopped.partId)}: ${stopped.why}, ${named(stopped.by)}` : null,
+      stopsAt: stopsAt(asked),
       reviewRequired: proposal.reviewRequired,
     });
+    // The controller still goes in before the motor it runs, but this time everything it stands on is there.
+    const motorLast = await checks.fitOrder(ctx, { order: [...order.filter((p) => p.partId !== "skid-motor"), { partId: "skid-motor" }].map(({ partId }) => ({ partId })) });
+    ctx.report("Motor after the controller", { asked: motorLast.state, stopsAt: stopsAt(motorLast) });
     ctx.label("An order the geometry allows, for a person to review");
   },
 });
@@ -903,7 +912,7 @@ export default defineScript({
 
 ## checks.fitOrder
 
-Ask whether placed parts could have gone in in the order you give, each straight down or along x or y, with the later ones not there yet. Stops at the first piece that can't, and says why: its support isn't in yet, or there's no straight way in and what blocks it. `fits` also needs every piece to be held by something once in. Name every piece of the assembly: a part that isn't named counts as there from the start. Useful on the order from documents.proposeInstallSequence, which reads connections and not shapes. Changes nothing. Requires reads: { all: true }.
+Ask whether placed parts could have gone in in the order you give, each straight down or along x or y, with the later ones not there yet. Stops at the first piece that can't, and says why: its support isn't in yet, a part that isn't listed is mounted on it, or there's no straight way in and what blocks it. `fits` also needs every piece to be held by something once in. Name every piece of the assembly: a part that isn't named counts as there from the start. Each comes in from `past` beyond the box round them all, 100 mm when left out, and nothing further off is checked. Useful on the order from documents.proposeInstallSequence, which reads connections and not shapes. Changes nothing. Requires reads: { all: true }.
 
 ```ts
 fitOrder(ctx: ScriptContext, spec: FitOrderSpec): Promise<FitOrderAnswer>
@@ -928,7 +937,8 @@ Search phrases: check an install order, can the pieces go in in this order, asse
  * The order goes on two install sheets, because one holds eight steps. Beside
  * it is the order `documents.proposeInstallSequence` reads from what is
  * mounted on and wired to what. That one puts the controller in before the motor it runs,
- * but the controller sits on the cover, and the cover shuts the motor out.
+ * and stops there, because the controller sits on the cover and the cover isn't in yet.
+ * With the cover put in first, the controller fits and the motor is shut out.
  *
  * It is an order the geometry allows, for a person to review. It says nothing
  * about strength, balance, lifting or room for hands and tools. The script
@@ -986,6 +996,8 @@ export default defineScript({
     ctx.report("Taken apart", {
       answer: apart.state,
       rounds: apart.off.map((p) => `${p.round}: ${named([p.partId])}, ${p.direction}`),
+      // Free only this far past the skid. What comes after that on the same line is for a person to look at.
+      furtherOn: apart.off.flatMap((p) => (p.beyond ? [`${named([p.partId])}: ${p.beyond.id} at ${Math.round(p.beyond.atMm)} mm`] : [])),
       stuck: apart.stuck.map((s) => `${named([s.partId])}: ${s.says}`),
       notHeld: apart.supports.filter((s) => s.state !== "held").map((s) => `${named([s.partId])}: ${s.state}`),
       movesAsked: apart.checks,
@@ -1013,7 +1025,10 @@ export default defineScript({
     const connected = proposal.steps.flatMap((s) => s.elements);
     const rest = order.map((p) => p.partId).filter((id) => !connected.includes(id));
     const asked = await checks.fitOrder(ctx, { order: [...connected, ...rest].map((partId) => ({ partId })) });
-    const stopped = asked.refusedAt === null ? null : asked.steps[asked.refusedAt];
+    const stopsAt = (a: typeof asked) => {
+      const step = a.refusedAt === null ? undefined : a.steps[a.refusedAt];
+      return step ? `${titleOf(step.partId)}: ${step.why}, ${named(step.by)}` : null;
+    };
     const place = new Map(order.map((p, i) => [p.partId, i]));
     ctx.report("Order from connections", {
       order: connected.map(titleOf),
@@ -1021,9 +1036,12 @@ export default defineScript({
       // Something it puts first that the geometry needs later.
       disagrees: proposal.edges.filter((e) => (place.get(e.from) ?? 0) > (place.get(e.to) ?? 0)).map((e) => `${titleOf(e.from)} before ${titleOf(e.to)} (${e.reason})`),
       asked: asked.state,
-      stopsAt: stopped ? `${titleOf(stopped.partId)}: ${stopped.why}, ${named(stopped.by)}` : null,
+      stopsAt: stopsAt(asked),
       reviewRequired: proposal.reviewRequired,
     });
+    // The controller still goes in before the motor it runs, but this time everything it stands on is there.
+    const motorLast = await checks.fitOrder(ctx, { order: [...order.filter((p) => p.partId !== "skid-motor"), { partId: "skid-motor" }].map(({ partId }) => ({ partId })) });
+    ctx.report("Motor after the controller", { asked: motorLast.state, stopsAt: stopsAt(motorLast) });
     ctx.label("An order the geometry allows, for a person to review");
   },
 });

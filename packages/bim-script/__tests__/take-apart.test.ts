@@ -32,7 +32,8 @@ it("takes the skid apart, puts it on two sheets and shows where the order from c
     "5: Pump, up", "6: Pump plinth, up", "7: Frame, up"] });
   expect(said["Sheet M-741"]).toEqual({ steps: ["Frame", "Pump plinth", "Pump", "Valve", "Motor plinth", "Bearing stand", "Motor", "Shaft guard"], complete: true });
   expect(said["Sheet M-742"]).toEqual({ steps: ["Already in place", "Valve actuator", "Strainer tray", "Cover", "Strainer hood", "Motor controller", "Strainer cartridge"], complete: true });
-  expect(said["Order from connections"]).toMatchObject({ disagrees: ["Motor controller before Motor (feeds)"], asked: "refused", reviewRequired: true });
+  expect(said["Order from connections"]).toMatchObject({ disagrees: ["Motor controller before Motor (feeds)"], asked: "refused", stopsAt: "Motor controller: support-not-in-yet, Cover", reviewRequired: true });
+  expect(said["Motor after the controller"]).toMatchObject({ asked: "refused", stopsAt: expect.stringMatching(/^Motor: no-straight-way-in, .*Cover/) });
   expect(out.kind).toBe("edits");
   if (out.kind !== "edits") throw Error("the example should be a layout");
   // It moves and deletes none of the parts, and records no install order on them.

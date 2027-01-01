@@ -9,7 +9,7 @@ import { onCompleteWorking, onUneditedInput, ScriptBuildError } from "./working"
 export interface TakeApartSpec {
   /** Ids of 1 to 40 placed parts. Everything else stays where it is, and in the way. */
   readonly pieces: readonly string[];
-  /** How far past the box round all the pieces one has to get to count as out. 100 mm when left out. */
+  /** How far past the box round all the pieces one has to get to count as out. 100 mm when left out. Further than that isn't checked. */
   readonly past?: Measure;
 }
 export interface FitOrderSpec {

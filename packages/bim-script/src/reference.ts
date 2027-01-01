@@ -13524,13 +13524,13 @@ export interface MoveAnswer {
 /** The model's own axes. A piece that leaves "up" goes in straight down. */
 export type ApartDirection = "up" | "+x" | "+y" | "-x" | "-y";
 export interface ApartTry { readonly direction: ApartDirection; readonly travelMm: number; readonly state: MoveAnswer["state"]; readonly by: readonly string[] }
-/** checks.takeApart input: 1 to 40 placed parts. past: how far past the box round all of them one has to get (100 mm when left out). */
+/** checks.takeApart input: 1 to 40 placed parts. past: how far past the box round all of them one has to get to count as out (100 mm when left out). A case or roof further off stops nothing unless it's listed: see beyond. */
 export interface TakeApartSpec { readonly pieces: readonly string[]; readonly past?: Measure }
-/** One piece taken off. Pieces of one round were each free with all of that round still there, so within it any order works. */
-export interface PieceOut { readonly partId: string; readonly round: number; readonly direction: ApartDirection; readonly travelMm: number }
-/** One piece that stayed. no-straight-way-out: all five ways are proven blocked, by what \`by\` names. not-proven: \`by\` names what can't be ruled out. */
+/** One piece taken off. Pieces of one round were each free with all of that round still there, so within it any order works. It is proven free for travelMm and no further. beyond: the first thing it may meet further on along the same line, and not before atMm. */
+export interface PieceOut { readonly partId: string; readonly round: number; readonly direction: ApartDirection; readonly travelMm: number; readonly beyond: { readonly id: string; readonly atMm: number } | null }
+/** One piece that stayed. carries: something still there rests or is mounted on it, which may be a part that isn't listed. no-straight-way-out: all five ways are proven blocked, by what \`by\` names. not-proven: \`by\` names what can't be ruled out. */
 export interface StuckPiece { readonly partId: string; readonly why: "carries" | "no-straight-way-out" | "not-proven"; readonly by: readonly string[]; readonly tries: readonly ApartTry[]; readonly says: string }
-/** What a piece rests on. held: it touches a support, and that leads down to something that isn't one of the pieces. Not a check of strength. mayTouch: known only by an outline, or overlapping it. below: the nearest thing under one that isn't held, within a metre. */
+/** What a piece rests on. held: it is proven to touch a support, and that leads down the same way to something that isn't one of the pieces. not-proven: it may be held that way. unsupported: nothing that can be read holds it. Not a check of strength. on: a recorded support is listed even when it isn't touched. mayTouch: known only by an outline, or overlapping it. below: for one that touches nothing it could rest on, the nearest thing under it, within a metre. */
 export interface PieceSupport {
   readonly partId: string; readonly state: "held" | "unsupported" | "not-proven";
   readonly on: readonly { readonly id: string; readonly how: "recorded" | "touches" }[]; readonly mayTouch: readonly string[];
@@ -13538,9 +13538,10 @@ export interface PieceSupport {
 }
 /** checks.fitOrder input: placed parts, first in first. Without a direction all five are tried. */
 export interface FitOrderSpec { readonly order: readonly { readonly partId: string; readonly direction?: ApartDirection }[]; readonly past?: Measure }
+/** why carries: a part that isn't listed is mounted on it, and would have been there before it. */
 export interface FitStep {
   readonly partId: string; readonly state: "fits" | "refused" | "not-proven" | "not-asked";
-  readonly why: "support-not-in-yet" | "no-straight-way-in" | "not-proven" | null; readonly by: readonly string[];
+  readonly why: "support-not-in-yet" | "carries" | "no-straight-way-in" | "not-proven" | null; readonly by: readonly string[];
   readonly direction: ApartDirection | null; readonly landsOn: readonly string[]; readonly tries: readonly ApartTry[];
 }
 /** refusedAt: the step that stopped it, counted from 0. Steps after it aren't asked. refused: ids that can't be used, and why. */

@@ -3,7 +3,7 @@ import { copyPlainData, isLiveElement, isReadonlyArray, type ModelState, type Pa
 import { aabbOfPoints, aabbOverlap, growAabb, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { depthOf, TOUCH_MM } from "./goes-deeper";
 import type { MoveLink } from "./linked-bounds";
-import { axisOf, byCodePoint, checkStraightMove, moveKey, openOrder, SEAT_MM, type Body, type MoveAnswer, type OrderScene } from "./moves";
+import { axisOf, byCodePoint, checkStraightMove, moveKey, openOrder, type Body, type MoveAnswer, type OrderScene } from "./moves";
 import { slideContactInterval } from "./slide-contact";
 
 /** Along the model's own axes, tried in this order. */
@@ -21,15 +21,25 @@ const BELOW_MM = 1000;
 export interface TakeApart {
   /** Ids of 1 to 40 placed parts. Whatever isn't named stays where it is, and in the way. */
   readonly pieces: readonly string[];
-  /** How far past the box round all the pieces one has to get to count as out. 100 when left out. Beyond it nothing is checked. */
+  /** How far past the box round all the pieces one has to get to count as out. 100 when left out. A case or a roof further off than
+   * that stops nothing, unless it is one of the pieces. `beyond` names it. */
   readonly pastMm?: number;
 }
 export interface ApartTry { readonly direction: ApartDirection; readonly travelMm: number; readonly state: MoveAnswer["state"]; readonly by: readonly string[] }
 /** Pieces of one round were each free with all of that round still there, so within it they can go in any order. */
-export interface PieceOut { readonly partId: string; readonly round: number; readonly direction: ApartDirection; readonly travelMm: number }
+export interface PieceOut {
+  readonly partId: string;
+  readonly round: number;
+  readonly direction: ApartDirection;
+  /** The piece is proven free for this far, and no further. */
+  readonly travelMm: number;
+  /** The first thing it may meet further on along the same line, and not before `atMm`. Null when nothing that could be read is there. */
+  readonly beyond: { readonly id: string; readonly atMm: number } | null;
+}
 export interface StuckPiece {
   readonly partId: string;
-  /** "no-straight-way-out": all five are proven blocked. "not-proven": none is clear, and not all are proven blocked. */
+  /** "carries": something still there rests or is mounted on it. That may be a part that isn't one of the pieces.
+   * "no-straight-way-out": all five are proven blocked. "not-proven": none is clear, and not all are proven blocked. */
   readonly why: "carries" | "no-straight-way-out" | "not-proven";
   readonly by: readonly string[];
   readonly tries: readonly ApartTry[];
@@ -37,12 +47,13 @@ export interface StuckPiece {
 }
 export interface PieceSupport {
   readonly partId: string;
-  /** "held": it touches something it rests on, and that leads down to something that isn't one of the pieces. Not a check of strength. */
+  /** "held": it is proven to touch something it rests on, and that leads down the same way to something that isn't one of the pieces.
+   * "not-proven": it may be held that way. "unsupported": nothing that can be read holds it. Not a check of strength. */
   readonly state: "held" | "unsupported" | "not-proven";
   readonly on: readonly { readonly id: string; readonly how: "recorded" | "touches" }[];
   /** What it may rest on, known only by an outline or overlapping it. Never counted as a support. */
   readonly mayTouch: readonly string[];
-  /** For one that isn't held: the nearest thing straight below, within a metre. */
+  /** For one that touches nothing it could rest on: the nearest thing straight below, within a metre. */
   readonly below: { readonly id: string; readonly gapMm: number } | null;
 }
 interface Refused { readonly refused: readonly { readonly id: string; readonly reason: string }[] }
@@ -54,10 +65,11 @@ export interface FitOrder {
 export interface FitStep {
   readonly partId: string;
   readonly state: "fits" | "refused" | "not-proven" | "not-asked";
-  readonly why: "support-not-in-yet" | "no-straight-way-in" | "not-proven" | null;
+  /** "carries": something that isn't one of the pieces is mounted on it, and would have been there before it. */
+  readonly why: "support-not-in-yet" | "carries" | "no-straight-way-in" | "not-proven" | null;
   readonly by: readonly string[];
   readonly direction: ApartDirection | null;
-  /** What it is proven to come down on to at the very end. Empty for one that comes in sideways. */
+  /** What it is proven to come down on to at the very end. Empty for one that comes in sideways, or down between sides that rise past its foot. */
   readonly landsOn: readonly string[];
   readonly tries: readonly ApartTry[];
 }
@@ -96,6 +108,10 @@ interface Yard {
   readonly supports: readonly PieceSupport[];
   /** The supports of a piece that are pieces themselves. */
   readonly holders: (id: string) => readonly string[];
+  /** Placed parts that aren't pieces and are mounted on this one. What only stands on it is in the way of every move it could make. */
+  readonly loads: (id: string) => readonly string[];
+  /** What comes next on this line, past the travel it was asked about. */
+  readonly beyond: (id: string, way: (typeof WAYS)[number], travelMm: number) => PieceOut["beyond"];
   /** Whether this piece goes to or from its place along this line, with only `here` of the pieces there. */
   readonly ask: (id: string, here: ReadonlySet<string>, way: (typeof WAYS)[number]) => { tried: ApartTry; free: boolean; landsOn: readonly string[] };
   readonly checks: () => number;
@@ -111,15 +127,27 @@ function openYard(model: ModelState, named: readonly string[], pastMm: number, l
   const all = boxes.size ? around([...boxes.values()]) : { min: p3(0, 0, 0), max: p3(0, 0, 0) };
   // No piece gets further than its own size and `pastMm` beyond the box round all of them.
   const reach = growAabb(all, Math.max(all.max.x - all.min.x, all.max.y - all.min.y, all.max.z - all.min.z, BELOW_MM) + pastMm + 1);
-  const near = order.bodies.filter(([id, b]) => isPiece.has(id) || b.grade === "unknown" || b.pieces.some(c => aabbOverlap(aabbOfPoints(c.points), reach)));
+  // In line with the pieces, however far off: it shares two of the box's three spans.
+  const inLine = (b: Aabb) => +(b.max.x >= all.min.x && b.min.x <= all.max.x) + +(b.max.y >= all.min.y && b.min.y <= all.max.y) + +(b.max.z >= all.min.z && b.min.z <= all.max.z) > 1;
+  const near: OrderScene["bodies"][number][] = [], ahead: (readonly [string, Solid[]])[] = [];
+  for (const entry of order.bodies) {
+    const [id, b] = entry, solids = solidsOf(b);
+    if (isPiece.has(id) || b.grade === "unknown" || solids.some(s => aabbOverlap(s.box, reach))) near.push(entry);
+    if (!isPiece.has(id) && (b.grade === "exact" || b.grade === "outer") && solids.some(s => inLine(s.box))) ahead.push([id, solids]);
+  }
   const scene: OrderScene = { ...order, native: [], bodies: near };
   const around1 = near.map(([id, b]) => [id, solidsOf(own.get(id) ?? b)] as const), standing = new Set(near.map(([id]) => id));
+  const solid = new Set(around1.filter(([, solids]) => solids.length).map(([id]) => id));
 
   const recorded = new Map<string, Set<string>>(pieces.map(id => [id, new Set()]));
+  const mountsOf = (part: PartInstance) => [part.host && "elementId" in part.host ? part.host.elementId : undefined, part.planeId].filter(on => on !== undefined);
   for (const e of order.native) if ("supports" in e && isReadonlyArray(e.supports)) for (const id of e.supports) if (id !== e.id) recorded.get(id)?.add(e.id);
-  for (const [id, part] of parts) for (const on of [part.host && "elementId" in part.host ? part.host.elementId : undefined, part.planeId]) if (on) recorded.get(id)?.add(on);
+  for (const [id, part] of parts) for (const on of mountsOf(part)) recorded.get(id)?.add(on);
+  const loads = new Map<string, string[]>();
+  for (const e of order.native) if (e.kind === "part" && !isPiece.has(e.id) && isLiveElement(e) && !e.planned)
+    for (const on of new Set(mountsOf(e))) if (isPiece.has(on)) loads.set(on, [...(loads.get(on) ?? []), e.id]);
 
-  const read = pieces.map((partId): PieceSupport & { touches: boolean } => {
+  const read = pieces.map(partId => {
     const mine = solidsOf(own.get(partId) ?? { pieces: [], grade: "unknown", reason: "" }), said = recorded.get(partId) ?? new Set<string>();
     const touching = new Set<string>(), resting = new Set<string>(), maybe = new Set<string>();
     let below: PieceSupport["below"] = null;
@@ -136,23 +164,41 @@ function openYard(model: ModelState, named: readonly string[], pastMm: number, l
       else if (rests) maybe.add(id);
     }
     const on = unique([...said, ...resting]).map(id => ({ id, how: said.has(id) ? "recorded" as const : "touches" as const }));
-    const touches = resting.size > 0 || [...said].some(id => touching.has(id));
-    // A recorded support with no solid of its own, such as a mounting plane, can't be seen to touch.
-    const unseen = [...said].some(id => !standing.has(id));
-    const state = touches ? "held" : maybe.size || unseen || !mine.length ? "not-proven" : "unsupported";
-    return { partId, state, on, mayTouch: unique([...maybe].filter(id => !resting.has(id))), below: touches ? null : below, touches };
+    // A recorded support counts only where the piece touches it.
+    const touches = on.map(o => o.id).filter(id => resting.has(id) || touching.has(id));
+    // A recorded support with no solid to look at, such as a mounting plane or a thing that can't be read, can't be seen to touch.
+    const unseen = !mine.length || [...said].some(id => !solid.has(id));
+    return { partId, on, mayTouch: unique([...maybe].filter(id => !resting.has(id))), below: touches.length ? null : below, touches, unseen };
   });
-  // Held means held by something outside, directly or through other held pieces.
-  const held = new Set<string>();
-  for (let more = true; more;) { more = false; for (const s of read) if (s.touches && !held.has(s.partId) && s.on.some(({ id }) => !isPiece.has(id) || held.has(id))) { held.add(s.partId); more = true; } }
-  const supports = read.map(({ touches: _, ...s }): PieceSupport => s.state !== "held" || held.has(s.partId) ? s :
-    { ...s, state: s.on.some(({ id }) => read.find(r => r.partId === id)?.state === "not-proven") ? "not-proven" : "unsupported" });
+  // Support comes up from outside the pieces, one piece at a time: first through what is proven to touch, then through what may.
+  const reached = (from: (r: (typeof read)[number]) => readonly string[], first: (r: (typeof read)[number]) => boolean) => {
+    const got = new Set(read.filter(first).map(r => r.partId));
+    for (let more = true; more;) { more = false; for (const r of read) if (!got.has(r.partId) && from(r).some(id => !isPiece.has(id) || got.has(id))) { got.add(r.partId); more = true; } }
+    return got;
+  };
+  const held = reached(r => r.touches, () => false), maybeHeld = reached(r => [...r.touches, ...r.mayTouch], r => r.unseen || held.has(r.partId));
+  const supports = read.map(({ partId, on, mayTouch, below }): PieceSupport => ({ partId, state: held.has(partId) ? "held" : maybeHeld.has(partId) ? "not-proven" : "unsupported", on, mayTouch, below }));
   const onOf = new Map(supports.map(s => [s.partId, s.on.map(o => o.id)]));
 
   let checks = 0;
   return {
     pieces, supports, savedKey: order.savedKey, checks: () => checks,
     holders: id => (onOf.get(id) ?? []).filter(o => isPiece.has(o)),
+    loads: id => loads.get(id) ?? [],
+    beyond(id, [, way], travelMm) {
+      const mine = solidsOf(own.get(id) ?? { pieces: [], grade: "unknown", reason: "" }), foot = boxes.get(id)?.min.z ?? 0, on = onOf.get(id) ?? [];
+      let next: PieceOut["beyond"] = null;
+      for (const [other, theirs] of ahead) {
+        // It slides along what it stands on, however far that goes.
+        if (!way.z && on.includes(other) && theirs.every(b => b.box.max.z <= foot + TOUCH_MM)) continue;
+        for (const a of mine) for (const b of theirs) {
+          const farMm = way.z ? b.box.max.z - a.box.min.z : way.x > 0 ? b.box.max.x - a.box.min.x : way.x < 0 ? a.box.max.x - b.box.min.x : way.y > 0 ? b.box.max.y - a.box.min.y : a.box.max.y - b.box.min.y;
+          const met = farMm > travelMm ? slideContactInterval(a.solid, b.solid, way, farMm + 1) : null;
+          if (met && met[0] >= travelMm && (!next || met[0] < next.atMm)) next = { id: other, atMm: met[0] };
+        }
+      }
+      return next;
+    },
     ask(id, here, [direction, way]) {
       const part = parts.get(id), box = boxes.get(id);
       const travelMm = !box ? 0 : pastMm + (way.z ? all.max.z - box.min.z : way.x > 0 ? all.max.x - box.min.x : way.x < 0 ? box.max.x - all.min.x : way.y > 0 ? all.max.y - box.min.y : box.max.y - all.min.y);
@@ -163,16 +209,20 @@ function openYard(model: ModelState, named: readonly string[], pastMm: number, l
       const gone = new Set(pieces.filter(p => p !== id && !here.has(p))), restsOn = (onOf.get(id) ?? []).filter(o => standing.has(o) && !gone.has(o));
       const check = (fromMm: number, toMm: number) => { checks++; return checkStraightMove(model, { partId: id, kind: "slide", localAxis, fromMm, toMm, restsOn }, links, { ...scene, gone }); };
       const isFree = (a: MoveAnswer) => a.state === "clear" || a.state === "seated";
-      // Down on to its support is asked as coming in, which ends seated. The rest is asked as leaving, where parting from a face it only touched is no hit.
-      const arrives = (): MoveAnswer => check(travelMm, 0), leaves = (): MoveAnswer => check(OFF_MM, travelMm);
-      let answer = way.z ? arrives() : leaves();
-      if (way.z && !isFree(answer)) { const again = leaves(); if (isFree(again)) answer = again; }
-      // Coming down on to its own support at the very end stops nothing, so it isn't named beside what does.
-      const lands = (c: MoveAnswer["contacts"][number]) => way.z > 0 && restsOn.includes(c.obstacleId) && travelMm - c.enterMm <= SEAT_MM;
-      const by = unique(answer.state === "blocked" ? answer.contacts.filter(c => !lands(c)).map(c => c.obstacleId) : answer.unresolved);
-      return { tried: { direction, travelMm, state: answer.state, by: isFree(answer) ? [] : by }, free: isFree(answer), landsOn: answer.seatedOn ?? [] };
+      // Level, it is asked as leaving, where parting from a face it only touched is no hit. Up is first asked as coming down, which can
+      // end seated. When it can't, the same is asked as leaving, and that says what stops it: coming down also meets what it only
+      // touches where it stands, such as the rest of its own tray or the edge of a neighbour.
+      const arrives = way.z ? check(travelMm, 0) : null, answer = arrives && isFree(arrives) ? arrives : check(OFF_MM, travelMm), free = isFree(answer);
+      const by = free ? [] : unique(answer.state === "blocked" ? answer.contacts.map(c => c.obstacleId) : answer.unresolved);
+      return { tried: { direction, travelMm, state: answer.state, by }, free, landsOn: answer.seatedOn ?? [] };
     },
   };
+}
+
+/** Every way blocked: all that blocks one. Otherwise only what keeps the other ways from being proven. */
+function whatStops(tries: readonly ApartTry[]) {
+  const blocked = tries.every(t => t.state === "blocked");
+  return { blocked, by: unique(tries.filter(t => blocked || t.state !== "blocked").flatMap(t => t.by)) };
 }
 
 function fit(yard: Yard, order: FitOrder["order"], already: readonly string[]): FitOrderAnswer {
@@ -181,15 +231,15 @@ function fit(yard: Yard, order: FitOrder["order"], already: readonly string[]): 
   for (const [i, { partId, direction }] of order.entries()) {
     const blank = { partId, by: [], direction: null, landsOn: [], tries: [] };
     if (refusedAt !== null) { steps.push({ ...blank, state: "not-asked", why: null }); continue; }
-    const waitsFor = yard.holders(partId).filter(h => !here.has(h)), tries: ApartTry[] = [];
-    let found: FitStep | null = waitsFor.length ? { ...blank, state: "refused", why: "support-not-in-yet", by: waitsFor } : null;
+    const waitsFor = yard.holders(partId).filter(h => !here.has(h)), loads = yard.loads(partId), tries: ApartTry[] = [];
+    let found: FitStep | null = waitsFor.length ? { ...blank, state: "refused", why: "support-not-in-yet", by: waitsFor } : loads.length ? { ...blank, state: "refused", why: "carries", by: loads } : null;
     for (const way of found ? [] : WAYS.filter(([name]) => direction === undefined || name === direction)) {
       const { tried, free, landsOn } = yard.ask(partId, here, way);
       tries.push(tried);
       if (free) { found = { ...blank, state: "fits", why: null, direction: way[0], landsOn, tries }; break; }
     }
-    const blocked = tries.every(t => t.state === "blocked");
-    found ??= { ...blank, state: blocked ? "refused" : "not-proven", why: blocked ? "no-straight-way-in" : "not-proven", by: unique(tries.flatMap(t => t.by)), tries };
+    const { blocked, by } = whatStops(tries);
+    found ??= { ...blank, state: blocked ? "refused" : "not-proven", why: blocked ? "no-straight-way-in" : "not-proven", by, tries };
     steps.push(found);
     if (found.state === "fits") here.add(partId); else refusedAt = i;
   }
@@ -228,7 +278,8 @@ export function checkFitOrder(model: ModelState, request: FitOrder, links: reado
  * clear way of five.
  *
  * Cost: one read of the model, as for one `checkStraightMove`, then at most 3 n (n + 1) moves for n pieces, and 6 n more on the way
- * back: one for each level way and two for up. Each looks only at what stands near the pieces or can't be placed.
+ * back: one for each level way and two for up. Each looks only at what stands near the pieces or can't be placed. What comes next past
+ * the travel is looked for once for each piece that comes off, among what stands in line with them.
  *
  * Level, a piece may slide along a support only if all of that support lies below it, as for any slide. So one drawn as a single
  * part with the housing round it stays in, and says so.
@@ -248,16 +299,16 @@ export function takeApart(model: ModelState, request: TakeApart, links: readonly
     stuck = [];
     for (const partId of yard.pieces) {
       if (!here.has(partId)) continue;
-      const load = yard.pieces.filter(p => here.has(p) && yard.holders(p).includes(partId)), tries: ApartTry[] = [];
-      if (load.length) { stuck.push({ partId, why: "carries", by: load, tries, says: `stays while it carries ${load.join(", ")}` }); continue; }
+      const load = unique([...yard.pieces.filter(p => here.has(p) && yard.holders(p).includes(partId)), ...yard.loads(partId)]), tries: ApartTry[] = [];
+      if (load.length) { stuck.push({ partId, why: "carries", by: load, tries, says: `stays while it carries ${load.map(id => here.has(id) ? id : `${id} (not listed)`).join(", ")}` }); continue; }
       let free = false;
       for (const way of WAYS) {
         const asked = yard.ask(partId, here, way);
         tries.push(asked.tried);
-        if (asked.free) { free = true; out.push({ partId, round, direction: way[0], travelMm: asked.tried.travelMm }); break; }
+        if (asked.free) { free = true; out.push({ partId, round, direction: way[0], travelMm: asked.tried.travelMm, beyond: yard.beyond(partId, way, asked.tried.travelMm) }); break; }
       }
       if (free) continue;
-      const blocked = tries.every(t => t.state === "blocked"), by = unique(tries.filter(t => blocked || t.state !== "blocked").flatMap(t => t.by));
+      const { blocked, by } = whatStops(tries);
       stuck.push({ partId, why: blocked ? "no-straight-way-out" : "not-proven", by, tries,
         says: blocked ? `no straight way out found: ${by.join(", ")} in the way` : `not proven: ${by.join(", ")} can't be ruled out` });
     }
