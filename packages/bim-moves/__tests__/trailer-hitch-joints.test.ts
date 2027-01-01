@@ -74,14 +74,23 @@ function integrate(input: TrailerHitchInput, hitch: number, second: number, perS
   return states;
 }
 
-it("leaves a centered hitch's answer and receipt byte for byte as they were", () => {
-  const before: [TrailerHitchInput, string][] = [
-    [centered, "0000f500c7d754a596a2cf4c"],
-    [{ ...centered, initialAngleRad: [0.1, 0.15], limitRad: 0.3, segments: [{ signedLengthM: -12, curvaturePerM: 0.03 }, { signedLengthM: 12, curvaturePerM: -0.05 }] }, "d4b1bb2fab97b2b6d3d4f0b0"],
-    [turn, "dcac08ec368cffe29ab20f87"],
-    [{ ...centered, initialAngleRad: [0.8, 0.8] }, "4fca5704db0998b221d519d6"],
+it("leaves a centered hitch's answer and receipt as they were", () => {
+  // Every key, its order, all text and the number of steps, with each number left out: the last digits of sin and atan differ between JavaScript versions.
+  const shape = (value: unknown) => createHash("sha384").update(JSON.stringify(value, (_, v: unknown) => typeof v === "number" ? "#" : v)).digest("hex").slice(0, 24);
+  const before: [TrailerHitchInput, string, TrailerHitchWitness["verdict"], Interval, Interval][] = [
+    [centered, "bb997cbaf111fb48bb770934", "within_declared_limit", [0.05699686799151591, 0.05786989278119845], [0.05699686799151591, 0.2]],
+    [{ ...centered, initialAngleRad: [0.1, 0.15], limitRad: 0.3, segments: [{ signedLengthM: -12, curvaturePerM: 0.03 }, { signedLengthM: 12, curvaturePerM: -0.05 }] },
+      "ef23d685c243146dce93d1f8", "outside_declared_limit", [-0.4056950890113361, -0.35024467844505325], [-0.4056950890113361, 0.15]],
+    [turn, "160bdc090ab3db3cd32ac00a", "within_declared_limit", [0.5235928840418703, 0.5248105477565104], [0, 0.5248105477565104]],
+    [{ ...centered, initialAngleRad: [0.8, 0.8] }, "8bdfa3b9baa82b16daaa0704", "not_proven", [0.24047830789392433, 0.24138090970345014], [0.24047830789392433, 0.8]],
   ];
-  for (const [input, digest] of before) expect(createHash("sha384").update(JSON.stringify(proveTrailerHitch(input))).digest("hex").slice(0, 24)).toBe(digest);
+  for (const [input, digest, verdict, end, range] of before) {
+    const answer = proveTrailerHitch(input);
+    expect(shape(answer)).toBe(digest);
+    const witness = prove(input);
+    expect(witness.verdict).toBe(verdict);
+    for (const [now, was] of [[witness.endRad, end], [witness.rangeRad, range]] as const) for (const i of [0, 1] as const) expect(Math.abs(now[i] - was[i])).toBeLessThan(1e-11);
+  }
   expect(Object.keys(readTrailerHitchWitness(prove({ ...centered, initialAngleRad: [0.8, 0.8] }), { ...centered, initialAngleRad: [0.8, 0.8] }))).toEqual(["status", "verdict", "endRad", "rangeRad"]);
 });
 
