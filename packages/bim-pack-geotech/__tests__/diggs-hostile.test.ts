@@ -512,6 +512,18 @@ describe("empty holders, dry holes and declared counts", () => {
     expect(stopped(swap(diggsFile(), '<gml:pos srsDimension="3"', '<gml:pos srsDimension="2"'))).toMatch(/no collar elevation that can be read/);
     expect(stopped(diggsFile().replaceAll(/ srsDimension="\d"/g, ""))).toBe("");
   });
+  it("doesn't treat a 2D location as two depths when its list says 1D", () => {
+    const outer = (n: number) => swap(diggsFile(), '<LinearExtent><gml:posList srsName="#lsr-1"', `<LinearExtent srsDimension="${n}"><gml:posList srsName="#lsr-1"`);
+    expect(stopped(outer(1))).toBe("");
+    expect(stopped(outer(2))).toMatch(/a layer is missing.*declared as 2-dimensional, not 1/);
+  });
+  it("never borrows one point's coordinate to complete another", () => {
+    const line = (a: string, b: string) => swap(diggsFile(), CENTRE, `<centerLine><LinearExtent gml:id="cl-1"><gml:pos ${SRS}>${a}</gml:pos><gml:pos ${SRS}>${b}</gml:pos></LinearExtent></centerLine>`);
+    expect(stopped(line("10.5 20.25 700.5", "10.5 20.25 670"))).toBe("");
+    const broken = line("10.5 20.25", "700.5 10.5 20.25 670");
+    expect(stopped(broken)).toMatch(/doesn't show that it is vertical/);
+    expect(said(open(broken))).toMatch(/incomplete point/);
+  });
   it("holds a list to the count of points it declares", () => {
     const counted = (n: string) => swap(diggsFile(), '<LinearExtent gml:id="cl-1"><gml:posList', `<LinearExtent gml:id="cl-1"><gml:posList count="${n}"`);
     expect(stopped(counted("2"))).toBe("");

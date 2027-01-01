@@ -269,11 +269,18 @@ function coordinates(place: XmlElement | undefined, dimension: 1 | 3): Place | u
   if (inside.length > 0) return refuse(`written with other elements inside it (${namesOf(inside)})`);
   if (list.length > 0 && points.length > 0) return refuse("written both as a posList and as a pos");
   const onHolder = attr(place, "srsDimension");
+  if (onHolder !== undefined && onHolder !== String(dimension)) return refuse(`declared as ${onHolder.slice(0, 20)}-dimensional, not ${dimension}`);
   for (const p of all) {
-    const declared = attr(p, "srsDimension") ?? onHolder;
+    const declared = attr(p, "srsDimension");
     if (declared !== undefined && declared !== String(dimension)) return refuse(`declared as ${declared.slice(0, 20)}-dimensional, not ${dimension}`);
     const count = attr(p, "count");
-    if (count !== undefined && Number(count) * dimension !== p.text.trim().split(/\s+/).length) return refuse(`declared as ${count.slice(0, 20)} points, which it doesn't hold`);
+    // Validate each point before joining. Two malformed points can have the right combined length.
+    if (count === undefined && p.name === "posList" && all.length === 1) continue;
+    const text = p.text.trim();
+    const size = text ? text.split(/\s+/).length : 0;
+    if (count !== undefined && Number(count) * dimension !== size) return refuse(`declared as ${count.slice(0, 20)} points, which it doesn't hold`);
+    if (!size || size % dimension !== 0) return refuse("written with an incomplete point");
+    if (p.name === "pos" && size !== dimension) return refuse("written with more than one point in a pos");
   }
   if (all.length === 1) return first;
   const same = ["srsName", "uomLabels", "uom", "axisLabels"].every((a) => {
