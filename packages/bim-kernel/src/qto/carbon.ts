@@ -2,19 +2,17 @@
 import { sha384Digest, utf8Bytes } from "@permitzip/bim-authorship";
 import { canonicalJson } from "../canonical";
 import { existingPhaseReader } from "../cost/phase-work";
-import { isCoreElement } from "../elements/feature";
 import { layerSetOf, wallMaterialKey } from "../elements/material-layers";
-import { elementTypeValue } from "../elements/types";
-import { IFC_IMPORT_KIND } from "../import/import-record";
-import { MATERIAL_ID_KEY, materialIn } from "../materials";
+import { materialIn } from "../materials";
 import { organizationOf } from "../organization/model";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet, withDefaultModelStatePacks } from "../packs/scope";
 import { packSetReadsRecorded, type PackSet } from "../packs/set";
 import { registerRevisionCarry } from "../revision-carry";
-import { elementValues, isLiveElement } from "../store";
+import { elementValues } from "../store";
 import type { BimElement, ModelState } from "../types";
-import { coveredAreaM2, elementLayers, type ElementLayer } from "./layer-takeoff";
+import { elementLayers, type ElementLayer } from "./layer-takeoff";
+import { isPhysicalElement, plainMaterialIdOf, plainMaterialQuantities } from "./material-bodies";
 import { measureElement } from "./measure";
 import { elementsToRemeasure, warmReaders } from "./readers";
 
@@ -198,9 +196,6 @@ export function carbonFactorSourceProblem(source: unknown): string | null {
 
 /* --------------------------------------------------- incremental index */
 
-/** Kinds that represent air volumes rather than physical construction materials. */
-const NON_PHYSICAL_KINDS = new Set<string>(["room", "space"]);
-
 /** Integer micro-unit scales so edit + undo produces identical totals with zero float drift. */
 const SCALE_MASS_G = 1_000; // kg -> g
 const SCALE_VOL_CM3 = 1_000_000; // m³ -> cm³
@@ -219,6 +214,8 @@ interface MaterialContribution {
   readonly demolishedRaw: string | null;
   readonly hasMass: boolean;
   readonly hasVolume: boolean;
+  readonly hasArea: boolean;
+  readonly hasLength: boolean;
   readonly volumeGap: VolumeGap | null;
   /** Measured as layers, so there is no count or length of this material. */
   readonly layered: boolean;
@@ -248,6 +245,8 @@ interface MaterialBucket {
   readonly demolishedRaw: string | null;
   readonly hasMass: boolean;
   readonly hasVolume: boolean;
+  readonly hasArea: boolean;
+  readonly hasLength: boolean;
   readonly volumeGap: VolumeGap | null;
   /** Measured as layers, so there is no count or length of this material. */
   readonly layered: boolean;
@@ -289,36 +288,24 @@ function fold(layer: MaterialLayer): MaterialLayer {
   return { parent: null, own, depth: 0 };
 }
 
-function directMaterialIdOf(elements: Elements, el: BimElement): string | null {
-  const directValues = (el as { readonly values?: Readonly<Record<string, unknown>> }).values;
-  let ref: unknown = directValues?.[MATERIAL_ID_KEY];
-  if (ref === undefined && isCoreElement(el)) {
-    ref = elementTypeValue(elements, el, MATERIAL_ID_KEY);
-    if (ref === undefined && el.typeId !== undefined) {
-      const type = elements[el.typeId];
-      if (isCoreElement(type)) ref = type.values?.[MATERIAL_ID_KEY];
-    }
-  }
-  return typeof ref === "string" && ref.trim() !== "" ? ref.trim() : null;
-}
-
 function posFinite(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v) && v > 0;
 }
 
 function bucketKey(c: MaterialContribution): string {
-  return [c.state, c.key, c.hasMass ? "1" : "0", c.hasVolume ? "1" : "0", c.volumeGap ?? "", c.layered ? "1" : "0", c.createdRaw ?? "", c.demolishedRaw ?? ""].join("\u0000");
+  return [c.state, c.key, c.hasMass ? "1" : "0", c.hasVolume ? "1" : "0", c.hasArea ? "1" : "0", c.hasLength ? "1" : "0", c.volumeGap ?? "", c.layered ? "1" : "0", c.createdRaw ?? "", c.demolishedRaw ?? ""].join("\u0000");
 }
 
 function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet): ElementMaterialShare | null {
-  if (!isLiveElement(el) || String(el.kind) === IFC_IMPORT_KIND || NON_PHYSICAL_KINDS.has(el.kind)) return null;
+  if (!isPhysicalElement(el)) return null;
   const measured = measureElement(elements, el, set);
-  if (!measured) return null;
+  // Something given a material that no rule measures, like a stair, is named as a gap, not left out in silence.
+  if (!measured && plainMaterialIdOf(elements, el) === null) return null;
   work.elementsMeasured++;
 
   const createdRaw = typeof el.phaseCreated === "string" && el.phaseCreated !== "" ? el.phaseCreated : null;
   const demolishedRaw = typeof el.phaseDemolished === "string" && el.phaseDemolished !== "" ? el.phaseDemolished : null;
-  const vals = measured.values;
+  const vals = measured?.values ?? {};
   const layerSet = layerSetOf(elements, el);
 
   if (layerSet && layerSet.layers.length > 0) {
@@ -347,6 +334,8 @@ function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet):
           demolishedRaw,
           hasMass,
           hasVolume: v.volCm3 > 0,
+          hasArea: v.areaMm2 > 0,
+          hasLength: false,
           volumeGap: v.volumeGap,
           layered: true,
           massG: hasMass ? v.massG : 0,
@@ -361,16 +350,11 @@ function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet):
     }
   }
 
-  const matId = directMaterialIdOf(elements, el);
+  const matId = plainMaterialIdOf(elements, el);
   if (matId !== null) {
-    const volM3 = posFinite(vals["qto.volume"]) ? vals["qto.volume"] : 0;
-    const covered = coveredAreaM2(vals);
-    const areaM2 = posFinite(covered) ? covered : 0;
-    const lenM = posFinite(vals["qto.length"]) ? vals["qto.length"] : 0;
-    const qtoMass = vals["qto.mass"];
-    const density = materialIn(elements, matId)?.densityKgPerM3;
-    const hasMass = posFinite(qtoMass) || (volM3 > 0 && posFinite(density));
-    const massKg = posFinite(qtoMass) ? qtoMass : volM3 > 0 && posFinite(density) ? volM3 * density : 0;
+    const { areaM2, volumeM3, massKg, lengthM } = plainMaterialQuantities(elements, matId, vals);
+    const volM3 = volumeM3 ?? 0;
+    const hasMass = massKg !== null;
     return {
       contributions: [
         {
@@ -380,12 +364,14 @@ function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet):
           demolishedRaw,
           hasMass,
           hasVolume: volM3 > 0,
+          hasArea: areaM2 !== null,
+          hasLength: lengthM !== null,
           volumeGap: null,
           layered: false,
-          massG: hasMass ? Math.round(massKg * SCALE_MASS_G) : 0,
+          massG: Math.round((massKg ?? 0) * SCALE_MASS_G),
           volCm3: Math.round(volM3 * SCALE_VOL_CM3),
-          areaMm2: Math.round(areaM2 * SCALE_AREA_MM2),
-          lenMm: Math.round(lenM * SCALE_LEN_MM),
+          areaMm2: Math.round((areaM2 ?? 0) * SCALE_AREA_MM2),
+          lenMm: Math.round((lengthM ?? 0) * SCALE_LEN_MM),
           elementCount: 1,
           wholeElements: 1,
         },
@@ -402,6 +388,8 @@ function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet):
         demolishedRaw,
         hasMass: false,
         hasVolume: false,
+        hasArea: false,
+        hasLength: false,
         volumeGap: null,
         layered: false,
         massG: 0,
@@ -431,6 +419,8 @@ function applyShare(buckets: Map<string, MaterialBucket>, share: ElementMaterial
         demolishedRaw: c.demolishedRaw,
         hasMass: c.hasMass,
         hasVolume: c.hasVolume,
+        hasArea: c.hasArea,
+        hasLength: c.hasLength,
         volumeGap: c.volumeGap,
         layered: c.layered,
         massG: (prior?.massG ?? 0) + sign * c.massG,
@@ -459,6 +449,8 @@ function sharesEqual(a: ElementMaterialShare | null, b: ElementMaterialShare | n
       x.demolishedRaw !== y.demolishedRaw ||
       x.hasMass !== y.hasMass ||
       x.hasVolume !== y.hasVolume ||
+      x.hasArea !== y.hasArea ||
+      x.hasLength !== y.hasLength ||
       x.volumeGap !== y.volumeGap ||
       x.layered !== y.layered ||
       x.massG !== y.massG ||
@@ -595,6 +587,8 @@ export function designMetricsCarbon(
         massG: number;
         massCount: number;
         volumeCount: number;
+        areaCount: number;
+        lengthCount: number;
         /** Elements with no mass, and with no volume, for no reason of their layers. */
         noMassCount: number;
         noVolumeCount: number;
@@ -618,7 +612,7 @@ export function designMetricsCarbon(
         unassignedByKind.set(b.key, (unassignedByKind.get(b.key) ?? 0) + b.elementCount);
         continue;
       }
-      const agg = matAgg.get(b.key) ?? { massG: 0, massCount: 0, volumeCount: 0, noMassCount: 0, noVolumeCount: 0, gapCounts: { framed: 0, unknown: 0 }, layeredCount: 0, volCm3: 0, areaMm2: 0, lenMm: 0, elementCount: 0 };
+      const agg = matAgg.get(b.key) ?? { massG: 0, massCount: 0, volumeCount: 0, areaCount: 0, lengthCount: 0, noMassCount: 0, noVolumeCount: 0, gapCounts: { framed: 0, unknown: 0 }, layeredCount: 0, volCm3: 0, areaMm2: 0, lenMm: 0, elementCount: 0 };
       if (b.hasMass) {
         agg.massG += b.massG;
         agg.massCount += b.elementCount;
@@ -628,6 +622,8 @@ export function designMetricsCarbon(
       if (b.hasVolume) agg.volumeCount += b.elementCount;
       else if (b.volumeGap === null) agg.noVolumeCount += b.elementCount;
       if (b.volumeGap !== null) agg.gapCounts[b.volumeGap] += b.elementCount;
+      if (b.hasArea) agg.areaCount += b.elementCount;
+      if (b.hasLength) agg.lengthCount += b.elementCount;
       if (b.layered) agg.layeredCount += b.elementCount;
       agg.volCm3 += b.volCm3;
       agg.areaMm2 += b.areaMm2;
@@ -684,17 +680,13 @@ export function designMetricsCarbon(
         quantity = agg.volCm3 / SCALE_VOL_CM3;
         coveredCount = agg.volumeCount;
       } else if (factor.declaredUnit === "m2") {
+        gap("no_quantity", "no area measured for a per-m² factor", coveredCount - agg.areaCount);
         quantity = agg.areaMm2 / SCALE_AREA_MM2;
-        if (!(quantity > 0)) {
-          gap("no_quantity", "no area measured for a per-m² factor", coveredCount);
-          continue;
-        }
+        coveredCount = agg.areaCount;
       } else if (factor.declaredUnit === "m") {
+        gap("no_quantity", "no length measured for a per-m factor", coveredCount - agg.lengthCount);
         quantity = agg.lenMm / SCALE_LEN_MM;
-        if (!(quantity > 0)) {
-          gap("no_quantity", "no length measured for a per-m factor", coveredCount);
-          continue;
-        }
+        coveredCount = agg.lengthCount;
       } else {
         quantity = coveredCount;
       }

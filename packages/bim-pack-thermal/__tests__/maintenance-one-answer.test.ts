@@ -95,6 +95,49 @@ describe("one yearly maintenance cost from both reads", () => {
     expect(both(wallWith(null), "wt", { year: 100 })).toEqual({ options: 100, ledger: 100 });
   });
 
+  /** Two wall types, W1 with a task line and W2 without; both have a yearly rate. */
+  function twoWalls(tasks: string): ModelState {
+    let m = wallWith(tasks);
+    m = run(m, { type: "create_element_type", typeId: "wt2", name: "Wall type 2", forKinds: ["wall"], values: {} });
+    return run(m, { type: "create_element", elementId: "Q", kind: "wall", levelId: "L1", typeId: "wt2", placement: { kind: "line", start: { x: 0, y: 4000 }, end: { x: 5000, y: 4000 } }, size: { heightMm: 3000, thicknessMm: 200 } });
+  }
+  const compare = (m: ModelState, rate: object, values: Record<string, unknown> | null, visit = true) => compareDesignOptions(m, {
+    options: [{ scenario: { id: "o", label: "O", kind: "alternative" }, overrides: values ? [{ elementId: "P", values: values as never }] : [] }], metrics: ["maintenance"],
+    maintenance: { currency: "USD", rates: [
+      { typeId: "wt", annualCostMinor: 10_000, source: "Made up", ...rate }, { typeId: "wt2", annualCostMinor: 5_000, source: "Made up" },
+      ...(visit ? [{ task: "Clean", costPerOccurrenceMinor: 2_000, source: "Made up" }] : []),
+    ] },
+  });
+
+  it.each([true, false])("names an element whose tasks can't be read instead of dropping it from a complete total (visit rate given: %s)", (visit) => {
+    const row = compare(twoWalls("no bars here"), { coversTasks: true }, null, visit).baseline.maintenance;
+    expect(row?.annualCost?.totalMinorPerYr).toBe(5_000);
+    expect(row?.coverage).toMatchObject({ status: "partial", unratedItems: 1 });
+    expect(row?.unrated).toEqual([expect.stringMatching(/"P".*no bars here.*not priced/)]);
+  });
+
+  it("names a task on a type nobody gave a rate for, even with no rate per visit", () => {
+    const source = (rates: readonly object[]) => compareDesignOptions(twoWalls("Clean | 12"), {
+      options: [{ scenario: { id: "o", label: "O", kind: "alternative" }, overrides: [] }], metrics: ["maintenance"], maintenance: { currency: "USD", rates: rates as never },
+    }).baseline.maintenance;
+    const row = source([{ typeId: "wt2", annualCostMinor: 5_000, source: "Made up" }]);
+    expect(row?.annualCost?.totalMinorPerYr).toBe(5_000);
+    expect(row?.coverage.status).toBe("partial");
+    expect(row?.unrated).toEqual([expect.stringMatching(/Clean.*no maintenance rate/)]);
+    expect(source([{ typeId: "wt2", annualCostMinor: 5_000, source: "Made up" }, { typeId: "wt", annualCostMinor: 1_000, coversTasks: true, source: "Made up" }])?.coverage.status).toBe("complete");
+  });
+
+  it("does not call an option tied when it changes tasks nobody can price", () => {
+    const cmp = compare(twoWalls("Clean | 12"), {}, { maintenance_tasks: "Clean | 1" });
+    expect(cmp.baseline.maintenance?.annualCost?.totalMinorPerYr).toBe(5_000);
+    expect(cmp.rows[0]?.maintenance).toBeUndefined();
+    expect(cmp.rows[0]?.notCompared).toEqual([{ metric: "maintenance", reason: expect.stringMatching(/coversTasks.*Clean every 1 month\b.*Clean every 12 months/) }]);
+    expect(cmp.ties).toEqual({});
+    // Once the rate says so, both are priced: $100 covers them, or $20 a visit comes on top.
+    expect(compare(twoWalls("Clean | 12"), { coversTasks: true }, { maintenance_tasks: "Clean | 1" }).ties).toEqual({ maintenance: [["baseline", "o"]] });
+    expect(compare(twoWalls("Clean | 12"), { coversTasks: false }, { maintenance_tasks: "Clean | 1" }).rows[0]?.maintenance?.annualCost?.deltaMinorPerYr).toBe(22_000);
+  });
+
   it("refuses coversTasks where it means nothing", () => {
     const source = (rate: object) => () => readMaintenanceCostSource({ currency: "USD", source: "x", rates: [rate] });
     expect(source({ task: "t", costPerVisit: 1, coversTasks: true })).toThrow(/coversTasks/);

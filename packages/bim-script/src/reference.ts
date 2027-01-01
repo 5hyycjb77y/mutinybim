@@ -3572,7 +3572,7 @@ export interface SiteSummaryCarbonFactor {
   readonly kgCO2ePerUnit: number; readonly declaredUnit: SiteSummaryCarbonDeclaredUnit;
   readonly factorId?: string; readonly source?: string; readonly densityKgPerM3?: number;
 }
-/** Caller-supplied private factor set evaluated against layerTakeoff in memory only. */
+/** Caller-supplied private factor set evaluated against the model's layers and plain materials in memory only. */
 export interface SiteSummaryCarbonFactorSource {
   readonly source: string; readonly version?: string; readonly verified?: boolean;
   readonly factors: Readonly<Record<string, SiteSummaryCarbonFactor>>;
@@ -3581,8 +3581,9 @@ export interface SiteSummaryCarbonRead {
   readonly source: string; readonly version?: string; readonly verified?: boolean;
   readonly totalKgCO2e: number; readonly factoredLineCount: number; readonly totalLineCount: number;
   readonly factoredAreaM2: number; readonly totalAreaM2: number;
+  /** Elements with no material, or none that could be measured. While there are any, the total isn't whole. */
   readonly notMeasuredElementCount?: number; readonly thicknessMismatchCount?: number;
-  /** Layered elements there before the job: they add no carbon and are in no other count here. */
+  /** Elements with a material there before the job: they add no carbon and are in no other count here. */
   readonly existingElementCount?: number;
   readonly unfactoredMaterials?: readonly string[];
 }

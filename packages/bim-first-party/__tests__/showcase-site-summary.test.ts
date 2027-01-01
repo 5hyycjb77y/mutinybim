@@ -9,7 +9,7 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { buildSheetSceneFor, layerTakeoff, sheetPrintHash, sheetProof } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, layerTakeoff, materialBodies, sheetPrintHash, sheetProof } from "@permitzip/bim-kernel";
 import { siteSummaryBlockLines } from "@permitzip/bim-pack-development";
 import { SITE_SUMMARY_SHEET, showcaseSiteSummaryOf } from "../src/seed/showcase-site-summary";
 
@@ -23,15 +23,15 @@ describe("Showcase G-011: site summary", () => {
     expect(summary.blocks.map((b) => [b.name, b.state])).toEqual([
       ["zoning", "not_set"], ["yield", "computed"], ["cost", "withheld"], ["carbon", "not_estimated"], ["options", "not_set"],
     ]);
-    const area = layerTakeoff(model.elements).lines
-      .filter((line) => line.space !== "cavity" && line.materialId === "architecture.concrete_slab")
-      .reduce((sum, line) => sum + line.areaM2, 0);
+    // The layers of it, and the elements given it as their one material.
+    const layers = layerTakeoff(model.elements).lines.filter((line) => line.space !== "cavity"), plain = materialBodies(model.elements).lines;
+    const area = [...layers, ...plain].filter((line) => line.materialId === "architecture.concrete_slab").reduce((sum, line) => sum + (line.areaM2 ?? 0), 0);
     expect(area).toBeGreaterThan(100);
     const slab = (area * 10 / 1000).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " tCO2e";
     const options = summary.blocks[4]!;
     expect(options.columns).toEqual(["Baseline", "Triple glazing"]);
     expect(options.rows.find((r) => r.key === "embodied_carbon")).toMatchObject({
-      state: "unverified", source: "Illustrative slab area only", values: [slab, slab],
+      state: "unverified", source: "Illustrative slab concrete only", values: [slab, slab],
     });
     const zoning = summary.blocks[0]!;
     expect(zoning.rows.filter((r) => r.state === "unverified").map((r) => r.key)).toEqual(["far", "impervious", "setbacks", "easements"]);

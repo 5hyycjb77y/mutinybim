@@ -4,7 +4,10 @@ import {
   elementValues,
   layerTakeoff,
   lengthText,
+  materialBodies,
+  materialBodyQuantity,
   materialIn,
+  measureElement,
   phaseWorkScope,
   takeoffElementLines,
   takeoffTotals,
@@ -23,7 +26,11 @@ import { convert, unitCandidates, type UnitCode } from "@permitzip/bim-units";
  * the model. Each factor carries required source attribution (`source`, plus
  * optional `id`, `version`, `module`). Factors can target:
  * - layered body materials (`materialId`, reading kernel `layerTakeoff` areas,
- *   solid volumes, and `MaterialDef.densityKgPerM3` for mass-declared factors),
+ *   solid volumes, and `MaterialDef.densityKgPerM3` for mass-declared factors)
+ *   and everything else made of a material: elements given one plain material,
+ *   and ceiling layers (kernel `materialBodies`). Where a type, class or
+ *   classification factor also matches one of those, that factor counts it and
+ *   the material factor doesn't, so nothing is counted twice,
  * - or QTO takeoff lines (`typeId`, `classId`, and/or `classification` with a
  *   `qto.*` `measure`, reading kernel `takeoffTotals`).
  *
@@ -44,7 +51,7 @@ export const CARBON_NOT_GIVEN = "No embodied carbon factor source was given. Pas
 export interface DesignOptionCarbonFactor {
   /** Optional stable identifier in the caller's dataset (e.g. EPD number or factor code). */
   readonly id?: string;
-  /** Target layered materials by `materialId` (walls, slabs, roofs via `layerTakeoff`). Mutually exclusive with takeoff selectors (`typeId`, `classId`, `classification`, `measure`). */
+  /** Target a material by `materialId`: layers, and elements given that one material. Mutually exclusive with takeoff selectors (`typeId`, `classId`, `classification`, `measure`). */
   readonly materialId?: string;
   /** Target QTO takeoff lines by element/part type id. Requires `measure`. */
   readonly typeId?: string;
@@ -337,18 +344,27 @@ interface NewWork {
   readonly leftOut: ReadonlySet<string>;
 }
 
+/** The elements a type, class or classification factor matches. */
+function takeoffFactored(model: ModelState, elementIds: readonly string[], takeoffFactors: readonly DesignOptionCarbonFactor[]): ReadonlySet<string> {
+  const hit = new Set<string>();
+  for (const system of new Set(takeoffFactors.map((f) => f.classification?.system))) {
+    const factors = takeoffFactors.filter((f) => f.classification?.system === system);
+    for (const id of elementIds) {
+      if (takeoffElementLines(model.elements, id, system ? { system } : {}).some((l) => bestTakeoffFactor(factors, { ...l, elementCount: 1 }))) hit.add(id);
+    }
+  }
+  return hit;
+}
+
 function newWorkOf(model: ModelState, layerFactors: readonly DesignOptionCarbonFactor[], takeoffFactors: readonly DesignOptionCarbonFactor[]): NewWork {
   const only = phaseWorkScope(model)?.built;
   if (!only) return { leftOut: new Set() };
   const elementIds = elementValues(model.elements).filter((el) => !only.has(el.id)).map((el) => el.id);
   const materials = new Set(layerFactors.map((f) => f.materialId));
-  const leftOut = new Set(materials.size > 0 ? layerTakeoff(model.elements, { elementIds }).lines.filter((l) => l.space !== "cavity" && materials.has(l.materialId)).flatMap((l) => l.elementIds) : []);
-  for (const system of new Set(takeoffFactors.map((f) => f.classification?.system))) {
-    const factors = takeoffFactors.filter((f) => f.classification?.system === system);
-    for (const id of elementIds) {
-      if (takeoffElementLines(model.elements, id, system ? { system } : {}).some((l) => bestTakeoffFactor(factors, { ...l, elementCount: 1 }))) leftOut.add(id);
-    }
-  }
+  const layered = materials.size > 0 ? layerTakeoff(model.elements, { elementIds }).lines.filter((l) => l.space !== "cavity") : [];
+  const plain = materials.size > 0 ? materialBodies(model.elements, { elementIds }).lines : [];
+  const leftOut = new Set([...layered, ...plain].filter((l) => materials.has(l.materialId)).flatMap((l) => l.elementIds));
+  for (const id of takeoffFactored(model, elementIds, takeoffFactors)) leftOut.add(id);
   return { only, leftOut };
 }
 
@@ -415,7 +431,10 @@ function evaluateCarbonSide(
     for (const nm of lt.notMeasured) {
       if (nm.reason === "unknown_layer_set" || nm.reason === "no_area" || nm.reason === "no_thickness") {
         gapIds.add(nm.elementId);
-        geometryProblems.set(`not_measured|${nm.elementId}|${nm.reason}`, `element ${nm.elementId}: unreadable layer geometry (${nm.reason})`);
+        const problem = `element ${nm.elementId}: unreadable layer geometry (${nm.reason})`;
+        geometryProblems.set(`not_measured|${nm.elementId}|${nm.reason}`, problem);
+        // A missing layer set is named below with what has no material, unless the element also has one plain material.
+        if (nm.reason !== "unknown_layer_set") unfactored.set(`not_measured|${nm.elementId}|${nm.reason}`, problem);
       }
     }
 
@@ -439,14 +458,14 @@ function evaluateCarbonSide(
       if (areaQty !== null) {
         quantity = areaQty;
       } else if (tryConvert(1, "m3", factor.per) !== null) {
-        if (line.solidVolumeM3 === null) {
-          problem = line.layersFit ? `${line.space} layer has no solid volume` : "layer thickness mismatch withholds volume";
+        if (!line.solidVolumeM3) {
+          problem = line.solidVolumeM3 === 0 ? "no volume measured" : line.layersFit ? `${line.space} layer has no solid volume` : "layer thickness mismatch withholds volume";
         } else {
           quantity = tryConvert(line.solidVolumeM3, "m3", factor.per);
         }
       } else if (tryConvert(1, "kg", factor.per) !== null) {
-        if (line.solidVolumeM3 === null) {
-          problem = line.layersFit ? `${line.space} layer has no solid volume` : "layer thickness mismatch withholds volume";
+        if (!line.solidVolumeM3) {
+          problem = line.solidVolumeM3 === 0 ? "no volume measured" : line.layersFit ? `${line.space} layer has no solid volume` : "layer thickness mismatch withholds volume";
         } else {
           const density = materialIn(model.elements, line.materialId)?.densityKgPerM3;
           if (typeof density !== "number" || !Number.isFinite(density) || density <= 0) {
@@ -474,6 +493,49 @@ function evaluateCarbonSide(
         per: factor.per,
         kgCo2ePerUnit: factor.kgCo2ePerUnit,
         kgCo2e,
+        elementCount: line.elementIds.length,
+        factorSource: factor.source,
+        ...(factor.id ? { factorId: factor.id } : {}),
+        ...(factor.version ? { factorVersion: factor.version } : {}),
+        module: factor.module ?? defaultModule,
+      });
+      for (const id of line.elementIds) {
+        layerFactoredElements.add(id);
+        if (touched.has(id)) addScope(id, `layer:factored:${line.kind}`);
+      }
+    }
+
+    // The rest of what is made of a material: one plain material, and ceiling layers.
+    let bodyIds = only ? [...only] : undefined;
+    if (takeoffFactors.length > 0) {
+      const all = bodyIds ?? elementValues(model.elements).map((el) => el.id);
+      const covered = takeoffFactored(model, all, takeoffFactors);
+      bodyIds = all.filter((id) => !covered.has(id));
+    }
+    const bodies = materialBodies(model.elements, bodyIds ? { elementIds: bodyIds } : {});
+    // With type, class or classification factors too, the takeoff below names every group nothing factors.
+    for (const { kind, elementIds } of takeoffFactors.length > 0 ? [] : bodies.noMaterial) {
+      unfactored.set(`no_material|${kind}|${elementIds.length}`, `${kind.replace(/_/g, " ")} (${elementIds.length}, no material)`);
+      for (const id of elementIds) if (touched.has(id)) addGap(id, "no_material");
+    }
+    for (const line of bodies.lines) {
+      const factor = byMaterial.get(line.materialId);
+      const matLabel = line.material ?? line.materialId;
+      const read = factor ? materialBodyQuantity(line, factor.per) : { problem: "no carbon factor" };
+      if (!factor || "problem" in read) {
+        const problem = "problem" in read ? read.problem : "no carbon factor";
+        unfactored.set(`body|${line.materialId}|${line.kind}|${line.elementIds.length}|${problem}`, `${matLabel} (${line.kind}, ${line.elementIds.length}, ${problem})`);
+        for (const id of line.elementIds) if (touched.has(id)) addGap(id, `layer:unfactored:${line.materialId}:${problem}`);
+        continue;
+      }
+      lines.push({
+        basis: "layer",
+        label: `${matLabel} (${line.kind})`,
+        target: line.materialId,
+        quantity: round3(read.quantity),
+        per: factor.per,
+        kgCo2ePerUnit: factor.kgCo2ePerUnit,
+        kgCo2e: round3(read.quantity * factor.kgCo2ePerUnit),
         elementCount: line.elementIds.length,
         factorSource: factor.source,
         ...(factor.id ? { factorId: factor.id } : {}),
@@ -569,6 +631,12 @@ function evaluateCarbonSide(
         unfactored.set(`takeoff|${gKey}`, `${info.label} (${info.count}, no carbon factor)`);
       }
     }
+  }
+
+  // What nothing factors can still change size. Then the two totals don't leave out the same thing, and are no tie.
+  for (const id of gapIds) {
+    const el = touched.has(id) ? model.elements[id] : undefined;
+    if (el) addScope(id, `gap:measures:${JSON.stringify(measureElement(model.elements, el)?.values ?? {})}`);
   }
 
   lines.sort((a, b) => a.basis.localeCompare(b.basis) || a.label.localeCompare(b.label) || a.target.localeCompare(b.target));

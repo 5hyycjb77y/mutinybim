@@ -122,6 +122,7 @@ const MAINT_INPUT_KEYS = new Set(["filter", "currency", "rates", "sourceId"]);
 const MAINT_FILTER_KEYS = new Set(["categories", "families", "spaces"]);
 const MAINT_RATE_KEYS = new Set(["typeId", "task", "costPerOccurrenceMinor", "annualCostMinor", "coversTasks", "replacementCostMinor", "source"]);
 
+const NOT_PRICED: YearlyMaintenance = { visitsCost: 0, yearlyRateCost: 0, hasYearlyRate: false, pricedTasks: 0, pricedVisitsPerYear: 0, unpriced: [], unclear: false };
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null && !Array.isArray(v);
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
 const round4 = (v: number): number => Math.round(v * 10000) / 10000 || 0;
@@ -297,6 +298,7 @@ function evaluateMaintenanceSide(
   const partsWithCare = new Set<string>();
   const partsWithoutCare = new Set<string>();
 
+  const taskList = (tasks: readonly MaintenanceTask[]) => [...new Set(tasks.map((t) => `${t.task} every ${t.intervalMonths} ${t.intervalMonths === 1 ? "month" : "months"}`))].sort().join(", ");
   const addCount = (key: string) => ratedCounts.set(key, (ratedCounts.get(key) ?? 0) + 1);
   const addScope = (id: string, token: string) => {
     let s = scopeTokens.get(id);
@@ -311,13 +313,21 @@ function evaluateMaintenanceSide(
     ratedItems += cost.pricedTasks + (cost.hasYearlyRate ? 1 : 0);
     for (const t of cost.unpriced) {
       unrated.set(`task|${typeId}|${normTask(t.task)}|${t.intervalMonths}`, `${label}: ${t.task} (no maintenance rate)`);
-      if (touched.has(elementId)) addScope(elementId, `${scope}:unrated_task:${normTask(t.task)}`);
+      if (touched.has(elementId)) addScope(elementId, `${scope}:unrated_task:${normTask(t.task)}:${t.intervalMonths}`);
     }
     if (cost.unclear) {
-      unrated.set(`unclear|${typeId}`, `${label}: ${UNCLEAR_YEARLY_RATE}`);
-      if (touched.has(elementId)) addScope(elementId, `${scope}:unclear_yearly_rate`);
+      // The gap names the tasks, so an option that changes them is not read as the same gap.
+      const listed = taskList(tasks);
+      unrated.set(`unclear|${typeId}|${listed}`, `${label}: ${UNCLEAR_YEARLY_RATE} (${listed})`);
+      if (touched.has(elementId)) addScope(elementId, `${scope}:unclear_yearly_rate:${typeId}:${listed}`);
     }
     return cost;
+  };
+
+  /** Tasks that can't be read leave the element without a price, yearly rate or not: nobody can say what it covers. */
+  const unreadable = (elementId: string, problem: string): void => {
+    unrated.set(`unreadable|${elementId}|${problem}`, `${problem} (not priced)`);
+    if (touched.has(elementId)) addScope(elementId, `unreadable:${problem}`);
   };
 
   for (const row of reg.rows) {
@@ -344,7 +354,9 @@ function evaluateMaintenanceSide(
     }
 
     if (rates !== undefined) {
-      const cost = price(row.elementId, row.type.id, row.type.label, tasks, "part");
+      const unread = row.maintenance.problem;
+      if (unread) unreadable(row.elementId, `${row.mark || row.elementId}: ${unread}`);
+      const cost = unread ? NOT_PRICED : price(row.elementId, row.type.id, row.type.label, tasks, "part");
       const typeRepl = replacementByType.get(row.type.id);
       const partPreventiveRated = cost.pricedTasks > 0 || cost.hasYearlyRate;
       let partReplacementRated = false;
@@ -381,7 +393,8 @@ function evaluateMaintenanceSide(
   // Other typed elements (windows, doors, walls): a yearly rate for the type, and the tasks listed on it.
   // A filter names parts, so with one only the types given a yearly rate are read here.
   const yearlyTypes = new Set((rates ?? []).flatMap((r) => (r.typeId !== undefined && r.annualCostMinor !== undefined ? [r.typeId] : [])));
-  const readsTasks = filter === undefined && rates?.some((r) => r.costPerOccurrenceMinor !== undefined) === true;
+  // With any rate given, a task nobody priced is named, so the total is never complete without it. A filter asks about some parts only.
+  const readsTasks = filter === undefined && rates !== undefined;
   if (yearlyTypes.size > 0 || readsTasks) {
     for (const el of elementValues(model.elements)) {
       if (el.kind === "part" || !isLiveElement(el)) continue;
@@ -394,6 +407,7 @@ function evaluateMaintenanceSide(
       const care = readElementHandoverMaintenance(model.elements, el);
       if (care.problem) {
         problems.set(`${el.id}|${care.problem}`, care.problem);
+        unreadable(el.id, care.problem);
         continue;
       }
       const type = model.elements[typeId];

@@ -11,7 +11,7 @@ import {
   type CarbonDeclaredUnit, type CarbonFactorSourceDef, type Command, type ModelState, type Revision,
 } from "@permitzip/bim-kernel";
 import { evaluateSiteSummaryCarbon } from "@permitzip/bim-pack-development";
-import { compareDesignOptions, EMBODIED_CARBON_METRIC_READ } from "@permitzip/bim-pack-thermal";
+import { compareDesignOptionModels, compareDesignOptions, EMBODIED_CARBON_METRIC_READ } from "@permitzip/bim-pack-thermal";
 import { installFirstPartyAddOns } from "../src";
 
 beforeAll(() => installFirstPartyAddOns());
@@ -62,7 +62,7 @@ function reads(model: ModelState, factors: Factors) {
     options: [{ scenario: { id: "same", label: "Same", kind: "alternative" }, overrides: [] }], metrics: ["carbon"],
     carbon: { source: { id: "made-up", factors: Object.entries(factors).map(([materialId, [kgCo2ePerUnit, per]]) => ({ materialId, kgCo2ePerUnit, per, source: "Made up" })) } },
   }).baseline.carbon;
-  const ids = Object.values(model.elements).filter((el) => el.kind === "wall" || el.kind === "slab").map((el) => el.id);
+  const ids = Object.values(model.elements).filter((el) => el.kind === "wall" || el.kind === "slab" || el.kind === "ceiling" || el.kind === "column" || el.kind === "architecture.railing").map((el) => el.id);
   const ledger = evaluateEmbodiedCarbonDelta({}, model.elements, [], { id: "x", label: "x", factors: [] }).compared
     ? evaluateEmbodiedCarbonDelta(model.elements, model.elements, ids, { id: "made-up", label: "Made up", factors: Object.entries(factors).map(([materialId, [a1a3KgCo2e, declaredUnit]]) => ({ id: materialId, materialId, a1a3KgCo2e, declaredUnit, source: "Made up" })) })
     : null;
@@ -73,7 +73,7 @@ function reads(model: ModelState, factors: Factors) {
   const metric = (kinds?: readonly string[]) => EMBODIED_CARBON_METRIC_READ.evaluate(model, { id: "c", read: "carbon.embodied", options: { source: { ...source, factors: source.factors() }, ...(kinds ? { kinds } : {}) } } as never, { id: "c", read: "carbon.embodied", label: "Carbon" });
   return {
     totals: { live: live.totalKgCo2e, options: options?.totalKgCo2e ?? 0, ledger: ledger?.compared ? ledger.toKgCo2e : 0, site: Math.round(site.totalKgCO2e * 1000) / 1000 },
-    complete: { live: live.coverage === "complete", options: options?.coverage.status === "complete", ledger: ledger?.compared === true && ledger.coverage === "complete", site: (site.unfactoredMaterials ?? []).length === 0 && site.factoredLineCount === site.totalLineCount },
+    complete: { live: live.coverage === "complete", options: options?.coverage.status === "complete", ledger: ledger?.compared === true && ledger.coverage === "complete", site: (site.unfactoredMaterials ?? []).length === 0 && (site.notMeasuredElementCount ?? 0) === 0 && site.factoredLineCount === site.totalLineCount },
     live, metric,
   };
 }
@@ -109,10 +109,10 @@ describe("one embodied carbon figure from every read", () => {
     const surface = Math.round(100 * Math.sqrt(1.25) * 50 * 1000) / 1000;
     const layered = reads(build().slab({ "material.layer_set": "project.solid" }, 0.5), { "project.conc": [50, "m2"] });
     for (const kg of Object.values(layered.totals)) expect(kg).toBeCloseTo(surface, 1);
-    // The same slab with a plain material: only the live total and the design value report read those.
+    // The same slab given one plain material.
     const plain = reads(build().slab({ "material.id": "project.conc" }, 0.5), { "project.conc": [50, "m2"] });
-    expect(plain.totals.live).toBeCloseTo(surface, 1);
-    expect(plain.totals.ledger).toBeCloseTo(surface, 1);
+    for (const kg of Object.values(plain.totals)) expect(kg).toBeCloseTo(surface, 1);
+    expect(plain.complete).toEqual(all(true));
     expect(plain.metric(["slab"])).toMatchObject({ state: "computed" });
   });
 
@@ -138,6 +138,117 @@ describe("one embodied carbon figure from every read", () => {
     const piece = reads(model, { "project.board": [2, "m2"], "project.conc": [100, "ea"] });
     expect(piece.totals).toEqual(all(60));
     expect(piece.complete).toEqual(all(false));
+  });
+
+  it.each([
+    ["m2", [1, "m2"], 60], // two faces of 30 m²
+    ["m3", [100, "m3"], 1_200], // 2 x 30 m² x 0.2 m
+    ["kg", [0.5, "kg"], 14_400], // 12 m³ x 2,400 kg/m³
+  ] as const)("a layered wall beside one given the same plain material, factor per %s: both count", (_unit, factor, kg) => {
+    const m = build();
+    m.wall("solid", 200);
+    m.run({ type: "create_element", elementId: "P", kind: "wall", levelId: "L1", placement: { kind: "line", start: { x: 0, y: 5000 }, end: { x: 10_000, y: 5000 } }, size: { heightMm: 3000, thicknessMm: 200 }, values: { "material.id": "project.conc" } });
+    const r = reads(m.now(), { "project.conc": factor });
+    expect(r.totals).toEqual(all(kg));
+    expect(r.complete).toEqual(all(true));
+  });
+
+  it("names a plain material the factors leave out", () => {
+    const m = build();
+    m.wall("solid", 200);
+    m.slab({ "material.id": "project.board" });
+    const r = reads(m.now(), { "project.conc": [1, "m2"] });
+    expect(r.totals).toEqual(all(30));
+    expect(r.complete).toEqual(all(false));
+    // A plain material with no density is a gap by weight, not zero.
+    m.run({ type: "save_catalog_entry", entry: { type: "material", id: "project.board", name: "board", color: "#999999" } });
+    const noDensity = reads(m.now(), { "project.conc": [1, "m2"], "project.board": [1, "kg"] });
+    expect(noDensity.totals).toEqual(all(30));
+    expect(noDensity.complete).toEqual(all(false));
+  });
+
+  it("the layers of a ceiling count too", () => {
+    const m = build();
+    m.run({ type: "save_catalog_entry", entry: { type: "material_layer_set", id: "project.lid", name: "lid", layers: [{ materialId: "project.board", thicknessMm: 16 }] } });
+    m.run({ type: "create_ceiling", ceilings: [{ ceilingId: "C", levelId: "L1", outline: [{ x: 0, y: 0 }, { x: 10_000, y: 0 }, { x: 10_000, y: 10_000 }, { x: 0, y: 10_000 }], heightMm: 2700, form: "flat" }] });
+    const model = m.now();
+    const ceiling = model.elements.C!;
+    const lidded = { ...model, elements: { ...model.elements, C: { ...ceiling, values: { "material.layer_set": "project.lid" } } as typeof ceiling } };
+    expect(reads(lidded, { "project.board": [2, "m2"] }).totals).toEqual(all(200));
+    const byWeight = reads(lidded, { "project.board": [1, "kg"] });
+    expect(byWeight.totals).toEqual(all(1_120)); // 1.6 m³ x 700 kg/m³
+    expect(byWeight.complete).toEqual(all(true));
+  });
+
+  it("a layer with no thickness has no volume, so a factor per m3 leaves it out by name", () => {
+    const m = build();
+    m.run({ type: "save_catalog_entry", entry: { type: "material_layer_set", id: "project.wrapped", name: "wrapped", layers: [{ materialId: "project.board", thicknessMm: 0 }, { materialId: "project.conc", thicknessMm: 124 }] } });
+    const r = reads(m.wall("wrapped"), { "project.board": [200, "m3"], "project.conc": [100, "m3"] });
+    expect(r.totals).toEqual(all(372));
+    expect(r.complete).toEqual(all(false));
+  });
+
+  it.each([
+    ["no material at all", {}],
+    ["a layer set that is gone", { "material.layer_set": "project.gone" }],
+  ])("a slab with %s leaves every total partial", (_what, values) => {
+    const m = build();
+    const model = m.wall("solid", 200);
+    const conc: Factors = { "project.conc": [1, "m2"] };
+    expect(reads(model, conc).complete).toEqual(all(true));
+    const slab = m.slab({}).elements.S!;
+    const r = reads({ ...model, elements: { ...model.elements, S: { ...slab, values } as typeof slab } }, conc);
+    expect(r.totals).toEqual(all(30));
+    expect(r.complete).toEqual(all(false));
+  });
+
+  it("names something given a material that nothing measures", () => {
+    const model = build().wall("solid", 200);
+    const railing = { id: "R", kind: "architecture.railing", version: 0, authoredRev: {}, levelId: "L1", values: { "material.id": "project.conc" } } as unknown as ModelState["elements"][string];
+    const r = reads({ ...model, elements: { ...model.elements, R: railing } }, { "project.conc": [1, "m2"] });
+    expect(r.totals).toEqual(all(30));
+    expect(r.complete).toEqual(all(false));
+  });
+
+  it("names the one element of a material that gives no area, beside one that does", () => {
+    const m = build();
+    m.slab({ "material.id": "project.conc" });
+    const model = m.run({ type: "create_element", elementId: "K", kind: "column", levelId: "L1", placement: { kind: "point", position: { x: 2000, y: 2000 } }, size: { widthMm: 400, depthMm: 400, heightMm: 3000 }, values: { "material.id": "project.conc" } });
+    const byArea = reads(model, { "project.conc": [1, "m2"] });
+    expect(byArea.totals).toEqual(all(100));
+    expect(byArea.complete).toEqual(all(false));
+    const byVolume = reads(model, { "project.conc": [100, "m3"] });
+    expect(byVolume.totals).toEqual(all(2_048)); // 20 m³ and 0.48 m³
+    expect(byVolume.complete).toEqual(all(true));
+  });
+
+  it("an option that only resizes what no factor covers is not called a tie", () => {
+    const m = build();
+    m.wall("solid", 200);
+    const model = m.slab({ "material.id": "project.board" });
+    const thick: ModelState = { ...model, elements: { ...model.elements, S: { ...model.elements.S!, thickness: 400 } as ModelState["elements"][string] } };
+    const cmp = compareDesignOptionModels(model, [{ id: "o", label: "O", model: thick, changedIds: ["S"] as never }], {
+      metrics: ["carbon"], carbon: { source: { id: "made-up", factors: [{ materialId: "project.conc", kgCo2ePerUnit: 5, per: "m2", source: "Made up" }] } },
+    });
+    expect(cmp.baseline.carbon).toMatchObject({ totalKgCo2e: 150, coverage: { status: "partial" } });
+    expect(cmp.rows[0]?.carbon).toBeUndefined();
+    expect(cmp.ties).toEqual({});
+  });
+
+  it("an option that changes a plain material changes the figure, and a type factor counts an element once", () => {
+    const m = build();
+    m.run({ type: "create_element_type", typeId: "st", name: "Slab type", forKinds: ["slab"], values: {} });
+    m.run({ type: "create_element", elementId: "S", kind: "slab", levelId: "L1", typeId: "st", placement: { kind: "area", outline: [{ x: 0, y: 0 }, { x: 10_000, y: 0 }, { x: 10_000, y: 10_000 }, { x: 0, y: 10_000 }] }, size: { thicknessMm: 200 }, values: { "material.id": "project.conc" } });
+    const compare = (extra: readonly Record<string, unknown>[]) => compareDesignOptions(m.now(), {
+      options: [{ scenario: { id: "o", label: "O", kind: "alternative" }, overrides: [{ elementId: "S", values: { "material.id": "project.board" } }] }], metrics: ["carbon"],
+      carbon: { source: { id: "made-up", factors: [{ materialId: "project.conc", kgCo2ePerUnit: 5, per: "m2", source: "Made up" }, ...extra] as never } },
+    });
+    expect(compare([{ materialId: "project.board", kgCo2ePerUnit: 2, per: "m2", source: "Made up" }]).rows[0]?.carbon).toMatchObject({ totalKgCo2e: 200, deltaKgCo2e: -300 });
+    const unrated = compare([]);
+    expect(unrated.rows[0]?.carbon).toBeUndefined();
+    expect(unrated.ties).toEqual({});
+    const byType = compare([{ typeId: "st", measure: "qto.area", kgCo2ePerUnit: 7, per: "m2", source: "Made up" }]).baseline.carbon;
+    expect(byType).toMatchObject({ totalKgCo2e: 700, coverage: { status: "complete" } });
   });
 
   it("an air gap is not a material, whatever factor its name has", () => {

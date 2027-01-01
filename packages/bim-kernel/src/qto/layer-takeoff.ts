@@ -77,7 +77,7 @@ const BASIS: readonly string[] = [
 ];
 
 /** A body whose layers lie across its thickness: a wall, a slab, or an add-on kind measured the way they are, by face or surface area and volume. */
-function isLayeredBody(elements: Elements, el: BimElement): boolean {
+export function isLayeredBody(elements: Elements, el: BimElement): boolean {
   if (el.kind === "wall" || el.kind === "slab") return true;
   const keys = new Set(measureRuleFor(elements, el)?.measures.map((m) => m.key));
   return keys.has("qto.area") && keys.has("qto.area_surface") && keys.has("qto.volume");
@@ -157,25 +157,30 @@ export function elementLayers(elements: Elements, el: BimElement, values: Readon
 /**
  * Measure each material layer of the model's walls, slabs and roofs, grouped by material, function, thickness and
  * element kind. It reads the areas the ordinary takeoff measures, so it follows the same openings and slopes, and it
- * changes nothing there: these lines overlap `takeoffTotals` and must never be added to it. Ceilings are left out.
- * Every element asked about is either in a line or in `notMeasured`.
+ * changes nothing there: these lines overlap `takeoffTotals` and must never be added to it. Ceilings are left out:
+ * `materialBodies` reads those and elements of one plain material. Every element asked about is either in a line or in `notMeasured`.
  */
 export function layerTakeoff(elements: Elements, options: LayerTakeoffOptions = {}): LayerTakeoff {
   return measureLayers(elements, options);
+}
+
+/** How an element stands in the job: new work that stays, there before it, or taken out by it. */
+export function newWorkReader(elements: Elements): (el: BimElement) => "new" | "existing" | "demolished" {
+  const org = organizationOf({ elements, connections: [] });
+  const existing = existingPhaseReader(elements);
+  return (el) => (phaseDemolishedOf(org, el) !== null ? "demolished" : existing(el.phaseCreated) ? "existing" : "new");
 }
 
 /** Measure only new material retained in the project. Count existing bodies even if their layer data is incomplete.
  * Filter before measuring geometry, keeping the full element map for openings, materials and type lookups.
  */
 export function newWorkLayerTakeoff(elements: Elements, options: LayerTakeoffOptions = {}): { readonly takeoff: LayerTakeoff; readonly existingElementCount: number } {
-  const org = organizationOf({ elements, connections: [] });
-  const existing = existingPhaseReader(elements);
+  const standing = newWorkReader(elements);
   let existingElementCount = 0;
   const takeoff = measureLayers(elements, options, (el) => {
-    if (phaseDemolishedOf(org, el) !== null) return false;
-    if (!existing(el.phaseCreated)) return true;
-    existingElementCount += 1;
-    return false;
+    const work = standing(el);
+    if (work === "existing") existingElementCount += 1;
+    return work === "new";
   });
   return { takeoff, existingElementCount };
 }
