@@ -13,7 +13,10 @@ export interface PlaceRange { x: MeasureRange; y: MeasureRange; z: MeasureRange 
 export interface WheelLoadSpec {
   /** A placed part with wheels that turn, or its id. */
   part: string | { readonly id: string };
-  /** Every wheel that stands on the ground, by the id of its piece in the part's model. */
+  /**
+   * Every wheel that stands on the ground, by the id of its piece in the part's model. Each must be drawn round about its
+   * axle. If anything else on the part may reach the ground, the whole question is refused: what that carries isn't known.
+   */
   axles: readonly { id: string; wheels: readonly string[] }[];
   /** All of it, load and driver included: a mass (kg, lb) or a force (kN, lbf). */
   weight: MeasureRange;
