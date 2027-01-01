@@ -67,3 +67,6 @@ export { proveMomentBalance, readMomentBalanceWitness, type MomentBalanceInput, 
 export { flexBlindFixture, flexShadeFixture, proveFlexPave, type FlexPaveInput, type FlexBox } from "./geometry/flex-pave";
 export { checkDeclaredFlexPaveWitness, type FlexPaveCheck } from "./geometry/flex-pave-witness";
 export { checkPartPlacement, type PartPlacementSpec, type PartPlacementAnswer } from "./part-placement";
+export {
+  checkFitOrder, MAX_APART_PIECES, takeApart, type ApartDirection, type ApartTry, type FitOrder, type FitOrderAnswer, type FitStep, type PieceOut, type PieceSupport, type StuckPiece, type TakeApart, type TakeApartAnswer,
+} from "./take-apart";
