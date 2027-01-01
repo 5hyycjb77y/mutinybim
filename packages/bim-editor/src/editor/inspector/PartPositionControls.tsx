@@ -90,7 +90,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
       }
       const whole = proof.result
       if (whole.kind === 'clear' || target === end) result = whole
-      else if (whole.kind === 'contact-bracket' && (forward ? target <= whole.clearValue : target >= whole.clearValue)) result = { kind: 'clear' }
+      else if (whole.kind === 'contact-bracket' && (forward ? target <= whole.clearValue : target >= whole.clearValue)) result = { kind: 'clear', ...(whole.linkedNotRead ? { linkedNotRead: whole.linkedNotRead } : {}) }
       else if (whole.kind === 'contact-bracket' && (forward ? target >= whole.contactValue : target <= whole.contactValue)) result = whole
       else result = partTravelContact(model, current, sweep, target)
     }
@@ -110,7 +110,9 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
       return null
     }
     request.current = { id, target, revision: model.revision }
-    setStatus(result.kind === 'clear' ? 'Clear over the requested travel' : 'Stopped before contact · ' + result.obstacleId)
+    const left = result.linkedNotRead ?? []
+    setStatus((result.kind === 'clear' ? 'Clear over the requested travel' : 'Stopped before contact · ' + result.obstacleId)
+      + (left.length ? ` · Linked models not checked: ${left.slice(0, 3).join(', ')}${left.length > 3 ? ` and ${left.length - 3} more` : ''}` : ''))
     return next
   }
   const save = () => {

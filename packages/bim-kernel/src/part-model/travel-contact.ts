@@ -1,3 +1,4 @@
+import { linkedModelsLeftOut, type LinkedTravelReads } from "../circulation/linked-travel";
 import { isLiveElement } from "../store";
 import { withModelInForce, withModelStatePacks } from "../packs/scope";
 import { mountPoint } from "../part-mount";
@@ -14,13 +15,25 @@ import { enclosurePad, overlaps, travelCopies, type TravelQuery } from "./travel
 import { collectTravelObstacles } from "./travel-obstacles";
 import { nonpartTravelObstacles } from "./nonpart-travel-obstacles";
 
-export type PartTravelContact =
+/** Linked models nobody checked the travel against. Present only when there are some: the answer then holds for this model's own solids. */
+interface LinkedNotRead { readonly linkedNotRead?: readonly string[] }
+type OwnSolidsContact =
   | { readonly kind: "clear" }
   | { readonly kind: "contact-bracket"; readonly clearValue: number; readonly contactValue: number; readonly obstacleId: string }
   | { readonly kind: "not-checked"; readonly reason: string };
+export type PartTravelContact =
+  | (Extract<OwnSolidsContact, { kind: "clear" | "contact-bracket" }> & LinkedNotRead)
+  | Extract<OwnSolidsContact, { kind: "not-checked" }>;
 
-/** Check from the saved driver to the requested value against the current native solids. */
-export function partTravelContact(model: ModelState, part: PartInstance, sweep: PartSweep, target: number): PartTravelContact {
+/** Check from the saved driver to the requested value against the current native solids. Linked models aren't checked, and are named in `linkedNotRead`. */
+export function partTravelContact(model: ModelState, part: PartInstance, sweep: PartSweep, target: number, links: LinkedTravelReads = {}): PartTravelContact {
+  const found = ownSolidsContact(model, part, sweep, target);
+  if (found.kind === "not-checked") return found;
+  const linkedNotRead = linkedModelsLeftOut(model, links);
+  return linkedNotRead.length ? { ...found, linkedNotRead } : found;
+}
+
+function ownSolidsContact(model: ModelState, part: PartInstance, sweep: PartSweep, target: number): OwnSolidsContact {
   const unknown = (reason: string) => ({ kind: "not-checked", reason } as const);
   const type = model.elements[part.typeId];
   if (!isLiveElement(type) || type.kind !== "part_type" || !isLiveElement(part) || part.planned !== undefined || model.elements[part.id] !== part) return unknown("The placed part is unavailable or has changed.");

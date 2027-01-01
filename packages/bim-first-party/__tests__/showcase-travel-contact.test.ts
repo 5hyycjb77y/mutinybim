@@ -36,6 +36,9 @@ const repeated = (copies: readonly TypicalCopy[], mover: PartInstance = door, ob
   } };
 };
 
+/** What the check found on this model's own solids. The small models here leave out the views that name the linked ones. */
+const ownSolids = (found: ReturnType<typeof partTravelContact>): object => ({ ...found, linkedNotRead: undefined });
+
 it("includes a nearby virtual stop even when the original and all other copies are remote", () => {
   const remote = Array.from({ length: 498 }, (_, i) => ({
     ...near, id: "bay-" + (3 + i), mark: String(3 + i), offset: { x: (i + 1) * 2000, y: 0 },
@@ -44,7 +47,7 @@ it("includes a nearby virtual stop even when the original and all other copies a
   const copied = repeated([...remote, near]);
   const before = JSON.stringify(copied.elements);
   const hit = partTravelContact(copied, door, sweep, 1);
-  expect(hit).toEqual({ ...partTravelContact(model, door, sweep, 1), obstacleId: bay.id + "#002/" + stop.id });
+  expect(hit).toEqual({ ...ownSolids(partTravelContact(model, door, sweep, 1)), obstacleId: bay.id + "#002/" + stop.id });
   if (hit.kind !== "contact-bracket") throw new Error(JSON.stringify(hit));
   expect(partTravelContact(copied, door, sweep, hit.clearValue).kind).toBe("clear");
   expect(JSON.stringify(copied.elements)).toBe(before);
@@ -57,7 +60,7 @@ it("reflects before turning, on both the stationary and moving side", () => {
   const expected = partTravelContact({ ...model, elements: { ...model.elements, [stop.id]: direct } }, door, sweep, 1);
   expect(expected.kind).toBe("contact-bracket");
   expect(partTravelContact(repeated([copy]), door, sweep, 1))
-    .toEqual({ ...expected, obstacleId: bay.id + "#002/" + stop.id });
+    .toEqual({ ...ownSolids(expected), obstacleId: bay.id + "#002/" + stop.id });
   // The original door clears, but the copied door swings into the real stop.
   const mover = { ...door, groupId: bay.id };
   const external = { ...farStop, groupId: "other" };
@@ -150,4 +153,23 @@ it("certifies the leaf where no part's file is loaded, by the size each record g
   const loaded = partTravelContact(model, door, sweep, 1);
   meshFileBodies.clear();
   expect(partTravelContact(model, door, sweep, 1)).toEqual(loaded);
+});
+
+it("names the linked models it left out, and never calls them clear", () => {
+  const { [door.levelId]: level } = model.elements;
+  if (level?.kind !== "level") throw new Error("Missing level");
+  const { source: _source, linkedStoreys: _storeys, ...own } = level;
+  const alone: ModelState = { ...model, elements: { [door.id]: door, [door.typeId]: type, [level.id]: own } };
+  expect(partTravelContact(alone, door, sweep, 1)).toEqual({ kind: "clear" });
+  // The model names a linked file nobody read.
+  const named: ModelState = { ...alone, elements: { ...alone.elements, [level.id]: { ...own, linkedStoreys: { architect: "Ground" } } } };
+  expect(partTravelContact(named, door, sweep, 1)).toEqual({ kind: "clear", linkedNotRead: ["architect"] });
+  // A file the host read still isn't checked here, unless it is known to be empty.
+  const source = { modelId: "architect", label: "Architect", elements: [] };
+  const body = { globalId: "w", name: "w", ifcClass: "IfcWall", kind: "wall", box: [0, 0, 0, 1, 1, 1] } as const;
+  expect(partTravelContact(named, door, sweep, 1, { linked: [{ ...source, elements: [body] }] })).toEqual({ kind: "clear", linkedNotRead: ["Architect"] });
+  expect(partTravelContact(named, door, sweep, 1, { linked: [{ ...source, verifiedEmpty: true }] })).toEqual({ kind: "clear" });
+  expect(partTravelContact(alone, door, sweep, 1, { linkedIncomplete: true })).toEqual({ kind: "clear", linkedNotRead: ["some not named"] });
+  expect(partTravelContact({ ...named, elements: { ...named.elements, [stop.id]: stop, [stop.typeId]: model.elements[stop.typeId]! } }, door, sweep, 1))
+    .toMatchObject({ kind: "contact-bracket", obstacleId: stop.id, linkedNotRead: ["architect"] });
 });

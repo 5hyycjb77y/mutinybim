@@ -681,7 +681,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const type = part?.kind === "part" && working.elements[part.typeId];
       const sweep = type && type.kind === "part_type" && type.definition.positions?.find(p => p.id === positionId)?.sweep;
       if (!sweep || part?.kind !== "part") return { kind: "not-checked", reason: "The placed part or travel position is unavailable." };
-      return partTravelContact(working, part, sweep, target);
+      return partTravelContact(working, part, sweep, target, { linked: input.slice.linkedSources ?? [], linkedUnread: input.slice.linkedUnread ?? [], linkedIncomplete: !!input.slice.linkedIncomplete });
     },
     id(prefix) {
       readsOnly("ctx.id");

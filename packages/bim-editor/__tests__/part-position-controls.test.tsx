@@ -160,6 +160,19 @@ it('clamps a travel scrub to the proved clear side and saves that value only aft
     commands: [{ type: 'set_parameters', id: part.id, scope: 'instance', values: { fold_q: 0.4 } }] })
 })
 
+it('says which linked models a travel check left out, clear or stopped', () => {
+  const model = { revision: 7, elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
+  mockedTravelContact.mockReturnValue({ kind: 'contact-bracket', clearValue: 0.4, contactValue: 0.5, obstacleId: 'bollard', linkedNotRead: ['Architect'] })
+  render(<PartPositionControls part={part} type={type} canEdit onPreview={() => null} onCommand={jest.fn()}
+    onShowTravel={() => null} getTravelModel={() => model} />)
+  fireEvent.click(button('Show travel'))
+  change('0.8')
+  expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Stopped before contact · bollard · Linked models not checked: Architect')
+  // Short of the stop, from the same proof.
+  change('0.3')
+  expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Clear over the requested travel · Linked models not checked: Architect')
+})
+
 it('keeps checked travel preview-only on a branch where rebase can reuse a revision', () => {
   const model = { modelId: 'project~option', revision: 7, elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
   mockedTravelContact.mockReturnValue({ kind: 'clear' })

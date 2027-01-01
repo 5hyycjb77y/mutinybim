@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { floorHolesOnLevel, FLOOR_HOLE_MM, polygonBounds, spaceOutlines, turningSpace, type Command, type LinkedTravelReads, type ModelState, type TurningSpace } from "@permitzip/bim-kernel";
+import { floorHolesOnLevel, FLOOR_HOLE_MM, partTravelContact, polygonBounds, spaceOutlines, turningSpace, type Command, type LinkedTravelReads, type ModelState, type TurningSpace } from "@permitzip/bim-kernel";
 
 /**
  * A-1099, second plan: the largest clear circle in two Level 2 rooms, against a sample diameter. The circles and the
@@ -24,6 +24,17 @@ function lineOf(model: ModelState, r: TurningSpace): string {
   return `${room}: ${said}. Largest circle ${Math.floor(r.diameterMm.found)} mm, between ${by}.`;
 }
 
+/** HD-1's swing from where it is saved to fully open, as `ctx.partTravelContact` checks it. */
+export function doorTravelLine(model: ModelState, reads: LinkedTravelReads = {}): string | null {
+  const door = model.elements["showcase-hinge-door"], type = door?.kind === "part" ? model.elements[door.typeId] : undefined;
+  const sweep = type?.kind === "part_type" ? type.definition.positions?.find((p) => p.id === "swing")?.sweep : undefined;
+  if (door?.kind !== "part" || !sweep) return null;
+  const found = partTravelContact(model, door, sweep, 1, reads);
+  if (found.kind === "not-checked") return `${door.mark}: NOT CHECKED. ${found.reason}`;
+  const said = found.kind === "clear" ? "CLEAR to fully open" : `STOPS at ${Math.floor(found.clearValue * 100)}% open, before ${found.obstacleId}`;
+  return `${door.mark}: ${said}. ${found.linkedNotRead ? `Linked models not checked: ${found.linkedNotRead.join(", ")}.` : "No linked models."}`;
+}
+
 export function showcaseTurningSpace(model: ModelState, reads: LinkedTravelReads = {}): Command[] {
   const found = showcaseTurningSpaces(model, reads);
   const outlines = TURNING_SPACE_ROOMS.flatMap((id) => {
@@ -33,6 +44,7 @@ export function showcaseTurningSpace(model: ModelState, reads: LinkedTravelReads
   const bounds = polygonBounds(outlines);
   if (found.length === 0 || !bounds) return [];
   const open = found.some((r) => floorHolesOnLevel(model, r.levelId, SAMPLE.band.topMm).holes.some((h) => h.id === MAIN_FLOOR));
+  const swing = doorTravelLine(model, reads);
   return [
     {
       type: "create_view", viewId: TURNING_SPACE_PLAN, name: "Turning space", viewType: "floor_plan",
@@ -51,6 +63,7 @@ export function showcaseTurningSpace(model: ModelState, reads: LinkedTravelReads
         { runs: [{ text: `Sample input: ${SAMPLE.diameterMm} mm circle, clear from ${SAMPLE.band.bottomMm} mm to 2 m above the floor, linked models included. Layout check only.` }] },
         ...found.map((r) => ({ runs: [{ text: lineOf(model, r) }] })),
         ...(open ? [{ runs: [{ text: `The stair opening in ${MAIN_FLOOR} isn't floor. No circle or route may cross a hole ${FLOOR_HOLE_MM} mm wide or wider.` }] }] : []),
+        ...(swing ? [{ runs: [{ text: "DOOR TRAVEL: LEVEL 1", bold: true }] }, { runs: [{ text: swing }] }] : []),
       ],
     },
   ];

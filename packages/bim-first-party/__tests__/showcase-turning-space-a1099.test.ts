@@ -34,6 +34,10 @@ describe("Showcase A-1099 turning space", () => {
     }
   });
 
+  it("prints how far HD-1 swings and which linked models that leaves out", () => {
+    expect(JSON.stringify(model.elements[TURNING_SPACE_NOTE])).toMatch(/HD-1: STOPS at \d+% open, before showcase-hinge-stop\. Linked models not checked: [^.]*Studio IFC/);
+  });
+
   it.each(["imperial", "metric"] as const)("keeps A-1099 legible in %s units", (units) => {
     expect(sheetProof(showcaseInUnits(model, units), "sheet-a1099-path-of-travel", { projectName: "MutinyBIM Showcase" }).findings).toEqual([]);
   });

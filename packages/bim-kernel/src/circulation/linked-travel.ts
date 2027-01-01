@@ -86,6 +86,12 @@ export function unreadLinkedModels(model: Pick<ModelState, "elements">, reads: L
   return [...unread].sort();
 }
 
+/** Every linked model a check that looks at this model's own solids leaves out: those it names, and those the host read that aren't empty. */
+export function linkedModelsLeftOut(model: Pick<ModelState, "elements">, reads: LinkedTravelReads = {}): string[] {
+  const supplied = (reads.linked ?? []).filter((source) => !source.verifiedEmpty).map((source) => source.label || source.linkId || source.modelId);
+  return [...new Set([...unreadLinkedModels(model, reads), ...supplied])].sort();
+}
+
 /** Reads the linked models once for any number of routes. Refuses an id to set aside that names nothing, or more than one thing. */
 export function linkedTravel(model: Pick<ModelState, "elements">, reads: LinkedTravelReads): LinkedTravel | { readonly refused: string } {
   const links = (reads.linked ?? []).map(linkedBodies), linkedAside: string[] = [], gone: string[] = [];
