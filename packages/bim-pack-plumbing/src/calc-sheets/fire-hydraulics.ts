@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { optionPieces, readOptionPieces, type CalcSheetBuildRequest, type CalcSheetInput, type CalcSheetSpec, type CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
-import { unitSystemOf, nominalDnText } from "@permitzip/bim-kernel";
+import { unitSystemOf, nominalDnText, stockSizeText } from "@permitzip/bim-kernel";
 import { convert } from "@permitzip/bim-units";
 import { round } from "@permitzip/bim-calc";
 import {
@@ -78,8 +78,8 @@ export function fireHydraulicsInputFromOptions(
 function sizeLabel(seg: FireHydraulicsSegmentResult, metric: boolean): string {
   const nom = seg.nominalSizeIn !== null ? metric ? nominalDnText(convert(seg.nominalSizeIn, "in", "mm")) : `${seg.nominalSizeIn}"` : "custom";
   const sch = seg.pipeSchedule ? ` ${FIRE_PIPE_SCHEDULE_LABELS[seg.pipeSchedule].replace(" (SDR 13.5)", "").replace(" (Cement-Lined)", "")}` : "";
-  if (metric) return `${nom}${sch} (${fmt(convert(seg.internalDiameterIn, "in", "mm"), 2)} mm)`;
-  return `${nom}${sch} (${seg.internalDiameterIn}")`;
+  const bore = stockSizeText(convert(seg.internalDiameterIn, "in", "mm"), metric ? "metric" : "imperial");
+  return `${nom}${sch} (${bore})`;
 }
 
 function fmt(n: number, digits = 2): string {
