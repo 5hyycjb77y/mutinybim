@@ -690,9 +690,9 @@ export function convexHull2(points: ReadonlyArray<{ readonly x: number; readonly
 }
 
 /** A part's mounted feature primitives, or the reason they don't resolve. */
-export function partPrimitives(type: PartTypeElement, part: PartInstance): { prims: ResolvedPrimitive[]; extras: ResolvedPrimitive[] } | { error: string } {
+export function partPrimitives(type: PartTypeElement, part: PartInstance, onUnread?: (err: unknown) => void): { prims: ResolvedPrimitive[]; extras: ResolvedPrimitive[] } | { error: string } {
   try {
-    const prims = mountedGeometry(resolveGeometry(type.definition, part.values), part.mount);
+    const prims = mountedGeometry(resolveGeometry(type.definition, part.values, onUnread), part.mount);
     // Connector accessories follow their mounted connector. Resolve them once,
     // including instance overrides, for the spatial index and every narrow phase.
     // A hood with no size is left off the drawing, but a clash check must not call the space it takes clear.
@@ -1330,7 +1330,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const type = elements[el.typeId];
       if (type?.kind !== "part_type") return null;
       const z = levelElevation(elements, el.levelId) + el.offsetMm;
-      const resolved = partPrimitives(type, el);
+      const resolved = partPrimitives(type, el, onUnread);
       if ("error" in resolved) {
         onUnread?.(resolved.error);
         return null;
