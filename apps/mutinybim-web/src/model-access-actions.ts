@@ -7,14 +7,15 @@ import { EMAIL_SHAPE } from "./mailer";
 import { isLinkedAlias } from "./linked-alias";
 import type { ModelCreator } from "./model-creation";
 import { roleOf } from "./organization-permissions";
-import type { Organization } from "./organizations";
+import { reservationLimit } from "./config";
+import type { Directory, Organization } from "./organizations";
 import { canRepresent } from "./showcases";
 
 export class ModelAccessRefusal extends Error {
   constructor(readonly status: number, readonly words: string) { super(words); }
 }
 
-type ForkRequest = Extract<ModelAccessRequest, { action: "fork" | "allowFork" | "stopFork" | "forkStatus" }>;
+type ForkRequest = Extract<ModelAccessRequest, { action: "fork" | "allowFork" | "stopFork" | "forkStatus" | "requestFork" | "cancelForkRequest" | "approveForkRequest" | "declineForkRequest" }>;
 export type ForkAction = (user: UserRow, model: string, request: ForkRequest,
   apply: boolean, recheck: () => Promise<void>, previousPermission?: string | null) => Promise<Record<string, unknown>>;
 
@@ -24,7 +25,7 @@ interface Host {
   refreshMember?: (modelId: string, person: string) => Promise<unknown>;
   db: WebStore;
   creator: Pick<ModelCreator, "create">;
-  modelLimit: (owner: string) => number;
+  modelLimit: (owner: string, directory?: Directory) => number | null | Promise<number | null>;
   refresh: (model: string) => Promise<void>;
   origin: string;
 }
@@ -55,6 +56,19 @@ export function modelAccessActions({ db, creator, modelLimit, refresh, origin, f
       const access = await db.accessTo(user.id, id);
       if (access?.access !== "owner" || access.model.id !== id || access.model.is_template) throw unavailable;
       return access.model;
+    }
+
+    if (action === "forkRequests") {
+      if (!fork || modelId !== "new") throw new ModelAccessRefusal(400, 'Use model_id "new" for fork requests.');
+      const rows = await db.forks?.requests?.list(user.id);
+      if (!rows) throw new ModelAccessRefusal(503, "Fork requests are unavailable. Check Share.");
+      await recheck();
+      const requests = rows.filter(row => row.state === "pending" || row.recipientId === user.id)
+        .sort((a, b) => Number(b.state === "pending") - Number(a.state === "pending") || a.id.localeCompare(b.id));
+      return { action, requests: requests.slice(0, 100).map(row => ({
+        requestId: row.id, modelId: row.modelId, revision: row.revision, state: row.state,
+        direction: row.ownerId === user.id ? "incoming" : "outgoing",
+      })), moreRequests: requests.length > 100 };
     }
 
     if (action === "inbox" || action === "answerInvite") {
@@ -111,7 +125,8 @@ export function modelAccessActions({ db, creator, modelLimit, refresh, origin, f
       return { action, modelId, name: model.name, ...invitation };
     }
 
-    if (action === "forkStatus" || action === "fork" || action === "allowFork" || action === "stopFork") {
+    if (action === "requestFork" || action === "cancelForkRequest" || action === "approveForkRequest" || action === "declineForkRequest" ||
+        action === "forkStatus" || action === "fork" || action === "allowFork" || action === "stopFork") {
       if (!fork || modelId === "new" || parseBranchModelId(modelId) || isLinkedAlias(modelId)) {
         throw new ModelAccessRefusal(403, "Choose a native Main model with fork support.");
       }
@@ -120,9 +135,11 @@ export function modelAccessActions({ db, creator, modelLimit, refresh, origin, f
 
     if (action === "status") {
       const model = modelId === "new" ? null : await owned(modelId);
-      const { groups } = await db.organizations.read(user.id, model?.id);
+      const directory = await db.organizations.read(user.id, model?.id);
+      const { groups } = directory;
+      const slots = model ? {} : { modelLimit: await modelLimit(user.id, directory) };
       await recheck();
-      return { action, modelId, name: model?.name ?? null, moreOrganizations: groups.length > 100,
+      return { action, modelId, ...slots, name: model?.name ?? null, moreOrganizations: groups.length > 100,
         organizations: groups.slice(0, 100).map(group => ({
           id: group.id, name: group.name, role: roleOf(group), grant: group.grant ?? "none", canRepresent: canRepresent(group),
         })) };
@@ -150,11 +167,13 @@ export function modelAccessActions({ db, creator, modelLimit, refresh, origin, f
       }
       if (prior?.state === "ready") return ready(prior.model_id);
 
-      const group = organization ? (await db.organizations.read(user.id)).groups.find(g => g.id === organization) : undefined;
+      const directory = organization ? await db.organizations.read(user.id) : undefined;
+      const group = directory?.groups.find(g => g.id === organization);
       if (organization && !group?.role) throw membership;
+      const limit = apply ? reservationLimit(await modelLimit(user.id, directory)) : null;
       await recheck();
-      if (!apply) return { ...details, modelId, name, ready: false, ...audience(group, grant ?? "none") };
-      const result = await creator.create(user.id, requestId, name, start, modelLimit(user.id),
+      if (limit === null) return { ...details, modelId, name, ready: false, ...audience(group, grant ?? "none") };
+      const result = await creator.create(user.id, requestId, name, start, limit,
         organization && grant ? { organization_id: organization, organization_role: grant } : undefined);
       if (result === "quota") throw new ModelAccessRefusal(409, "Free a model slot before creating another model.");
       if (result === "conflict") throw conflict;

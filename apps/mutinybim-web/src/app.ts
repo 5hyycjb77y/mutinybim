@@ -5,6 +5,8 @@
  * and an optional quote link.
  * One Node process, no framework; see README.md.
  */
+import { decideForkRequest, describeRequest, forkRequestForm, forkRequestsFor, isForkDecision, recipientForkStatus } from "./fork-request-actions";
+import { forkUpdates, type ForkUpdate } from "./fork-permissions";
 import { mainDrawing } from "./model-file-store";
 import { renderCover } from "./showcase-render";
 import { drawing, Showcases } from "./showcases";
@@ -15,9 +17,10 @@ import { bookingAsk } from "./booking-contract";
 import { googleCalendar } from "./booking-google";
 import { GuestLinks, guestClosing, type Admission } from "./guest-links";
 import { GUEST_CLOSED, GUEST_LINE, personAsked, shapeAsked } from "./walk-contract";
+import { catalogPage, visibleFolders } from "./upload-catalog";
 import { folderChange } from "./upload-folders";
 import { z } from "zod";
-import { hostedReconciliation, reconcileModels, reconcileRequest, reconciliationRole } from "./reconciliation";
+import { reconciliationSources, hostedReconciliation, reconcileModels, reconcileRequest, reconciliationRole, prepareUnlink, unlinkRequest } from "./reconciliation";
 import { byteRange, canReadUpload, mediaType, uploadAudienceChange, uploadInput } from "./uploads";
 import { copyMeshFiles, GUEST_FILE_READS, hasMeshFile, importMeshFiles, MESH_FILE_READS, meshFilesToCopy, MeshFileReads, namedMeshFile, type ModelMeshFiles } from "./model-mesh-files";
 import { showcaseMeshFile } from "@permitzip/bim-first-party/seed";
@@ -85,7 +88,7 @@ import { assistantAnchor, AssistantPermissions, eligibleAssistant } from "./assi
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { modelAccessActions, ModelAccessRefusal, type ForkAction } from "./model-access-actions";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
-import { accountModelLimit, localScriptHost, meetingRelayAnswer, type OAuthProviderConfig, type WebConfig } from "./config";
+import { accountModelLimit, localScriptHost, meetingRelayAnswer, reservationLimit, type OAuthProviderConfig, type WebConfig } from "./config";
 import { DEFAULT_RUNNER_DIR, localScripts, ScriptSandbox, scriptMachineIssue, scriptMachineScripts, scriptsOff, sealedScripts, type HostedScripts } from "./script-sandbox";
 import { isColorScheme, isMainReviewMarker, openDb, type Db, type ModelAccess, type ModelRow, type UserRow } from "./db";
 import { withoutInternalNotesOnWire } from "./internal-note-wire";
@@ -121,7 +124,7 @@ import { findSavedVersion, SavedSummaryUnavailable, savedVersionPath, SHARE_MARK
 import { assignableRole, capabilities, permissions, rolePolicy } from "./organization-permissions";
 import { privateEstimateAnswer } from "@permitzip/bim-editor-contracts/bim/cost-source/private-book";
 import { libraryRequest } from "./organization-library";
-import type { Audience, OrganizationChange } from "./organizations";
+import type { Audience, Directory, OrganizationChange } from "./organizations";
 import { modelsPage, type LinkedModelsView } from "./my-models";
 import { openingSheet, openHref } from "./model-opening";
 import { organizationMail, oneLine, confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
@@ -624,6 +627,8 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const ipOf = (req: IncomingMessage): string => clientIp(req, Boolean(config.trustProxy));
   const syncUrl = `${config.origin.replace(/^http/, "ws")}/sync`;
   const summaryOf = async (modelId: string) => models.summaryOf ? models.summaryOf(modelId) : summarize(await models.head(modelId));
+  const upstreamFor = (userId: string, copyId?: string) =>
+    forkUpdates(db, userId, async id => (await summaryOf(id)).revision, copyId);
   const revisionOf = async (baseModelId: string, modelId: string) => models.revisionOf
     ? models.revisionOf(baseModelId, modelId) : (await models.headFor(baseModelId, modelId))?.revision ?? null;
   const bookingReads = new Throttle(90,60_000);
@@ -1022,15 +1027,22 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     );
   }
 
+  async function modelLimit(owner: string, directory?: Directory): Promise<number | null> {
+    if (!directory && config.unlimitedModelOrganizations?.size && !config.unlimitedModelOwners?.has(owner)) {
+      directory = await db.organizations.read(owner);
+    }
+    return accountModelLimit(config, owner, directory);
+  }
+
   async function modelsView(user: UserRow, flash: Flash | null, status = 200, fresh = false, response?: string | null, start?: string | null): Promise<{ status: number; body: string }> {
-    const [own, shared, linked, pending, inbox, invitations, usage, early, directory, permissions] = await Promise.all([
+    const [own, shared, linked, pending, inbox, invitations, usage, early, directory, permissions, requests] = await Promise.all([
       db.modelsOf(user.id), db.sharedWith(user.id), linkedModelsView(user, fresh), db.pendingCreations(user.id), db.transfers.inbox(user.id),
       // Invitations wait for a confirmed address: until then the account may not be the inbox's owner.
       user.email_confirmed_at ? db.invitations.inbox(user.email) : Promise.resolve([]),
       uploads?.usage(user.id),
       invitationStatus(options.earlyAccess, user.id),
       db.organizations.read(user.id),
-      listForks(user.id),
+      listForks(user.id), sharedFork ? forkRequestsFor(db, user.id) : null,
     ]);
     const offer = early?.state === "invite" && (user.email_confirmed_at || mailer) ? options.earlyAccess?.offer : undefined;
     let notice: Flash = null;
@@ -1046,7 +1058,11 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       });
       if (file) large.set(id, file);
     }
-    return { status, body: modelsPage({ ...config, modelLimit: accountModelLimit(config, user.id) }, user, { models: own, shared, directory,
+    const upstream = shared.length && own.length && permissions ? await upstreamFor(user.id).catch(() => {
+      console.error("[mutinybim-web] fork origins unavailable");
+      return new Map<string, ForkUpdate>();
+    }) : new Map<string, ForkUpdate>();
+    return { status, body: modelsPage(config, user, { models: own, shared, directory, upstream, forkRequests: requests ?? [],
       forkable: new Map(permissions?.filter(pin => pin.recipientId === user.id).map(pin => [pin.modelId, pin.revision])), flash: flash ?? notice, linked, pending, inbox, invitations, usage, offer, large, start, templatesAvailable: !!templates, importAvailable: Boolean(creator.importPackage) }) };
   }
 
@@ -1092,19 +1108,28 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (action !== "fork") {
         if (!matching || !db.forks || source.is_template) throw new Refusal(404, "Fork permissions are unavailable.");
         const describe = (pin?: typeof permission) => pin ? { permissionId: pin.id, revision: pin.revision } : null;
+        if (isForkDecision(request)) {
+          return await decideForkRequest(db, user, source, request, matching,
+            async () => (await summaryOf(modelId)).revision, apply, recheck, previousPermission);
+        }
         if (action === "forkStatus") {
+          const requests = await forkRequestsFor(db, user.id);
           const revision = (await summaryOf(modelId)).revision;
-          const status = { action, modelId, name: source.name, revision, access };
+          const status = { action, modelId, name: source.name, revision, access, requestsAvailable: requests !== null };
           if (!owner) {
+            const direct = await recipientForkStatus(db, user.id, source, requests);
             const current = await reachableModel(user, modelId);
             if (current.model.owner_id !== source.owner_id || current.access !== access) throw new Refusal(404, NOT_YOURS);
-            return { ...status, permission: describe(permission) };
+            return { ...status, ...direct, permission: describe(permission) };
           }
+          const byGrant = new Map(requests?.filter(r => r.modelId === modelId && r.ownerId === user.id).map(r => [r.grantId, r]));
           const shares = (await db.sharesOf(modelId)).map(({ user_id: recipientId, grant_id: grantId, email }) => ({
+            forkRequest: describeRequest(byGrant.get(grantId)),
             recipientId, grantId, email, permission: describe(matching.find(pin => pin.grantId === grantId)),
           }));
+          const upstream = (await upstreamFor(user.id, modelId)).get(modelId) ?? null;
           await ownModel(user, modelId);
-          return { ...status, shares };
+          return { ...status, shares, upstream };
         }
         if (!owner) throw new Refusal(403, "Only the owner can allow or stop forks.");
         const { recipientId, grantId, revision } = request;
@@ -1165,7 +1190,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         const needed = files.reduce((sum, file) => sum + file.bytes, 0);
         if (needed > 0 && !await content.hasRoom(user.id, needed)) throw new Refusal(409, FORK_FILES_DONT_FIT);
       }
-      const limit = accountModelLimit(config, user.id);
+      const limit = reservationLimit(await modelLimit(user.id));
       await recheck();
       const result = permission && sharedFork
         ? await sharedFork(user.id, nonce, name, model, limit, permission)
@@ -1190,7 +1215,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       return html(res, view.status, view.body);
     };
     if (result === "quota") {
-      return refuse(409, `A free account keeps up to ${accountModelLimit(config, user.id)} ${accountModelLimit(config, user.id) === 1 ? "model" : "models"}. Free a slot to make another.`);
+      return refuse(409, `A free account keeps up to ${config.modelLimit} ${config.modelLimit === 1 ? "model" : "models"}. Free a slot to make another.`);
     }
     if (result === "conflict") return refuse(409, "This form already requested a different model. Use a fresh form to make another.");
     if (result === "busy") {
@@ -1288,8 +1313,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const companyCovers = (await releaseActions.companyPage(user, model.id)).length > 0;
       const permissions = await listForks(user.id);
       const pin = permissions?.find(item => item.recipientId === user.id && item.modelId === model.id);
-      const revision = pin ? await summaryOf(model.id).then(row => row.revision).catch(() => null) : null;
+      const requests = permissions && !model.is_template ? await forkRequestsFor(db, user.id) : null;
+      const direct = await recipientForkStatus(db, user.id, model, requests);
+      const revision = pin || direct ? await summaryOf(model.id).then(row => row.revision).catch(() => null) : null;
+      const current = await reachableModel(user, model.id);
+      if (current.model.owner_id !== model.owner_id || current.access !== access) throw new Refusal(404, NOT_YOURS);
       return sharePage(config, user, model, [], { ...options, access, companyCovers,
+        ...(direct && { directFork: { ...direct, revision } }),
         mayFork: permissions ? !!pin && pin.revision === revision : undefined, mail: mailer !== null });
     }
     const [shares, offer, invitations, teams, accepted, answered, shareEvents, files, directory] = await Promise.all([
@@ -1300,7 +1330,9 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     ]);
     const permissions = shares.length && !model.is_template ? await listForks(user.id) : null;
     const previous = permissions && db.forks ? await db.forks.previous(user.id, model.id).catch(() => null) : null;
+    const requests = permissions ? await forkRequestsFor(db, user.id) : null;
     const forkOptions = permissions ? {
+      requests: requests?.filter(r => r.modelId === model.id && r.ownerId === user.id),
       previous,
       revision: await summaryOf(model.id).then(summary => summary.revision).catch(() => null),
       permissions: permissions.filter(pin => pin.ownerId === user.id && pin.modelId === model.id),
@@ -1954,6 +1986,13 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       }
       if (method === "GET" && !id) {
         if (!uploads) throw new Refusal(404, NO_FILE);
+        if (url.searchParams.get("tree") === "1") {
+          const page = uploadPage(url);
+          const folders = await visibleFolders(uploads, model, access.access);
+          const result = await catalogPage(uploads, model, access.access, folders ?? [], page);
+          if ((await grant())?.access !== access.access) throw new Refusal(404, NO_FILE);
+          return json(res, 200, { ...result, canEdit: result.canEdit && !!folders && !signed });
+        }
         const files = await uploads.list(model, access.access, uploadPage(url));
         const after = await grant();
         if (!after || (after.access === "view" && files.some(f => f.audience === "editors"))) throw new Refusal(404, NO_FILE);
@@ -2026,26 +2065,29 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (!access || access.access === "view") throw new Refusal(403, "You need edit access to the destination.");
       res.setHeader("cache-control", "private, no-store");
       if (method === "GET") {
-        const [own, shared] = await Promise.all([db.modelsOf(user.id), db.sharedWith(user.id)]);
-        const sources = [
-          ...own.map(({ id, name }) => ({ id, name, canStage: true })),
-          ...shared.filter(m => reconciliationRole(m.role, access.access) === "preview")
-            .map(({ id, name }) => ({ id, name, canStage: false })),
-        ];
-        return json(res, 200, { sources: sources.filter(m => m.id !== destination) });
+        const readAccess = async (id: string) => (await liveFileGrant(req, user, db.accessTo(user.id, id)))?.access ?? null;
+        const result = await reconciliationSources(models, db, user.id, destination, readAccess, url.searchParams.get("updates") === "1");
+        return json(res, 200, { sources: result.sources });
       }
       if (method !== "POST" || req.headers.origin !== config.origin ||
           req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json") throw new Refusal(403, "Open reconciliation in this app.");
       if (!proposalStarts.allow(user.id)) throw new Refusal(429, "Wait a minute before comparing again.");
       let body: unknown;
       try { body = JSON.parse(await readBody(req, 512 * 1024)); } catch { throw new Refusal(400, "Check the selection."); }
+      const unlink = unlinkRequest.safeParse(body);
+      if (unlink.success) {
+        try {
+          const prepared = await prepareUnlink(models, db, user.id, destination, unlink.data, async () => (await grant())?.access ?? null);
+          return json(res, 200, await prepared.save());
+        } catch { throw new Refusal(409, "Check destination access and Main revision."); }
+      }
       const parsed = reconcileRequest.safeParse(body);
       if (!parsed.success) throw new Refusal(400, "Check the source revision and selection.");
       const actor = { id: user.id, name: user.display_name, kind: "human" as const };
       try {
-        const reply = await reconcileModels(models, actor, destination, parsed.data, async () => {
+        const reply = await reconcileModels(models, db, actor, destination, parsed.data, async id => {
           // Reading a shared model alone does not confer permission to retain it.
-          const source = await liveFileGrant(req, user, db.accessTo(user.id, parsed.data.source));
+          const source = await liveFileGrant(req, user, db.accessTo(user.id, id));
           const to = await grant();
           return reconciliationRole(source?.access, to?.access);
         });
@@ -2690,19 +2732,20 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key)) return refuse("Open My models and submit a fresh creation form.");
         const choice = form.get("audience");
         let audience: Audience | undefined;
+        const directory = choice && user.email_confirmed_at ? await db.organizations.read(user.id) : undefined;
         if (choice) {
           const split = choice.indexOf(":");
           const role = choice.slice(0, split);
           const team = choice.slice(split + 1);
-          if (split < 0 || (role !== "view" && role !== "edit") || !user.email_confirmed_at ||
-              !(await db.organizations.read(user.id)).groups.some((g) => g.id === team && g.role)) {
+          if (split < 0 || (role !== "view" && role !== "edit") || !directory?.groups.some(g => g.id === team && g.role)) {
             return refuse("That organization is unavailable. Check your membership and try again.");
           }
           audience = { organization_id: team, organization_role: role };
         }
+        const limit = reservationLimit(await modelLimit(user.id, directory));
         const result = template && templates
-          ? await templates.start(user.id, key, name, template, accountModelLimit(config, user.id), audience)
-          : await creator.create(user.id, key, name, isStarterKind(start) ? start : DEFAULT_STARTER, accountModelLimit(config, user.id), audience);
+          ? await templates.start(user.id, key, name, template, limit, audience)
+          : await creator.create(user.id, key, name, isStarterKind(start) ? start : DEFAULT_STARTER, limit, audience);
         if (audience && typeof result !== "string" && result.state === "ready" &&
             !(await db.organizations.read(user.id, result.model_id)).groups.some((g) => g.id === audience.organization_id && g.grant)) {
           return html(res, 409, messagePage(config, user, "Model created without organization access",
@@ -2740,7 +2783,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const source = from ? await models.head((await ownModel(user, from)).id) : null;
       // Asked again after the read, as a fork does: a handover can finish while the model loads.
       if (from) await ownModel(user, from);
-      const result = await templates.save(user.id, key, name, source, keeps, accountModelLimit(config, user.id));
+      const result = await templates.save(user.id, key, name, source, keeps, reservationLimit(await modelLimit(user.id)));
       if (result === "not-owned") return refuse("The model is no longer yours to save as a template. Check My models.");
       return madeModel(res, user, result, source?.modelId);
     }
@@ -2760,16 +2803,17 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         if (wantsJson) return json(res, 503, { error: "Portable native model import is unavailable on this host." });
         throw new Refusal(503, "Portable native model import is unavailable on this host.");
       }
-      const [ownModels, pendingCreations] = await Promise.all([db.modelsOf(user.id), db.pendingCreations(user.id)]);
-      const atLimit = ownModels.length + pendingCreations.length >= config.modelLimit;
-      if (method === "GET") {
-        return html(res, 200, importModelPage(config, user, { atLimit, modelLimit: config.modelLimit }));
-      }
+      const importPage = async (status: number) => {
+        const [owned, pending, limit] = await Promise.all([db.countModelsOf(user.id), db.pendingCreations(user.id), modelLimit(user.id)]);
+        const used = owned + pending.length;
+        const full = limit !== null && used >= limit ? { full: { used, pending: pending.length, limit } } : {};
+        return html(res, status, importModelPage(config, user, full));
+      };
+      if (method === "GET") return importPage(200);
       const refuseImport = (status: number, error: string, code?: string, defaultName?: string) => {
         if (wantsJson) return json(res, status, { error, ...(code ? { code } : {}) });
+        if (code === "quota") return importPage(status);
         return html(res, status, importModelPage(config, user, {
-          atLimit: false,
-          modelLimit: config.modelLimit,
           flash: { kind: "error", text: error },
           ...(defaultName ? { defaultName } : {}),
         }));
@@ -2825,7 +2869,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const prior = creator.importReceipt ? await creator.importReceipt(user.id, nonce, parsedPkg.pkg.digest) : null;
       const result = prior?.state === "ready" && prior.name === finalName
         ? prior
-        : await creator.importPackage(user.id, nonce, finalName, parsedPkg.model, parsedPkg.pkg.digest, accountModelLimit(config, user.id));
+        : await creator.importPackage(user.id, nonce, finalName, parsedPkg.model, parsedPkg.pkg.digest, reservationLimit(await modelLimit(user.id)));
 
       if (result === "quota") return refuseImport(409, "Your account has no free model slot for this import.", "quota", requestedName);
       if (result === "conflict") return refuseImport(409, "This form already requested a different import. Open a fresh import form.", "conflict", requestedName);
@@ -2972,6 +3016,16 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       });
     }
 
+    const requestRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/fork-request$/);
+    if (user && method === "POST" && requestRoute?.[1]) {
+      const modelId = requestRoute[1];
+      if (!sharedFork) throw new Refusal(404, NOT_YOURS);
+      const form = await readForm(req);
+      await forkAction(user, modelId, forkRequestForm(form), true, async () => {
+        if ((await sessionUser(req))?.id !== user.id) throw new Refusal(404, NOT_YOURS);
+      }, form.get("previous_request"));
+      return redirect(res, `/models/${modelId}/share`);
+    }
     const forkPermissionRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/fork-permission$/);
     if (user && method === "POST" && forkPermissionRoute?.[1]) {
       const model = await ownModel(user, forkPermissionRoute[1]);
@@ -3100,7 +3154,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const candidate = action === "accept" ? await db.transfers.forRecipient(answerRoute[1], user.id) : null;
       let result;
       try {
-        result = await db.transfers.respond(answerRoute[1], user.id, action, accountModelLimit(config, user.id));
+        result = await db.transfers.respond(answerRoute[1], user.id, action, action === "accept" ? reservationLimit(await modelLimit(user.id)) : config.modelLimit);
       } catch (err) {
         if (candidate?.state === "open") {
           disconnect(candidate.model_id, candidate.sender_id);
@@ -4843,7 +4897,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     modelHead: modelId => models.headFor(baseModelOf(modelId), modelId),
     showcase: releaseActions.run,
     stageCover: releaseActions.stageCover,
-    ...(importLandDeps ? { reconciliation: hostedReconciliation(models, user => proposalStarts.allow(user)) } : {}),
+    ...(importLandDeps ? { reconciliation: hostedReconciliation(models, db, user => proposalStarts.allow(user)) } : {}),
     modelAccess: modelAccessActions({
       fork: forkAction,
       refreshMember: refreshMemberAccess,
@@ -4853,7 +4907,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         // An invited person can always answer in My models. Never give link credentials to a script.
         return id;
       },
-      db, creator, modelLimit: owner => accountModelLimit(config, owner), origin: config.origin,
+      db, creator, modelLimit, origin: config.origin,
       refresh: id => refreshOrganizationAccess(undefined, id),
     }),
     canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
