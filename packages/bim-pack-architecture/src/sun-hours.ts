@@ -88,9 +88,10 @@ function notCountedWith(context: SunContext): string[] {
 
 const MAX_NAMED_ROOFS = 10;
 /** The roofs this count left out, by id. */
-function leftOutRoofs(ids: readonly string[]): string {
+function leftOutRoofs(ids: readonly string[], partial = false): string {
   const more = ids.length - MAX_NAMED_ROOFS;
-  return `Left out, ${ids.length === 1 ? "its shape" : "their shapes"} can't be read: ${ids.length === 1 ? "roof" : "roofs"} ${ids.slice(0, MAX_NAMED_ROOFS).join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
+  const reason = partial ? "Some faces left out. The others still shade" : `Left out, ${ids.length === 1 ? "its shape" : "their shapes"} can't be read`;
+  return `${reason}: ${ids.length === 1 ? "roof" : "roofs"} ${ids.slice(0, MAX_NAMED_ROOFS).join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
 }
 
 function dayOf(date: string): number | null {
@@ -238,6 +239,10 @@ export function sunHours(model: ModelState, options: SunHoursOptions): SunHours 
   return {
     date: options.date, site: { latitudeDeg: where.latitudeDeg, longitudeDeg: where.longitudeDeg, timeZoneOffsetHours: zone, timeZoneAssumed: where.timeZoneOffsetHours === undefined, trueNorthDeg },
     possibleHours: steps.length * each, sun: hourly.map(({ hour, sun }) => ({ hour, altitudeDeg: sun.altitudeDeg, azimuthDeg: sun.azimuthTrueDeg })), places,
-    notCounted: shade.unreadRoofs.length > 0 ? [...listed, leftOutRoofs(shade.unreadRoofs)] : listed, ...(context ? { context: { counted: context.counted, notAssessed: context.notAssessed } } : {}),
+    notCounted: !shade.unreadRoofs.length && !shade.partiallyReadRoofs.length ? listed : [
+      ...listed,
+      ...(shade.unreadRoofs.length ? [leftOutRoofs(shade.unreadRoofs)] : []),
+      ...(shade.partiallyReadRoofs.length ? [leftOutRoofs(shade.partiallyReadRoofs, true)] : []),
+    ], ...(context ? { context: { counted: context.counted, notAssessed: context.notAssessed } } : {}),
   };
 }

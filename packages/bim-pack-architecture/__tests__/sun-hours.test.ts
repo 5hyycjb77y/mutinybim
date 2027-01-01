@@ -2,6 +2,7 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { asElementId, computeSolarPosition, findImpactedSheets, withUpgradePolicy, type Command, type ModelState, type Room, type Space } from "@permitzip/bim-kernel";
+import { ROOF_SURFACE_FACE_ROW } from "../src/kinds";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { SUN_HOURS_SHEET, SUN_HOURS_SHEET_ID, parseSunPoints, sunHours, type SunHours, type SunHoursOptions } from "../src";
 
@@ -67,6 +68,24 @@ describe("sunHours", () => {
     expect(out.places.map((p) => p.hours > 0)).toEqual([false, true]);
     expect(out.notCounted).toContain("Roofs shade with their own slopes. A roof whose shape can't be read casts no shade.");
     expect(out.notCounted.join(" ")).not.toMatch(/taken as flat|Left out/);
+  });
+
+  it("keeps the usable faces in the shade count and distinguishes partial from empty geometry", () => {
+    const original = ROOF_SURFACE_FACE_ROW.planarFacets!;
+    const facets = jest.spyOn(ROOF_SURFACE_FACE_ROW, "planarFacets");
+    const options = { ...winterNoon, places: [at("in the shadow", 0, 24_000)] };
+    try {
+      facets.mockImplementation((el, elements, whole) => [...(original(el, elements, whole) ?? []), []]);
+      const partial = read(model(SITE, roof("gable")), options);
+      expect(partial.places[0]?.hours).toBe(0);
+      expect(partial.notCounted.at(-1)).toBe("Some faces left out. The others still shade: roof R.");
+      facets.mockReturnValue([]);
+      const empty = read(model(SITE, roof("gable")), options);
+      expect(empty.places[0]?.hours).toBeGreaterThan(0);
+      expect(empty.notCounted.at(-1)).toBe("Left out, its shape can't be read: roof R.");
+    } finally {
+      facets.mockRestore();
+    }
   });
 
   it("names a roof it leaves out because its shape can't be read", () => {
