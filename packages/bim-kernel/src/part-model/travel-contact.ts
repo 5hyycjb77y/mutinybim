@@ -15,22 +15,26 @@ import { enclosurePad, overlaps, travelCopies, type TravelQuery } from "./travel
 import { collectTravelObstacles } from "./travel-obstacles";
 import { nonpartTravelObstacles } from "./nonpart-travel-obstacles";
 
-/** Linked models nobody checked the travel against. Present only when there are some: the answer then holds for this model's own solids. */
-interface LinkedNotRead { readonly linkedNotRead?: readonly string[] }
 type OwnSolidsContact =
   | { readonly kind: "clear" }
   | { readonly kind: "contact-bracket"; readonly clearValue: number; readonly contactValue: number; readonly obstacleId: string }
   | { readonly kind: "not-checked"; readonly reason: string };
 export type PartTravelContact =
-  | (Extract<OwnSolidsContact, { kind: "clear" | "contact-bracket" }> & LinkedNotRead)
+  /** Clear of this model's own solids, and the project has no linked model. */
+  | Extract<OwnSolidsContact, { kind: "clear" }>
+  /** Clear of this model's own solids. `linkedNotRead` names the linked models nobody checked the travel against. */
+  | { readonly kind: "clear-in-this-model"; readonly linkedNotRead: readonly string[] }
+  /** A linked model in `linkedNotRead` could stop it sooner. */
+  | (Extract<OwnSolidsContact, { kind: "contact-bracket" }> & { readonly linkedNotRead?: readonly string[] })
   | Extract<OwnSolidsContact, { kind: "not-checked" }>;
 
-/** Check from the saved driver to the requested value against the current native solids. Linked models aren't checked, and are named in `linkedNotRead`. */
+/** Check from the saved driver to the requested value against the current native solids. Linked models aren't checked: they are named in `linkedNotRead`, and while there are any the answer is never plain `clear`. */
 export function partTravelContact(model: ModelState, part: PartInstance, sweep: PartSweep, target: number, links: LinkedTravelReads = {}): PartTravelContact {
   const found = ownSolidsContact(model, part, sweep, target);
   if (found.kind === "not-checked") return found;
   const linkedNotRead = linkedModelsLeftOut(model, links);
-  return linkedNotRead.length ? { ...found, linkedNotRead } : found;
+  if (!linkedNotRead.length) return found;
+  return found.kind === "clear" ? { kind: "clear-in-this-model", linkedNotRead } : { ...found, linkedNotRead };
 }
 
 function ownSolidsContact(model: ModelState, part: PartInstance, sweep: PartSweep, target: number): OwnSolidsContact {

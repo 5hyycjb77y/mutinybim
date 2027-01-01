@@ -170,7 +170,7 @@ it('says which linked models a travel check left out, clear or stopped', () => {
   expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Stopped before contact · bollard · Linked models not checked: Architect')
   // Short of the stop, from the same proof.
   change('0.3')
-  expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Clear over the requested travel · Linked models not checked: Architect')
+  expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Clear of this model over the requested travel · Linked models not checked: Architect')
 })
 
 it('keeps checked travel preview-only on a branch where rebase can reuse a revision', () => {

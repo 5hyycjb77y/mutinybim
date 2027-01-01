@@ -89,9 +89,9 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
         fullTravel.current = proof
       }
       const whole = proof.result
-      if (whole.kind === 'clear' || target === end) result = whole
-      else if (whole.kind === 'contact-bracket' && (forward ? target <= whole.clearValue : target >= whole.clearValue)) result = { kind: 'clear', ...(whole.linkedNotRead ? { linkedNotRead: whole.linkedNotRead } : {}) }
-      else if (whole.kind === 'contact-bracket' && (forward ? target >= whole.contactValue : target <= whole.contactValue)) result = whole
+      if (whole.kind !== 'contact-bracket' || target === end) result = whole
+      else if (forward ? target <= whole.clearValue : target >= whole.clearValue) result = whole.linkedNotRead ? { kind: 'clear-in-this-model', linkedNotRead: whole.linkedNotRead } : { kind: 'clear' }
+      else if (forward ? target >= whole.contactValue : target <= whole.contactValue) result = whole
       else result = partTravelContact(model, current, sweep, target)
     }
     if (result.kind === 'not-checked') {
@@ -99,7 +99,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
       setStatus('Not checked · ' + result.reason)
       return null
     }
-    const value = result.kind === 'clear' ? target : result.clearValue
+    const value = result.kind === 'contact-bracket' ? result.clearValue : target
     const next = { values: { [sweep.param]: value } }
     if (!show(next)) return null
     // A branch rebase can replace geometry without changing its numeric head.
@@ -110,8 +110,8 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
       return null
     }
     request.current = { id, target, revision: model.revision }
-    const left = result.linkedNotRead ?? []
-    setStatus((result.kind === 'clear' ? 'Clear over the requested travel' : 'Stopped before contact · ' + result.obstacleId)
+    const left = result.kind === 'clear' ? [] : result.linkedNotRead ?? []
+    setStatus((result.kind === 'clear' ? 'Clear over the requested travel' : result.kind === 'clear-in-this-model' ? 'Clear of this model over the requested travel' : 'Stopped before contact · ' + result.obstacleId)
       + (left.length ? ` · Linked models not checked: ${left.slice(0, 3).join(', ')}${left.length > 3 ? ` and ${left.length - 3} more` : ''}` : ''))
     return next
   }

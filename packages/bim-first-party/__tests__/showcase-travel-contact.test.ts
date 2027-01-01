@@ -15,7 +15,8 @@ it("certifies the single Showcase leaf against the model and rechecks a relocate
   expect(hit.kind).toBe("contact-bracket");
   if (hit.kind !== "contact-bracket") throw new Error(JSON.stringify(hit));
   expect(hit.obstacleId).toBe(stop.id);
-  expect(partTravelContact(model, door, sweep, hit.clearValue).kind).toBe("clear");
+  // The Showcase names linked models nobody read here, so it is never plain clear.
+  expect(partTravelContact(model, door, sweep, hit.clearValue)).toEqual({ kind: "clear-in-this-model", linkedNotRead: hit.linkedNotRead });
   const closer = { ...stop, position: { x: stop.position.x, y: stop.position.y - 150 } };
   const changed = { ...model, elements: { ...model.elements, [stop.id]: closer } };
   const next = partTravelContact(changed, door, sweep, 1);
@@ -146,7 +147,7 @@ it("treats a pack's physical kind in the swing as an obstacle, read by its field
     position: { x: stop.position.x, y: stop.position.y }, size: { x: 600, y: 600 }, height: 1200,
   } as unknown as BimElement;
   const changed = { ...model, elements: { ...model.elements, [inSwing.id]: inSwing } };
-  expect(partTravelContact(changed, door, sweep, hit.clearValue).kind).not.toBe("clear");
+  expect(partTravelContact(changed, door, sweep, hit.clearValue).kind).not.toMatch(/^clear/);
 });
 
 it("certifies the leaf where no part's file is loaded, by the size each record gives", () => {
@@ -163,13 +164,13 @@ it("names the linked models it left out, and never calls them clear", () => {
   expect(partTravelContact(alone, door, sweep, 1)).toEqual({ kind: "clear" });
   // The model names a linked file nobody read.
   const named: ModelState = { ...alone, elements: { ...alone.elements, [level.id]: { ...own, linkedStoreys: { architect: "Ground" } } } };
-  expect(partTravelContact(named, door, sweep, 1)).toEqual({ kind: "clear", linkedNotRead: ["architect"] });
+  expect(partTravelContact(named, door, sweep, 1)).toEqual({ kind: "clear-in-this-model", linkedNotRead: ["architect"] });
   // A file the host read still isn't checked here, unless it is known to be empty.
   const source = { modelId: "architect", label: "Architect", elements: [] };
   const body = { globalId: "w", name: "w", ifcClass: "IfcWall", kind: "wall", box: [0, 0, 0, 1, 1, 1] } as const;
-  expect(partTravelContact(named, door, sweep, 1, { linked: [{ ...source, elements: [body] }] })).toEqual({ kind: "clear", linkedNotRead: ["Architect"] });
+  expect(partTravelContact(named, door, sweep, 1, { linked: [{ ...source, elements: [body] }] })).toEqual({ kind: "clear-in-this-model", linkedNotRead: ["Architect"] });
   expect(partTravelContact(named, door, sweep, 1, { linked: [{ ...source, verifiedEmpty: true }] })).toEqual({ kind: "clear" });
-  expect(partTravelContact(alone, door, sweep, 1, { linkedIncomplete: true })).toEqual({ kind: "clear", linkedNotRead: ["some not named"] });
+  expect(partTravelContact(alone, door, sweep, 1, { linkedIncomplete: true })).toEqual({ kind: "clear-in-this-model", linkedNotRead: ["some not named"] });
   expect(partTravelContact({ ...named, elements: { ...named.elements, [stop.id]: stop, [stop.typeId]: model.elements[stop.typeId]! } }, door, sweep, 1))
     .toMatchObject({ kind: "contact-bracket", obstacleId: stop.id, linkedNotRead: ["architect"] });
 });

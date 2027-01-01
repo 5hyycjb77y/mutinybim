@@ -1512,8 +1512,8 @@ export default defineScript({
   },
   {
     name: "ctx.partTravelContact",
-    summary: "Check one rigid slide or hinge swing from the current driver to the requested target. A contact bracket gives the last proved-clear value and a tested contact pose. An incomplete read or unsupported solid can return not-checked. The check is against this model's own solids: linkedNotRead names any linked models it left out, so a clear answer with that field says nothing about them.",
-    signature: 'partTravelContact(partId: string, positionId: string, target: number): {kind: "clear"; linkedNotRead?: string[]} | {kind: "contact-bracket"; clearValue: number; contactValue: number; obstacleId: string; linkedNotRead?: string[]} | {kind: "not-checked"; reason: string}',
+    summary: "Check one rigid slide or hinge swing from the current driver to the requested target. A contact bracket gives the last proved-clear value and a tested contact pose. An incomplete read or unsupported solid can return not-checked. The check is against this model's own solids. While the project has linked models the answer is clear-in-this-model, never clear, and linkedNotRead names them; one of them could also stop a contact bracket sooner.",
+    signature: 'partTravelContact(partId: string, positionId: string, target: number): {kind: "clear"} | {kind: "clear-in-this-model"; linkedNotRead: string[]} | {kind: "contact-bracket"; clearValue: number; contactValue: number; obstacleId: string; linkedNotRead?: string[]} | {kind: "not-checked"; reason: string}',
     example: layout('    ctx.report("Door swing", ctx.partTravelContact("showcase-hinge-door", "swing", 1));', '{ all: true }'),
     topics: ["door", "swing", "hinge", "slide", "travel", "first contact"],
   },

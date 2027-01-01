@@ -31,7 +31,8 @@ export function doorTravelLine(model: ModelState, reads: LinkedTravelReads = {})
   if (door?.kind !== "part" || !sweep) return null;
   const found = partTravelContact(model, door, sweep, 1, reads);
   if (found.kind === "not-checked") return `${door.mark}: NOT CHECKED. ${found.reason}`;
-  const said = found.kind === "clear" ? "CLEAR to fully open" : `STOPS at ${Math.floor(found.clearValue * 100)}% open, before ${found.obstacleId}`;
+  if (found.kind === "clear") return `${door.mark}: CLEAR to fully open. No linked models.`;
+  const said = found.kind === "clear-in-this-model" ? "CLEAR OF THIS MODEL to fully open" : `STOPS at ${Math.floor(found.clearValue * 100)}% open, before ${found.obstacleId}`;
   return `${door.mark}: ${said}. ${found.linkedNotRead ? `Linked models not checked: ${found.linkedNotRead.join(", ")}.` : "No linked models."}`;
 }
 
