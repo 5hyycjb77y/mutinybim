@@ -303,6 +303,7 @@ import { showcaseEmergencySourcePorts, showcaseEmergencySourceRuns, showcaseEmer
 import { showcaseSweepPrecision, showcaseSweepPrecisionSheet } from "./showcase-sweep-precision";
 import { showcaseFixtureUnitSources } from "./showcase-fixture-unit-sources";
 import { airRing, airRingSheet } from "./showcase-compressed-air";
+import { showcaseNozzleSizeParts, showcaseNozzleSizeSheet } from "./showcase-nozzle-size";
 import { RUN_PARTS_STORM_SYSTEM, showcaseRunPartsPipes, showcaseRunPartsPrint, showcaseRunPartsSheet } from "./showcase-run-parts";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseStructuralStyles } from "./showcase-structural-styles";
@@ -439,6 +440,7 @@ import { showcaseLayoutPointsSheet } from "./showcase-layout-points";
 import { showcaseDaylightStudySheet } from "./showcase-daylight-study";
 import { showcaseFpMinimum } from "./showcase-fp-minimum";
 import { showcaseSprinklerHeads, showcaseSprinklerHeadsSheet } from "./showcase-sprinkler-heads";
+import { showcaseOpposedBranches, showcaseOpposedBranchesSheet } from "./showcase-opposed-branches";
 import { showcaseReviewerMarkers, showcaseReviewerSheet, showcaseWetMarker, showcaseWetNetwork, showcaseWetSheet, showcaseWetSupplyMarkers } from "./showcase-fp-wet";
 import { showcaseSiteSafetyZones } from "./showcase-site-safety-zones";
 import { showcaseSiteSafetySeries } from "./showcase-site-safety-series";
@@ -5129,7 +5131,7 @@ function buildShowcase(modelId: string): ModelState {
       textSize: 4,
       paragraphs: [
         { runs: [{ text: "NATIVE SUBSYSTEM REVIEW", bold: true }] },
-        { runs: [{ text: "Run reconcile-models for the wall below. The screen matches, the post is new. Use reconcile-branch to compare a shared model. Only an owned source can create a branch." }] },
+        { runs: [{ text: "Run reconcile-models. The screen matches, the post is new. Use reconcile-branch to track or unlink reviews, include dependencies and filter conflicts. Staging requires an owned source." }] },
         { runs: [{ text: "Run the native-subsystem-layout kit example. It places exact catalog parts and checks the named native connectors and routes on two levels." }] },
         { runs: [{ text: "GREENHOUSE: confirm the hydronic buffer-to-growpipe and gutter-to-drain runs. The screen and climate references align. The fertigation route is unresolved." }] },
         { runs: [{ text: "ASSEMBLY BOUNDARIES: separately named equipment groups pass only when their exact native path is joined." }] },
@@ -6967,12 +6969,13 @@ function buildShowcase(modelId: string): ModelState {
     { "ci-2": Math.round(10 * FT), "smh-1": Math.round(62 * FT) },
     { returnPeriodYr: 10, includeEgl: false },
   );
-  const showcaseStorm = runDesignStorm({ duration_min: 1440, return_period_yr: 10 }).detail;
+  const showcaseStormInput = { duration_min: 1440, return_period_yr: 10 };
+  const showcaseStorm = runDesignStorm(showcaseStormInput).detail;
   const showcaseStormDepths = (key: "stormIn" | "publishedIn") =>
     [5, 60, 120, 1440].map((min) => showcaseStorm.nested.find((n) => n.durationMin === min)?.[key].toFixed(2)).join(" / ");
   const detentionStorm = {
     area_acres: 1.8,
-    rainfall_in: showcaseStorm.totalDepthIn,
+    storm: showcaseStormInput,
     curve_number: 84,
     tc_min: 12,
   };
@@ -7820,7 +7823,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "STORMWATER DETENTION ROUTING (NRCS TR-55 & MODIFIED PULS)", bold: true }] },
         { runs: [{ text: `10-YR, 24-HR DESIGN STORM (ALTERNATING BLOCKS), WETTEST 5 MIN / 1 HR / 2 HR / 24 HR: ${showcaseStormDepths("stormIn")} in (RAINFALL TABLE: ${showcaseStormDepths("publishedIn")} in)` }] },
         { runs: [{ text: `BASIN: 1.80 ac, CN = 84, 24-hr P = ${showcaseStorm.totalDepthIn.toFixed(2)} in, Tc = 12.0 min -> TR-55 Runoff Q = ${showcaseDetention.detail.runoff.runoffDepthIn.toFixed(2)} in` }] },
-        { runs: [{ text: `INFLOW PEAK: ${showcaseDetention.detail.routing.peakInflowCfs.toFixed(2)} cfs   |   ROUTED OUTFLOW PEAK: ${showcaseDetention.detail.routing.peakOutflowCfs.toFixed(2)} cfs (${showcaseDetention.detail.routing.attenuationPct.toFixed(1)}% ATTENUATION)` }] },
+        { runs: [{ text: `INFLOW PEAK (STORM TIMED IN 5 MIN BLOCKS): ${showcaseDetention.detail.routing.peakInflowCfs.toFixed(2)} cfs   |   ROUTED OUTFLOW PEAK: ${showcaseDetention.detail.routing.peakOutflowCfs.toFixed(2)} cfs (${showcaseDetention.detail.routing.attenuationPct.toFixed(1)}% ATTENUATION)` }] },
         { runs: [{ text: `PEAK WSEL: ${showcaseDetention.detail.routing.peakStageFt.toFixed(2)} ft   |   MAX STORAGE: ${showcaseDetention.detail.routing.maxStorageFt3.toFixed(0)} ft³ (${showcaseDetention.detail.routing.maxStorageAcFt.toFixed(3)} ac-ft)` }] },
         { runs: [{ text: `VOLUME RESIDUAL: ${showcaseDetention.detail.routing.volumeBalanceResidualFt3.toExponential(2)} ft³   |   20 ft³ TEST BASIN: ${storageTrial}` }] },
         { runs: [{ text: `NEAR-DRY CHAMBER TEST (SEPARATE FROM SITE): PEAK STORAGE ${chamberControl.maxStorageFt3.toFixed(3)} ft³   |   PEAK FLOW ${chamberControl.peakOutflowCfs.toFixed(6)} cfs` }] },
@@ -9671,6 +9674,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseRunPartsPipes());
   m = runCmds(m, showcaseRunPartsSheet(m));
   m = runCmds(m, showcaseRunPartsPrint(m));
+  // P-167 (#447): two overflow nozzles of one type, one stating its own size.
+  m = runCmds(m, showcaseNozzleSizeParts());
+  m = runCmds(m, showcaseNozzleSizeSheet(m));
   // G-441: parts people use while walking: a trampoline, a panelboard, and a button that opens a gate.
   m = runCmds(m, showcasePlayablePartsSheet());
   // G-442: the built-in avatars people wear in a walk: a site worker, a robot and a dragon.
@@ -11537,6 +11543,9 @@ function buildShowcase(modelId: string): ModelState {
   // FP-611 (#419): generic sprinkler heads joined to a wet branch at their inlets, one of them an older head that had none.
   m = runCmds(m, showcaseSprinklerHeads());
   m = runCmds(m, showcaseSprinklerHeadsSheet(m));
+  // FP-612 (#418): two pairs of branches leaving opposite sides of a sprinkler main, each pair on one cross.
+  m = runCmds(m, showcaseOpposedBranches());
+  m = runCmds(m, showcaseOpposedBranchesSheet(m));
   // G-469 (#2340): Built in and Demolished in reviewed on a mixed selection (the Group assignment review walls and Level 1), nothing applied.
   m = runCmds(m, showcaseBulkPhaseReview(m));
   // G-476 (#2340): one instance field (acoustic rating) reviewed on the same walls and Level 1, nothing applied.
