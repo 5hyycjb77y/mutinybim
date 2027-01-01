@@ -1508,6 +1508,7 @@ structural.applySteelFraming :: applySteelFraming(ctx: ScriptContext, idOrHost: 
 structural.asce7SnowLoadsBlock :: asce7SnowLoadsBlock(spec: Asce7SnowLoadsSpec): Asce7SnowLoadsBlockResult
 structural.asce7SnowLoadsCheck :: asce7SnowLoadsCheck(ctx: ScriptContext, spec: Asce7SnowLoadsSpec): Asce7SnowLoadsCheckResult
 structural.catalogHoleRules :: catalogHoleRules(ctx: ScriptContext, values: unknown, member: CatalogHoleRulesSpec): { readonly rules: readonly HoleRuleSpec[]; readonly notes: readonly string[] }
+structural.checkSteelFrameFabrication :: checkSteelFrameFabrication(ctx: ScriptContext, job: SteelFrameJob): SteelFrameFabricationReport
 structural.checkWoodAnchorage :: checkWoodAnchorage(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
 structural.checkWoodBearing :: checkWoodBearing(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo
 structural.checkWoodColumn :: checkWoodColumn(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodMemberCheckInfo
@@ -1549,6 +1550,7 @@ structural.eccentricWeldGroupCheck :: eccentricWeldGroupCheck(ctx: ScriptContext
 structural.equipmentMass :: equipmentMass(ctx: ScriptContext, partId: string): Measure | null
 structural.equipmentWeight :: equipmentWeight(input: EquipmentWeightInput): EquipmentWeightResult
 structural.exportShearPlateFabrication :: exportShearPlateFabrication(ctx: ScriptContext, spec: ShearPlateFabricationSpec): ShearPlateFabricationReport
+structural.exportSteelFrameFabrication :: exportSteelFrameFabrication(ctx: ScriptContext, spec: SteelFrameExport): SteelFrameFabricationReport
 structural.findConnectors :: findConnectors(ctx: ScriptContext, filter?: ConnectorProductFilter): ConnectorProductInfo[]
 structural.findWoodProducts :: findWoodProducts(ctx: ScriptContext, filter?: WoodProductFilter): WoodProductInfo[]
 structural.fireBlocking :: fireBlocking(ctx: ScriptContext, spec: FireBlockingSpec): string
