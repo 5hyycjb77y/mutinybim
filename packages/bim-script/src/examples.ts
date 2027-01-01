@@ -2207,6 +2207,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "drainage angles", "wye", "fewer bends", "takeoff angle", "branchOptions"],
   },
   {
+    name: "run-line-codes",
+    title: "A line code on one run",
+    builds: "Synthetic drains: a condensate system that prints CD by itself, and one run of a sanitary system labelled CD while the system's other run still prints SAN. A reset option puts the system's code back.",
+    topics: ["plumbing", "line code", "condensate label", "SAN", "CD", "setLineCode"],
+  },
+  {
     name: "unequal-drain-sizes",
     title: "Drains of different sizes",
     builds: "A synthetic 1½ in. drain made 3 in. before a 3 in. drain joins it, and a 1½ in. drop that grows through a reducer into a 3 in. drain.",
