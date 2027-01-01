@@ -221,7 +221,7 @@ export function FormScheduleViewer({
     ;(opened ?? opener ?? filterRef.current)?.focus()
     pickCell(null)
   }
-  const pinned = usePinnedRoute(model.modelId, form.elementId)
+  const { pinned, setPinned } = usePinnedRoute(model.modelId, form.elementId)
   const viewport = useMemo(() => viewPlacement(documentIndex(model), view.id), [model, view.id])
   const sheet = useMemo(() => (viewport ? documentIndex(model).sheets.find((s) => s.id === viewport.sheetId) : undefined), [model, viewport])
   const readOnlyHint = formRow?.readOnlyHint
@@ -475,7 +475,7 @@ export function FormScheduleViewer({
 
           {traceable && picked && <FormCellSourcePanel id={sourceId} model={model} form={form} pick={picked} pinned={pinned} onShowInModel={onShowInModel} onClose={closeSource} />}
 
-          {formRow?.routeOf && <FormRoutePanel key={view.id} model={model} form={form} pinned={pinned} selected={routeId} onSelect={selectOnRoute} onShowInModel={onShowInModel} />}
+          {formRow?.routeOf && <FormRoutePanel key={view.id} model={model} form={form} pinned={pinned} onPin={setPinned} selected={routeId} onSelect={selectOnRoute} onShowInModel={onShowInModel} />}
 
           {(evaluated.summary || evaluated.totals.length > 0) && (
             <div className="grid gap-4 md:grid-cols-2">

@@ -7,7 +7,7 @@ import { applyCommand as apply } from '../../bim-first-party/__tests__/fp-fixtur
 import { formOf, marked, metric, wetMain } from '../../bim-first-party/__tests__/fp-route-fixture'
 import { FormScheduleViewer } from '../src/editor/schedules/FormScheduleViewer'
 import { layoutRoute, placeLabels, shortNames, VIEW } from '../src/editor/schedules/form-route-layout'
-import { clearPinnedRoutes } from '../src/editor/schedules/pinned-routes'
+import { RoutePinProvider } from '../src/editor/schedules/pinned-routes'
 import { TooltipProvider } from '../src/ui/tooltip'
 
 const OUTLETS = 'fp_balanced_study'
@@ -35,8 +35,6 @@ const live = () => screen.getByTestId('form-route-live')
 const pinned = () => screen.getByTestId('form-route-pinned')
 const press = (within_: HTMLElement, name: RegExp) => fireEvent.click(within(within_).getByRole('button', { name }))
 const pin = () => press(live(), /^Pin/)
-
-beforeEach(() => act(clearPinnedRoutes))
 
 describe('the drawing', () => {
   it.each([0, 37, 90, 211])('fits the view with labels that never cross a pipe or each other, turned %i degrees', (deg) => {
@@ -257,12 +255,23 @@ describe('a pinned result', () => {
   })
 
   it('stays while the schedule is closed, for the same system only, until unpinned', () => {
-    const ui = render(editor(base))
+    const ui = render(<RoutePinProvider>{editor(base)}</RoutePinProvider>)
     pin()
-    ui.unmount()
-    render(editor({ ...rougher, revision: asRevision(9) }, 'fp_loss_detail'))
+    ui.rerender(<RoutePinProvider>{null}</RoutePinProvider>)
+    ui.rerender(<RoutePinProvider>{editor({ ...rougher, revision: asRevision(9) }, 'fp_loss_detail')}</RoutePinProvider>)
     expect(pinned()).toHaveTextContent(entry(base))
     press(pinned(), /^Unpin/)
+    expect(screen.queryByTestId('form-route-pinned')).toBeNull()
+  })
+
+  it('keeps identical model ids in separate editor sessions apart', () => {
+    const ui = render(<RoutePinProvider key="one">{editor(base)}</RoutePinProvider>)
+    pin()
+    expect(pinned()).toHaveTextContent(entry(base))
+    ui.rerender(<RoutePinProvider key="two">{editor(rougher)}</RoutePinProvider>)
+    expect(screen.queryByTestId('form-route-pinned')).toBeNull()
+    ui.unmount()
+    render(editor(base))
     expect(screen.queryByTestId('form-route-pinned')).toBeNull()
   })
 

@@ -7,12 +7,13 @@ import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
 import { ToggleGroup, ToggleGroupItem } from '../../ui/toggle-group'
 import { FormRouteView, type FormRouteViewOptions } from './FormRouteView'
-import { pinnedStanding, pinRoute, unpinRoute, type PinnedRoute } from './pinned-routes'
+import { pinnedStanding, type PinnedRoute } from './pinned-routes'
 
 interface Props {
   readonly model: ModelState
   readonly form: FormScheduleDefinition
   readonly pinned: PinnedRoute | null
+  readonly onPin: (value: PinnedRoute | null) => void
   readonly selected: string | null
   readonly onSelect: (id: string) => void
   readonly onShowInModel: (elementIds: readonly string[]) => void
@@ -31,7 +32,7 @@ function Snapshot({ revision, digest }: { readonly revision: number; readonly di
  * from the model being drawn, so it can't be an earlier answer arriving late. A
  * pinned one is what was on screen when a person kept it; only they replace it.
  */
-export function FormRoutePanel({ model, form, pinned, selected, onSelect, onShowInModel }: Props) {
+export function FormRoutePanel({ model, form, pinned, onPin, selected, onSelect, onShowInModel }: Props) {
   const read = useMemo(() => formRoute(model, form), [model, form])
   const live = 'route' in read ? read.route : null
   const [chosen, setChosen] = useState<string | null>(null)
@@ -77,7 +78,7 @@ export function FormRoutePanel({ model, form, pinned, selected, onSelect, onShow
             <Badge variant="secondary">Live</Badge>
             {live && <Snapshot revision={model.revision} digest={live.snapshot} />}
             {live && (
-              <Button size="xs" variant="outline" disabled={same} title={same ? 'This result is already pinned' : 'Keep this result as it is while the model changes'} onClick={() => pinRoute(form.elementId, { route: live, model })}>
+              <Button size="xs" variant="outline" disabled={same} title={same ? 'This result is already pinned' : 'Keep this result as it is while the model changes'} onClick={() => onPin({ route: live, model })}>
                 <Pin data-icon="inline-start" />
                 {pinned ? 'Pin this result instead' : 'Pin this result'}
               </Button>
@@ -99,7 +100,7 @@ export function FormRoutePanel({ model, form, pinned, selected, onSelect, onShow
               <span>
                 Pinned at revision {pinned.model.revision} · snapshot <span className="font-mono" title={pinned.route.snapshot}>{pinned.route.snapshot.slice(0, 23)}</span>
               </span>
-              <Button size="xs" variant="ghost" onClick={() => unpinRoute(pinned.model.modelId, form.elementId)}>
+              <Button size="xs" variant="ghost" onClick={() => onPin(null)}>
                 <PinOff data-icon="inline-start" />
                 Unpin
               </Button>
