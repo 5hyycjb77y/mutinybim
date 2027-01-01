@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen } from '@testing-library/react'
-import { DEFAULT_SETTINGS, asElementId, asRevision, executeCommand, type Command, type ModelState, type UnitSystem, type Wall } from '@permitzip/bim-kernel'
+import { DEFAULT_SETTINGS, asElementId, asRevision, executeCommand, organizationOf, type Command, type ModelState, type UnitSystem, type Wall } from '@permitzip/bim-kernel'
 import { MutinyThemeProvider } from '@permitzip/bim-ui'
 import { ManageGroupsDialog } from '../src/editor/organization/ManageGroupsDialog'
 
@@ -64,10 +64,17 @@ it.each([['metric', 'Type the spacing as a length, like 12000 or 12 m.'], ['impe
 })
 
 it('a saved spacing left as it was keeps its exact length in a metric model', () => {
-  const { submit } = open(unitIn('metric', { x: 12192.4, y: -9144.4 }))
+  const model = unitIn('metric', { x: 12192.4, y: -9144.4 })
+  const offsets = (m: ModelState) => organizationOf(m).groupById.get('grp-a')?.entry.typical?.copies.map((c) => c.offset)
+  const { submit } = open(model)
   expect(shown()).toEqual(['12 192 mm', '-9 144 mm'])
   apply()
-  expect(submit).toHaveBeenCalledWith(spacing(12192.4, -9144.4), expect.anything())
+  // The save leaves out what nobody changed, so read the spacing back from the saved model.
+  const [command] = submit.mock.calls[0] ?? []
+  if (!command) throw new Error('nothing was saved')
+  const copies = offsets(run(model, command))
+  expect(copies).toEqual(offsets(model))
+  expect(copies?.[0]?.x).toBeCloseTo(12192.4, 6)
 })
 
 it('keeps what a typed number means if the model’s units change while the dialog is open', () => {
@@ -76,4 +83,42 @@ it('keeps what a typed number means if the model’s units change while the dial
   show(unitIn('imperial'))
   apply()
   expect(submit).toHaveBeenCalledWith(spacing(10000, -8000), expect.anything())
+})
+
+// A typical whose copies aren't on a plain grid, at a spacing neither box can print in full.
+const placed = (unitSystem: UnitSystem): ModelState => run(unitIn(unitSystem), {
+  type: 'set_group_typical', groupId: 'grp-a', mark: '001',
+  copies: [{ mark: '7B', offset: { x: 10000.4, y: 0 }, rotationDeg: 90 }, { mark: '7C', offset: { x: -21000, y: 500.3 }, rotationDeg: 0 }],
+})
+const edit = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+describe.each(['metric', 'imperial'] as const)('a saved typical opened in a %s model', (units) => {
+  it('keeps its copies when only the label changes, even after a spacing is typed and put back', () => {
+    const { submit } = open(placed(units))
+    const [dx] = boxes()
+    const was = (dx as HTMLInputElement).value
+    fireEvent.change(dx, { target: { value: '7 m' } })
+    fireEvent.change(dx, { target: { value: was } })
+    edit('Each one is a', 'Suite')
+    apply()
+    expect(submit).toHaveBeenCalledWith({ type: 'set_group_typical', groupId: 'grp-a', label: 'Suite' }, expect.anything())
+  })
+
+  it('keeps each copy’s place when a new mark renumbers them', () => {
+    const { submit } = open(placed(units))
+    edit('This one’s mark', '101')
+    apply()
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ mark: '101', copies: [
+      { mark: '102', offset: { x: 10000.4, y: 0 }, rotationDeg: 90 },
+      { mark: '103', offset: { x: -21000, y: 500.3 }, rotationDeg: 0 },
+    ] }), expect.anything())
+  })
+
+  it('lays the copies out again at the exact spacing when the count changes', () => {
+    const { submit } = open(unitIn(units, { x: 12192.4, y: -9144.4 }))
+    edit('How many in all', '6')
+    apply()
+    expect(submit).toHaveBeenCalledWith(spacing(12192.4, -9144.4), expect.anything())
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ array: expect.objectContaining({ count: 6, columns: 2 }) }), expect.anything())
+  })
 })
