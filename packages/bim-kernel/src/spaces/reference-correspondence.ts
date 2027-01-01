@@ -1,3 +1,4 @@
+import { applyAffine2D as applyReferenceTransform, type Affine2D as ReferenceTransform2D } from "../math/affine-2d";
 import { fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { geometryAt } from "../math/geometry-index";
 import type { RunPoint } from "../routing/types";
@@ -29,15 +30,7 @@ const MAX_SCALE_FACTOR = 1e6;
 const COLLINEAR_REL_TOL = 1e-10;
 const PLANE_NORMAL_DOT_TOL = 1e-6;
 
-/** 2D affine matrix `x' = a*x + b*y + tx`, `y' = c*x + d*y + ty`. */
-export interface ReferenceTransform2D {
-  readonly a: number;
-  readonly b: number;
-  readonly c: number;
-  readonly d: number;
-  readonly tx: number;
-  readonly ty: number;
-}
+export { applyReferenceTransform, type ReferenceTransform2D };
 
 export type RevisionAlignmentMode = "rigid" | "similarity" | "affine";
 export type RevisionAlignmentCoordinateUnit = "page" | "mm";
@@ -178,14 +171,6 @@ function requireNonNegativeFinite(value: number, label: string): number {
     throw new Error(`${label} must be zero or a positive finite number.`);
   }
   return value;
-}
-
-/** Apply a 2D affine transform to a single point. */
-export function applyReferenceTransform(transform: ReferenceTransform2D, point: Vec2): Vec2 {
-  return {
-    x: transform.a * point.x + transform.b * point.y + transform.tx,
-    y: transform.c * point.x + transform.d * point.y + transform.ty,
-  };
 }
 
 /** Invert a non-singular 2D affine transform. */
