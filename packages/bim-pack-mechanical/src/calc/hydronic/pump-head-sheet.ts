@@ -178,8 +178,8 @@ export function hydronicPumpHeadSheetSpec(request: CalcSheetBuildRequest): CalcS
     typed("equip_head", "Equipment head loss", "ft_wc", d.totalEquipmentHeadFt, "Sum of coil, chiller/boiler & valve drops", 2),
     typed("static_head", "Open-loop static head", "ft_wc", d.staticHeadFt, d.staticHeadFt > 0 ? "Open circuit static lift" : "Closed loop (0 ft)", 2),
     typed("sf_mult", "Safety factor multiplier", "1", 1 + d.safetyFactorPct / 100, d.safetyFactorPct > 0 ? `+${fmt(d.safetyFactorPct, 1)}% explicit safety factor` : "0% (none applied)", 3),
-    typed("eta_pump", "Pump efficiency", "1", d.pumpEfficiency, "Hydraulic efficiency", 3),
-    typed("eta_motor", "Motor efficiency", "1", d.motorEfficiency, "NEMA motor efficiency", 3),
+    typed("eta_pump", "Pump efficiency", "1", d.pumpEfficiency, d.pumpEfficiencySource === "given" ? "Hydraulic efficiency" : "Assumed, none given", 3),
+    typed("eta_motor", "Motor efficiency", "1", d.motorEfficiency, d.motorEfficiencySource === "given" ? "NEMA motor efficiency" : "Assumed, none given", 3),
     typed("max_vel_util", `Peak velocity utilization (${d.maxVelocitySegmentId})`, "%", d.maxVelocityUtilPct, `Peak V = ${fmt(d.maxVelocityFps, 2)} ft/s`, 1),
     typed("max_fric_util", `Peak friction utilization (${d.maxFrictionSegmentId})`, "%", d.maxFrictionUtilPct, `Peak S = ${fmt(d.maxFrictionFtPer100Ft, 2)} ft/100 ft`, 1),
     ...(d.npsh

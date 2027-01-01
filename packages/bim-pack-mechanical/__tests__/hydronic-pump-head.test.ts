@@ -22,6 +22,7 @@ import {
   resolvePipeGeometry,
   solveDarcyFrictionFactor,
   standardFittingK,
+  type HydronicPumpHeadDetail,
   type HydronicPumpHeadRawInput,
 } from "../src";
 
@@ -51,10 +52,10 @@ function val(run: Extract<ReturnType<typeof runCalc>, { ok: true }>["run"], key:
 
 describe("mech.hydronic_pump_head", () => {
   describe("reference cases", () => {
-    it("ships 4 hand-worked reference cases pinned to 1.0.0 and every case matches", () => {
+    it("ships 4 hand-worked reference cases pinned to 1.1.0 and every case matches", () => {
       expect(HYDRONIC_PUMP_HEAD_REFERENCES).toHaveLength(4);
       for (const ref of HYDRONIC_PUMP_HEAD_REFERENCES) {
-        expect(ref.version).toBe("1.0.0");
+        expect(ref.version).toBe("1.1.0");
         const res = runCalc(ref.inputs);
         if (!res.ok) throw new Error(`${ref.label}: ${res.reason}`);
         const mismatches = compareReferenceCase(ref, res.run.values);
@@ -296,6 +297,53 @@ describe("mech.hydronic_pump_head", () => {
           segments: [{ id: "S1", label: "Both equip", flow_gpm: 20, length_ft: 50, nominal_size_in: 2, equipment_drop_ft: 10, equipment_drop_psi: 5 }],
         }).ok,
       ).toBe(false);
+    });
+  });
+
+  describe("where the efficiencies came from", () => {
+    const loop: HydronicPumpHeadRawInput = {
+      temp_f: 140,
+      segments: [{ id: "S1", label: "Heating loop", flow_gpm: 150, length_ft: 100, nominal_size_in: 4, pipe_material: "steel_sch40", equipment_drop_ft: 60 }],
+    };
+    const run = (extra: Partial<HydronicPumpHeadRawInput>) => {
+      const res = runCalc({ ...loop, ...extra });
+      if (!res.ok) throw new Error(res.reason);
+      return { values: res.run.values, inputs: res.run.inputs, detail: res.run.detail as HydronicPumpHeadDetail, notes: res.run.issues.map((i) => [i.severity, i.message]) };
+    };
+
+    it("says which efficiency it assumed, and gives the same numbers as the same efficiency given", () => {
+      const given = run({ pump_efficiency: 0.75, motor_efficiency: 0.9 });
+      expect(given.detail).toMatchObject({ pumpEfficiencySource: "given", motorEfficiencySource: "given" });
+      expect(given.notes).toEqual([]);
+
+      const blank = run({});
+      expect(blank.values).toEqual(given.values);
+      expect(blank.detail).toMatchObject({ pumpEfficiency: 0.75, pumpEfficiencySource: "assumed", motorEfficiency: 0.9, motorEfficiencySource: "assumed" });
+      expect(blank.notes).toEqual([["info", "No pump or motor efficiency is given, so 0.75 for the pump and 0.90 for the motor are assumed. Horsepower, motor size and kW depend on them. Enter the values from the product data."]]);
+      // A saved run keeps the blanks, so it never reads as if someone had entered them.
+      expect(blank.inputs).not.toHaveProperty("pump_efficiency");
+      expect(blank.inputs).not.toHaveProperty("motor_efficiency");
+
+      expect(run({ motor_efficiency: 0.895 }).notes).toEqual([["info", "No pump efficiency is given, so 0.75 is assumed. Horsepower, motor size and kW depend on it. Enter the value from the product data."]]);
+      const noMotor = run({ pump_efficiency: 0.7 });
+      expect(noMotor.detail).toMatchObject({ pumpEfficiency: 0.7, pumpEfficiencySource: "given", motorEfficiencySource: "assumed" });
+      expect(noMotor.notes).toEqual([["info", "No motor efficiency is given, so 0.90 is assumed. The kW depends on it. Enter the value from the product data."]]);
+    });
+
+    it("says so on the calculation sheet, with the same numbers", () => {
+      const printed = (extra: Partial<HydronicPumpHeadRawInput>) => {
+        const spec = hydronicPumpHeadSheetSpec({ options: hydronicPumpHeadSheetOptions({ ...loop, ...extra }) });
+        if ("refused" in spec) throw new Error(spec.refused);
+        const ev = evaluateCalcSheet(EMPTY_MODEL, spec, SHEET_CTX);
+        if ("refused" in ev) throw new Error(ev.refused);
+        return { text: renderCalcSheet(spec, ev).text, values: ev.values };
+      };
+      const given = printed({ pump_efficiency: 0.75, motor_efficiency: 0.9 });
+      const blank = printed({});
+      expect(blank.values).toEqual(given.values);
+      expect(given.text).not.toContain("Assumed");
+      expect(blank.text).toMatch(/^Pump efficiency \|.*Assumed, none given/m);
+      expect(blank.text).toMatch(/^Motor efficiency \|.*Assumed, none given/m);
     });
   });
 
