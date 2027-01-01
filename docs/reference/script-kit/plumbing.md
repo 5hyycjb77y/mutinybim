@@ -670,7 +670,7 @@ export default defineScript({
 
 ## plumbing.wetSystems
 
-Study several wet sprinkler systems at once, each alone, on the same working snapshot. Use reads: { all: true } on a complete model. Pass systemIds, each once. Runs fire_protection.wet_systems. Returns one snapshotDigest and a row per system in your order: a full wetTree report, or refused with the reason. A refused system doesn't stop the others. Pass the snapshotDigest of an earlier answer to refuse a model that has changed since. Rows are never added, and no shared supply is assumed. The live form fire_protection.wet_systems lists every wet system in the model: see Showcase FP-613. A system whose ID it can't print as written, such as one with a space or one that reads as a link, shows as a refused row by its number. A governing sprinkler's ID like that refuses its system's row. No compliance assessment.
+Study several wet sprinkler systems at once, each alone, on the same working snapshot. Use reads: { all: true } on a complete model. Pass systemIds, each once. Runs fire_protection.wet_systems. Returns one snapshotDigest and a row per system in your order: a full wetTree report, or refused with the reason. A refused system doesn't stop the others. Pass the snapshotDigest of an earlier answer to refuse a model that has changed since. Rows are never added, and no shared supply is assumed. The live form fire_protection.wet_systems lists every wet system in the model: see Showcase FP-616. A system whose ID it can't print as written, such as one with a space or one that reads as a link, shows as a refused row by its number. A governing sprinkler's ID like that refuses its system's row. No compliance assessment.
 
 ```ts
 wetSystems(ctx: ScriptContext, spec: WetSystemsSpec): WetSystemsReport
