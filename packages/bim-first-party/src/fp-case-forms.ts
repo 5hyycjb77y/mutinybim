@@ -2,7 +2,7 @@
 import { formScheduleSupport as forms, type FormScheduleDef, type ModelState } from "@permitzip/bim-kernel";
 import type { PackReadDef } from "@permitzip/bim-kernel/packs";
 import { z } from "zod";
-import { liveBalance, printed, requireColumns, verifyIds, wetSubjects } from "./fp-balanced";
+import { liveBalance, printed, requireColumns, verifyIds, wetSubjects, widestDigest, widestRevision } from "./fp-balanced";
 import { caseDelta, compareWetCases, partsOfType, withMinimums } from "./fp-cases";
 import { formUnits } from "./fp-form-units";
 import { complete, readTree, snapshotDigestSchema, snapshotRequest } from "./fp-schedule";
@@ -92,11 +92,16 @@ export const FP_MINIMUM_CASES: FormScheduleDef = {
           single: c.single ? "YES" : "NO", ...answers(c.solved) })),
       ];
       const paper = u.columns(def, FP_MINIMUM_CASES);
+      const receipt = (revision: number | string, snapshot: string) => "System " + before.systemId + " rev " + revision + ". Snapshot " + snapshot + ". Study only.";
+      const snapshot = before.receipt.snapshotDigest.slice(0, 23);
       const notes = [...paper.template.notes,
         { mark: "C", text: "Each row raises one type by " + printed(u.p(STEP_PSI), u.metric ? 3 : 0) + " " + u.pressure + " on an unsaved copy. Change is from the first row." },
         { mark: "T", text: "NO: the type is on more than one sprinkler, so the change is not one sprinkler's." },
-        { mark: "D", text: "System " + before.systemId + " rev " + before.revision + ". Snapshot " + before.receipt.snapshotDigest.slice(0, 23) + ". Study only." }];
-      return forms.fitSingleLineList(forms.listForm(model, { ...paper, template: { ...paper.template, notes } }, rows, before.systemId), paper);
+        { mark: "D", text: receipt(before.revision, snapshot) }];
+      // Any edit to the model moves the receipt, so a sheet comparison reads fixed text in its place.
+      const provenance = { [notes.length - 1]: "[D] " + receipt(widestRevision, widestDigest(snapshot)) };
+      const form = forms.listForm(model, { ...paper, template: { ...paper.template, notes } }, rows, before.systemId);
+      return forms.fitSingleLineList({ ...form, provenance }, paper);
     } catch (err) {
       return forms.empty(def, title, err instanceof Error ? err.message : "Invalid wet tree");
     }
