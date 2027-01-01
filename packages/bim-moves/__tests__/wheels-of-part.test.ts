@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Which drawn bodies are read as wheels, and what else on the ground stops an answer.
 import type { ModelState } from "@permitzip/bim-kernel";
-import { checkWheelLoads, type PartWheelLoadAsk } from "../src";
+import { checkHillTow, checkWheelLoads, type PartHillTowAsk, type PartWheelLoadAsk } from "../src";
 import { across, disc, join, lug, R, ring, turned, vehicle, WHEELS, type Drawn, type Spot } from "./wheel-fixtures";
 
 const ask: PartWheelLoadAsk = {
@@ -80,4 +80,15 @@ it("gives no verdict, tip or load when something else may stand on the ground", 
   for (const asked of [ask, nose]) for (const bottom of [0, -50]) expect(checkWheelLoads(vehicle(plain, { ground: foot(bottom) }), asked)).toEqual({ refused: "The fixed part of this model may reach the ground too and carry some of this, so what the wheels carry isn't known." });
   // Clear of the ground, it changes nothing.
   expect(checkWheelLoads(vehicle(plain, { ground: foot(1) }), nose)).toEqual(checkWheelLoads(vehicle(plain), nose));
+});
+
+it("says the same for hills: round wheels only, and nothing else on the ground", () => {
+  const grip = { holding: [0.8, 0.9] as const }, hill: PartHillTowAsk = {
+    partId: ask.partId, axles: ask.axles, weight: { forceN: [20_000, 20_000] }, center: { x: [0, 0], y: [0, 0], z: [0.7, 0.7] }, drag: [0.02, 0.03], drives: { axles: ["rear"] }, brakes: { axles: ["front"] },
+    gripCounts: "before_drag", grip: { front: grip, rear: grip }, grade: 0.1, crossSlope: 0.02,
+  };
+  expect(checkHillTow(vehicle(plain, { turn: 45 }), hill)).toMatchObject({ up: { verdict: "met" }, hold: { verdict: "met" }, down: { verdict: "met" } });
+  expect(checkHillTow(vehicle(sides(4), { turn: 45 }), hill)).toEqual({ refused: expect.stringMatching(/^"w0" can't be read as a wheel: it isn't drawn round about its axle/) });
+  const foot = across("foot", [[[1800, 0], [2000, 0], [2000, 200], [1800, 200]]], [-100, 100]);
+  expect(checkHillTow(vehicle(plain, { ground: foot }), hill)).toEqual({ refused: expect.stringMatching(/^The fixed part of this model may reach the ground too/) });
 });

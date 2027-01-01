@@ -14539,7 +14539,10 @@ export interface HillTrailerSpec {
 export interface HillTowSpec {
   /** A placed part with wheels that turn, modeled level, or its id. */
   part: string | { readonly id: string };
-  /** Its two axles, and every wheel that stands on the ground, by the id of its piece in the part's model. */
+  /**
+   * Its two axles, and every wheel that stands on the ground, by the id of its piece in the part's model. Each is drawn
+   * round about its axle, and nothing else on the part reaches the ground.
+   */
   axles: readonly { id: string; wheels: readonly string[] }[];
   /** All of it, load and driver included: a mass or a force. */
   weight: MeasureRange;
@@ -14588,8 +14591,8 @@ export interface HillTowReport {
   forwardDeg: number;
   up: HillMoveReport;
   hold: HillMoveReport;
-  /** driven: whether drag beats the slope, so the driving wheels must push it down, and the grip that needs. */
-  down: HillMoveReport & { driven: { needed: "yes" | "maybe" | "no"; gripNeeded: ShareRange | null } };
+  /** driven: whether drag beats the slope, so the driving wheels must push it down, the grip that needs, and what the other axles and the tow then need to not slide sideways. */
+  down: HillMoveReport & { driven: { needed: "yes" | "maybe" | "no"; gripNeeded: ShareRange | null; sideGripNeeded: Readonly<Record<string, ShareRange>> } };
   slopes: { up: HillSlopeReport; hold: HillSlopeReport; down: HillSlopeReport };
   spinning: { climbs: HillVerdict; holds: HillVerdict; stopsSlide: HillVerdict; outcome: "keeps climbing" | "sits and spins" | "slides back, brakes stop it" | "slides away" | "not proven" };
 }

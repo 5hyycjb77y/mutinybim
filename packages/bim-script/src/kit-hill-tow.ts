@@ -32,7 +32,10 @@ export interface HillTrailerSpec {
 export interface HillTowSpec {
   /** A placed part with wheels that turn, modeled level, or its id. */
   part: string | { readonly id: string };
-  /** Its two axles, and every wheel that stands on the ground, by the id of its piece in the part's model. */
+  /**
+   * Its two axles, and every wheel that stands on the ground, by the id of its piece in the part's model. Each is drawn
+   * round about its axle, and nothing else on the part reaches the ground.
+   */
   axles: readonly { id: string; wheels: readonly string[] }[];
   /** All of it, load and driver included: a mass or a force. */
   weight: MeasureRange;

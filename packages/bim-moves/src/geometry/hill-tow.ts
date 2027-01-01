@@ -91,8 +91,8 @@ export interface HillMove {
   readonly reasons: readonly string[];
 }
 export interface HillDown extends HillMove {
-  /** Whether drag beats the slope, so the driving wheels must push it down, and the grip that needs. */
-  readonly driven: { readonly needed: "yes" | "maybe" | "no"; readonly gripNeeded: Interval | null };
+  /** Whether drag beats the slope, so the driving wheels must push it down, the grip that needs, and what the other axles and the tow then need sideways. */
+  readonly driven: { readonly needed: "yes" | "maybe" | "no"; readonly gripNeeded: Interval | null; readonly sideGripNeeded: HillMove["sideGripNeeded"] };
 }
 export interface HillSlopes {
   /** Every slope from level to this one is sure to work. Null when even level isn't. */
@@ -309,8 +309,9 @@ function cell(q: HillTowInput, [gentle, steep]: Interval, kind: Kind): Cell {
     if (both) most = root(add(square(exactly(Math.max(0, net[1]))), square(exactly(Math.max(...mine.map(n => n[1]))))))[1];
   }
   const need = less([from, most], drives(kind)), force = seen.force ?? ZERO;
-  // Where the slope may do the work by itself, no push is sure to be needed.
-  return { ...found, side, force: [Math.max(0, force[0]), Math.max(0, force[1])], need: kind === "drive" && found.free[1] >= 0 ? [0, need[1]] : need };
+  // Where the slope may do the work by itself, no push is sure to be needed, nor what it needs sideways.
+  const unsure = ([low, high]: Interval): Interval => [kind === "drive" && found.free[1] >= 0 ? 0 : low, high];
+  return { ...found, side: new Map([...side].map(([id, n]) => [id, unsure(n)])), force: [Math.max(0, force[0]), Math.max(0, force[1])], need: unsure(need) };
 }
 
 const against = (need: Interval | null, grip: Interval | null): WheelLoadVerdict => (!need || !grip ? "not_proven" : need[1] <= grip[0] ? "met" : need[0] > grip[1] ? "short" : "not_proven");
@@ -330,10 +331,8 @@ function judge(q: HillTowInput, steepness: Interval, kind: "up" | "hold" | "down
   // With no drag at all a slope never has to be helped, however the last digit rounds.
   const rolls = kind !== "down" || at.free[0] >= 0 || q.drag[1] === 0 && (q.tow?.drag[1] ?? 0) === 0, driven = rolls ? "no" : at.free[1] < 0 ? "yes" : "maybe";
   const drive = driven === "no" ? null : cell(q, steepness, "drive");
-  return { at, driven, drive, verdict: worst([
-    against(at.need, gripOf(q, kind === "up" ? q.drives : q.brakes, "holding")), ...[...at.side].map(([id, n]) => against(n, sideGrip(q, id))),
-    ...(drive ? [against(drive.need, gripOf(q, q.drives, "holding"))] : []),
-  ]) };
+  const all = (one: Cell, wheels: ActingAxles) => [against(one.need, gripOf(q, wheels, "holding")), ...[...one.side].map(([id, n]) => against(n, sideGrip(q, id)))];
+  return { at, driven, drive, verdict: worst([...all(at, kind === "up" ? q.drives : q.brakes), ...(drive ? all(drive, q.drives) : [])]) };
 }
 
 const shown = (all: readonly number[]) => all.map(n => n.toFixed(3)).join(" to ");
@@ -351,11 +350,16 @@ function move(q: HillTowInput, kind: "up" | "hold" | "down"): HillDown {
     say(drive.need, gripOf(q, q.drives, "holding"), listed(q.drives.axles), "drive it down");
   }
   for (const [id, need] of at.side) say(need, sideGrip(q, id), id, "stay put sideways");
+  for (const [id, need] of drive?.side ?? []) {
+    const grip = sideGrip(q, id), coasting = at.side.get(id);
+    // Said once, unless being driven down makes it worse.
+    if (!coasting || against(coasting, grip) !== against(need, grip)) say(need, grip, id, grip ? "stay put sideways while it is driven down" : "stay put sideways");
+  }
   return {
     verdict, gripNeeded: at.need, sideGripNeeded: Object.fromEntries(at.side), forceN: at.force, stands: at.stands, reasons,
     axleLoadN: ok ? Object.fromEntries(q.axles.map((a, i) => [a.id, at.loads[i] ?? ZERO])) : null,
     hitch: ok && q.tow ? { alongN: at.along, downN: at.down } : null, towAxleLoadN: ok && q.tow ? at.towLoads : null,
-    driven: { needed: driven, gripNeeded: drive?.need ?? null },
+    driven: { needed: driven, gripNeeded: drive?.need ?? null, sideGripNeeded: Object.fromEntries(drive?.side ?? []) },
   };
 }
 

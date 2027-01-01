@@ -132,8 +132,40 @@ describe("what it must not get wrong", () => {
     expect(flat.down).toMatchObject({ verdict: "short", driven: { needed: "yes" } });
     const soft = (grip: number) => solved(rig({ ...byFront, grade: -0.05, drag: same(0.146) }, front(grip))).down;
     expect([soft(0.1).verdict, soft(0.21).verdict, soft(0.21).driven.needed]).toEqual(["short", "met", "yes"]);
-    expect(solved(rig({ ...byFront, grade: -0.05, drag: same(0.02) }, front(0.3))).down.driven).toEqual({ needed: "no", gripNeeded: null });
+    expect(solved(rig({ ...byFront, grade: -0.05, drag: same(0.02) }, front(0.3))).down.driven).toEqual({ needed: "no", gripNeeded: null, sideGripNeeded: {} });
     expect(solved(rig({ ...byFront, grade: -0.05, drag: [0.02, 0.08] }, front(0.3))).down.driven.needed).toBe("maybe");
+  });
+
+  it("needs the other axle to stay put sideways while it is driven down", () => {
+    const soft = (aheadM: number, leftM: number, upM: number, holding: Range, drag: number, grade: number, crossSlope: number, more: Partial<HillTowInput> = {}): HillTowInput => ({
+      weight: { forceN: same(5e4) }, center: { aheadM: same(aheadM), leftM: same(leftM), upM: same(upM) },
+      axles: [{ id: "front", aheadM: same(2), trackM: 2, grip: front(holding[0]) }, { id: "rear", aheadM: same(0), trackM: 2, grip: front(holding[1]) }],
+      drag: same(drag), drives: { axles: ["rear"] }, brakes: { axles: ["front"] }, gripCounts: "before_drag", grade, crossSlope, ...more,
+    });
+    // Worked out apart from this check: the front axle must hold 0.4662 of its load sideways in the first and 0.6223 in the second.
+    const one = (holding: number, side: 1 | -1 = 1, more: Partial<HillTowInput> = {}) => solved(soft(1.33, -0.08 * side, 0.68, [holding, 1], 0.19, 0.05, 0.4 * side, more));
+    const two = (holding: number, side: 1 | -1 = 1) => solved(soft(1.25, 0.12 * side, 1.1, [holding, 1.15], 0.41, 0.11, 0.49 * side));
+    for (const side of [1, -1] as const) for (const [a, need, stated] of [[one(0.43, side), 0.4662148, "0.430"], [two(0.6, side), 0.6222595, "0.600"]] as const) {
+      expect(a.down).toMatchObject({ verdict: "not_proven", driven: { needed: "yes" } });
+      expect(a.down.driven.sideGripNeeded.front?.[1]).toBeGreaterThanOrEqual(need);
+      expect(a.down.reasons).toContainEqual(expect.stringMatching(`^front may not stay put sideways while it is driven down: grip needed .*, stated ${stated} to ${stated}\\.$`));
+      expect(a.slopes.down.sureUpTo).toBeNull();
+    }
+    // The same vehicle turned end for end, its front wheels driving it down backwards.
+    const turned = solved({ ...soft(0.67, 0.08, 0.68, [1, 0.43], 0.19, -0.05, -0.4), drives: { axles: ["front"] }, brakes: { axles: ["rear"] } });
+    expect(turned).toMatchObject({ down: { verdict: "not_proven", driven: { needed: "yes" } }, slopes: { down: { sureUpTo: null } } });
+    // Enough grip, or nothing that pushes it sideways, and it is met. Past all it could need, it is short.
+    expect(one(0.6)).toMatchObject({ down: { verdict: "met" }, slopes: { down: { sureUpTo: expect.closeTo(0.29955, 4) } } });
+    expect(one(0.43, 1, { crossSlope: 0, center: { aheadM: same(1.33), leftM: same(0), upM: same(0.68) } })).toMatchObject({ down: { verdict: "met", driven: { needed: "yes", sideGripNeeded: {} } }, slopes: { down: { sureUpTo: expect.closeTo(0.3232, 4) } } });
+    expect(one(0.1).down.verdict).toBe("short");
+    // Nobody stated the front's grip, and both ways down ask for it once only.
+    const unsaid = soft(1.33, -0.08, 0.68, [1, 1], 0.19, 0.05, 0.4, { brakes: { axles: ["rear"] } });
+    expect(solved({ ...unsaid, axles: [{ ...unsaid.axles[0], grip: {} }, unsaid.axles[1]] }).down.reasons.filter(r => r.includes("front"))).toEqual(["No holding grip is stated for front to stay put sideways."]);
+  });
+
+  it("isn't sure a slope is too much for the other axle where drag may not beat it", () => {
+    const q = rig({ ...byFront, grade: -0.05, crossSlope: 0.3, drag: [0.02, 0.08] }, front(3), 3), a = solved({ ...q, brakes: { axles: ["rear"] } });
+    expect(a.down.driven).toMatchObject({ needed: "maybe", gripNeeded: [0, expect.any(Number)], sideGripNeeded: { rear: [0, expect.any(Number)] } });
   });
 
   it("takes the test vehicle's own loss, not this one's", () => {
@@ -347,7 +379,7 @@ const isIn = (x: number, r: Range | null | undefined) => !!r && x >= r[0] - 1e-8
 const held = (good: boolean, what: string) => { if (!good) throw new Error(what); };
 
 describe("against a second balance", () => {
-  const answerOf = (a: HillTowAnswer, kind: Kind) => (kind === "drive" ? { ...a.down, gripNeeded: a.down.driven.gripNeeded } : a[kind]);
+  const answerOf = (a: HillTowAnswer, kind: Kind) => (kind === "drive" ? { ...a.down, gripNeeded: a.down.driven.gripNeeded, sideGripNeeded: a.down.driven.sideGripNeeded } : a[kind]);
   const agrees = (a: HillTowAnswer, kind: Kind, one: ReturnType<typeof drawn>, what: string) => {
     const m = answerOf(a, kind), { s } = one;
     held(isIn(s.front, m.axleLoadN?.front) && isIn(s.rear, m.axleLoadN?.rear), `${what} axle loads ${s.front} ${s.rear} ${JSON.stringify(m.axleLoadN)}`);
@@ -355,7 +387,7 @@ describe("against a second balance", () => {
     if (s.tow.length) held(isIn(s.pull, m.hitch?.alongN) && isIn(s.down, m.hitch?.downN), `${what} hitch`);
     if (!m.gripNeeded) { held(kind === "drive" && one.pushes <= 1e-9, `${what} no need`); return; }
     held(one.need <= m.gripNeeded[1] + 1e-8 && one.could >= m.gripNeeded[0] - 1e-8, `${what} need ${one.need}, at least ${one.could}, given ${m.gripNeeded.join(" to ")}`);
-    if (kind !== "drive") for (const [id, y] of Object.entries(one.across)) held(isIn(y, m.sideGripNeeded[id]) && Math.max(0, y - one.lost) >= (m.sideGripNeeded[id]?.[0] ?? NaN) - 1e-8, `${what} sideways ${id}`);
+    for (const [id, y] of Object.entries(one.across)) held(isIn(y, m.sideGripNeeded[id]) && Math.max(0, y - one.lost) >= (m.sideGripNeeded[id]?.[0] ?? NaN) - 1e-8, `${what} sideways ${id}`);
   };
 
   // The need is furthest from the middle with all of the load moved sideways on one axle, or none of it.
@@ -399,7 +431,7 @@ describe("against a second balance", () => {
         const one = drawn(q, kind, d, grade), fine = one.stands && sideways(one, sure) && (sure ? grips(kind).every(g => one.need <= g[0]) : grips(kind).some(g => one.could <= g[1]));
         if (kind !== "down" || !fine) return fine;
         const pushed = drawn(q, "drive", d, grade);
-        return pushed.pushes <= 0 || (sure ? grips("drive").every(g => pushed.need <= g[0]) : grips("drive").some(g => pushed.could <= g[1]));
+        return pushed.pushes <= 0 || sideways(pushed, sure) && (sure ? grips("drive").every(g => pushed.need <= g[0]) : grips("drive").some(g => pushed.could <= g[1]));
       };
       for (const kind of ["up", "hold", "down"] as const) {
         claims[a[kind].verdict]++;
