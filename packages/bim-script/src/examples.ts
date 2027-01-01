@@ -3379,6 +3379,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing.wetTree", "fitting loss", "valve", "reducer", "FP-608"],
   },
   {
+    name: "fp-wet-systems",
+    title: "Several wet systems, each on its own row",
+    builds: "Solves one synthetic wet system beside one with no pipe C, which refuses and keeps its row, and places the live list of every wet system on FP-616.",
+    topics: ["plumbing.wetSystems", "wet systems", "independent systems", "FP-616", "wet sprinkler"],
+  },
+  {
     name: "fp-wet-tree",
     title: "Connected wet sprinkler tree",
     builds: "Connects two rated sprinklers through a hosted tee and reports synthetic flow, entry pressure and the governing outlet with plumbing.wetTree. See Showcase FP-602. Tee losses omitted.",
