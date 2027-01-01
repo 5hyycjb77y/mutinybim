@@ -4,7 +4,7 @@ import { activePackSet, type PackReadDef } from "@permitzip/bim-kernel/packs";
 import { z } from "zod";
 import { printed, requireColumns, wetSubjects } from "./fp-balanced";
 import { formUnits } from "./fp-form-units";
-import { complete, snapshotDigestOf, snapshotDigestSchema, snapshotRequest, studyAt } from "./fp-schedule";
+import { complete, snapshotDigestOf, snapshotDigestSchema, snapshotRequest, solvePinned } from "./fp-schedule";
 
 const selection = z.strictObject({
   systemIds: z.array(z.string().min(1)).min(1).max(200),
@@ -13,9 +13,10 @@ const selection = z.strictObject({
 
 /** Each system solved alone on the one snapshot. A system that refuses keeps its row and says why. */
 function studyEach(model: ModelState, systemIds: readonly string[], snapshotDigest: string) {
+  const { modelId, revision } = model;
   return systemIds.map(systemId => {
     try {
-      return { systemId, report: studyAt(model, systemId, snapshotDigest) };
+      return { systemId, report: solvePinned(model, { modelId, revision, systemId, snapshotDigest }) };
     } catch (error) {
       return { systemId, refused: error instanceof Error ? error.message : "Invalid hydraulic data" };
     }
