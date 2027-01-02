@@ -357,6 +357,10 @@ describe("mech.hydronic_pump_head", () => {
       const blank = printed({});
       expect(blank.values).toEqual(given.values);
       expect(given.text).not.toContain("Assumed");
+      // A recorded value may come from an older saved run. It is not proof of a product rating.
+      expect(given.text).toMatch(/^Pump efficiency \|.*Recorded input/m);
+      expect(given.text).toMatch(/^Motor efficiency \|.*Recorded input/m);
+      expect(given.text).not.toContain("NEMA motor efficiency");
       expect(blank.text).toMatch(/^Pump efficiency \|.*Assumed, none given/m);
       expect(blank.text).toMatch(/^Motor efficiency \|.*Assumed, none given/m);
     });
