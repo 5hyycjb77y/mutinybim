@@ -354,6 +354,50 @@ describe("everyone in a walk has each load where it is", () => {
     walk.agree([ana, ben]);
   });
 
+  it("keeps the current crate in the static collider index after rejecting an old shape", () => {
+    const walk = hub();
+    const ana = walk.join("ana", ONE, { ride: true }), ben = walk.join("ben", ONE);
+    moveIt(walk, ana);
+    const late = ana.play.said();
+    if (!late?.drive?.loads?.some(load=>load.id==="load-1"&&!load.on))throw Error("need down");
+    const taller = boxes("Taller crate", [[[-500,0,55],[100,1000,110]], [[500,0,55],[100,1000,110]], [[0,0,610],[1200,1000,1000]]], [{kind:"load"}]);
+    ben.conceal("load-1",true);
+    ben.retype("load-1",taller);
+    ben.conceal("load-1",false);
+    const dyn=()=>ben.play.root.children.filter(o=>o.visible&&o.userData.elementId==="load-1").length;
+    const collider=()=>ben.walk.collidersNear(0,-4,2).filter(o=>o.visible&&o.userData.elementId==="load-1").length;
+    ben.tick(0.1);
+    const before={dynamic:dyn(),staticCollider:collider(),drawn:ben.sees()["LOAD-1"]};
+    ben.play.hear([late],{connection:"ana",name:"ana"});
+    ben.walk.invalidateColliders(); ben.tick(0.1);
+    const after={dynamic:dyn(),staticCollider:collider(),drawn:ben.sees()["LOAD-1"]};
+    expect(before.dynamic).toBe(0);
+    expect(before.staticCollider).toBe(3);
+    expect(after).toEqual(before);
+  });
+  it("no dynamic meshes shown while a page hides the load", () => {
+    const walk=hub(), ana=walk.join("ana",ONE,{ride:true}), ben=walk.join("ben",ONE);
+    ben.conceal("load-1",true);
+    moveIt(walk,ana);
+    expect(ben.play.root.children.filter(o=>o.visible&&o.userData.elementId==="load-1")).toHaveLength(0);
+    const hidden=ben.sees()["LOAD-1"];
+    expect(hidden?.x.every(v=>!Number.isFinite(v))).toBe(true);
+    ben.conceal("load-1",false); walk.tick(0.5);walk.agree([ana,ben]);
+  });
+
+  it("still hears a word from an older page that does not say a shape", () => {
+    const walk = hub(), ana = walk.join("ana", ONE, { ride: true });
+    moveIt(walk, ana);
+    const late = ana.play.said();
+    if (!late?.drive?.loads?.some(load => load.id === "load-1" && !load.on)) throw new Error("expected a load set down");
+    const { loads, ...drive } = late.drive;
+    const legacy = { ...late, drive: { ...drive, loads: loads.map(({ shape: _shape, ...load }) => load) } };
+    const ben = walk.join("ben", ONE, { alone: true });
+    ben.play.hear([legacy], { connection: "ana", name: "ana" });
+    ben.tick(0.7);
+    expect(ben.sees()["LOAD-1"]).toEqual(ana.sees()["LOAD-1"]);
+  });
+
   it.each([1, 6])("tells a driver who got on while their line was down where the loads are, %d seconds after the last one got off", (wait) => {
     for (const again of [false, true]) {
       const walk = hub();

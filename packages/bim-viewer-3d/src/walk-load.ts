@@ -537,14 +537,20 @@ export class WalkLoads {
       const has = this.shown.get(id);
       const place = { on: on ? truck : null, at: mat4Of(at) };
       if (has && outdone(when, truck, has) && !(driver && !on && has.place.on === truck)) continue;
+      // A late word about a different shape cannot acknowledge this one's move either.
+      if (shape !== undefined && has && shape !== has.shape) continue;
       const known = has?.when === when && has.by === truck;
-      if (known) has.mine = false;
-      if (known && samePlace(has.place, place)) continue;
+      if (known && samePlace(has.place, place)) {
+        has.mine = false;
+        continue;
+      }
       const rig = this.host.rig(id);
-      // One this page has hidden is somewhere all the same, and is there when it is shown again.
-      if (!rig || !forkLoadOf(rig.definition) || !(rig.show(this.host.root) || rig.movable)) continue;
-      // It was moved as another shape: one of the two pages has yet to hear of the edit, and it is said again.
+      if (!rig || !forkLoadOf(rig.definition)) continue;
+      // Reject another shape before swapping its still drawing out of the collider index.
       if (shape !== undefined && shape !== shapeOf(rig)) continue;
+      // One this page has hidden is somewhere all the same, and is there when it is shown again.
+      if (!(rig.show(this.host.root) || rig.movable)) continue;
+      if (known) has.mine = false;
       const before = !on || !has ? null : has.place.on === null ? wordOf({ ...has, before: null }) : has.before;
       this.know(id, rig, { place, by: truck, when, before }, has !== undefined || on === true);
       this.shadow(id, !on);
