@@ -47617,12 +47617,17 @@ const wallName = (bay: Bay, id: string | null | undefined): string => {
   return wall?.kind === "wall" && typeof wall.values?.mark === "string" ? wall.values.mark : "a wall";
 };
 
-/** A value the placed pump carries now, read from its type in the model. */
-function pumpValue(bay: Bay, name: string): number {
-  const part = bay.ctx.model.find(bay.pump.id);
+/** A number a placed part carries now, read from its type in the model. */
+function partValue(bay: Bay, id: string, name: string): number | undefined {
+  const part = bay.ctx.model.find(id);
   const type = part?.kind === "part" ? bay.ctx.model.find(part.typeId) : undefined;
   const value = type?.kind === "part_type" ? type.definition.typeValues?.[name] : undefined;
-  if (typeof value !== "number") throw new Error(`The placed pump has no number for ${name}.`);
+  return typeof value === "number" ? value : undefined;
+}
+
+function pumpValue(bay: Bay, name: string): number {
+  const value = partValue(bay, bay.pump.id, name);
+  if (value === undefined) throw new Error(`The placed pump has no number for ${name}.`);
   return value;
 }
 
@@ -47672,6 +47677,15 @@ const doorApproach = (bay: Bay): Answer => ({
   ...accessTo(bay, bay.door, DOOR_RULES, "Nothing stands in the door approach."),
 });
 
+/**
+ * What the way-out check doesn't say: linked models the host couldn't read, or read only in part. The clash report
+ * does, whichever of its rules the project turned off.
+ */
+function unreadLinks(bay: Bay): readonly string[] {
+  const { warning } = checks.clashReport(bay.ctx, { detail: "summary", ids: [bay.pump.id], involving: true, types: ["clearance"] });
+  return warning ? [warning] : [];
+}
+
 function replacement(bay: Bay): Answer {
   const [way] = checks.checkOperations(bay.ctx, { partId: bay.pump.id }).operations;
   const question = "Can the pump roll out the door?";
@@ -47680,10 +47694,10 @@ function replacement(bay: Bay): Answer {
     question,
     ...verdict(
       way?.status === "blocked" ? [`Blocked by ${way.blockers.map((b) => wallName(bay, b.elementId)).join(" and ")}.`] : [],
-      way?.uncheckedReasons ?? ["No way out is saved."],
+      [...(way?.uncheckedReasons ?? ["No way out is saved."]), ...unreadLinks(bay)],
       "The way out is clear with the door leaf off.",
     ),
-    call, limits: "One straight move at floor level. Its pipes, a trolley and lifting are not checked, and it does not say when a linked model was not read.",
+    call, limits: "One straight move at floor level. Its pipes, a trolley and lifting are not checked.",
   };
 }
 
@@ -47730,11 +47744,14 @@ function motorCircuit(bay: Bay): Answer {
 
 interface LoadPath {
   readonly refused?: string;
+  readonly problems?: readonly string[];
   readonly footings?: readonly { readonly id: string; readonly label: string; readonly loadCounted: boolean; readonly load: { readonly equipment: number; readonly total: number } | null }[];
   readonly beams?: readonly { readonly id: string; readonly label: string; readonly loadCounted: boolean; readonly deflectionInputStatus: string; readonly maxMoment: number; readonly maxDeflection?: number }[];
 }
 /** The load path gives newtons and metres. */
-const pounds = (newtons: number) => Math.round(newtons / 4.4482216);
+const pounds = (newtons: number) => newtons / 4.4482216;
+/** How far the equipment load on the footings may be from the weight that stands in the bay, in lb. */
+const WEIGHT_TOLERANCE = 1;
 
 function structure(bay: Bay): Answer {
   const question = "What do the footings and the beam feel?";
@@ -47742,11 +47759,22 @@ function structure(bay: Bay): Answer {
   const path = bay.ctx.read<LoadPath>(call);
   const numbers: Record<string, number> = {};
   const gaps: string[] = path.refused ? [path.refused] : [];
+  let carried = 0;
   for (const [corner] of CORNERS) {
     const footing = path.footings?.find((f) => f.label === `F-${corner}` && bay.ids.includes(f.id));
-    if (footing?.loadCounted && footing.load) numbers[`F-${corner} equipment lb`] = pounds(footing.load.equipment);
-    else gaps.push(`No load was counted on F-${corner}.`);
+    if (footing?.loadCounted && footing.load) {
+      carried += pounds(footing.load.equipment);
+      numbers[`F-${corner} equipment lb`] = Math.round(pounds(footing.load.equipment));
+    } else gaps.push(`No load was counted on F-${corner}.`);
   }
+  // A counted load can still leave the pump out. The source and the coil stand here too, so all three must add up.
+  const standing = bay.ids.reduce((sum, id) => sum + (partValue(bay, id, "weight") ?? 0), 0);
+  if (gaps.length === 0 && Math.abs(carried - standing) > WEIGHT_TOLERANCE) {
+    gaps.push(`The footings carry ${Math.round(carried)} lb of equipment and ${Math.round(standing)} lb stands in the bay, so it isn't known that the pump's weight is in these loads.`);
+  }
+  const pump = bay.ctx.model.find(bay.pump.id);
+  const names = [bay.pump.id, ...(pump?.kind === "part" ? [pump.mark] : [])];
+  gaps.push(...(path.problems ?? []).filter((problem) => names.some((name) => problem.startsWith(`${name} `))).map((problem) => `${problem}.`));
   const beam = path.beams?.find((b) => b.label === "B-2" && bay.ids.includes(b.id));
   // An uncounted load reads as zero, so check that it was counted before giving a number.
   if (beam?.loadCounted) numbers["B-2 moment kip-ft"] = Math.round(beam.maxMoment / 135.58) / 10;

@@ -24,6 +24,9 @@ async function run(pump: "A" | "B", script: typeof serviceBaySwap = serviceBaySw
   return { out, a: report.get("With pump A") as Answers, b: report.get("With pump B") as Answers, swap: report.get("The swap"), wholeBay: report.get("The whole bay with pump A") as readonly string[] };
 }
 
+/** The bold headings written on the bay's view. */
+const headings = (out: Awaited<ReturnType<typeof run>>["out"]) => [...JSON.stringify(out.batches).matchAll(/"text":"([^"]*)","bold":true/g)].map((m) => m[1]);
+
 /** The same script, after something else happened in the model or to its reads. */
 const after = (first: (ctx: ScriptContext) => void): typeof serviceBaySwap => ({
   ...serviceBaySwap,
@@ -110,6 +113,26 @@ describe("service-bay-swap", () => {
     }
   }, 120_000);
 
+  it("doesn't call the way out clear, in words or on the picture, past a linked model nobody read", async () => {
+    // With every link read, the picture gives the verdict.
+    expect(headings((await run("A")).out)).toContain("Fits the door");
+    expect(headings(bay.out)).toContain("Won't fit the door");
+    for (const [host, why, script] of [
+      [{ linkedUnread: ["Architect"] }, "Architect", serviceBaySwap],
+      [{ linkedUnread: ["Architect"] }, "Architect", ruleOff("saved-operation-blocked", "clearance-intrusion", "equipment-air-clearance-missing", "equipment-service-space")],
+      [{ linkedIncomplete: true }, "coverage is incomplete", serviceBaySwap],
+    ] as const) {
+      const small = await run("A", script, host);
+      expect(small.a.Replacement).toMatchObject({ status: "not known", says: expect.stringContaining(why) });
+      expect(headings(small.out)).not.toContain("Fits the door");
+      expect(headings(small.out)).toContain("Not known");
+    }
+    // A move that is blocked stays blocked, and says what wasn't read.
+    const big = await run("B", serviceBaySwap, { linkedUnread: ["Architect"] });
+    expect(big.b.Replacement).toMatchObject({ status: "finding", says: expect.stringMatching(/^Blocked by South wall\. Not fully checked: .*Architect/) });
+    expect(headings(big.out)).toContain("Won't fit the door");
+  }, 240_000);
+
   it("says what the clash report left out", async () => {
     const real = checks.clashReport.bind(checks);
     const report = jest.spyOn(checks, "clashReport").mockImplementation((ctx, spec) => ({ ...real(ctx, spec), not_checked: [{ count: 1, message: "1 part has no solid to measure", elementIds: ["x"] }] }));
@@ -161,10 +184,37 @@ describe("service-bay-swap", () => {
     }
   }, 240_000);
 
+  it("says the loads include the pump only when the footings carry its weight", async () => {
+    const LB = 4.4482216;
+    const structure = async (change: (path: any) => unknown) => (await run("A", answering("read", change, "struct.load_path"))).a.Structure;
+    const equipment = (path: any, change: (newtons: number) => number) => ({ ...path, footings: path.footings.map((f: any) => ({ ...f, load: { ...f.load, equipment: change(f.load.equipment) } })) });
+    const left = "HWP-1 stands on no beam or deck the Structural pack reads, so its weight isn't in the load path";
+    // Pump A is 400 lb, and the source and the coil are 900 lb. Every load here is counted.
+    for (const [change, why] of [
+      [(p: any) => ({ ...equipment(p, () => 0), problems: [left] }), /carry 0 lb of equipment and 1300 lb stands in the bay.*HWP-1 stands on no beam/],
+      [(p: any) => equipment(p, (n) => n - 100 * LB), /carry 900 lb of equipment and 1300 lb/],
+      [(p: any) => equipment(p, (n) => n - 0.3 * LB), /carry 1299 lb of equipment and 1300 lb/],
+      [(p: any) => ({ ...p, problems: [left] }), /^HWP-1 stands on no beam/],
+    ] as const) {
+      const answer = await structure(change);
+      expect(answer).toMatchObject({ status: "not known", says: expect.stringMatching(why) });
+      expect(answer?.says).not.toContain("include the pump's weight");
+      expect(answer?.numbers).toBeUndefined();
+    }
+    // Inside the 1 lb allowed, and with a problem about something else, the answer stands.
+    for (const change of [(p: any) => equipment(p, (n) => n - 0.2 * LB), (p: any) => ({ ...p, problems: ["HWP-10 stands on no beam"] })]) {
+      expect(await structure(change)).toMatchObject({ status: "reading", says: expect.stringContaining("include the pump's weight") });
+    }
+  }, 240_000);
+
   it("changes only the pump's type, nothing when refused, and ends as it started", async () => {
-    // Every record in the model but for its edit count, before and after each swap.
-    const swaps: { refused: boolean; before: Record<string, unknown>; after: Record<string, unknown> }[] = [];
-    const whole = (ctx: ScriptContext) => onWorking(ctx, "test", (model) => Object.fromEntries(Object.values(model.elements).map(({ version: _version, authoredRev: _rev, ...element }) => [element.id, element])));
+    // Every record in the model but for its edit count, with its connections and settings, before and after each swap.
+    interface Whole { readonly elements: Record<string, unknown>; readonly connections: unknown; readonly settings: unknown }
+    const swaps: { refused: boolean; before: Whole; after: Whole }[] = [];
+    const whole = (ctx: ScriptContext) => onWorking(ctx, "test", (model): Whole => structuredClone({
+      elements: Object.fromEntries(Object.values(model.elements).map(({ version: _version, authoredRev: _rev, ...element }) => [element.id, element])),
+      connections: model.connections, settings: model.settings,
+    }));
     const real = equipment.changeType.bind(equipment);
     const spy = jest.spyOn(equipment, "changeType").mockImplementation((ctx, spec) => {
       const before = whole(ctx);
@@ -186,9 +236,10 @@ describe("service-bay-swap", () => {
     if (!moved || !toB || !toA) throw new Error("Expected three swaps.");
     expect(swaps.map((s) => s.refused)).toEqual([true, false, false]);
     expect(moved.after).toEqual(moved.before);
-    const changed = Object.keys(toB.after).filter((id) => JSON.stringify(toB.after[id]) !== JSON.stringify(toB.before[id]));
+    const [was, is] = [toB.before.elements, toB.after.elements];
+    const changed = Object.keys(is).filter((id) => JSON.stringify(is[id]) !== JSON.stringify(was[id]));
     expect(changed).toHaveLength(1);
-    expect(toB.after).toEqual({ ...toB.before, [changed[0]!]: { ...(toB.before[changed[0]!] as object), typeId: "service-bay.pump-b" } });
+    expect(toB.after).toEqual({ ...toB.before, elements: { ...was, [changed[0]!]: { ...(was[changed[0]!] as object), typeId: "service-bay.pump-b" } } });
     expect(toA.after).toEqual(moved.before);
   }, 120_000);
 

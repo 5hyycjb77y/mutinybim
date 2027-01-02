@@ -35,13 +35,14 @@ connections have moved, which must be refused, and goes back to pump A. Set
 | Changes | The pump's type, in one edit. |
 | Stays fixed | The pump's place and mark, both pipe connections, every pipe, the breaker, the walls and the door. |
 | Must fail | A pump B with each connection moved 100 mm. The swap is refused. |
-| Must stay unknown | Any answer whose check was refused, came back in part or didn't run on everything. For access, that includes a rule the project turned off and a linked model nobody read. So do the five answers the run lists as not known. |
+| Must stay unknown | Any answer whose check was refused, came back in part or didn't run on everything. A linked model nobody read leaves access, the door and the way out not known, unless the model itself shows something in the way. A rule the project turned off does the same for access and the door. The loads are not known unless the footings carry the weight of the pump, the source and the coil, within 1 lb. The five answers the run lists as not known stay that way. |
 | Must not matter | Errors elsewhere in the model. 24 unrelated clashes leave every answer the same. |
 
 [The test](../../../packages/bim-script/__tests__/service-bay-swap.test.ts) runs the
-swap, the refused pump, the turned-off rules, the unread model and the busy model. It
-compares the whole model before and after: the swap changes the pump's type and
-nothing else, the refused swap changes nothing, and pump A puts everything back.
+swap, the refused pump, the turned-off rules, the unread model, a load path that leaves
+the pump out and the busy model. It compares the whole model before and after, with its
+connections and settings: the swap changes the pump's type and nothing else, the refused
+swap changes nothing, and pump A puts everything back.
 
 ## Add an answer
 
