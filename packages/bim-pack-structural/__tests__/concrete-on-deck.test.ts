@@ -22,7 +22,7 @@ const PROFILE = "struct.deck_profile";
 const CONCRETE = (145 * 5) / 12;
 const N_PER_M_PER_PLF = 4.4482216152605 / 0.3048;
 type Values = Readonly<Record<string, ParamValue>>;
-interface Floor { readonly id?: string; readonly classId?: string; readonly values: Values; readonly span?: boolean; readonly type?: Values; readonly levelId?: ElementId; readonly shiftMm?: number; readonly outline?: readonly Vec2[]; readonly phases?: Partial<Pick<Slab, "phaseCreated" | "phaseDemolished">> }
+interface Floor { readonly id?: string; readonly classId?: string; readonly values: Values; readonly span?: boolean; readonly type?: Values; readonly levelId?: ElementId; readonly shiftMm?: number; readonly offsetMm?: number; readonly holes?: readonly (readonly Vec2[])[]; readonly outline?: readonly Vec2[]; readonly phases?: Partial<Pick<Slab, "phaseCreated" | "phaseDemolished">> }
 
 /** The two-bay frame with these floors in place of its roof deck. */
 function floors(...list: readonly Floor[]): ModelState {
@@ -30,14 +30,14 @@ function floors(...list: readonly Floor[]): ModelState {
   const { "DECK-1": deck, ...rest } = model.elements as Record<string, ModelState["elements"][string]>;
   if (deck?.kind !== "slab" || deck.placement?.kind !== "area") throw new Error("DECK-1 is not a slab");
   const elements: Record<string, ModelState["elements"][string]> = { ...rest };
-  for (const { id = "DECK-1", classId = METAL_DECK_CLASS, values, span = true, type, levelId, shiftMm = 0, outline: drawn = deck.outline, phases } of list) {
+  for (const { id = "DECK-1", classId = METAL_DECK_CLASS, values, span = true, type, levelId, shiftMm = 0, offsetMm = 0, holes, outline: drawn = deck.outline, phases } of list) {
     const outline = drawn.map((p) => ({ x: p.x + shiftMm, y: p.y }));
     const { spanDirectionDeg, ...flat } = deck.placement;
     const typeId = asElementId(`type-${id}`);
     if (type) elements[typeId] = { id: typeId, version: 1, authoredRev: {}, kind: "element_type", name: id, classId, values: type, forKinds: ["slab"] } satisfies ElementTypeElement;
     elements[id] = {
       ...deck, id: asElementId(id), classId, outline, values: { mark: id, ...values }, ...(type ? { typeId } : {}), ...phases,
-      placement: { ...flat, outline, ...(levelId ? { levelId } : {}), ...(span && spanDirectionDeg !== undefined ? { spanDirectionDeg } : {}) },
+      placement: { ...flat, outline, offsetMm, ...(holes ? { holes } : {}), ...(levelId ? { levelId } : {}), ...(span && spanDirectionDeg !== undefined ? { spanDirectionDeg } : {}) },
     };
   }
   return { ...model, elements };
@@ -145,6 +145,67 @@ describe("concrete entered as a floor of its own", () => {
     expect(composite(read(floors({ values: BARE }, half, { ...half, id: "TOP-2" })).problems)).toEqual([expect.stringContaining("covered by TOP, TOP-2, which state enough weight")]);
   });
 
+  describe("drawn in metres", () => {
+    const M = 1000;
+    const at = (...points: readonly (readonly [number, number])[]): Vec2[] => points.map(([x, y]) => ({ x: x * M, y: y * M }));
+    const rect = (x0: number, y0: number, x1: number, y1: number) => at([x0, y0], [x1, y0], [x1, y1], [x0, y1]);
+    const DECK: Floor = { values: BARE, outline: rect(0, 0, 10, 10) };
+    const tops = (...outlines: readonly Vec2[][]): Floor[] => outlines.map((outline, i) => ({ ...TOPPING, id: `T${i + 1}`, outline }));
+    const said = (...list: readonly Floor[]) => composite(read(floors(...list)).problems);
+    const PARTLY = [expect.stringContaining("Part of it is covered by")];
+    const NONE = [expect.stringMatching(/replace this deck with one arch\.slab/)];
+
+    it("is covered by pours that lap each other, and by pours on an L", () => {
+      expect(said(DECK, ...tops(rect(0, 0, 6, 10), rect(4, 0, 10, 10), rect(4, 0, 6, 10)))).toEqual([]);
+      const L = at([0, 0], [10, 0], [10, 5], [5, 5], [5, 10], [0, 10]);
+      expect(said({ ...DECK, outline: L }, ...tops(rect(0, 0, 10, 6), rect(0, 5, 6, 10)))).toEqual([]);
+      // Lapped as much, but a tenth of the deck is bare.
+      expect(said(DECK, ...tops(rect(0, 0, 6, 10), rect(4, 0, 9, 10), rect(4, 0, 6, 10)))).toEqual(PARTLY);
+    });
+
+    it("is covered by a hundred strips of a hundredth each, but not by half of them", () => {
+      const strips = tops(...Array.from({ length: 100 }, (_, i) => rect(i / 10, 0, (i + 1) / 10, 10)));
+      expect(said(DECK, ...strips)).toEqual([]);
+      expect(said(DECK, ...strips.slice(0, 50))).toEqual(PARTLY);
+      // Narrower still, each is less than the edge of a floor alongside.
+      expect(said(DECK, ...tops(...Array.from({ length: 40 }, (_, i) => rect(i / 20, 0, (i + 1) / 20, 10))))).toEqual(PARTLY);
+    });
+
+    it("says so when the cover can't be measured", () => {
+      const strips = tops(...Array.from({ length: 200 }, (_, i) => rect(i / 20, 0, (i + 1) / 20, 10)));
+      expect(said(DECK, ...strips)).toEqual([expect.stringMatching(/T1, T2, T3 and 197 more lie on it and state enough weight to be its concrete, but how much of it they cover couldn't be worked out/)]);
+    });
+
+    it("must lie on the deck, whatever level it is entered on", () => {
+      const [top] = tops(rect(0, 0, 10, 10)) as [Floor];
+      expect(said(DECK, { ...top, offsetMm: 5000 })).toEqual(NONE);
+      expect(said(DECK, { ...top, offsetMm: -5000 })).toEqual(NONE);
+      // The fixture's floors are 38 mm thick: on top of the deck, and a little proud of it.
+      for (const offsetMm of [0, 38, 80]) expect(said(DECK, { ...top, offsetMm })).toEqual([]);
+      const level = (id: string) => { const el = twoBayFrame().elements[asElementId(id)]; if (el?.kind !== "level") throw new Error(id); return el.elevationMm; };
+      const roof = twoBayFrame().elements[asElementId("DECK-1")];
+      if (roof?.kind !== "slab" || roof.placement?.kind !== "area") throw new Error("DECK-1");
+      expect(said(DECK, { ...top, levelId: GROUND, offsetMm: level(roof.placement.levelId) - level(GROUND) + 38 })).toEqual([]);
+    });
+
+    it("leaves bare what is under an opening in it, unless the deck has the opening too", () => {
+      const [top] = tops(rect(0, 0, 10, 10)) as [Floor];
+      const holes = [rect(2, 2, 8, 8)];
+      expect(said(DECK, { ...top, holes })).toEqual(PARTLY);
+      expect(said({ ...DECK, holes }, { ...top, holes })).toEqual([]);
+      expect(said({ ...DECK, holes }, top)).toEqual([]);
+      expect(said(DECK, { ...top, holes }, { ...top, id: "PLUG", outline: rect(2, 2, 8, 8) })).toEqual([]);
+    });
+
+    it("must all stand in one phase", () => {
+      const [left, right] = tops(rect(0, 0, 5, 10), rect(5, 0, 10, 10)) as [Floor, Floor];
+      const P1 = asElementId("phase-existing"), P2 = asElementId("phase-new");
+      const deck = { ...DECK, phases: { phaseCreated: P1 } };
+      expect(said(deck, { ...left, phases: { phaseCreated: P1, phaseDemolished: P2 } }, { ...right, phases: { phaseCreated: P2 } })).toEqual(PARTLY);
+      expect(said(deck, { ...left, phases: { phaseCreated: P1 } }, { ...right, phases: { phaseCreated: P2 } })).toEqual([]);
+    });
+  });
+
   it("gets one cure, not two, when the topping has no span direction", () => {
     const { problems } = read(floors({ values: BARE }, { ...TOPPING, span: false }));
     expect(problems).toEqual([expect.stringMatching(/^TOP states a self-weight.*Set its span direction/)]);
@@ -192,6 +253,15 @@ describe("two floors on one spot", () => {
   it("are named when one outline has a point along a straight side", () => {
     const outline = [[0, 0], [30, 0], [30, 50], [0, 50], [0, 25]].map(([x = 0, y = 0]) => ({ x: x * FT, y: y * FT }));
     expect(read(floors({ values: BARE }, { ...used, outline })).problems).toEqual([TWICE]);
+  });
+
+  it("are told apart by their sides, not only their corners, and matched from any corner either way round", () => {
+    const at = (...points: readonly (readonly [number, number])[]): Vec2[] => points.map(([x, y]) => ({ x: x * 1000, y: y * 1000 }));
+    const A = at([0, 0], [10, 0], [10, 10], [5, 2.5], [0, 10]);
+    const B = at([0, 0], [5, 2.5], [10, 0], [10, 10], [0, 10]);
+    const same = (outline: Vec2[]) => read(floors({ values: BARE, outline: A }, { ...used, outline })).problems.filter((p) => p.includes("same area"));
+    expect(same(B)).toEqual([]);
+    for (const turned of [A, [...A.slice(2), ...A.slice(0, 2)]]) for (const ring of [turned, [...turned].reverse()]) expect(same(ring)).toEqual([TWICE]);
   });
 
   it("are not named when one states no use, and the topping's weight answers for the deck's concrete", () => {

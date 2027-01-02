@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import { pointSegmentDistanceMm } from "@permitzip/bim-kernel";
+import { planHostHoles, pointSegmentDistanceMm, signedPolygonArea, slabTopAt, slabTopRange } from "@permitzip/bim-kernel";
 import type { ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { psfText } from "./deck-check";
-import { coversAll, floorsOverDecks, type FloorOver } from "./floors-over-deck";
+import { coversAll, floorsOverDecks, SLIVER, type FloorOver, type LaidFloor } from "./floors-over-deck";
 import type { Frame, FrameDeck, UnspannedFloor } from "./frame";
 import { liveLoadRate } from "./live-loads";
 import { STEEL_DECK_SDI_CATALOG, STEEL_DECK_SDI_PROFILES, type SteelDeckProfile } from "./steel-deck-sdi";
-import { extendChain } from "./support-chain";
+import { extendChain, momentsOf } from "./support-chain";
 
 /**
  * Floor weight the load path leaves out, or may count twice, said in words. Nothing here changes a load or works a
@@ -34,9 +34,10 @@ function compositeProfile(deck: FrameDeck): SteelDeckProfile | undefined {
 
 const statedDeadPsf = (deck: FrameDeck): number => (deck.selfWeightPsf ?? 0) + (deck.superimposedDeadPsf ?? 0);
 
-/** The corners of an outline to the millimetre, without points that lie on a straight side, so the same floor drawn twice reads the same. */
-function cornersKey(outline: readonly Vec2[]): string {
+/** An outline to the millimetre, in order from one corner and one way round, without points that lie on a straight side, so the same floor drawn twice reads the same. */
+function outlineKey(outline: readonly Vec2[]): string {
   const points = outline.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
+  if (signedPolygonArea(points) < 0) points.reverse();
   // The lowest point of the leftmost ones is always a true corner.
   const start = points.reduce((best, p, i) => { const b = points[best]; return b && (p.x < b.x || (p.x === b.x && p.y < b.y)) ? i : best; }, 0);
   const ring = [...points.slice(start), ...points.slice(0, start)];
@@ -46,14 +47,14 @@ function cornersKey(outline: readonly Vec2[]): string {
     const after = ring[(i + 1) % ring.length];
     if (!before || !after || pointSegmentDistanceMm(p, before, after) >= 1) kept.push(p);
   });
-  return kept.map((p) => `${p.x},${p.y}`).sort().join(" ");
+  return kept.map((p) => `${p.x},${p.y}`).join(" ");
 }
 
-/** Floors on one level with the same corners. One pass and a map, so a floor meets only those on its own spot. */
+/** Floors on one level with the same outline. One pass and a map, so a floor meets only those on its own spot. */
 function floorsBySpot(decks: readonly FrameDeck[]): Map<string, FrameDeck[]> {
   const spots = new Map<string, FrameDeck[]>();
   for (const deck of decks) {
-    const key = `${deck.levelId}|${cornersKey(deck.outline)}`;
+    const key = `${deck.levelId}|${outlineKey(deck.outline)}`;
     const here = spots.get(key);
     if (here) here.push(deck);
     else spots.set(key, [deck]);
@@ -71,6 +72,35 @@ function standTogether(model: ModelState, a: Topping, b: Topping): boolean {
 type Topping = FrameDeck | UnspannedFloor;
 const toppingPsf = (floor: Topping): number => ("spanDirectionDeg" in floor ? statedDeadPsf(floor) : floor.selfWeightPsf);
 
+/** A floor with its heights and openings, as far as its slab can be read. */
+interface Laid<F extends Topping> extends LaidFloor { readonly of: F }
+
+function laid<F extends Topping>(model: ModelState, floors: readonly F[]): Laid<F>[] {
+  return floors.flatMap((of) => {
+    const slab = model.elements[of.id];
+    const level = model.elements[of.levelId];
+    if (slab?.kind !== "slab" || level?.kind !== "level") return [];
+    const { lowMm, highMm } = slabTopRange(slab);
+    const z = level.elevationMm;
+    if (![z + lowMm, z + highMm, slab.thickness].every(Number.isFinite)) return [];
+    return [{ of, outline: of.outline, holes: planHostHoles(model.elements, slab), thicknessMm: slab.thickness, topAt: (p: Vec2) => z + slabTopAt(slab, p), topRange: { lowMm: z + lowMm, highMm: z + highMm } }];
+  });
+}
+
+/** Whether floors cover a deck in some phase it stands in: two that never stand together can't cover it between them. Null where that can't be measured. */
+function coveredAtOnce(model: ModelState, deck: Laid<FrameDeck>, over: readonly FloorOver<Laid<Topping>>[]): boolean | null {
+  const root = extendChain(model, deck.of.id);
+  if (!root) return false;
+  const chained = over.flatMap((o) => { const chain = extendChain(model, o.floor.of.id, root); return chain ? [{ o, chain }] : []; });
+  let covered: boolean | null = false;
+  for (const { stands } of momentsOf(model, root, chained.map(({ chain }) => chain))) {
+    const now = coversAll(deck, chained.filter(({ chain }) => stands(chain)).map(({ o }) => o));
+    if (now) return true;
+    if (now === null) covered = null;
+  }
+  return covered;
+}
+
 /** The composite decks whose stated dead load is too little to include concrete, each with the least that could. */
 function bareCompositeDecks(frame: Frame): Map<FrameDeck, { readonly profile: SteelDeckProfile; readonly least: number }> {
   const out = new Map<FrameDeck, { readonly profile: SteelDeckProfile; readonly least: number }>();
@@ -84,15 +114,24 @@ function bareCompositeDecks(frame: Frame): Map<FrameDeck, { readonly profile: St
   return out;
 }
 
-function concreteLeftOut(deck: FrameDeck, profile: SteelDeckProfile, over: readonly FloorOver<Topping>[]): string | null {
+function concreteLeftOut(model: ModelState, laidDeck: Laid<FrameDeck>, profile: SteelDeckProfile, over: readonly FloorOver<Laid<Topping>>[]): string | null {
+  const deck = laidDeck.of;
   // The concrete may be a floor of its own, lying over one deck or many, or poured in parts.
-  if (coversAll(deck, over)) return null;
+  const covered = coveredAtOnce(model, laidDeck, over);
+  if (covered) return null;
   const counted = `${psfText(deck.selfWeightPsf ?? 0)} self-weight${deck.superimposedDeadPsf === null ? "" : ` and ${psfText(deck.superimposedDeadPsf)} superimposed dead load`}`;
   const short = `${deck.label} is on ${profile} composite deck and counts ${counted}, too little to include concrete.`;
-  if (over.length > 0) {
-    const named = over.slice(0, 3).map((o) => o.floor.label).join(", ");
-    const names = over.length > 3 ? `${named} and ${over.length - 3} more` : named;
-    return `${short} Part of it is covered by ${names}, which ${over.length > 1 ? "state" : "states"} enough weight to be its concrete. Any other concrete on it isn't in the beam, column or footing loads. Check what ${names} ${over.length > 1 ? "include" : "includes"} before adding weight here, or concrete may count twice.`;
+  if (over.reduce((sum, { share }) => sum + share, 0) > SLIVER) {
+    // A floor that only laps the edge isn't named, unless the cover is all narrow strips.
+    const wide = over.filter(({ share }) => share > SLIVER);
+    const all = (wide.length > 0 ? wide : over).map(({ floor }) => floor.of.label);
+    const named = all.slice(0, 3).join(", ");
+    const names = all.length > 3 ? `${named} and ${all.length - 3} more` : named;
+    const many = all.length > 1;
+    const where = covered === null
+      ? `${names} ${many ? "lie" : "lies"} on it and ${many ? "state" : "states"} enough weight to be its concrete, but how much of it ${many ? "they cover" : "it covers"} couldn't be worked out.`
+      : `Part of it is covered by ${names}, which ${many ? "state" : "states"} enough weight to be its concrete.`;
+    return `${short} ${where} Any other concrete on it isn't in the beam, column or footing loads. Check what ${names} ${many ? "include" : "includes"} before adding weight here, or concrete may count twice.`;
   }
   const missing = `${short} Any concrete on it isn't in the beam, column or footing loads.`;
   return deck.slabOnDeck
@@ -109,9 +148,12 @@ export function floorWeightGaps(model: ModelState, frame: Frame): string[] {
   if (bare.size > 0) {
     const lightest = Math.min(...STEEL_DECK_SDI_PROFILES.map(leastConcretePsf));
     const toppings: Topping[] = [...frame.decks, ...unspanned].filter((floor) => toppingPsf(floor) >= lightest);
-    const over = floorsOverDecks([...bare.keys()], toppings);
+    const decks = new Map(laid(model, [...bare.keys()]).map((deck) => [deck.of, deck] as const));
+    const over = floorsOverDecks([...decks.values()], laid(model, toppings));
     for (const [deck, { profile, least }] of bare) {
-      const gap = concreteLeftOut(deck, profile, (over.get(deck) ?? []).filter(({ floor }) => floor.id !== deck.id && toppingPsf(floor) >= least && standTogether(model, deck, floor)));
+      const at = decks.get(deck);
+      if (!at) continue;
+      const gap = concreteLeftOut(model, at, profile, (over.get(at) ?? []).filter(({ floor: { of } }) => of.id !== deck.id && toppingPsf(of) >= least && standTogether(model, deck, of)));
       if (gap) out.push(gap);
     }
   }

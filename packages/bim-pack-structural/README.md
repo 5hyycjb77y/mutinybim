@@ -678,10 +678,13 @@ and criteria records.
   composite check its values with `structural.steelDeckSdiCheck`. The model
   can't know whether a deck holds concrete: other profile names, `struct.roof_deck`
   and a superimposed dead load heavy enough to hold concrete stay quiet. So does
-  a deck covered by other floors on its level that state that much; if they
-  cover only part of it, the message names them. (2) A
+  a deck covered by other floors that state that much and lie on it: within 50 mm
+  of its top, on any level. Openings and laps are taken off, 1% may stay bare, and
+  the floors must all stand in one phase. If they cover only part of it, the
+  message names them. If their outlines can't be measured (more than 512 corners
+  together), it says so. (2) A
   slab that states a weight but no span direction, on a level with beams, unless
-  it is stated to be on grade. (3) Two floors on one level with the same corners
+  it is stated to be on grade. (3) Two floors on one level with the same outline
   that both state a use. Floors that only partly overlap aren't compared for this.
 - A post standing on a beam: when a column's base meets a single measured beam's
   top face (centre within 50 mm and never past the post's edge, outlines
