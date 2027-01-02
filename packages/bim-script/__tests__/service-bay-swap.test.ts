@@ -4,11 +4,12 @@
  * The service bay example: each trade's answer with pump A, after the swap to pump B, and back again.
  * Statuses, and the numbers docs/review/service-bay/cases.py works by hand. Not every digit.
  */
-import { DEFAULT_SETTINGS, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { SERVER_FEATURES } from "@permitzip/bim-sync";
+import { serverProtocol } from "@permitzip/bim-sync";
 import serviceBaySwap from "../examples/service-bay-swap";
-import { building, checks, equipment, runScript, sliceModel, units } from "../src";
+import { building, checks, equipment, parts, runScript, sliceModel, units, type ScriptContext, type SliceModelOptions } from "../src";
+import { onWorking } from "../src/working";
 
 interface Answer { readonly status: string; readonly says: string; readonly numbers?: Readonly<Record<string, number | string>>; readonly call?: string; readonly limits?: string }
 type Answers = Readonly<Record<string, Answer>>;
@@ -16,12 +17,32 @@ type Answers = Readonly<Record<string, Answer>>;
 const empty: ModelState = { modelId: "service-bay", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
 const statuses = (answers: Answers) => Object.fromEntries(Object.entries(answers).map(([name, a]) => [name, a.status]));
 
-async function run(pump: "A" | "B", script: typeof serviceBaySwap = serviceBaySwap) {
-  const out = await runScript(script, { slice: sliceModel(empty, script.manifest.reads, [], SERVER_FEATURES), values: { pump }, scriptHash: "service-bay-swap" });
+async function run(pump: "A" | "B", script: typeof serviceBaySwap = serviceBaySwap, host: SliceModelOptions = {}) {
+  const out = await withUpgradePolicy(() => true, () => runScript(script, { slice: sliceModel(empty, script.manifest.reads, [], serverProtocol().features, {}, host), values: { pump }, scriptHash: "service-bay-swap" }));
   if (out.kind !== "edits") throw new Error(`Expected edits, got ${out.kind}`);
   const report = new Map(out.report?.map((r) => [r.label, r.value]));
   return { out, a: report.get("With pump A") as Answers, b: report.get("With pump B") as Answers, swap: report.get("The swap"), wholeBay: report.get("The whole bay with pump A") as readonly string[] };
 }
+
+/** The same script, after something else happened in the model or to its reads. */
+const after = (first: (ctx: ScriptContext) => void): typeof serviceBaySwap => ({
+  ...serviceBaySwap,
+  runWith(ctx, values) {
+    first(ctx);
+    return serviceBaySwap.runWith(ctx, values);
+  },
+});
+const ruleOff = (...rules: string[]) => after((ctx) => {
+  checks.configureRules(ctx, { rules: Object.fromEntries(rules.map((rule) => [rule, { enabled: false, note: "A made-up reason" }])) });
+});
+/** One add-on read or calculation that answers differently. */
+const answering = (method: "read" | "calc", change: (answer: any) => unknown, only?: string) => after((ctx) => {
+  const real = (ctx[method] as (...args: unknown[]) => unknown).bind(ctx);
+  Object.defineProperty(ctx, method, { value: (...args: unknown[]) => only && args[0] !== only ? real(...args) : change(real(...args)) });
+});
+/** A level at the height of the bay's floor, and a point in the bay, in mm. */
+const bayLevel = (ctx: ScriptContext) => building.level(ctx, { name: "Same height", elevation: units.ft(12) });
+const inBay = (x: number, y: number) => ({ x: units.mm(640_000 + x), y: units.mm(300_000 + y) });
 
 const QUIET = { "Power: motor circuit": "reading", Structure: "reading", Loop: "not known", Energy: "not known", Commissioning: "not known", "Fire protection": "not known", Lifting: "not known" };
 
@@ -33,16 +54,16 @@ describe("service-bay-swap", () => {
   }, 120_000);
 
   it("starts clean: pump A has no finding and the whole bay has no error", () => {
-    expect(statuses(bay.a)).toEqual({ Access: "clear", Replacement: "clear", "Power: breaker": "clear", ...QUIET });
+    expect(statuses(bay.a)).toEqual({ "Pump access": "clear", "Door approach": "clear", Replacement: "clear", "Power: breaker": "clear", ...QUIET });
     expect(bay.wholeBay.length).toBeGreaterThan(0);
     expect(bay.wholeBay.filter((line) => line.startsWith("error"))).toEqual([]);
   });
 
   it("finds what pump B breaks: the seal access, the way out and the breaker", () => {
-    expect(statuses(bay.b)).toEqual({ Access: "finding", Replacement: "finding", "Power: breaker": "finding", ...QUIET });
+    expect(statuses(bay.b)).toEqual({ "Pump access": "finding", "Door approach": "finding", Replacement: "finding", "Power: breaker": "finding", ...QUIET });
     // By hand: 83 mm short, less the 1/2 in. the report allows, is 2.77 in. The report rounds to quarters.
-    expect(bay.b.Access?.says).toContain("North wall is 0'-2 3/4\" into HWP-1's seal access");
-    expect(bay.b.Access?.says).toContain("door approach");
+    expect(bay.b["Pump access"]?.says).toContain("North wall is 0'-2 3/4\" into HWP-1's seal access");
+    expect(bay.b["Door approach"]?.says).toContain("door approach");
     expect(bay.b.Replacement?.says).toBe("Blocked by South wall.");
     expect(bay.b["Power: breaker"]?.says).toContain("94 A, more than its 35 A breaker");
     expect([bay.a, bay.b].map((x) => x["Power: motor circuit"]?.numbers?.hp)).toEqual([5, 25]);
@@ -68,21 +89,107 @@ describe("service-bay-swap", () => {
     expect(there.wholeBay).toEqual(bay.wholeBay);
   }, 120_000);
 
-  it("doesn't call the access clear when the project turned its rules off", async () => {
-    const ruleOff = (...rules: string[]): typeof serviceBaySwap => ({
-      ...serviceBaySwap,
-      runWith(ctx, values) {
-        checks.configureRules(ctx, { rules: Object.fromEntries(rules.map((rule) => [rule, { enabled: false, note: "A made-up reason" }]))});
-        return serviceBaySwap.runWith(ctx, values);
-      },
-    });
-    const both = await run("B", ruleOff("clearance-intrusion", "architecture.door_clearance"));
-    expect(both.b.Access).toMatchObject({ status: "not known", says: "This project turned off clearance-intrusion and architecture.door_clearance." });
-    // One rule still finds the big pump, but can't clear the small one alone.
-    const one = await run("B", ruleOff("clearance-intrusion"));
-    expect([one.a.Access?.status, one.b.Access?.status]).toEqual(["not known", "finding"]);
+  it("doesn't call an access answer clear when the project turned off a rule it needs", async () => {
+    const all = await run("B", ruleOff("clearance-intrusion", "equipment-service-space", "architecture.door_clearance", "architecture.exterior_door_landing"));
+    expect(all.b["Pump access"]).toMatchObject({ status: "not known", says: "Not fully checked: This project turned off clearance-intrusion and equipment-service-space." });
+    expect(all.b["Door approach"]).toMatchObject({ status: "not known", says: "Not fully checked: This project turned off architecture.door_clearance and architecture.exterior_door_landing." });
+    // One rule still finds the big pump, but can't clear the small one alone. The finding says what didn't run.
+    const one = await run("B", ruleOff("equipment-service-space"));
+    expect(one.a["Pump access"]).toMatchObject({ status: "not known", says: expect.stringContaining("turned off equipment-service-space") });
+    expect(one.b["Pump access"]).toMatchObject({ status: "finding", says: expect.stringMatching(/North wall.*Not fully checked: This project turned off equipment-service-space\./) });
+    expect(one.b["Door approach"]).toEqual(bay.b["Door approach"]);
     // A rule that has nothing to do with access changes no answer.
     expect((await run("B", ruleOff("duplicate-footprint"))).a).toEqual(bay.a);
+  }, 120_000);
+
+  it("doesn't call an access answer clear past a linked model nobody read", async () => {
+    const { a, b } = await run("B", serviceBaySwap, { linkedUnread: ["Architect"] });
+    for (const name of ["Pump access", "Door approach"]) {
+      expect(a[name]).toMatchObject({ status: "not known", says: expect.stringContaining("Architect") });
+      expect(b[name]).toMatchObject({ status: "finding", says: expect.stringMatching(/Not fully checked: .*Architect/) });
+    }
+  }, 120_000);
+
+  it("says what the clash report left out", async () => {
+    const real = checks.clashReport.bind(checks);
+    const report = jest.spyOn(checks, "clashReport").mockImplementation((ctx, spec) => ({ ...real(ctx, spec), not_checked: [{ count: 1, message: "1 part has no solid to measure", elementIds: ["x"] }] }));
+    try {
+      expect((await run("A")).a["Pump access"]).toMatchObject({ status: "not known", says: "Not fully checked: 1 part has no solid to measure." });
+    } finally {
+      report.mockRestore();
+    }
+  }, 120_000);
+
+  it("finds a box in front of the door with pump A, apart from the pump's own access", async () => {
+    const { a } = await run("A", after((ctx) => {
+      const b = parts.part("Box", { type: "Box", category: "mechanical_equipment" });
+      b.box({ length: units.mm(500), width: units.mm(500), height: units.mm(1000) });
+      ctx.edit({ type: "save_part_types", label: "Box", types: [{ typeId: "box", definition: b.build() }] });
+      equipment.place(ctx, { level: bayLevel(ctx), type: "box", at: inBay(3000, 650), mark: "BOX-1" });
+    }));
+    expect(a["Door approach"]).toMatchObject({ status: "finding", says: expect.stringContaining("BOX-1") });
+    expect(a["Pump access"]?.status).toBe("clear");
+  }, 120_000);
+
+  it("finds a soffit through the pump's service space", async () => {
+    const { a } = await run("A", after((ctx) => {
+      building.ceiling(ctx, { level: bayLevel(ctx), outline: [inBay(2750, 2650), inBay(3250, 2650), inBay(3250, 3450), inBay(2750, 3450)], height: units.mm(500), material: "architecture.gypsum_partition" });
+    }));
+    expect(a["Pump access"]).toMatchObject({ status: "finding", says: expect.stringMatching(/ceiling|soffit/i) });
+    expect(a["Door approach"]?.status).toBe("clear");
+  }, 120_000);
+
+  it("says not known, and why, when a power or structure read gives no full answer", async () => {
+    const empty = (run: any) => ({ ...run, run: { ...run.run, values: run.run.values.map((v: any) => ({ ...v, value: null })), issues: [{ severity: "error", message: "No wire is big enough." }] } });
+    expect((await run("A", answering("calc", empty))).a["Power: motor circuit"]).toMatchObject({ status: "not known", says: "No wire is big enough." });
+
+    const refused = await run("A", answering("read", () => ({ refused: "The panel can't be read." }), "electrical.check"));
+    expect(refused.a["Power: breaker"]).toMatchObject({ status: "not known", says: "Not fully checked: The panel can't be read." });
+
+    const structure = async (change: (path: any) => unknown) => (await run("A", answering("read", change, "struct.load_path"))).a.Structure;
+    const each = (list: any[], label: string, more: object) => list.map((x) => x.label === label ? { ...x, ...more } : x);
+    for (const [change, why] of [
+      [(p: any) => ({ ...p, footings: each(p.footings, "F-A1", { loadCounted: false }) }), "No load was counted on F-A1."],
+      [(p: any) => ({ ...p, footings: p.footings.filter((f: any) => f.label !== "F-B2") }), "No load was counted on F-B2."],
+      [(p: any) => ({ ...p, beams: each(p.beams, "B-2", { deflectionInputStatus: "Live incomplete" }) }), "B-2's deflection is not complete (Live incomplete)."],
+      [(p: any) => ({ ...p, beams: each(p.beams, "B-2", { loadCounted: false }) }), "No load was counted on B-2."],
+      [() => ({ refused: "The frame isn't complete." }), "The frame isn't complete."],
+    ] as const) {
+      const answer = await structure(change);
+      expect(answer).toMatchObject({ status: "not known", says: expect.stringContaining(why) });
+      expect(answer?.numbers).toBeUndefined();
+    }
+  }, 240_000);
+
+  it("changes only the pump's type, nothing when refused, and ends as it started", async () => {
+    // Every record in the model but for its edit count, before and after each swap.
+    const swaps: { refused: boolean; before: Record<string, unknown>; after: Record<string, unknown> }[] = [];
+    const whole = (ctx: ScriptContext) => onWorking(ctx, "test", (model) => Object.fromEntries(Object.values(model.elements).map(({ version: _version, authoredRev: _rev, ...element }) => [element.id, element])));
+    const real = equipment.changeType.bind(equipment);
+    const spy = jest.spyOn(equipment, "changeType").mockImplementation((ctx, spec) => {
+      const before = whole(ctx);
+      let refused = true;
+      try {
+        const out = real(ctx, spec);
+        refused = false;
+        return out;
+      } finally {
+        swaps.push({ refused, before, after: whole(ctx) });
+      }
+    });
+    try {
+      await run("A");
+    } finally {
+      spy.mockRestore();
+    }
+    const [moved, toB, toA] = swaps;
+    if (!moved || !toB || !toA) throw new Error("Expected three swaps.");
+    expect(swaps.map((s) => s.refused)).toEqual([true, false, false]);
+    expect(moved.after).toEqual(moved.before);
+    const changed = Object.keys(toB.after).filter((id) => JSON.stringify(toB.after[id]) !== JSON.stringify(toB.before[id]));
+    expect(changed).toHaveLength(1);
+    expect(toB.after).toEqual({ ...toB.before, [changed[0]!]: { ...(toB.before[changed[0]!] as object), typeId: "service-bay.pump-b" } });
+    expect(toA.after).toEqual(moved.before);
   }, 120_000);
 
   it("moves 700 lb to the footings as the hand check shares it", () => {

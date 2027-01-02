@@ -11,7 +11,11 @@ Both pictures are the example's own saved 3D view, from the same camera. The two
 near walls are hidden so you can see in. The notes are part of the view. Their
 headings and colors follow what the checks found. Under them, the weight,
 horsepower, amps and breaker are read from the model. The sizes come from the
-made-up pump cards, and the room at the seal is simple arithmetic.
+made-up pump cards, not from measuring, and the picture says so. The room at the
+seal is simple arithmetic.
+
+`Pump access` and `Door approach` cover the clear spaces declared right beside the
+pump and the door. They don't check a route in or out of the room.
 
 ## Run it
 
@@ -31,33 +35,39 @@ connections have moved, which must be refused, and goes back to pump A. Set
 | Changes | The pump's type, in one edit. |
 | Stays fixed | The pump's place and mark, both pipe connections, every pipe, the breaker, the walls and the door. |
 | Must fail | A pump B with each connection moved 100 mm. The swap is refused. |
-| Must stay unknown | Access, when the project turned off a rule it needs. So do the five answers the run lists as not known. |
+| Must stay unknown | Any answer whose check was refused, came back in part or didn't run on everything. For access, that includes a rule the project turned off and a linked model nobody read. So do the five answers the run lists as not known. |
 | Must not matter | Errors elsewhere in the model. 24 unrelated clashes leave every answer the same. |
 
 [The test](../../../packages/bim-script/__tests__/service-bay-swap.test.ts) runs the
-swap, the refused pump, the turned-off rules and the busy model. It compares the
-pipes before and after.
+swap, the refused pump, the turned-off rules, the unread model and the busy model. It
+compares the whole model before and after: the swap changes the pump's type and
+nothing else, the refused swap changes nothing, and pump A puts everything back.
 
 ## Add an answer
 
 Write one small function in
 [`service-bay-swap.ts`](../../../packages/bim-script/examples/service-bay-swap.ts),
-beside `access` and `breaker`, and name it in `ANSWERS`.
+beside `pumpAccess` and `breaker`, and name it in `ANSWERS`.
 
 1. Ask one question, and answer it with one call MutinyBIM already has.
 2. Read the pump from the model, not from the pump table, so the swap can change
    the answer. Ask only about the bay, and read the whole answer: the clash
-   report lists 20 findings at a time, so `clashes` asks by id, reads every
-   page and says which rules the project turned off.
+   report lists 20 findings at a time, so `clashes` asks by id and reads every
+   page.
 3. Return a status and a short sentence:
    - `clear` or `finding`, when the call gives a verdict.
    - `reading`, for a number with no verdict.
    - `not known`, always with the reason. A check that didn't run is not a pass.
-4. Name the call, and say in `limits` what it leaves out.
-5. Add its two statuses to
+4. Look for the call's own ways of saying it has no full answer: `refused`, an
+   `issues` list, a partial status, a not-checked list, or an empty value. Pass
+   each one to `verdict` as a gap. It gives `clear` only with no gaps, and a
+   finding says what wasn't checked too.
+5. Name the call, and say in `limits` what it leaves out.
+6. Add its two statuses to
    [the test](../../../packages/bim-script/__tests__/service-bay-swap.test.ts).
-   An answer that can be `clear` needs a case where it is a `finding`.
-6. Run `npm run docs` and `npx jest packages/bim-script/__tests__/service-bay-swap.test.ts`.
+   An answer that can be `clear` needs a case where it is a `finding`. Beside each
+   one, add a case where it is `not known`.
+7. Run `npm run docs` and `npx jest packages/bim-script/__tests__/service-bay-swap.test.ts`.
 
 ```ts
 function weight(bay: Bay): Answer {
