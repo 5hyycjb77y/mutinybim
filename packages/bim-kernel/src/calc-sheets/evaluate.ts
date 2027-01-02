@@ -1,5 +1,5 @@
 import { compileFormula, evaluateRow, formulaDependencies, type CompileResult, type FormulaSchema } from "@permitzip/bim-formula";
-import { fromCanonical } from "@permitzip/bim-units";
+import { formatReportNumber, fromCanonical } from "@permitzip/bim-units";
 import { BLOCK_DEPENDENCY_POINT } from "../blocks/dependency-point";
 import { resolveField } from "../fields/resolver";
 import { activePackSet } from "../packs/scope";
@@ -71,7 +71,7 @@ function pick(headings: readonly (number | null)[], value: number, match: CalcLo
 }
 
 function headingLabel(h: number | string, unit: string): string {
-  return typeof h === "number" ? `${h.toLocaleString("en-US", { maximumFractionDigits: 3 })}${unit && unit !== "1" ? ` ${unit}` : ""}` : h;
+  return typeof h === "number" ? `${formatReportNumber(h)}${unit && unit !== "1" ? ` ${unit}` : ""}` : h;
 }
 
 interface LookupAnswer {

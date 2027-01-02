@@ -1,3 +1,4 @@
+import { formatReportNumber } from "@permitzip/bim-units";
 import { sha256HexOf } from "../authorship/canonical";
 import { BLOCK_TABLE_SEPARATOR, blockHashInput } from "../blocks/hash";
 import type { BlockSnapshot, RenderedBlock } from "../blocks/types";
@@ -21,7 +22,7 @@ import type { CalcSheetEvaluation, CalcSheetSpec, GoverningCell } from "./types"
 export const CALC_GOVERNING_WORDS = "governing cell";
 
 function num(v: number | null | undefined, maximumFractionDigits = 3): string {
-  return v === null || v === undefined ? "—" : v.toLocaleString("en-US", { maximumFractionDigits });
+  return v === null || v === undefined ? "—" : formatReportNumber(v, maximumFractionDigits);
 }
 
 function unitText(u: string): string {

@@ -30,8 +30,7 @@
  */
 
 import { defineCalc, methodCite, type CalcIssue, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
-import { roundAsPrinted as round } from "./erv-round";
-import { convert } from "@permitzip/bim-units";
+import { convert, formatReportNumber, roundReportNumber as round } from "@permitzip/bim-units";
 import { z } from "zod";
 import {
   STANDARD_DRY_AIR_DENSITY_KG_PER_M3,
@@ -406,13 +405,13 @@ export function ervDecimals(value: number, least: number): number {
 
 const figures = (value: number, least: number): string => {
   const places = ervDecimals(value, least);
-  return round(value, places).toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: places });
+  return formatReportNumber(value, places, false);
 };
 
 /** The recovery COP in words, the same on the calc's step and the sheet: "COP = 53.06" or "COP not applicable". */
 export function ervRecoveryCopText(balance: Pick<ErvFanBalanceResult, "recovery_cop" | "recovery_cop_applicable">): string {
   return balance.recovery_cop_applicable
-    ? `COP = ${balance.recovery_cop.toLocaleString("en-US", { maximumFractionDigits: 2 })}`
+    ? `COP = ${formatReportNumber(balance.recovery_cop, 2)}`
     : "COP not applicable (almost no fan power)";
 }
 
