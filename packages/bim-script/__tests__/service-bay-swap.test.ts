@@ -47,7 +47,7 @@ const answering = (method: "read" | "calc", change: (answer: any) => unknown, on
 const bayLevel = (ctx: ScriptContext) => building.level(ctx, { name: "Same height", elevation: units.ft(12) });
 const inBay = (x: number, y: number) => ({ x: units.mm(640_000 + x), y: units.mm(300_000 + y) });
 
-const QUIET = { "Power: motor circuit": "reading", Structure: "reading", Loop: "not known", Energy: "not known", Commissioning: "not known", "Fire protection": "not known", Lifting: "not known" };
+const QUIET = { Rated: "reading", "Power: motor circuit": "reading", Structure: "reading", Loop: "not known", Energy: "not known", Commissioning: "not known", "Fire protection": "not known", Lifting: "not known" };
 
 describe("service-bay-swap", () => {
   let bay: Awaited<ReturnType<typeof run>>;
@@ -282,4 +282,116 @@ describe("service-bay-swap", () => {
     expect(last(bay.out)).toContain("service-bay.pump-b");
     expect(last((await run("A")).out)).toContain("service-bay.pump-a");
   }, 120_000);
+});
+
+it("separates useful work from the two heat destinations at each rating", async () => {
+  const { a, b } = await run("B");
+  for (const [answers, flow, head, motor] of [[a, 150, 70, 0.895], [b, 400, 150, 0.936]] as const) {
+    const n = answers.Rated?.numbers;
+    const water = 983.2 * 9.80665 * flow * 0.003785411784 / 60 * head * 0.3048;
+    const shaft = water / 0.70;
+    for (const [key, expected] of Object.entries({ waterW: water, shaftW: shaft, pumpLossW: shaft - water,
+      motorLossW: shaft / motor - shaft, drawW: shaft / motor })) {
+      expect(Math.abs(Number(n?.[key]) / expected - 1)).toBeLessThan(0.002);
+    }
+    expect(Number(n?.waterW) + Number(n?.pumpLossW) + Number(n?.motorLossW)).toBeCloseTo(Number(n?.drawW), 8);
+  }
+});
+
+it.each([{ pumpEfficiencySource: "assumed" }, { motorEfficiencySource: "assumed" }, { tdhCalculatedFt: 71 }])(
+  "withholds the rating after a changed calculation %j", async (change) => {
+    const script = answering("calc", a => a.run?.detail?.bhp ? { ...a, run: { ...a.run, detail: { ...a.run.detail, ...change } } } : a);
+    const { a } = await run("A", script);
+    expect(a.Rated?.status).toBe("not known");
+    expect(a.Rated?.numbers).toBeUndefined();
+  },
+);
+
+it.each([
+  ["pump_efficiency", undefined, "pump efficiency"],
+  ["motor_efficiency", undefined, "motor efficiency"],
+  ["waterTempF", undefined, "water temperature"],
+  ["pump_efficiency", -0.7, "pump efficiency"],
+  ["motor_efficiency", -0.895, "motor efficiency"],
+  ["pump_rated_gpm", -150, "rated flow"],
+  ["pump_rated_head_ft", -70, "rated head"],
+  ["motor_efficiency", 89.5, "motor efficiency"],
+] as const)("refuses missing or mis-scaled %s (%s)", async (field, value, reason) => {
+  const script = after(ctx => {
+    const edit = ctx.edit.bind(ctx);
+    Object.defineProperty(ctx, "edit", { value: (command: any) => {
+      if (field === "waterTempF" && command.type === "set_system_design") return;
+      if (command.type !== "save_part_types" || field === "waterTempF") return edit(command);
+      const copy = structuredClone(command);
+      for (const item of copy.types) {
+        if (item.typeId !== "service-bay.pump-a") continue;
+        if (value === undefined) delete item.definition.typeValues[field];
+        else item.definition.typeValues[field] = value;
+      }
+      return edit(copy);
+    } });
+  });
+  const { a } = await run("A", script);
+  expect(a.Rated?.status).toBe("not known");
+  expect(a.Rated?.says).toContain(reason);
+  expect(a.Rated?.numbers).toBeUndefined();
+});
+
+it.each([
+  ["pump_efficiency", "pump efficiency"],
+  ["motor_efficiency", "motor efficiency"],
+  ["pump_rated_gpm", "rated flow"],
+  ["pump_rated_head_ft", "rated head"],
+  ["waterTempF", "water temperature"],
+  ["waterTempF", "water temperature", -5],
+] as const)("names zero or negative %s without running the pump solver", async (field, label, badValue: number = 0) => {
+  let calls = 0;
+  const script = after(ctx => {
+    const calc = ctx.calc.bind(ctx), edit = ctx.edit.bind(ctx);
+    Object.defineProperty(ctx, "calc", { value: (request: Parameters<typeof calc>[0]) => {
+      if (request.calc === "mech.hydronic_pump_head") calls++;
+      return calc(request);
+    } });
+    if (field === "waterTempF") {
+      // A real 0 °F edit is refused by set_system_design. Simulate a bad read instead.
+      const find = ctx.model.find.bind(ctx.model);
+      Object.defineProperty(ctx.model, "find", { value: (id: string) => {
+        const item = find(id);
+        return id === "service-bay-hws" && item?.kind === "mep_system"
+          ? { ...item, design: { ...item.design, pipe: { ...item.design?.pipe, waterTempF: badValue } } }
+          : item;
+      } });
+      return;
+    }
+    Object.defineProperty(ctx, "edit", { value: (command: any) => {
+      if (command.type !== "save_part_types") return edit(command);
+      const copy = structuredClone(command);
+      for (const item of copy.types) {
+        if (item.definition.typeValues?.[field] !== undefined) item.definition.typeValues[field] = 0;
+      }
+      return edit(copy);
+    } });
+  });
+  const { a, b } = await run("A", script);
+  expect(calls).toBe(0);
+  for (const answer of [a.Rated, b.Rated]) {
+    expect(answer?.status).toBe("not known");
+    expect(answer?.numbers).toBeUndefined();
+    expect(answer?.says).toContain(label);
+  }
+});
+
+it.each(["A", "B"] as const)("labels the saved note for pump %s as made up and its loop draw as unknown", async pump => {
+  const { a, b, out } = await run(pump);
+  const answer = (pump === "A" ? a : b).Rated;
+  const note = JSON.stringify(out.batches).match(/"text":"(Made-up [^"]*)"/)?.[1];
+  expect(note).toContain("Made-up sizes and efficiencies");
+  expect(note).toContain("draw in this loop is not known");
+  expect(note).toContain(pump === "A" ? "150 gpm and 70 ft" : "400 gpm and 150 ft");
+  expect(note).toContain(Math.round(Number(answer?.numbers?.drawW)) + " W");
+  if (pump === "B") expect(note).toContain("This loop is 150 gpm.");
+  expect(note).not.toContain("motor heat");
+  expect(answer?.says).toContain("motor heat to bay");
+  expect(answer?.says).toContain("draw in this loop is not known");
+  expect(answer?.limits).toContain("Assumes the motor stands in this room and all its loss stays there.");
 });

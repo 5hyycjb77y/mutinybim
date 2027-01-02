@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Two hand checks for the service bay pump swap.
+"""Three hand checks for the service bay pump swap.
 
 Imports nothing from the application. Run: python3 cases.py
 Every size and weight is made up. Distances in mm, loads in lb.
@@ -25,3 +25,13 @@ for pump, length, needs in (("A", 900, 800), ("B", 1500, 1200)):
     past = needs - has - ALLOWED_MM
     verdict = f"{past / 25.4:.2f} in. short past the 1/2 in. allowed" if past > 0 else "clear"
     print(f"Pump {pump} needs {needs} mm and has {has:.0f} mm: {verdict}")
+
+# 3. Rated duty only. SI water power uses 140 °F density and US gallons.
+for pump, gpm, head_ft, motor_eff in (("A", 150, 70, 0.895), ("B", 400, 150, 0.936)):
+    water = 983.2 * 9.80665 * (gpm * 0.003785411784 / 60) * (head_ft * 0.3048)
+    shaft = water / 0.70
+    draw = shaft / motor_eff
+    pump_heat, motor_heat = shaft - water, draw - shaft
+    assert abs(draw - (water + pump_heat + motor_heat)) < 1e-8
+    print(f"Pump {pump} rated W: {draw:.1f} in, {water:.1f} hydraulic, "
+          f"{pump_heat:.1f} pump heat to water, {motor_heat:.1f} motor heat to bay")

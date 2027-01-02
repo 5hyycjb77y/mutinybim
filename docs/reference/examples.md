@@ -47426,7 +47426,7 @@ Run it: `npm run example -- service-bay-swap`, or paste it to an assistant conne
  *
  * Run it: `npm run example -- service-bay-swap`, or paste it to an assistant connected to MutinyBIM.
  */
-import { building, checks, defineScript, documents, drafting, equipment, parts, routes, units, type ClashReport, type PlacedPart, type ScriptContext } from "@permitzip/bim-script";
+import { plumbing, mechanical, thermal, building, checks, defineScript, documents, drafting, equipment, parts, routes, units, type ClashReport, type PlacedPart, type ScriptContext } from "@permitzip/bim-script";
 
 const { mm, ft, in: inch } = units;
 
@@ -47437,18 +47437,18 @@ interface Pump {
   readonly length: number; readonly width: number; readonly sealAccess: number;
   /** Each pipe connection's distance from the pump's middle, in mm. */
   readonly connections: number;
-  readonly weightLb: number; readonly motorHp: number; readonly gpm: number; readonly headFt: number;
+  readonly weightLb: number; readonly motorHp: number; readonly motorEfficiency: number; readonly gpm: number; readonly headFt: number;
   /** Least circuit amps and largest breaker, as a pump's nameplate gives them. */
   readonly mca: number; readonly mocp: number;
   readonly price: string; readonly carbon: string;
 }
 
 const PUMP_A: Pump = {
-  length: 900, width: 500, sealAccess: 800, connections: 200, weightLb: 400, motorHp: 5, gpm: 150, headFt: 70,
+  length: 900, width: 500, sealAccess: 800, connections: 200, weightLb: 400, motorHp: 5, motorEfficiency: 0.895, gpm: 150, headFt: 70,
   mca: 21, mocp: 35, price: "$4,200", carbon: "600 kg",
 };
 const PUMP_B: Pump = {
-  length: 1500, width: 1100, sealAccess: 1200, connections: 200, weightLb: 1100, motorHp: 25, gpm: 400, headFt: 150,
+  length: 1500, width: 1100, sealAccess: 1200, connections: 200, weightLb: 1100, motorHp: 25, motorEfficiency: 0.936, gpm: 400, headFt: 150,
   mca: 94, mocp: 175, price: "$14,800", carbon: "1,700 kg",
 };
 /** The same pump with each connection moved 100 mm. The swap must refuse it: it no longer meets the pipes. */
@@ -47456,12 +47456,15 @@ const PUMP_B_MOVED: Pump = { ...PUMP_B, connections: 300 };
 
 const TYPES = { A: "service-bay.pump-a", B: "service-bay.pump-b", moved: "service-bay.pump-b-moved" } as const;
 const PUMP_HEIGHT = 1000;
+const LOOP_GPM = 150;
 
 function pumpType(model: string, p: Pump) {
   const b = parts.part("Service bay pump", { type: model, category: "mechanical_equipment" });
   b.box({ length: mm(p.length), width: mm(p.width), height: mm(PUMP_HEIGHT) }, { material: "#e0782f" });
   b.clearance({ id: "seal", name: "Seal access", purpose: "service_access", face: "front", depth: mm(p.sealAccess) });
   b.param("weight", { label: "Operating weight", value: p.weightLb, unit: "lb" });
+  b.param("pump_efficiency", { label: "Sample pump efficiency", value: 0.70 });
+  b.param("motor_efficiency", { label: "Sample motor efficiency", value: p.motorEfficiency });
   b.param("pump_rated_gpm", { label: "Rated flow", value: p.gpm, unit: "gpm" });
   b.param("pump_rated_head_ft", { label: "Rated head", value: p.headFt });
   b.param("mca", { label: "Least circuit amps", value: p.mca, unit: "a" });
@@ -47547,6 +47550,7 @@ function buildBay(ctx: ScriptContext): Bay {
   const back = { id: "service-bay-hwr", kind: "heating_water_return", name: "HWR" };
   routes.along(ctx, { level, domain: "pipe", size, system: supply, from: source.connector("supply"), to: pump.connector("in"), points: [at3(600, 3370, 2500), at3(600, 2000, 2500), at3(3000, 2000, 2500)] });
   routes.along(ctx, { level, domain: "pipe", size, system: supply, from: pump.connector("out"), to: coil.connector("supply"), points: [at3(3000, 2400, 2500), at3(5300, 2400, 2500), at3(5300, 3370, 2500)] });
+  plumbing.setSystemDesign(ctx, supply.id, { waterTempF: 140 });
   routes.along(ctx, { level, domain: "pipe", size, system: back, from: coil.connector("return"), to: source.connector("return"), points: [at3(5300, 3630, 2750), at3(600, 3630, 2750)] });
 
   // Power: a main panel feeds PP1 through a 100 A breaker and #2 copper. PP1 feeds the pump.
@@ -47583,7 +47587,7 @@ function loopEnd(name: string, weightLb: number, supplyFlow: "in" | "out") {
     b.connectorAt({
       id, label: id === "supply" ? "Supply" : "Return", domain: "pipe", systemKind: `heating_water_${id}`, shape: "round", diameter: inch(4),
       flowDirection: id === "supply" ? supplyFlow : supplyFlow === "in" ? "out" : "in",
-      ...(supplyFlow === "in" ? { flow: 150 } : {}),
+      ...(supplyFlow === "in" ? { flow: LOOP_GPM } : {}),
       at: [mm(0), mm(y), mm(1500)], facing: "top",
     });
   }
@@ -47810,6 +47814,55 @@ function structure(bay: Bay): Answer {
 
 const notKnown = (question: string, says: string) => (): Answer => ({ question, status: "not known", says });
 
+function rated(bay: Bay): Answer {
+  const question = "Where do the watts go at the rated point?";
+  const unknown = (says: string): Answer => ({ question, status: "not known", says });
+  const read = (key: string) => partValue(bay, bay.pump.id, key);
+  const flowGpm = read("pump_rated_gpm"), head = read("pump_rated_head_ft");
+  const supply = bay.ctx.model.find("service-bay-hws");
+  const tempF = supply?.kind === "mep_system" ? supply.design?.pipe?.waterTempF : undefined;
+  const pumpEfficiency = read("pump_efficiency"), motorEfficiency = read("motor_efficiency");
+  const invalid: string[] = [];
+  const check = (name: string, value: number | undefined, max = Infinity) => {
+    if (value === undefined || !Number.isFinite(value) || value <= 0 || value > max) invalid.push(name);
+  };
+  check("rated flow", flowGpm);
+  check("rated head", head);
+  check("water temperature", tempF);
+  check("pump efficiency", pumpEfficiency, 1);
+  check("motor efficiency", motorEfficiency, 1);
+  if (invalid.length || flowGpm === undefined || head === undefined || tempF === undefined ||
+      pumpEfficiency === undefined || motorEfficiency === undefined)
+    return unknown("Missing or invalid rated inputs: " + invalid.join(", "));
+  // The solver requires positive length. Accept the adapter only if neither head changes by a single bit.
+  const answer = mechanical.hydronicPumpHead(bay.ctx, {
+    fluidType: "water", tempF, pipeMaterial: "steel_sch40", pumpEfficiency, motorEfficiency, safetyFactorPct: 0,
+    segments: [{ id: "rated", label: "Rated head adapter", flowGpm, length: ft(1e-12), nominalSizeIn: 12, equipmentDropFt: head }],
+  });
+  if (!answer.ok) return unknown(answer.reason);
+  const d = answer.run.detail as Record<string, unknown> | undefined;
+  if (!d || d.tdhCalculatedFt !== head || d.tdhDesignFt !== head || d.pumpFlowGpm !== flowGpm)
+    return unknown("Rated flow or head changed in the calculation.");
+  const assumed = [];
+  if (d.pumpEfficiencySource !== "given") assumed.push("pump efficiency");
+  if (d.motorEfficiencySource !== "given") assumed.push("motor efficiency");
+  if (assumed.length) return unknown("Assumed or unverified: " + assumed.join(", "));
+  if (d.pumpEfficiency !== pumpEfficiency || d.motorEfficiency !== motorEfficiency ||
+      typeof d.bhp !== "number" || typeof d.whp !== "number" || !(d.bhp >= d.whp && d.whp > 0 && Number.isFinite(d.bhp)))
+    return unknown("Check the returned efficiencies and horsepower.");
+  const watts = (hp: number) => units.of("power_mechanical", hp, "hp").value;
+  const shaftW = watts(d.bhp), waterW = watts(d.whp);
+  const motor = thermal.motorHeatBalance({ equipmentId: bay.pump.id, source: "Synthetic rated point",
+    interval: "Rated operation", shaftW, efficiency: motorEfficiency, roomId: "bay", casingTo: "bay", shaftTo: "pump" });
+  const pumpLossW = shaftW - waterW, motorLossW = motor.casingLossW, drawW = motor.electricalW;
+  return { question, status: "reading", call: "mechanical.hydronicPumpHead + thermal.motorHeatBalance",
+    says: "Rated " + flowGpm + " gpm at " + head + " ft, " + tempF + " °F. " +
+      (flowGpm !== LOOP_GPM ? "This loop is " + LOOP_GPM + " gpm. " : "") + "Actual draw in this loop is not known. " + Math.round(drawW) + " W in → " + Math.round(waterW) + " W hydraulic, " + Math.round(pumpLossW) +
+      " W pump heat to water, " + Math.round(motorLossW) + " W motor heat to bay.",
+    numbers: { flowGpm, headFt: head, tempF, pumpEfficiency, motorEfficiency, waterW, shaftW, pumpLossW, motorLossW, drawW },
+    limits: "Synthetic rating only. Assumes the motor stands in this room and all its loss stays there. The 150 gpm loop duty, final dissipation of water work and running cost remain unknown." };
+}
+
 /** Every answer, by the discipline that owns it. Add yours here. */
 const ANSWERS: Readonly<Record<string, (bay: Bay) => Answer>> = {
   "Pump access": pumpAccess,
@@ -47818,6 +47871,7 @@ const ANSWERS: Readonly<Record<string, (bay: Bay) => Answer>> = {
   "Power: breaker": breaker,
   "Power: motor circuit": motorCircuit,
   Structure: structure,
+  Rated: rated,
   Loop: notKnown("Does the pump suit the loop?", "No read here compares the pump with the drawn loop yet."),
   Energy: notKnown("What does the pump cost to run?", "The quick yearly estimate takes pump energy as a fixed share of heating and cooling, so a swap can't show up. This bay has no full energy model."),
   Commissioning: notKnown("Has this pump been tested?", "The bay holds no start-up test for either pump."),
@@ -47831,7 +47885,7 @@ const readAll = (bay: Bay): Answers => Object.fromEntries(Object.entries(ANSWERS
 // --- The picture -------------------------------------------------------------------------------------
 
 /**
- * A 3D view from the south-west with the two near walls hidden, and three answers written where they apply.
+ * A 3D view from the south-west with the two near walls hidden, and four answers written where they apply.
  * The headings and colors follow the answers. Under them, weight, power, amps and the breaker are read from the
  * model. Sizes come from the made-up pump cards, and the seal's room is worked out here.
  */
@@ -47868,7 +47922,14 @@ function drawBay(bay: Bay, name: "A" | "B", answers: Answers): string {
   const has = breakerAmps(bay);
   const [power, powerColor] = tell(answers["Power: breaker"], "Breaker big enough", has !== undefined && needs > has ? "Breaker too small" : "Check the breaker");
   write({ x: 5500, y: 1500, z: 1500 }, { right: 100, up: 150, width: 140 }, power, `Needs ${needs} A, breaker is ${has === undefined ? "not known" : `${has} A`}`, powerColor);
-  write({ x: PUMP_AT.x - pump.width / 2, y: PUMP_AT.y, z: 500 }, { right: -205, up: -108, width: 120 }, `Pump ${name}`, `${pumpValue(bay, "weight")} lb, ${pumpValue(bay, "motor_hp")} hp. Sizes from made-up pump cards, not measured.`, "#202020");
+  const ratedNumbers = answers.Rated?.numbers;
+  const duty = ratedNumbers
+    ? `At its rated ${ratedNumbers.flowGpm} gpm and ${ratedNumbers.headFt} ft it would draw ${Math.round(Number(ratedNumbers.drawW))} W. ` +
+      (ratedNumbers.flowGpm === LOOP_GPM ? "" : `This loop is ${LOOP_GPM} gpm. `)
+    : "Rated draw is not known. ";
+  write({ x: PUMP_AT.x - pump.width / 2, y: PUMP_AT.y, z: 500 }, { right: -255, up: -108, width: 170 },
+    `Pump ${name} · ${pumpValue(bay, "weight")} lb · ${pumpValue(bay, "motor_hp")} hp`,
+    `Made-up sizes and efficiencies. ${duty}Its draw in this loop is not known.`, "#202020");
   return view;
 }
 
@@ -47877,7 +47938,7 @@ function drawBay(bay: Bay, name: "A" | "B", answers: Answers): string {
 export default defineScript({
   kind: "layout",
   // The checks read the whole model.
-  reads: { all: true, calc: ["nec.motor_circuit"] },
+  reads: { all: true, calc: ["nec.motor_circuit", "mech.hydronic_pump_head"] },
   parameters: {
     pump: {
       type: "choice", label: "Pump to leave in the bay",

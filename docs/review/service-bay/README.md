@@ -44,6 +44,26 @@ the pump out and the busy model. It compares the whole model before and after, w
 connections and settings: the swap changes the pump's type and nothing else, the refused
 swap changes nothing, and pump A puts everything back.
 
+## Which pump number answers which question?
+
+| Question | Read this |
+| --- | --- |
+| What would it draw at its rating? | The Rated card gives input watts at the stated flow and head. |
+| What sizes the wire? | The motor circuit check uses horsepower and supply details. |
+| What does the pump ask for? | The sample nameplate gives minimum circuit amps and maximum breaker amps. |
+| What is the panel demand? | Use the panel calculation with the connected loads and demand rules. |
+| How much heat stays in the bay? | This example puts all motor loss in the bay. Count it only once in a room allowance. |
+
+Both pump sizes and efficiencies are made up. The supply water is 140 °F. Pump
+efficiency is 70% for both. Motor efficiency is 89.5% for A and 93.6% for B.
+The pump loss goes to water. Hydraulic work stays separate from both losses.
+The 150 gpm loop has no calculated head. Even A's matching flow leaves its
+actual draw unknown. B's 400 gpm rating gives no operating point on this loop.
+
+The pump solver requires a pipe. The example accepts its short stand-in only
+when flow and both calculated and design head match the rating exactly.
+It reports no pipe checks. The stand-in has no design meaning.
+
 ## Add an answer
 
 Write one small function in
@@ -86,13 +106,18 @@ make a finding appear.
 
 ## Hand checks
 
-[`cases.py`](cases.py) works two results by hand and uses no MutinyBIM code. Run
+[`cases.py`](cases.py) works three results by hand and uses no MutinyBIM code. Run
 `python3 cases.py`.
 
 | Check | By hand | MutinyBIM |
 | --- | --- | --- |
 | 700 lb more, shared to footings A1, B1, A2 and B2 | 172.2, 166.9, 183.3 and 177.6 lb | 172, 167, 183 and 177 lb |
 | Seal access past the wall, after the 1/2 in. the report allows | 2.77 in. | 2 3/4 in. |
+| A at 150 gpm and 70 ft | 3,107.5 W | 3,103.1 W |
+| B at 400 gpm and 150 ft | 16,979.2 W | 16,955.1 W |
+
+The SI check uses water at 983.2 kg/m³. The solver uses specific gravity and
+a rounded horsepower conversion. Both readings agree within 0.2%.
 
 The picture shows the same shortfall without the 1/2 in.: pump B's seal needs
 1200 mm and has 1117 mm, which is 83 mm short.
