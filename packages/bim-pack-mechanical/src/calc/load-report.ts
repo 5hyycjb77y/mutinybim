@@ -317,7 +317,7 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
   }
   for (const [note, where] of peopleNotes) add("people", note, where);
   assumed("lighting", (r) => r.lightingSource, "No lighting power is given, so a general office value is assumed.");
-  assumed("plug_loads", (r) => r.equipmentSource, "No plug load is given, so a general office value is assumed.");
+  assumed("plug_loads", (r) => r.equipmentSource, "No plug load is given, so a general office value is assumed. A load put on the room replaces the assumed value, so include both if both are present.");
   const unrecognized = new Map<string, string[]>();
   for (const r of env.spaceAssumptions) if (r.use && "problem" in r.use) unrecognized.set(r.use.problem, [...(unrecognized.get(r.use.problem) ?? []), labelOf(r.spaceId)]);
   for (const [problem, where] of unrecognized) add("rooms", `${problem} General defaults stand in for the people, lights and equipment heat the room doesn't state. Link the use to a built-in one, or state the room's own values.`, where);
