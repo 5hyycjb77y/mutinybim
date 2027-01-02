@@ -26,6 +26,6 @@ it("A-1183 finds the wall with no membrane and the window that cuts one", () => 
   expect(rows.match(/>SHOWER 2<\/text>/g)).toHaveLength(3);
   expect(rows.match(/>UNCOVERED<\/text>/g)).toHaveLength(2);
   expect(rows.match(/>COVERED<\/text>/g)).toHaveLength(4);
-  expect(svg).toContain("RESULT: WITH A MEASURED GAP = 1");
+  expect(svg).toContain("RESULT: WET AREAS WITH MEASURED GAPS = 1");
   for (const units of ["imperial", "metric"] as const) expect(sheetProof(showcaseInUnits(model, units), sheetId).findings).toEqual([]);
 });

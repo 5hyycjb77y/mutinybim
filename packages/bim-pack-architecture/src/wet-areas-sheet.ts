@@ -27,6 +27,10 @@ export const WET_AREA_SHEET: CalcSheetTemplateRow = {
     const { heightMm, source } = o, assembly = o.assembly?.trim(), ids = o.areas.split(",").map((x) => x.trim()).filter((x) => x !== "");
     const read = wetAreas(model, ids.map((id) => ({ id, heightMm, source, ...(assembly ? { assembly } : {}) })));
     if ("refused" in read) return read;
+    // A gap takes precedence in the area status. Other surfaces in that same area can still be unknown.
+    const gaps = read.areas.filter((a) => a.status === "uncovered").length;
+    const unknowns = read.areas.filter((a) => a.status === "not_known" || a.floor.status === "not_known" ||
+      a.walls.length === 0 || a.walls.some((w) => w.status === "not_known") || a.review.some((r) => r.kind === "unclear_edge")).length;
     const units = unitSystemOf(model), bare = (v: number | null): string => (v === null || v === 0 ? "" : areaText(v * 1e6, units));
     const count = (a: WetArea, kind: WetReviewKind) => a.review.filter((r) => r.kind === kind);
     return {
@@ -34,8 +38,8 @@ export const WET_AREA_SHEET: CalcSheetTemplateRow = {
       title: "Wet areas",
       inputs: [
         { key: "areas", label: "Wet areas read", unit: "1", bind: { from: "typed", value: read.areas.length }, basis: "named for this block" },
-        { key: "uncovered", label: "With a measured gap", unit: "1", bind: { from: "typed", value: read.areas.filter((a) => a.status === "uncovered").length }, basis: `membrane to ${lengthText(heightMm, units)}: ${source}` },
-        { key: "unknown", label: "Not known", unit: "1", bind: { from: "typed", value: read.areas.filter((a) => a.status === "not_known").length }, basis: "the model doesn't say" },
+        { key: "uncovered", label: "Wet areas with gaps", unit: "1", bind: { from: "typed", value: gaps }, basis: `membrane to ${lengthText(heightMm, units)}: ${source}` },
+        { key: "unknown", label: "Wet areas with unknowns", unit: "1", bind: { from: "typed", value: unknowns }, basis: "may also have a measured gap" },
       ],
       lookups: [], steps: [], checks: [],
       citations: [{ section: "Read from", note: `The layers, walls, floors and runs in the model${assembly ? `, beside ${assembly}` : ""}. Covered means a membrane layer is modeled there. It doesn't say a product suits, was installed or holds water.` }],
@@ -52,7 +56,9 @@ export const WET_AREA_SHEET: CalcSheetTemplateRow = {
           rows: read.areas.flatMap((a) => (["joint", "open_edge", "unclear_edge", "penetration", "no_document"] as const).flatMap((k) => { const n = count(a, k).length; return n > 0 ? [[a.name, REVIEW[k], String(n)]] : []; })),
         },
       ],
-      result: { key: "uncovered", label: "With a measured gap" },
+      result: unknowns > 0
+        ? { key: "unknown", label: `Wet areas with gaps = ${gaps}, with unknowns` }
+        : { key: "uncovered", label: "Wet areas with measured gaps" },
       reads: [...new Set([...ids.map(asElementId), ...read.areas.flatMap((a) => [...a.walls.flatMap((w) => [w.wallId, ...w.openingIds]), ...a.floor.floorIds, ...a.review.flatMap((r) => r.ids)])])].filter((id) => model.elements[id] !== undefined),
     };
   },

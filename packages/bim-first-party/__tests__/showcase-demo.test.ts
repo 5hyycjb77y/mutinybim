@@ -2878,7 +2878,7 @@ describe("createShowcaseDemoModel", () => {
         expect(printed).toContain("WET AREAS (LIVE)");
         expect(printed).toContain("WALL A1183-2-NORTH UNCOVERED 32 sq ft ITS LAYERS HOLD NO MEMBRANE.");
         expect(printed).toContain("WALL A1183-2-WEST UNCOVERED 3 sq ft AN OPENING");
-        expect(printed).toContain("RESULT: WITH A MEASURED GAP = 1");
+        expect(printed).toContain("RESULT: WET AREAS WITH MEASURED GAPS = 1");
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "A-1100") {
         expect(scene.primitives.length).toBeGreaterThan(100);

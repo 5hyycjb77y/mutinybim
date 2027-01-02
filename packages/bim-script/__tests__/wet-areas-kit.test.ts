@@ -31,7 +31,7 @@ describe("building.wetAreas", () => {
     expect(svg).toContain("SAMPLE SHOWER");
     expect(svg).toContain("WALL WET-NORTH-1");
     expect(svg.match(/>COVERED<\/text>/g)).toHaveLength(3);
-    expect(svg).toContain("RESULT: WITH A MEASURED GAP = 0");
+    expect(svg).toContain("RESULT: WET AREAS WITH MEASURED GAPS = 0");
     expect(sheetProof(log.head, sheet.id).findings).toEqual([]);
   });
 

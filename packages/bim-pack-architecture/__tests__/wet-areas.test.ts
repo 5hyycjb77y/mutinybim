@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
+import { evaluateCalcSheet, renderCalcSheet } from "@permitzip/bim-kernel/calc-sheets";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { projectLayerSetRecordId, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
@@ -185,5 +186,56 @@ describe("wetAreas", () => {
     const el = m.elements.north;
     expect(el && WET_AREA_SHEET.additionalReads?.(m, { options })(el)).toBe(true);
     expect(WET_AREA_SHEET.build(m, { options: { ...options, heightMm: "tall" } })).toHaveProperty("refused");
+  });
+});
+
+describe("wet area counts on a review sheet", () => {
+  function print(m: ModelState, areas = "shower") {
+    const spec = WET_AREA_SHEET.build(m, { options: { areas, heightMm: HIGH, source: SPEC.source } });
+    if ("refused" in spec) throw Error(spec.refused);
+    const ev = evaluateCalcSheet(m, spec, { tables: { table: () => null }, limits: {} });
+    if ("refused" in ev) throw Error(ev.refused);
+    return { text: renderCalcSheet(spec, ev).text, counts: ev.values };
+  }
+
+  it("counts wet areas, leaving detail review visible even with modeled coverage", () => {
+    const { text, counts } = print(model(...north(), ...west(), ...FLOOR, zone()));
+    expect(counts).toMatchObject({ areas: 1, uncovered: 0, unknown: 0 });
+    expect(text).toContain("Result: Wet areas with measured gaps = 0");
+    expect(text).toContain("Open edges");
+    expect(text).toContain("No detail named");
+  });
+
+  it("ends with the unknown count when no gap can be measured", () => {
+    const { text, counts } = print(model(...north(null), ...west(null), ...FLOOR, zone()));
+    expect(counts).toMatchObject({ areas: 1, uncovered: 0, unknown: 1 });
+    expect(text).toContain("Result: Wet areas with gaps = 0, with unknowns = 1");
+  });
+
+  it("counts a wet area once for two gaps and prints their sizes separately", () => {
+    const { text, counts } = print(model(...north("dry"), ...west("dry"), ...FLOOR, zone()));
+    expect(counts).toMatchObject({ areas: 1, uncovered: 1, unknown: 0 });
+    expect(text).toContain("Result: Wet areas with measured gaps = 1");
+    expect(text).toContain("32 sq ft");
+    expect(text).toContain("22 sq ft");
+  });
+
+  it.each([
+    ["wall", [...north("dry"), ...west(null), ...FLOOR, zone()]],
+    ["floor", [...north("dry"), ...west(), zone()]],
+    ["edge", [...north(), ...west("dry"), ...FLOOR, zone(rect(0, 0, W, H - 100))]],
+  ] as const)("retains an unknown %s alongside a measured gap in the same area", (_, commands) => {
+    const m = model(...commands);
+    expect(read(m).status).toBe("uncovered");
+    const { text, counts } = print(m);
+    expect(counts).toMatchObject({ areas: 1, uncovered: 1, unknown: 1 });
+    expect(text).toContain("Result: Wet areas with gaps = 1, with unknowns = 1");
+  });
+
+  it("keeps distinct wet areas with gaps and unknown coverage visible together", () => {
+    const second = { ...zone(rect(5000, 0, 6500, H)), zoneId: "other", name: "Shower 2" };
+    const { text, counts } = print(model(...north("dry"), ...west(), ...FLOOR, zone(), second), "shower,other");
+    expect(counts).toMatchObject({ areas: 2, uncovered: 1, unknown: 1 });
+    expect(text).toContain("Result: Wet areas with gaps = 1, with unknowns = 1");
   });
 });
