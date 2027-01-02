@@ -202,12 +202,19 @@ describe("one embodied carbon figure from every read", () => {
     expect(r.complete).toEqual(all(false));
   });
 
-  it("names something given a material that nothing measures", () => {
+  it.each([["a", { "material.id": "project.conc" }], ["no", {}]])("names a railing with %s material, which nothing measures", (_, values) => {
     const model = build().wall("solid", 200);
-    const railing = { id: "R", kind: "architecture.railing", version: 0, authoredRev: {}, levelId: "L1", values: { "material.id": "project.conc" } } as unknown as ModelState["elements"][string];
+    const railing = { id: "R", kind: "architecture.railing", version: 0, authoredRev: {}, levelId: "L1", values } as unknown as ModelState["elements"][string];
     const r = reads({ ...model, elements: { ...model.elements, R: railing } }, { "project.conc": [1, "m2"] });
     expect(r.totals).toEqual(all(30));
     expect(r.complete).toEqual(all(false));
+  });
+
+  it("is complete beside ground and drawing elements, which are not work", () => {
+    const model = build().wall("solid", 200);
+    const ground = { id: "G", kind: "civil.grading_surface", version: 0, authoredRev: {}, levelId: "L1", values: {} } as unknown as ModelState["elements"][string];
+    const grid = { id: "X", kind: "grid", version: 0, authoredRev: {}, values: {} } as unknown as ModelState["elements"][string];
+    expect(reads({ ...model, elements: { ...model.elements, G: ground, X: grid } }, { "project.conc": [1, "m2"] }).complete).toEqual(all(true));
   });
 
   it("names the one element of a material that gives no area, beside one that does", () => {

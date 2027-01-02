@@ -513,8 +513,10 @@ function evaluateCarbonSide(
       bodyIds = all.filter((id) => !covered.has(id));
     }
     const bodies = materialBodies(model.elements, bodyIds ? { elementIds: bodyIds } : {});
-    // With type, class or classification factors too, the takeoff below names every group nothing factors.
-    for (const { kind, elementIds } of takeoffFactors.length > 0 ? [] : bodies.noMaterial) {
+    for (const { kind, elementIds: all } of bodies.noMaterial) {
+      // With type, class or classification factors too, the takeoff below names every measured group nothing factors.
+      const elementIds = takeoffFactors.length > 0 ? all.filter((id) => { const el = model.elements[id]; return el !== undefined && !measureElement(model.elements, el); }) : all;
+      if (elementIds.length === 0) continue;
       unfactored.set(`no_material|${kind}|${elementIds.length}`, `${kind.replace(/_/g, " ")} (${elementIds.length}, no material)`);
       for (const id of elementIds) if (touched.has(id)) addGap(id, "no_material");
     }

@@ -4,6 +4,7 @@ import { isCoreElement } from "../elements/feature";
 import { layerSetOf } from "../elements/material-layers";
 import { elementTypeValue } from "../elements/types";
 import { IFC_IMPORT_KIND } from "../import/import-record";
+import { kindRowOf } from "../kinds/rows";
 import { MATERIAL_ID_KEY, materialIn } from "../materials";
 import { elementValues, isLiveElement } from "../store";
 import type { BimElement } from "../types";
@@ -18,6 +19,11 @@ const NON_PHYSICAL_KINDS = new Set<string>(["room", "space", "element_type", "pa
 /** Whether an element can be made of a material: not a room, a space, a type or an import record, and not deleted. */
 export function isPhysicalElement(el: BimElement): boolean {
   return isLiveElement(el) && String(el.kind) !== IFC_IMPORT_KIND && !NON_PHYSICAL_KINDS.has(el.kind);
+}
+
+/** Whether an element has a body though no rule measures it, like a stair. The ground is not something the job is made of. */
+export function isUnmeasuredBody(el: BimElement): boolean {
+  return el.kind !== "civil.grading_surface" && kindRowOf(el.kind)?.solid !== undefined;
 }
 
 /** An element's one material, on itself or its type, as an id. Null when it has none. Read it only where the element has no layers. */
@@ -73,7 +79,7 @@ export interface MaterialBodyLine extends MaterialQuantities {
 
 export interface MaterialBodies {
   readonly lines: readonly MaterialBodyLine[];
-  /** Measured elements with no material and no readable layer set, by kind. A carbon total leaves them out, so it can't be complete while any is listed. */
+  /** Elements with no material and no readable layer set, by kind: anything measured, and anything with a body. A carbon total leaves them out, so it can't be complete while any is listed. */
   readonly noMaterial: readonly { readonly kind: string; readonly elementIds: readonly string[] }[];
   /** With `newWorkOnly`: elements left out because they were there before the job. Walls, slabs and roofs are in `newWorkLayerTakeoff`'s count, not here. */
   readonly existingElementCount: number;
@@ -141,8 +147,8 @@ export function materialBodies(elements: Elements, options: { readonly elementId
     const layers = layerSetOf(elements, el)?.layers.filter((l) => l.function !== "air_gap") ?? [];
     const materialId = layers.length > 0 ? null : plainMaterialIdOf(elements, el);
     if (layers.length > 0 && isLayeredBody(elements, el)) return;
-    // Something given a material that no rule measures, like a stair, is a gap with no quantity.
-    const values = measureElement(elements, el)?.values ?? (materialId !== null ? {} : null);
+    // Something no rule measures, like a stair, is a gap with no quantity.
+    const values = measureElement(elements, el)?.values ?? (materialId !== null || isUnmeasuredBody(el) ? {} : null);
     if (!values) return;
     const work = standing?.(el) ?? "new";
     if (layers.length === 0 && materialId === null) {

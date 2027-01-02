@@ -12,7 +12,7 @@ import { registerRevisionCarry } from "../revision-carry";
 import { elementValues } from "../store";
 import type { BimElement, ModelState } from "../types";
 import { elementLayers, type ElementLayer } from "./layer-takeoff";
-import { isPhysicalElement, plainMaterialIdOf, plainMaterialQuantities } from "./material-bodies";
+import { isPhysicalElement, isUnmeasuredBody, plainMaterialIdOf, plainMaterialQuantities } from "./material-bodies";
 import { measureElement } from "./measure";
 import { elementsToRemeasure, warmReaders } from "./readers";
 
@@ -299,8 +299,8 @@ function bucketKey(c: MaterialContribution): string {
 function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet): ElementMaterialShare | null {
   if (!isPhysicalElement(el)) return null;
   const measured = measureElement(elements, el, set);
-  // Something given a material that no rule measures, like a stair, is named as a gap, not left out in silence.
-  if (!measured && plainMaterialIdOf(elements, el) === null) return null;
+  // Something no rule measures, like a stair, is named as a gap, not left out in silence.
+  if (!measured && plainMaterialIdOf(elements, el) === null && !isUnmeasuredBody(el)) return null;
   work.elementsMeasured++;
 
   const createdRaw = typeof el.phaseCreated === "string" && el.phaseCreated !== "" ? el.phaseCreated : null;
