@@ -191,10 +191,12 @@ export function elementRatings(
   const retyped = { ...el, typeId: type ? type.id : undefined } as BimElement;
   const name = type ? `"${swap.name ?? ("name" in type && typeof type.name === "string" ? type.name : type.id)}"` : "no type";
   const losses: string[] = [];
+  /** A time past the top of its scale, such as 120 hours, is minutes typed as hours: shown, but not a rating that is kept. */
+  const pastTop = (row: RatingKindRow, v: number): boolean => isDurationRating(row) && row.levels !== undefined && row.levels.length > 0 && v > Math.max(...row.levels) + 1e-9;
   const ratings = rows.map((row) => {
     const value = read(row, elements, el);
     const after = read(row, swapped, retyped);
-    const lost = value !== null && value > 0 && (after === null || after <= 0);
+    const lost = value !== null && value > 0 && (after === null || after <= 0 || (!pastTop(row, value) && pastTop(row, after)));
     const lowered = !lost && value !== null && after !== null && after < value;
     if (lost) losses.push(`${row.label}: ${words(row, value)} now, ${after === null ? "none" : words(row, after)} with ${name}.`);
     else if (lowered) losses.push(`${row.label}: ${words(row, value)} now, ${words(row, after)} with ${name}.`);
