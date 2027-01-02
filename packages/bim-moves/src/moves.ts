@@ -2,7 +2,7 @@ import { gapShut, landsOn, type Level, slideContactBounds, slideContactInterval,
 import { linkedMoveBounds, type MoveLink } from "./linked-bounds";
 import { modelNamesLink } from "./model-names-link";
 import {
-  copyPlainData, isPlainData, copyPoint, copyVector, typicalOf, virtualCopyId, componentBaseMm, componentPlanOutline, keepsOwnHeight, storedComponentHeightMm, PART_MOUNTS, resolvedColumnSpan, resolvedModelPrisms, type TypicalCopy, type TypicalSpec,
+  copyPlainData, isPlainData, copyPoint, copyVector, typicalOf, parseVirtualCopyId, virtualCopyId, componentBaseMm, componentPlanOutline, keepsOwnHeight, storedComponentHeightMm, PART_MOUNTS, resolvedColumnSpan, resolvedModelPrisms, type TypicalCopy, type TypicalSpec,
   memberSectionOutline, readSlabEdgeThickenings, statedBeamDimensions, activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountedGeometry, mountPoint,
   partBaseMm, partToWorld, runOuterSize, sha256HexOf, slabEdgeBodies, slabTop, wallBodyProfile, type BimElement, type Component, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
 } from "@permitzip/bim-kernel";
@@ -400,7 +400,8 @@ function heightTerms(els: ModelState["elements"], e: BimElement): readonly numbe
 /** How far off an element's height can be because its level and its offset are written down in doubles. Near height zero, a
  * deep level and a tall offset leave more than the height shows. Whole millimetres are exact. */
 function heightWrittenOff(model: ModelState, id: string): number {
-  const e = model.elements[id];
+  // A typical's copy keeps its original's heights.
+  const e = model.elements[id] ?? model.elements[parseVirtualCopyId(id)?.elementId ?? ""];
   return (e ? heightTerms(model.elements, e) : []).reduce((sum, mm) => sum + (Number.isSafeInteger(mm) ? 0 : Number.EPSILON * Math.abs(mm)), 0);
 }
 

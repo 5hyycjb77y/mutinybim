@@ -255,5 +255,15 @@ describe("seated: clear all the way, touching only its support at the very end",
       for (const gap of [2e-9, 1e-7]) expect(["clear", "not-proven"]).toContain(after(800 - gap));
       expect(after(800.001)).toBe("blocked");
     });
+
+    it("sees a landing on a typical's copy as it does on the original", () => {
+      const [kind, data] = area("top", 50000.7), copy = "bay#002/plinth";
+      const bay = rec("bay", "organization", { entry: { type: "group", name: "Bay", typical: { label: "Bay", mark: "001", basePoint: { x: 0, y: 0 }, copies: [{ id: "c", mark: "002", offset: { x: 5000, y: 0 }, rotationDeg: 0 }] } } });
+      const m = model([rec("deep", "level", { name: "deep", elevationMm: -50000.3 }), rec("plinth", kind, { ...data, groupId: "bay" }), bay], part("cart", CUBE, { x: 5000, offsetMm: 800.4 }));
+      const after = (byMm: number) => run(m, slide("cart", EAST, 1500), slide("cart", EAST, -1500), slide("cart", DOWN, byMm, { restsOn: [copy] })).state;
+      expect(after(800)).toBe("seated");
+      for (const gap of [2e-9, 1e-7]) expect(["clear", "not-proven"]).toContain(after(800 - gap));
+      expect(after(800.001)).toBe("blocked");
+    });
   });
 });
