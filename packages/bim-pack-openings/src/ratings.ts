@@ -92,7 +92,8 @@ export function ratingState(elements: Elements, el: BimElement): RatingState {
 /** Handover provenance for the parameter used by the existing rating classifier. */
 export function ratingAnnotationSource(elements: Elements, el: BimElement, state: RatingState): RatingAnnotation | null {
   const row = fireResistanceRow();
-  const read = row && (state.s === "rated" || state.s === "implausible") ? sourceOf(elements, el, row, state.hours) : null;
+  // An out-of-range state already names its field. Only a kind that says what it read knows better.
+  const read = row && (state.s === "rated" || (state.s === "implausible" && row.source)) ? sourceOf(elements, el, row, state.hours) : null;
   if (read || state.s === "rated") return read;
   const annotation = state.s === "unrated" ? state.marked : state.s === "missing" ? null : state;
   if (!annotation?.key) return null;

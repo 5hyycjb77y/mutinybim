@@ -182,4 +182,22 @@ describe("door handover records rating evidence and the supplied reading method 
       expect(ratingAnnotationSource(elements, el, read)).toEqual({ key: "custom.fire", raw: String(typeHours), from: "type" });
     });
   });
+
+  it("keeps the field an out-of-range rating was found in when the kind doesn't say what it read", () => {
+    const row: RatingKindRow = {
+      id: "fire_resistance", label: "Fire resistance", unit: "hour", levels: [1, 2, 4], parameterKeys: ["custom.fire", "custom.alt"],
+      read: (el) => {
+        const values = (el as { readonly values?: Readonly<Record<string, unknown>> }).values;
+        const a = values?.["custom.fire"], b = values?.["custom.alt"];
+        return a === undefined && typeof b === "number" ? b : null;
+      },
+    };
+    const custom = PackSet.create([definePack({ id: "architecture", name: "Test ratings", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}`, firstParty: true }, [contribute(RATING_KIND_POINT, [row])])]);
+    const el = { id: "D", kind: "opening", version: 1, authoredRev: {}, values: { "custom.fire": "90", "custom.alt": 90 } } as unknown as BimElement;
+    withPackSet(custom, () => {
+      const read = ratingState({ D: el }, el);
+      expect(read).toEqual({ s: "implausible", key: "custom.fire", raw: "90", hours: 90 });
+      expect(ratingAnnotationSource({ D: el }, el, read)).toEqual({ key: "custom.fire", raw: "90", from: "instance" });
+    });
+  });
 });
