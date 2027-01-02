@@ -371,6 +371,77 @@ describe("material factors beside type factors in an option comparison", () => {
     const railing = { id: "R", kind: "architecture.railing", version: 0, authoredRev: {}, levelId: "L1", values: {} } as unknown as ModelState["elements"][string];
     expect(compare({ ...model, elements: { ...model.elements, R: railing } }, [each]).baseline.carbon).toMatchObject({ totalKgCo2e: 100, coverage: { status: "partial" } });
   });
+
+  type El = ModelState["elements"][string];
+  const withFields = (model: ModelState, fields: Readonly<Record<string, Record<string, unknown>>>): ModelState => ({
+    ...model, elements: { ...model.elements, ...Object.fromEntries(Object.entries(fields).map(([id, f]) => [id, { ...model.elements[id]!, ...f } as unknown as El])) },
+  });
+  const code = (...systems: readonly string[]) => systems.map((system) => ({ system, code: "C" }));
+  const byCode = (system: string, more: Record<string, unknown> = {}) => ({ classification: { system, code: "C" }, measure: "qto.count", kgCo2ePerUnit: 100, per: "ea", source: "Made up", ...more });
+  const byArea = { typeId: "wt", measure: "qto.area_net", kgCo2ePerUnit: 20, per: "m2", source: "Made up" };
+
+  it.each([["A", "B"], ["B", "A"]])("gives one figure for two classes under one code, whichever wall comes first (%s, %s)", (...order) => {
+    const { add } = body("wall");
+    for (const id of order) add(id, false);
+    const model = withFields(add("Z", true), { A: { classId: "arch.wall", classification: code("S1") }, B: { classId: "struct.wall", classification: code("S1") } });
+    const { Z: _, ...elements } = model.elements;
+    const byClass = { classId: "struct.wall", measure: "qto.count", kgCo2ePerUnit: 100, per: "ea", source: "Made up" };
+    const mixed = { ...model, elements };
+    // A by its concrete, B by its class.
+    expect(compare(mixed, [conc, byClass]).baseline.carbon).toMatchObject({ totalKgCo2e: 200, coverage: { status: "complete" }, unfactored: [], lines: [{ basis: "layer", elementCount: 1 }, { basis: "takeoff", elementCount: 1 }] });
+    // With the class factor alone, the other wall is named.
+    const alone = compare(mixed, [byClass]).baseline.carbon;
+    expect(alone).toMatchObject({ totalKgCo2e: 100, coverage: { status: "partial" }, lines: [{ elementCount: 1 }] });
+    expect(alone?.unfactored).toEqual(["C (1, no carbon factor)"]);
+    // Two class factors each count their own wall.
+    expect(compare(mixed, [byClass, { ...byClass, classId: "arch.wall", kgCo2ePerUnit: 7 }]).baseline.carbon).toMatchObject({ totalKgCo2e: 107, coverage: { status: "complete" } });
+    // A change to either wall still compares.
+    const touched = compare(mixed, [conc, byClass], [{ elementId: "A", values: { mark: "A1" } }, { elementId: "B", values: { mark: "B1" } }]);
+    expect(touched.rows[0]?.carbon).toMatchObject({ totalKgCo2e: 200, deltaKgCo2e: 0 });
+  });
+
+  it("counts an element once by its most specific factor: a code before a type, a type before a class", () => {
+    const model = withFields(body("wall").add("A", true), { A: { classId: "arch.wall", classification: code("S1") } });
+    const byClass = { classId: "arch.wall", measure: "qto.area_net", kgCo2ePerUnit: 3, per: "m2", source: "Made up" };
+    for (const [factors, kg, target] of [
+      [[each, byCode("S1", { kgCo2ePerUnit: 40 })], 40, "S1:C"],
+      [[byClass, each], 100, "type:wt"],
+      [[byClass, byArea, byCode("S1", { kgCo2ePerUnit: 40 }), conc], 40, "S1:C"],
+    ] as const) {
+      for (const list of [factors, [...factors].reverse()]) {
+        expect(compare(model, list).baseline.carbon).toMatchObject({ totalKgCo2e: kg, coverage: { status: "complete" }, lines: [{ target, elementCount: 1 }] });
+      }
+    }
+    // A specific factor whose unit doesn't apply counts nothing, so the next one does.
+    expect(compare(model, [each, byCode("S1", { per: "m3" })]).baseline.carbon).toMatchObject({ totalKgCo2e: 100, coverage: { status: "complete" } });
+    expect(compare(model, [{ ...each, per: "m3" }, { ...byClass, measure: "qto.count", per: "ea" }]).baseline.carbon).toMatchObject({ totalKgCo2e: 3, coverage: { status: "complete" } });
+  });
+
+  it.each([
+    ["codes in two systems", [byCode("S1"), byCode("S2")], "S1:C by qto.count and S2:C by qto.count"],
+    ["two measures of one type", [each, byArea], "type:wt by qto.area_net and type:wt by qto.count"],
+    ["two factors for one measure", [{ ...each, id: "x" }, { ...each, id: "y", kgCo2ePerUnit: 5 }], "type:wt by qto.count (x) and type:wt by qto.count (y)"],
+  ] as const)("does not choose between %s: the element is left out by name", (_what, factors, names) => {
+    const { m, add } = body("wall");
+    m.run({ type: "create_element_type", typeId: "other", name: "Other type", forKinds: ["wall"], values: {} });
+    add("A", true);
+    const model = withFields(m.run({ type: "create_element", elementId: "B", kind: "wall", levelId: "L1", typeId: "other", placement: { kind: "line", start: { x: 0, y: 9000 }, end: { x: 5000, y: 9000 } }, size: { heightMm: 1000, thicknessMm: 200 } }), { A: { classification: code("S1", "S2") } });
+    const other = { ...each, typeId: "other", kgCo2ePerUnit: 30 };
+    for (const list of [factors, [...factors].reverse()]) {
+      // The concrete factor doesn't stand in for the choice, and the other wall still counts.
+      const cmp = compare(model, [conc, other, ...list], [{ elementId: "A", values: { mark: "A1" } }]);
+      expect(cmp.baseline.carbon).toMatchObject({ totalKgCo2e: 30, coverage: { status: "partial" }, missingCount: 1 });
+      expect(cmp.baseline.carbon?.unfactored).toEqual([expect.stringContaining(`(1, more than one carbon factor fits equally: ${names})`)]);
+      expect(cmp.rows[0]?.carbon).toMatchObject({ totalKgCo2e: 30, deltaKgCo2e: 0, coverage: { status: "partial" } });
+      // Nothing else to count: not compared, and it says why.
+      const only = compare(model, list).baseline;
+      expect(only.carbon).toBeUndefined();
+      expect(JSON.stringify(only.notCompared)).toContain("more than one carbon factor fits equally");
+    }
+    // An option that takes the wall out of the overlap is not compared with one that leaves it in.
+    const moved = compareDesignOptionModels(model, [{ id: "o", label: "O", model: withFields(model, { A: { typeId: "other", classification: [] } }), changedIds: ["A"] as never }], { metrics: ["carbon"], carbon: { source: { id: "made-up", factors: [other, ...factors] as never } } });
+    expect(moved.rows[0]?.carbon).toBeUndefined();
+  });
 });
 
 describe("a maintenance change made through a type", () => {

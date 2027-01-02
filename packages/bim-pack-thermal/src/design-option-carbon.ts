@@ -12,7 +12,6 @@ import {
   measureElement,
   phaseWorkScope,
   takeoffElementLines,
-  takeoffTotals,
   unitSystemOf,
   type AppliedScenario,
   type ClassificationAssignment,
@@ -30,12 +29,16 @@ import { convert, unitCandidates, type UnitCode } from "@permitzip/bim-units";
  * - layered body materials (`materialId`, reading kernel `layerTakeoff` areas,
  *   solid volumes, and `MaterialDef.densityKgPerM3` for mass-declared factors)
  *   and everything else made of a material: elements given one plain material,
- *   and ceiling layers (kernel `materialBodies`). Where a type, class or
- *   classification factor also matches one of those, in a unit it can be read
- *   in, that factor counts the whole element and the material factors don't
- *   count any of it, layers included, so nothing is counted twice,
+ *   and ceiling layers (kernel `materialBodies`),
  * - or QTO takeoff lines (`typeId`, `classId`, and/or `classification` with a
- *   `qto.*` `measure`, reading kernel `takeoffTotals`).
+ *   `qto.*` `measure`, reading kernel `takeoffElementLines`).
+ *
+ * A type, class or classification factor counts a whole element, so each
+ * element takes one: the most specific that matches it in a unit it can be read
+ * in (`factorSpecificity`: a classification, then a type, then a class). The
+ * material factors then count none of that element, layers included. Where two
+ * or more are equally specific (codes in two systems, two measures of one type)
+ * none is chosen: the element is left out and named, whatever `module` they give.
  *
  * Only what the job builds is counted, as in the cost column beside it
  * (`phaseWorkScope`): what is in the Existing phase, or an earlier one, was not
@@ -285,7 +288,9 @@ function tryConvert(value: number, fromCode: string, toCode: string): number | n
   }
 }
 
-function isSpaceLine(line: TakeoffTotal): boolean {
+type TakeoffLine = Omit<TakeoffTotal, "elementCount">;
+
+function isSpaceLine(line: TakeoffLine): boolean {
   return line.classId === "arch.space" || line.group.key === "kind:space" || line.group.key === "kind:room";
 }
 
@@ -293,7 +298,7 @@ function factorSpecificity(factor: DesignOptionCarbonFactor): number {
   return (factor.classification !== undefined ? 4 : 0) + (factor.typeId !== undefined ? 2 : 0) + (factor.classId !== undefined ? 1 : 0);
 }
 
-function takeoffFactorMatches(factor: DesignOptionCarbonFactor, line: TakeoffTotal): boolean {
+function takeoffFactorMatches(factor: DesignOptionCarbonFactor, line: TakeoffLine): boolean {
   if (factor.measure !== line.measure.key) return false;
   if (factor.typeId !== undefined && factor.typeId !== line.typeId) return false;
   if (factor.classId !== undefined && line.classId !== factor.classId && line.group.key !== `class:${factor.classId}`) return false;
@@ -304,18 +309,79 @@ function takeoffFactorMatches(factor: DesignOptionCarbonFactor, line: TakeoffTot
   return true;
 }
 
-function bestTakeoffFactor(factors: readonly DesignOptionCarbonFactor[], line: TakeoffTotal): DesignOptionCarbonFactor | null {
-  let best: DesignOptionCarbonFactor | null = null;
-  let bestScore = -1;
-  for (const f of factors) {
-    if (!takeoffFactorMatches(f, line)) continue;
-    const score = factorSpecificity(f);
-    if (score > bestScore) {
-      best = f;
-      bestScore = score;
+/** The factors that match one of an element's own takeoff lines, and the most specific of those it can be read by. */
+interface LineFactors {
+  readonly matching: readonly DesignOptionCarbonFactor[];
+  readonly reads: readonly DesignOptionCarbonFactor[];
+  readonly specificity: number;
+}
+
+/** The factors of one classification system (or of none), each looked up once per kind of line. */
+interface SystemFactors {
+  readonly linesOf: (model: ModelState, id: string) => readonly TakeoffLine[];
+  readonly factorsFor: (line: TakeoffLine) => LineFactors;
+}
+
+function takeoffSystemsOf(takeoffFactors: readonly DesignOptionCarbonFactor[]): readonly SystemFactors[] {
+  return [...new Set(takeoffFactors.map((f) => f.classification?.system))].map((system) => {
+    const factors = takeoffFactors.filter((f) => f.classification?.system === system);
+    // A line's key holds its group, type and measure, but not its class: elements of two classes can share a line.
+    const known = new Map<string | null, Map<string, LineFactors>>();
+    return {
+      linesOf: (model, id) => takeoffElementLines(model.elements, id, system ? { system } : {}),
+      factorsFor: (line) => {
+        let byKey = known.get(line.classId);
+        if (!byKey) known.set(line.classId, (byKey = new Map<string, LineFactors>()));
+        let hit = byKey.get(line.key);
+        if (!hit) {
+          const matching = factors.filter((f) => takeoffFactorMatches(f, line));
+          const readable = matching.filter((f) => tryConvert(1, line.measure.unit, f.per) !== null);
+          const specificity = Math.max(-1, ...readable.map(factorSpecificity));
+          byKey.set(line.key, (hit = { matching, reads: readable.filter((f) => factorSpecificity(f) === specificity), specificity }));
+        }
+        return hit;
+      },
+    };
+  });
+}
+
+interface TakeoffMatch {
+  readonly line: TakeoffLine;
+  readonly factor: DesignOptionCarbonFactor;
+}
+
+/** Which one type, class or classification factor counts each element, and the elements where no one factor is the most specific. */
+interface TakeoffRead {
+  readonly counted: ReadonlyMap<string, TakeoffMatch>;
+  readonly overlaps: ReadonlyMap<string, readonly TakeoffMatch[]>;
+}
+
+function readTakeoffFactors(model: ModelState, elementIds: readonly string[], systems: readonly SystemFactors[]): TakeoffRead {
+  const counted = new Map<string, TakeoffMatch>();
+  const overlaps = new Map<string, readonly TakeoffMatch[]>();
+  for (const id of systems.length > 0 ? elementIds : []) {
+    let matches: TakeoffMatch[] = [];
+    let most = -1;
+    for (const { linesOf, factorsFor } of systems) {
+      for (const line of linesOf(model, id)) {
+        const { reads, specificity } = factorsFor(line);
+        if (reads.length === 0 || specificity < most) continue;
+        if (specificity > most) matches = [];
+        most = specificity;
+        for (const factor of reads) matches.push({ line, factor });
+      }
     }
+    const [first] = matches;
+    if (first && matches.length === 1) counted.set(id, first);
+    else if (first) overlaps.set(id, matches);
   }
-  return best;
+  return { counted, overlaps };
+}
+
+/** The factors that fit one element equally, in words that don't depend on the order they were given in. */
+function overlapText(matches: readonly TakeoffMatch[]): string {
+  const names = matches.map(({ factor: f }) => `${factorTargetLabel(f)} by ${f.measure}${f.id ? ` (${f.id})` : ""}`).sort();
+  return `more than one carbon factor fits equally: ${names.join(" and ")}`;
 }
 
 function factorTargetLabel(f: DesignOptionCarbonFactor): string {
@@ -346,24 +412,6 @@ interface NewWork {
   readonly leftOut: ReadonlySet<string>;
 }
 
-/** Whether one of an element's own takeoff lines has a factor it can be read by. */
-function factorReads(factors: readonly DesignOptionCarbonFactor[], line: Omit<TakeoffTotal, "elementCount">): boolean {
-  const factor = bestTakeoffFactor(factors, { ...line, elementCount: 1 });
-  return factor !== null && tryConvert(line.value, line.measure.unit, factor.per) !== null;
-}
-
-/** The elements a type, class or classification factor counts: it matches them, and its unit applies. */
-function takeoffFactored(model: ModelState, elementIds: readonly string[], takeoffFactors: readonly DesignOptionCarbonFactor[]): ReadonlySet<string> {
-  const hit = new Set<string>();
-  for (const system of new Set(takeoffFactors.map((f) => f.classification?.system))) {
-    const factors = takeoffFactors.filter((f) => f.classification?.system === system);
-    for (const id of elementIds) {
-      if (takeoffElementLines(model.elements, id, system ? { system } : {}).some((l) => factorReads(factors, l))) hit.add(id);
-    }
-  }
-  return hit;
-}
-
 function newWorkOf(model: ModelState, layerFactors: readonly DesignOptionCarbonFactor[], takeoffFactors: readonly DesignOptionCarbonFactor[]): NewWork {
   const only = phaseWorkScope(model)?.built;
   if (!only) return { leftOut: new Set() };
@@ -372,7 +420,8 @@ function newWorkOf(model: ModelState, layerFactors: readonly DesignOptionCarbonF
   const layered = materials.size > 0 ? layerTakeoff(model.elements, { elementIds }).lines.filter((l) => l.space !== "cavity") : [];
   const plain = materials.size > 0 ? materialBodies(model.elements, { elementIds }).lines : [];
   const leftOut = new Set([...layered, ...plain].filter((l) => materials.has(l.materialId)).flatMap((l) => l.elementIds));
-  for (const id of takeoffFactored(model, elementIds, takeoffFactors)) leftOut.add(id);
+  const { counted, overlaps } = readTakeoffFactors(model, elementIds, takeoffSystemsOf(takeoffFactors));
+  for (const id of [...counted.keys(), ...overlaps.keys()]) leftOut.add(id);
   return { only, leftOut };
 }
 
@@ -409,13 +458,12 @@ function evaluateCarbonSide(
   const layerFactoredElements = new Set<string>();
   /** Elements some of whose material no material factor counts. */
   const materialGaps = new Set<string>();
-  const scopeIds = (): readonly string[] => (only ? [...only] : elementValues(model.elements).map((el) => el.id));
-  const takeoffSystems = new Set(takeoffFactors.map((f) => f.classification?.system));
-  // Who counts what matters once two kinds of factor can reach one element. A type, class or classification
-  // factor counts the whole element, so the material factors read only the rest.
-  const mixed = layerFactors.length > 0 || takeoffSystems.size > 1;
-  const byTakeoff: ReadonlySet<string> = mixed && takeoffFactors.length > 0 ? takeoffFactored(model, scopeIds(), takeoffFactors) : new Set();
-  const materialIds = byTakeoff.size > 0 ? scopeIds().filter((id) => !byTakeoff.has(id)) : only ? [...only] : undefined;
+  const scopeIds: readonly string[] = only ? [...only] : elementValues(model.elements).map((el) => el.id);
+  const takeoffSystems = takeoffSystemsOf(takeoffFactors);
+  // A type, class or classification factor counts the whole element, so the material factors read only the rest.
+  const { counted, overlaps } = readTakeoffFactors(model, scopeIds, takeoffSystems);
+  const byTakeoff = (id: string): boolean => counted.has(id) || overlaps.has(id);
+  const materialIds = counted.size + overlaps.size > 0 ? scopeIds.filter((id) => !byTakeoff(id)) : only ? [...only] : undefined;
 
   const addCount = (key: string, n: number) => factoredCounts.set(key, (factoredCounts.get(key) ?? 0) + n);
   const addScope = (id: string, token: string) => {
@@ -572,45 +620,23 @@ function evaluateCarbonSide(
     if (layerFactoredElements.size > 0) addCount("layer:elements", layerFactoredElements.size);
   }
 
-  // Track B: QTO takeoff lines via kernel `takeoffTotals` & `takeoffElementLines`.
+  // Track B: QTO takeoff lines via kernel `takeoffElementLines`.
   if (takeoffFactors.length > 0) {
-    // Counted in full by one factor or another: nothing is missing where a different factor doesn't match.
-    const covered = new Set(byTakeoff);
-    for (const id of layerFactoredElements) if (!materialGaps.has(id)) covered.add(id);
-    const seenLineKeys = new Set<string>();
-    const groupFactored = new Set<string>();
-    const groupUnfactored = new Map<string, { readonly label: string; readonly count: number }>();
-
-    for (const system of takeoffSystems) {
-      const systemFactors = takeoffFactors.filter((f) => (f.classification?.system ?? undefined) === system);
-      const coveredPerLine = new Map<string, number>();
-      for (const id of covered) for (const l of takeoffElementLines(model.elements, id, system ? { system } : {})) coveredPerLine.set(l.key, (coveredPerLine.get(l.key) ?? 0) + 1);
-      const totals = takeoffTotals(model.elements, { ...(system ? { system } : {}), ...(only ? { only } : {}) });
-      for (const line of totals) {
-        const dedupeKey = `${system ?? ""}\u0000${line.key}`;
-        if (seenLineKeys.has(dedupeKey)) continue;
-        seenLineKeys.add(dedupeKey);
-        const factor = bestTakeoffFactor(systemFactors, line);
-        const left = line.elementCount - (coveredPerLine.get(line.key) ?? 0);
-        if (!factor) {
-          if (!isSpaceLine(line) && left > 0) {
-            const gKey = `${system ?? ""}|${line.group.key}|${line.typeId ?? ""}|${line.elementCount}`;
-            if (!groupUnfactored.has(gKey)) {
-              groupUnfactored.set(gKey, { label: line.group.label, count: left });
-            }
-          }
-          continue;
-        }
-        const quantity = tryConvert(line.value, line.measure.unit, factor.per);
-        if (quantity === null) {
-          if (left > 0) unfactored.set(
-            `unit|${line.key}|${factor.per}`,
-            `${line.group.label} (factor unit "${factor.per}" doesn't convert from ${line.measure.unit})`,
-          );
-          continue;
-        }
-        groupFactored.add(`${system ?? ""}|${line.group.key}|${line.typeId ?? ""}|${line.elementCount}`);
-        const kgCo2e = round3(quantity * factor.kgCo2ePerUnit);
+    // Summed by takeoff line and factor: one line can hold elements that different factors count.
+    const sums = new Map<DesignOptionCarbonFactor, Map<string, { readonly line: TakeoffLine; value: number; count: number }>>();
+    for (const [id, { line, factor }] of counted) {
+      let byLine = sums.get(factor);
+      if (!byLine) sums.set(factor, (byLine = new Map<string, { readonly line: TakeoffLine; value: number; count: number }>()));
+      const sum = byLine.get(line.key);
+      if (sum) {
+        sum.value += line.value;
+        sum.count += 1;
+      } else byLine.set(line.key, { line, value: line.value, count: 1 });
+      if (touched.has(id)) addScope(id, `takeoff:${line.measure.key}`);
+    }
+    for (const [factor, byLine] of sums) {
+      for (const { line, value, count } of byLine.values()) {
+        const quantity = tryConvert(value, line.measure.unit, factor.per) ?? 0;
         lines.push({
           basis: "takeoff",
           label: `${line.group.label} (${line.measure.label ?? line.measure.key})`,
@@ -618,46 +644,53 @@ function evaluateCarbonSide(
           quantity: round3(quantity),
           per: factor.per,
           kgCo2ePerUnit: factor.kgCo2ePerUnit,
-          kgCo2e,
-          elementCount: line.elementCount,
+          kgCo2e: round3(quantity * factor.kgCo2ePerUnit),
+          elementCount: count,
           factorSource: factor.source,
           ...(factor.id ? { factorId: factor.id } : {}),
           ...(factor.version ? { factorVersion: factor.version } : {}),
           module: factor.module ?? defaultModule,
         });
-        addCount(`takeoff:${line.measure.key}`, line.elementCount);
-      }
-
-      // Per-element scope trace for touched elements (same invariant as `priceTakeoffWithScope`).
-      for (const id of touched) {
-        const own = takeoffElementLines(model.elements, id, system ? { system } : {});
-        const matchedMeasures: string[] = [];
-        const unmatchedTokens: string[] = [];
-        for (const l of own) {
-          if (factorReads(systemFactors, l)) {
-            matchedMeasures.push(`takeoff:${l.measure.key}`);
-          } else if (!isSpaceLine({ ...l, elementCount: 1 })) {
-            unmatchedTokens.push(`takeoff:unfactored:${l.group.key}:${l.typeId ?? ""}`);
-          }
-        }
-        if (matchedMeasures.length > 0) {
-          for (const token of matchedMeasures) addScope(id, token);
-        } else if (!covered.has(id)) {
-          for (const token of unmatchedTokens) addGap(id, token);
-        }
+        addCount(`takeoff:${line.measure.key}`, count);
       }
     }
 
-    // Only report groups that had NO measure factored at all.
-    for (const [gKey, info] of groupUnfactored) {
-      if (!groupFactored.has(gKey)) {
-        unfactored.set(`takeoff|${gKey}|${info.count}`, `${info.label} (${info.count}, no carbon factor)`);
-      }
+    const overlapping = new Map<string, { readonly what: string; readonly text: string; count: number }>();
+    for (const [id, matches] of overlaps) {
+      const text = overlapText(matches);
+      const what = (model.elements[id]?.kind ?? "element").replace(/_/g, " ");
+      const key = `${what}|${text}`;
+      const entry = overlapping.get(key);
+      if (entry) entry.count += 1;
+      else overlapping.set(key, { what, text, count: 1 });
+      if (touched.has(id)) addGap(id, `takeoff:overlap:${text}`);
     }
+    for (const [key, { what, text, count }] of overlapping) unfactored.set(`overlap|${key}|${count}`, `${what} (${count}, ${text})`);
+
+    // What no factor counts, by group. An element the material factors count in full is missing nothing.
+    takeoffSystems.forEach(({ linesOf, factorsFor }, i) => {
+      const missing = new Map<string, { readonly label: string; count: number }>();
+      for (const id of scopeIds) {
+        if (byTakeoff(id) || (layerFactoredElements.has(id) && !materialGaps.has(id))) continue;
+        const named = new Set<string>();
+        for (const line of linesOf(model, id)) {
+          if (touched.has(id) && !isSpaceLine(line)) addGap(id, `takeoff:unfactored:${line.group.key}:${line.typeId ?? ""}`);
+          const { matching } = factorsFor(line);
+          for (const { per } of matching) unfactored.set(`unit|${line.key}|${per}`, `${line.group.label} (factor unit "${per}" doesn't convert from ${line.measure.unit})`);
+          const group = `${line.group.key}|${line.typeId ?? ""}`;
+          if (matching.length > 0 || isSpaceLine(line) || named.has(group)) continue;
+          named.add(group);
+          const entry = missing.get(group);
+          if (entry) entry.count += 1;
+          else missing.set(group, { label: line.group.label, count: 1 });
+        }
+      }
+      for (const [group, { label, count }] of missing) unfactored.set(`takeoff|${i}|${group}|${count}`, `${label} (${count}, no carbon factor)`);
+    });
     // The takeoff has no line for a body no rule measures. With material factors it is named with the materials above.
     if (layerFactors.length === 0) {
       const unmeasured = new Map<string, string[]>();
-      for (const id of scopeIds()) {
+      for (const id of scopeIds) {
         const el = model.elements[id];
         if (el && isPhysicalElement(el) && isUnmeasuredBody(el) && !measureElement(model.elements, el)) {
           const ids = unmeasured.get(el.kind);
@@ -766,10 +799,11 @@ export function compareCarbonOptions(
     [...phaseMoved].some((id) => baseWork.leftOut.has(id)));
   if (base.lines.length === 0 && !rebuilds) {
     const geom = [...base.geometryProblems.values()];
-    const detail = geom.length > 0 ? ` Unreadable geometry: ${geom.sort().join("; ")}.` : "";
+    const overlaps = [...base.unfactored].filter(([k]) => k.startsWith("overlap|")).map(([, text]) => text);
+    const detail = (geom.length > 0 ? ` Unreadable geometry: ${geom.sort().join("; ")}.` : "") + (overlaps.length > 0 ? ` Left out: ${overlaps.sort().join("; ")}.` : "");
     skipAll(baseWork.leftOut.size > 0
       ? `Everything the carbon source "${input.source.id}" has a factor for was there before the job, so it adds no carbon to compare.${detail}`
-      : `The carbon source "${input.source.id}" has no factor matching anything this model measures.${detail}`);
+      : `The carbon source "${input.source.id}" has no ${overlaps.length > 0 ? "single " : ""}factor matching anything this model measures.${detail}`);
     return out;
   }
 
