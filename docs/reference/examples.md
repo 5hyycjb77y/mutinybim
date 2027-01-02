@@ -47407,7 +47407,7 @@ Run it: `npm run example -- service-bay-swap`, or paste it to an assistant conne
  *
  * Run it: `npm run example -- service-bay-swap`, or paste it to an assistant connected to MutinyBIM.
  */
-import { building, checks, defineScript, documents, drafting, equipment, parts, routes, units, type PlacedPart, type ScriptContext } from "@permitzip/bim-script";
+import { building, checks, defineScript, documents, drafting, equipment, parts, routes, units, type ClashReport, type PlacedPart, type ScriptContext } from "@permitzip/bim-script";
 
 const { mm, ft, in: inch } = units;
 
@@ -47473,9 +47473,18 @@ const at = (x: number, y: number) => ({ x: mm(640_000 + x), y: mm(300_000 + y) }
 const at3 = (x: number, y: number, height: number) => ({ ...at(x, y), height: mm(height) });
 const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
 
-interface Bay { readonly ctx: ScriptContext; readonly pump: PlacedPart; readonly nearWalls: readonly string[] }
+interface Bay {
+  readonly ctx: ScriptContext; readonly pump: PlacedPart; readonly nearWalls: readonly string[];
+  /** Everything the run drew, so a check can leave out the rest of the model. */
+  readonly ids: readonly string[];
+}
+
+const BUILT = ["level", "space", "wall", "slab", "opening", "beam", "column", "component", "part", "run_segment", "run_fitting", "service_link"];
+const builtIds = (ctx: ScriptContext) => BUILT.flatMap((kind) => ctx.model.ofKind(kind).map((element) => element.id));
 
 function buildBay(ctx: ScriptContext): Bay {
+  const already = new Set(builtIds(ctx));
+
   // Structure: a storage-rated deck on two beams, four columns and four footings.
   const ground = building.level(ctx, { name: "Service bay ground", elevation: ft(0) });
   const level = building.level(ctx, { name: "Service bay floor", elevation: ft(12) });
@@ -47539,7 +47548,7 @@ function buildBay(ctx: ScriptContext): Bay {
     partId: pump.id, id: "roll-out", name: "Roll out the door",
     steps: [{ label: "Out the door", delta: [mm(0), mm(-4000), mm(0)], frame: "world", removedElementIds: [door] }],
   });
-  return { ctx, pump, nearWalls: [southWall, westWall] };
+  return { ctx, pump, nearWalls: [southWall, westWall], ids: builtIds(ctx).filter((id) => !already.has(id)) };
 }
 
 /** The source or the coil: a box with a supply and a return connection on top. */
@@ -47607,18 +47616,39 @@ function pumpValue(bay: Bay, name: string): number {
   return value;
 }
 
-/** Everything the clash report says about the bay, except the saved way out, which has its own answer. */
-const clashFindings = (bay: Bay) =>
-  (checks.clashReport(bay.ctx, { detail: "compact" }).findings ?? []).filter((f) => f.rule !== "saved-operation-blocked");
+/**
+ * Every clash finding that names one of these elements, except the saved way out, which has its own answer, and
+ * the rules the project turned off. The report lists 20 at a time, worst first, so ask by id and read every page.
+ * A busy model must not hide one.
+ */
+function clashes(bay: Bay, ids: readonly string[]) {
+  const findings: NonNullable<ClashReport["findings"]>[number][] = [];
+  let off: NonNullable<ClashReport["turned_off"]> = [];
+  for (let offset: number | undefined = 0; offset !== undefined;) {
+    const page: ClashReport = checks.clashReport(bay.ctx, { detail: "compact", ids, involving: true, offset });
+    findings.push(...(page.findings ?? []));
+    off = page.turned_off ?? [];
+    offset = page.next_offset;
+  }
+  return { findings: findings.filter((f) => f.rule !== "saved-operation-blocked"), off };
+}
+
+/** The two rules the access answer rests on: room to service a part, and room in front of a door. */
+const ACCESS_RULES = ["clearance-intrusion", "architecture.door_clearance"];
 
 function access(bay: Bay): Answer {
-  const findings = clashFindings(bay).filter((f) => f.elementIds.includes(bay.pump.id));
+  const { findings, off } = clashes(bay, [bay.pump.id]);
+  const skipped = off.filter((o) => ACCESS_RULES.includes(o.rule)).map((o) => o.rule);
   // The report names a wall by its type, so say which wall it is.
   const says = findings.map((f) => `${f.message.replace("wall Wall", wallName(bay, f.elementIds.find((id) => id !== bay.pump.id)))}.`);
+  const question = "Can someone reach the seal and the door?";
+  const call = "checks.clashReport";
+  // A rule that didn't run finds nothing, and that is not a clear answer.
+  if (says.length === 0 && skipped.length > 0) return { question, status: "not known", says: `This project turned off ${skipped.join(" and ")}.`, call };
   return {
-    question: "Can someone reach the seal and the door?",
+    question,
     ...found(says, "Nothing stands in the pump's seal access or the door approach."),
-    call: "checks.clashReport", limits: "Overlaps of 1/2 in. or less are not reported.",
+    call, limits: "Overlaps of 1/2 in. or less are not reported.",
   };
 }
 
@@ -47635,14 +47665,24 @@ function replacement(bay: Bay): Answer {
 }
 
 interface ElectricalCheck { readonly items: readonly { readonly severity: string; readonly says: string; readonly elementIds: readonly string[] }[] }
-const electricalFindings = (bay: Bay) => bay.ctx.read<ElectricalCheck>("electrical.check", { nec_edition: NEC }).items;
+/** What the electrical check says about these elements. It lists every item it finds. */
+const electricalFindings = (bay: Bay, ids: readonly string[]) =>
+  bay.ctx.read<ElectricalCheck>("electrical.check", { nec_edition: NEC }).items.filter((i) => i.elementIds.some((id) => ids.includes(id)));
+
+/** The pump's breaker, read from its circuit. */
+function breakerAmps(bay: Bay): number {
+  const circuit = bay.ctx.model.find("service-bay-pump");
+  const amps = circuit?.kind === "service_link" ? circuit.electrical?.ratingA : undefined;
+  if (amps === undefined) throw new Error("The pump's circuit has no breaker rating.");
+  return amps;
+}
 
 function breaker(bay: Bay): Answer {
-  const items = electricalFindings(bay).filter((i) => i.elementIds.includes("service-bay-pump") || i.elementIds.includes(bay.pump.id));
+  const items = electricalFindings(bay, ["service-bay-pump", bay.pump.id]);
   return {
     question: "Is the pump's breaker big enough?",
-    ...found(items.map((i) => `${i.says}.`), "The 35 A breaker carries the pump."),
-    call: "electrical.check", limits: "The breaker stays as it was. Nothing resizes it.",
+    ...found(items.map((i) => `${i.says}.`), `The ${breakerAmps(bay)} A breaker carries the pump.`),
+    call: "electrical.check", limits: "The breaker stays as it was. Nothing resizes it. The pump's amps are a made-up nameplate.",
   };
 }
 
@@ -47657,13 +47697,13 @@ function motorCircuit(bay: Bay): Answer {
   const device = Number(values.get("max_device_a"));
   return {
     question, status: "reading", says: `${hp} hp: ${wire} wire and a breaker of ${device} A at most.`, numbers: { hp, wire, device },
-    call, limits: "Horsepower comes from the placed pump. Voltage, phases and breaker type are typed here.",
+    call, limits: "The most the code allows for a bare motor. The pump's made-up nameplate asks for less. Voltage, phases and breaker type are typed here.",
   };
 }
 
 interface LoadPath {
-  readonly footings: readonly { readonly label: string; readonly load: { readonly equipment: number; readonly total: number } | null }[];
-  readonly beams: readonly { readonly label: string; readonly maxMoment?: number; readonly maxDeflection?: number }[];
+  readonly footings: readonly { readonly id: string; readonly label: string; readonly load: { readonly equipment: number; readonly total: number } | null }[];
+  readonly beams: readonly { readonly id: string; readonly label: string; readonly maxMoment?: number; readonly maxDeflection?: number }[];
 }
 /** The load path gives newtons and metres. */
 const pounds = (newtons: number) => Math.round(newtons / 4.4482216);
@@ -47671,13 +47711,13 @@ const pounds = (newtons: number) => Math.round(newtons / 4.4482216);
 function structure(bay: Bay): Answer {
   const path = bay.ctx.read<LoadPath>("struct.load_path");
   const numbers: Record<string, number> = {};
-  for (const f of path.footings) if (/^F-[AB][12]$/.test(f.label) && f.load) numbers[`${f.label} equipment lb`] = pounds(f.load.equipment);
-  const beam = path.beams.find((b) => b.label === "B-2");
+  for (const f of path.footings) if (bay.ids.includes(f.id) && f.load) numbers[`${f.label} equipment lb`] = pounds(f.load.equipment);
+  const beam = path.beams.find((b) => b.label === "B-2" && bay.ids.includes(b.id));
   if (beam?.maxMoment !== undefined) numbers["B-2 moment kip-ft"] = Math.round(beam.maxMoment / 135.58) / 10;
   if (beam?.maxDeflection !== undefined) numbers["B-2 deflection in."] = Math.round(beam.maxDeflection / 0.0000254) / 1000;
   return {
-    question: "What do the footings and the beam feel?", status: "reading", says: "Loads moved with the pump's weight. These are loads, not a pass.", numbers,
-    call: "struct.load_path", limits: "Gravity loads at service level. Vibration, anchors and earthquake are left out.",
+    question: "What do the footings and the beam feel?", status: "reading", says: "These loads include the pump's weight. They are loads, not a pass.", numbers,
+    call: "struct.load_path", limits: "Gravity loads at service level. The two panels have no weight here. Vibration, anchors and earthquake are left out.",
   };
 }
 
@@ -47691,7 +47731,7 @@ const ANSWERS: Readonly<Record<string, (bay: Bay) => Answer>> = {
   "Power: motor circuit": motorCircuit,
   Structure: structure,
   Loop: notKnown("Does the pump suit the loop?", "No read here compares the pump with the drawn loop yet."),
-  Energy: notKnown("What does the pump cost to run?", "The yearly estimate takes pump energy as a fixed share of heating and cooling, so a swap can't show up."),
+  Energy: notKnown("What does the pump cost to run?", "The quick yearly estimate takes pump energy as a fixed share of heating and cooling, so a swap can't show up. This bay has no full energy model."),
   Commissioning: notKnown("Has this pump been tested?", "The bay holds no start-up test for either pump."),
   "Fire protection": notKnown("Does the pump block a sprinkler?", "The bay has no sprinklers."),
   Lifting: notKnown("Can the floor and a hoist take the move?", "No call here reads the placed pump for lifting or for floor strength along the way out."),
@@ -47702,7 +47742,11 @@ const readAll = (bay: Bay): Answers => Object.fromEntries(Object.entries(ANSWERS
 
 // --- The picture -------------------------------------------------------------------------------------
 
-/** A 3D view from the south-west with the two near walls hidden, and three answers written where they apply. */
+/**
+ * A 3D view from the south-west with the two near walls hidden, and three answers written where they apply.
+ * The headings and colors follow the answers. Under them, weight, power, amps and the breaker are read from the
+ * model. Sizes come from the made-up pump cards, and the seal's room is worked out here.
+ */
 function drawBay(bay: Bay, name: "A" | "B", answers: Answers): string {
   const { ctx } = bay;
   const pump = name === "A" ? PUMP_A : PUMP_B;
@@ -47730,11 +47774,14 @@ function drawBay(bay: Bay, name: "A" | "B", answers: Answers): string {
   const [door, doorColor] = tell(answers.Replacement, "Fits the door", "Won't fit the door");
   write({ x: 3000, y: 100, z: 1900 }, { right: 83, up: -112, width: 136 }, door, `${pump.width} mm wide, door is ${DOOR_WIDTH}`, doorColor);
   const gap = Y - 200 - PUMP_AT.y - pump.length / 2;
-  const [seal, sealColor] = tell(answers.Access, "Room to service it", "No room to service it");
+  // Access also covers the door approach, so name the seal only when the finding does.
+  const [seal, sealColor] = tell(answers.Access, "Room to service it", answers.Access?.says.includes("seal access") ? "No room to service it" : "Blocks the door approach");
   write({ x: PUMP_AT.x, y: PUMP_AT.y + pump.length / 2 + gap / 2, z: 500 }, { right: -205, up: 152, width: 152 }, seal, `Seal needs ${pump.sealAccess} mm, has ${gap}`, sealColor);
-  const [power, powerColor] = tell(answers["Power: breaker"], "Breaker big enough", "Breaker too small");
-  write({ x: 5500, y: 1500, z: 1500 }, { right: 100, up: 150, width: 140 }, power, `Needs ${pump.mca} A, breaker is ${PUMP_A.mocp} A`, powerColor);
-  write({ x: PUMP_AT.x - pump.width / 2, y: PUMP_AT.y, z: 500 }, { right: -130, up: -118, width: 64 }, `Pump ${name}`, `${pump.weightLb} lb, ${pump.motorHp} hp`, "#202020");
+  const needs = pumpValue(bay, "mca");
+  const has = breakerAmps(bay);
+  const [power, powerColor] = tell(answers["Power: breaker"], "Breaker big enough", needs > has ? "Breaker too small" : "Check the breaker");
+  write({ x: 5500, y: 1500, z: 1500 }, { right: 100, up: 150, width: 140 }, power, `Needs ${needs} A, breaker is ${has} A`, powerColor);
+  write({ x: PUMP_AT.x - pump.width / 2, y: PUMP_AT.y, z: 500 }, { right: -130, up: -118, width: 64 }, `Pump ${name}`, `${pumpValue(bay, "weight")} lb, ${pumpValue(bay, "motor_hp")} hp`, "#202020");
   return view;
 }
 
@@ -47754,7 +47801,7 @@ export default defineScript({
   run(ctx, values) {
     const bay = buildBay(ctx);
     const before = readAll(bay);
-    const wholeBay = [...clashFindings(bay).map((f) => `${f.severity}: ${f.message}`), ...electricalFindings(bay).map((i) => `${i.severity}: ${i.says}`)];
+    const wholeBay = [...clashes(bay, bay.ids).findings.map((f) => `${f.severity}: ${f.message}`), ...electricalFindings(bay, bay.ids).map((i) => `${i.severity}: ${i.says}`)];
 
     const refused = refusedSwap(bay, TYPES.moved);
     const pipes = JSON.stringify(ctx.model.ofKind("run_segment"));

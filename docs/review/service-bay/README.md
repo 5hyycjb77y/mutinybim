@@ -23,6 +23,21 @@ It reports every answer with pump A and with pump B. It also tries a pump whose
 connections have moved, which must be refused, and goes back to pump A. Set
 `pump` to `A` or `B` to choose which one stays.
 
+## What changes, and what must not
+
+| | |
+| --- | --- |
+| Input | One made-up bay, 6096 x 4267 mm, with a 1000 mm door. Pump A: 900 x 500 mm, 400 lb, 5 hp. Pump B: 1500 x 1100 mm, 1100 lb, 25 hp. |
+| Changes | The pump's type, in one edit. |
+| Stays fixed | The pump's place and mark, both pipe connections, every pipe, the breaker, the walls and the door. |
+| Must fail | A pump B with each connection moved 100 mm. The swap is refused. |
+| Must stay unknown | Access, when the project turned off a rule it needs. So do the five answers the run lists as not known. |
+| Must not matter | Errors elsewhere in the model. 24 unrelated clashes leave every answer the same. |
+
+[The test](../../../packages/bim-script/__tests__/service-bay-swap.test.ts) runs the
+swap, the refused pump, the turned-off rules and the busy model. It compares the
+pipes before and after.
+
 ## Add an answer
 
 Write one small function in
@@ -32,12 +47,12 @@ beside `access` and `breaker`, and name it in `ANSWERS`.
 1. Ask one question, and answer it with one call MutinyBIM already has.
 2. Read the pump from the model, not from the pump table, so the swap can change
    the answer. Ask only about the bay, and read the whole answer: the clash
-   report lists 20 findings at a time, so `clashFindings` asks by id and reads
-   every page.
+   report lists 20 findings at a time, so `clashes` asks by id, reads every
+   page and says which rules the project turned off.
 3. Return a status and a short sentence:
    - `clear` or `finding`, when the call gives a verdict.
    - `reading`, for a number with no verdict.
-   - `not known`, always with the reason.
+   - `not known`, always with the reason. A check that didn't run is not a pass.
 4. Name the call, and say in `limits` what it leaves out.
 5. Add its two statuses to
    [the test](../../../packages/bim-script/__tests__/service-bay-swap.test.ts).

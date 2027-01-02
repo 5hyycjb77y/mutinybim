@@ -68,6 +68,23 @@ describe("service-bay-swap", () => {
     expect(there.wholeBay).toEqual(bay.wholeBay);
   }, 120_000);
 
+  it("doesn't call the access clear when the project turned its rules off", async () => {
+    const ruleOff = (...rules: string[]): typeof serviceBaySwap => ({
+      ...serviceBaySwap,
+      runWith(ctx, values) {
+        checks.configureRules(ctx, { rules: Object.fromEntries(rules.map((rule) => [rule, { enabled: false, note: "A made-up reason" }]))});
+        return serviceBaySwap.runWith(ctx, values);
+      },
+    });
+    const both = await run("B", ruleOff("clearance-intrusion", "architecture.door_clearance"));
+    expect(both.b.Access).toMatchObject({ status: "not known", says: "This project turned off clearance-intrusion and architecture.door_clearance." });
+    // One rule still finds the big pump, but can't clear the small one alone.
+    const one = await run("B", ruleOff("clearance-intrusion"));
+    expect([one.a.Access?.status, one.b.Access?.status]).toEqual(["not known", "finding"]);
+    // A rule that has nothing to do with access changes no answer.
+    expect((await run("B", ruleOff("duplicate-footprint"))).a).toEqual(bay.a);
+  }, 120_000);
+
   it("moves 700 lb to the footings as the hand check shares it", () => {
     const more = (corner: string) => Number(bay.b.Structure?.numbers?.[`F-${corner} equipment lb`]) - Number(bay.a.Structure?.numbers?.[`F-${corner} equipment lb`]);
     for (const [corner, pounds] of [["A1", 172.2], ["B1", 166.9], ["A2", 183.3], ["B2", 177.6]] as const) {

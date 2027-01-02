@@ -17,7 +17,7 @@
  *
  * Run it: `npm run example -- service-bay-swap`, or paste it to an assistant connected to MutinyBIM.
  */
-import { building, checks, defineScript, documents, drafting, equipment, parts, routes, units, type ClashReport, type CompactClashFinding, type PlacedPart, type ScriptContext } from "@permitzip/bim-script";
+import { building, checks, defineScript, documents, drafting, equipment, parts, routes, units, type ClashReport, type PlacedPart, type ScriptContext } from "@permitzip/bim-script";
 
 const { mm, ft, in: inch } = units;
 
@@ -227,27 +227,38 @@ function pumpValue(bay: Bay, name: string): number {
 }
 
 /**
- * Every clash finding that names one of these elements, except the saved way out, which has its own answer.
- * The report lists 20 at a time, worst first, so ask by id and read every page. A busy model must not hide one.
+ * Every clash finding that names one of these elements, except the saved way out, which has its own answer, and
+ * the rules the project turned off. The report lists 20 at a time, worst first, so ask by id and read every page.
+ * A busy model must not hide one.
  */
-function clashFindings(bay: Bay, ids: readonly string[]): CompactClashFinding[] {
-  const findings: CompactClashFinding[] = [];
+function clashes(bay: Bay, ids: readonly string[]) {
+  const findings: NonNullable<ClashReport["findings"]>[number][] = [];
+  let off: NonNullable<ClashReport["turned_off"]> = [];
   for (let offset: number | undefined = 0; offset !== undefined;) {
     const page: ClashReport = checks.clashReport(bay.ctx, { detail: "compact", ids, involving: true, offset });
     findings.push(...(page.findings ?? []));
+    off = page.turned_off ?? [];
     offset = page.next_offset;
   }
-  return findings.filter((f) => f.rule !== "saved-operation-blocked");
+  return { findings: findings.filter((f) => f.rule !== "saved-operation-blocked"), off };
 }
 
+/** The two rules the access answer rests on: room to service a part, and room in front of a door. */
+const ACCESS_RULES = ["clearance-intrusion", "architecture.door_clearance"];
+
 function access(bay: Bay): Answer {
-  const findings = clashFindings(bay, [bay.pump.id]);
+  const { findings, off } = clashes(bay, [bay.pump.id]);
+  const skipped = off.filter((o) => ACCESS_RULES.includes(o.rule)).map((o) => o.rule);
   // The report names a wall by its type, so say which wall it is.
   const says = findings.map((f) => `${f.message.replace("wall Wall", wallName(bay, f.elementIds.find((id) => id !== bay.pump.id)))}.`);
+  const question = "Can someone reach the seal and the door?";
+  const call = "checks.clashReport";
+  // A rule that didn't run finds nothing, and that is not a clear answer.
+  if (says.length === 0 && skipped.length > 0) return { question, status: "not known", says: `This project turned off ${skipped.join(" and ")}.`, call };
   return {
-    question: "Can someone reach the seal and the door?",
+    question,
     ...found(says, "Nothing stands in the pump's seal access or the door approach."),
-    call: "checks.clashReport", limits: "Overlaps of 1/2 in. or less are not reported.",
+    call, limits: "Overlaps of 1/2 in. or less are not reported.",
   };
 }
 
@@ -400,7 +411,7 @@ export default defineScript({
   run(ctx, values) {
     const bay = buildBay(ctx);
     const before = readAll(bay);
-    const wholeBay = [...clashFindings(bay, bay.ids).map((f) => `${f.severity}: ${f.message}`), ...electricalFindings(bay, bay.ids).map((i) => `${i.severity}: ${i.says}`)];
+    const wholeBay = [...clashes(bay, bay.ids).findings.map((f) => `${f.severity}: ${f.message}`), ...electricalFindings(bay, bay.ids).map((i) => `${i.severity}: ${i.says}`)];
 
     const refused = refusedSwap(bay, TYPES.moved);
     const pipes = JSON.stringify(ctx.model.ofKind("run_segment"));
