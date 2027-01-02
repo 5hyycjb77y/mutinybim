@@ -73,4 +73,6 @@ it.each<Partial<LiftLoad>>([
   { massKg: [0, 500] }, { massKg: [600, 500] }, { massKg: [500, Infinity] }, { riseMm: 0 }, { riseMm: -5 }, { riseMm: NaN }, { riseMm: 1300 },
   { seconds: 0 }, { seconds: NaN }, { driveEfficiency: [0.9, 1.1] }, { driveEfficiency: [0, 0.9] }, { driveEfficiency: [0.9, 0.5] },
   { driveEfficiency: [Number.MIN_VALUE, 1] }, { seconds: Number.MIN_VALUE },
+  // Too small for a double: the power would come out as zero.
+  { massKg: [Number.MIN_VALUE, Number.MIN_VALUE] }, { massKg: [Number.MIN_VALUE, 500] }, { massKg: [1e-300, 1e-300], seconds: 1e300 },
 ])("refuses %j", (bad) => { expect(() => liftDuty({ ...load, ...bad })).toThrow(RangeError); });

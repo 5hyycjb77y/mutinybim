@@ -102,3 +102,29 @@ it("takes ranges, and refuses what it can't use", async () => {
       await expect(checks.liftDuty(ctx, { ...spec, ...bad } as unknown as LiftDutySpec)).rejects.toThrow(/checks\.liftDuty/);
   });
 });
+
+it("reads the way and the rise from the same model when the part is turned on its side meanwhile", async () => {
+  await withBlock(async (ctx, spec) => {
+    const level = building.level(ctx, { name: "Overhead", elevation: mm(0) });
+    equipment.place(ctx, { level, type: "test.cube", at: { x: mm(0), y: mm(0) }, height: mm(600) });
+    const lift = { ...spec.lift, localAxis: [1, 0, 0] as const };
+    const pending = checks.liftDuty(ctx, { ...spec, lift });
+    expect(await checks.move(ctx, lift)).toMatchObject({ state: "clear" });
+    ctx.edit({ type: "set_parameters", id: lift.partId, scope: "instance", mount: "on_side" });
+    expect(await pending).toMatchObject({ state: "clear", duty: null, reason: "The load doesn't go up, so no power is given." });
+    // Asked again, its own x points up and the cube above is in the way.
+    expect(await checks.liftDuty(ctx, { ...spec, lift })).toMatchObject({ state: "blocked", duty: null, move: { firstContactMm: 550 } });
+  });
+});
+
+it("refuses a mass or time with anything beside its kind and value, and a power too small to work out", async () => {
+  await withBlock(async (ctx, spec) => {
+    const kg = of("mass", 500, "kg");
+    for (const bad of [{ mass: { ...kg, unit: "lb" } }, { mass: { ...kg, units: "lb" } }, { mass: [{ ...kg, unit: "lb" }, kg] }, { mass: [kg, { ...kg, unit: "lb" }] },
+      { time: { kind: "time", value: 2, unit: "min" } }, { time: { kind: "time", value: 2, units: "min" } }])
+      await expect(checks.liftDuty(ctx, { ...spec, ...bad } as unknown as LiftDutySpec)).rejects.toThrow(/checks\.liftDuty (mass|time).*"units?"/);
+    await expect(checks.liftDuty(ctx, { ...spec, mass: { kind: "mass", value: Number.MIN_VALUE } })).rejects.toThrow(/less power or energy than can be worked out/);
+    // Two minutes, said with its unit, is still two minutes.
+    expect((await checks.liftDuty(ctx, { ...spec, mass: { kind: "mass", value: 500 }, time: of("time", 2, "min") })).duty?.shaftW?.[0]).toBeCloseTo(5883.99 / 120, 2);
+  });
+});

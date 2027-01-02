@@ -3,9 +3,9 @@ import { copyPlainData } from "@permitzip/bim-kernel";
 import type { DutyRange, LiftDuty, MoveAnswer } from "@permitzip/bim-moves";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
-import { move, type SlideCheckSpec } from "./kit-move";
+import { slideAnd, type SlideCheckSpec } from "./kit-move";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import { onCompleteWorking, ScriptBuildError } from "./working";
+import { ScriptBuildError } from "./working";
 
 export interface LiftDutySpec {
   /** The lift, as `checks.move` takes a slide. */
@@ -28,10 +28,13 @@ export interface LiftDutyAnswer {
 
 const OPTIONS = knownOptionKeys<LiftDutySpec>({ lift: true, mass: true, time: true, driveEfficiency: true });
 const LIFT_OPTIONS = knownOptionKeys<SlideCheckSpec>({ partId: true, kind: true, localAxis: true, from: true, to: true, restsOn: true });
+const MEASURE_KEYS = knownOptionKeys<Measure>({ kind: true, value: true });
 const invalid = (): never => { throw new ScriptBuildError("Give checks.liftDuty plain data: a slide as lift, a mass, and a time and drive efficiency if you have them. Leave out what you don't have instead of passing undefined."); };
 
 function measured(value: Measure, kind: "mass" | "time", unit: "kg" | "s"): number {
   if (value?.kind !== kind || !Number.isFinite(value.value) || value.value <= 0) throw new ScriptBuildError(`Give checks.liftDuty a ${kind} above zero, such as units.of("${kind}", ${kind === "mass" ? "500, \"kg\"" : "20, \"s\""}).`);
+  // A measure is already in SI. A unit beside it would be ignored, and 500 lb read as 500 kg.
+  assertKnownOptions(value, MEASURE_KEYS, `checks.liftDuty ${kind}`);
   return measureIn(value, unit);
 }
 const isPair = <T>(value: T | readonly [T, T]): value is readonly [T, T] => Array.isArray(value);
@@ -57,10 +60,9 @@ export async function liftDuty(ctx: ScriptContext, request: LiftDutySpec): Promi
   const seconds = spec.time === undefined ? null : measured(spec.time, "time", "s");
   const driveEfficiency = spec.driveEfficiency === undefined ? undefined : rangeOf(spec.driveEfficiency, "driveEfficiency", efficiency);
   const { lift } = spec;
-  const answer = await move(ctx, lift);
+  const [answer, { share, dutyOf }] = await slideAnd(ctx, "checks.liftDuty", lift, (model, engine) =>
+    ({ share: engine.riseShare(model, lift.partId, lift.localAxis), dutyOf: engine.liftDuty }));
   const none = (reason: string): LiftDutyAnswer => ({ state: answer.state, move: answer, duty: null, reason });
-  const { liftDuty: dutyOf, riseShare } = await import("@permitzip/bim-moves");
-  const share = onCompleteWorking(ctx, "checks.liftDuty", (model) => riseShare(model, lift.partId, lift.localAxis));
   const byMm = measureIn(lift.to, "mm") - measureIn(lift.from, "mm");
   const riseMm = share === null ? NaN : share * byMm;
   if (!Number.isFinite(riseMm)) return none("Which way this lift goes can't be read.");

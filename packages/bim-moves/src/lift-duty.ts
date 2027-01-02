@@ -38,6 +38,8 @@ export interface LiftDuty {
 }
 
 const STANDARD_GRAVITY = 9.80665;
+/** Below this a double has fewer digits. */
+const SMALLEST = 2 ** -1022;
 const LEFT_OUT = [
   "resistance from guides, rollers and air", "acceleration", "the brake coil", "the drive electronics and controls",
   "power at standstill", "a counterweight", "how often it lifts",
@@ -59,8 +61,12 @@ export function liftDuty({ massKg, riseMm, travelMm, seconds, driveEfficiency: d
   const shaftW: DutyRange | null = loadW && drive ? [loadW[0] / drive[1], loadW[1] / drive[0]] : null;
   const driveLossW: DutyRange | null = loadW && drive ? [loadW[0] * ((1 - drive[1]) / drive[1]), loadW[1] * ((1 - drive[0]) / drive[0])] : null;
   if (![storedJ, loadW, shaftW, driveLossW].every((range) => !range || Number.isFinite(range[1]))) throw new RangeError("These values give more power or energy than can be worked out.");
+  const forceN = times(weightN, Math.min(1, riseMm / travelMm));
+  // Only a drive that loses nothing has a loss of zero. Anything else this small has run out of digits, or come out as zero.
+  const losses = driveLossW && drive ? [drive[1] < 1 ? driveLossW[0] : 1, drive[0] < 1 ? driveLossW[1] : 1] : [];
+  if (![forceN, storedJ, loadW, shaftW, losses].every((values) => !values || values.every((value) => value >= SMALLEST))) throw new RangeError("These values give less power or energy than can be worked out.");
   return {
-    riseMm, forceN: times(weightN, Math.min(1, riseMm / travelMm)), storedJ, loadW, shaftW, driveLossW,
+    riseMm, forceN, storedJ, loadW, shaftW, driveLossW,
     leftOut: LEFT_OUT,
     notes: [
       ...(seconds === null ? ["No time was given, so no power is known."] : []),
