@@ -267,3 +267,6 @@ export {
 export {
   RESIDENTIAL_SCREENING_SHEET_ID, RESIDENTIAL_SCREENING_SHEET, RESIDENTIAL_SCREENING_BLOCK_DEPENDENCY, residentialScreeningSheetSpec,
 } from "./screening-sheet";
+
+// Read-only shower option and evidence preview.
+export { SHOWER_CONFIGURATION_READ, SHOWER_CONFIGURATION_READ_ID, previewShowerConfiguration, showerRevisionId, type ShowerConfigurationInput, type ShowerConfigurationPreview, type EffectiveShowerConfiguration, type ShowerProduct } from "./shower-configuration";

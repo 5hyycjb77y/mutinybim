@@ -4,7 +4,7 @@ Residential is an opt-in MutinyBIM add-on. Install it alongside Architecture,
 or start a host with `MUTINYBIM_OPT_IN_ADDONS=bim-pack-residential`.
 The package exports `RESIDENTIAL_PACK` and the loader alias `addOnPack`.
 Only models that pin `residential` (`Manage › Model settings › Add-ons` or
-`settings.packs`) load its nine reads, seven calculations and 18 screening
+`settings.packs`) load its ten reads, seven calculations and 18 screening
 rules; pass `target_add_ons: ["residential"]` to `bim_script_reference` to
 browse them, and declare `reads: { all: true }` in scripts calling its
 model-wide takeoff, remodel or Total UA audit reads.
@@ -28,6 +28,7 @@ The remodel read reports demolition separately. The master manifest keeps
 | `residential.project_starters` | Scope and assumptions for 11 residential project types |
 | `residential.master_takeoff` | Sorted material, demo, and tie-in rows in `residential.master-takeoff/v1` |
 | `residential.showcase_commands` | Raw kernel commands that add the synthetic `RES-101` cottage and deck Showcase sheet on a level |
+| `residential.shower_configuration_preview` | Read-only effective shower option choices, supplied product evidence and revision-bound receipt |
 
 ### Architecture and Structural ownership
 
@@ -126,3 +127,11 @@ project names it on a code of record, or when its place and code match the
 project's. If two amendments fit equally well, neither applies and the notice
 says so. Compare the values with local amendments and stated
 product capacities before using quantities for permits or orders.
+
+## Shower configuration (opt-in preview only)
+
+On a model that pins residential, use `ctx.read("residential.shower_configuration_preview", input)` with `reads: { all: true }`. See its opt-in reference example. Inputs use millimetres: the base has length (x) and width (y); point drain x/y and linear axis, offset, start/end are local design coordinates. Only the selected drain branch is parsed; an inactive draft field cannot affect the effective configuration. Groups contain one or more outlets and each configured mode selects distinct whole groups. The selected mode never silently activates part of a group.
+
+Arbitrary supplied product records carry role, source reference and optional dimensions; no vendor catalogue or AI service is loaded. A manufacturer/supplier document reference is a declared compatibility basis, not external verification. Missing evidence, dimensions or native record refs remain unknown. A fixed base incompatible with the active drain, mismatched stated dimensions or unsupported selected group combination is refused. Source coverage is explicit: the read reports both the author-declared extent and the evaluated supplied-input coverage. Declared complete does not override missing data, and neither attests external source truth.
+
+The preview requires an explicitly complete read scope (absent scope also refuses). It returns the current revision fingerprint, a separate effective configuration fingerprint, selected groups/outlet IDs, references and unresolved issues. A working read is marked as working_snapshot and never saved revision evidence, even when no current record is reported unsaved; the host may have staged deletions. Pass the previous expected revision/configuration ID to refuse stale previews. `ready` means only the declared inputs are coherent with the supplied evidence, not installation approval. `unknown` keeps design intent visible; `refused` has no effective result. Every outcome returns zero commands. The read never creates geometry, approves edits, checks water capacity or predicts splash; any later authoring path must use native commands against the current revision after an explicit user decision. Existing native models and default startup are unchanged.
