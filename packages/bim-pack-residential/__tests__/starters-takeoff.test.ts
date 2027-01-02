@@ -265,7 +265,19 @@ describe("bim-pack-residential Slice 6 (integrated pack, starters, scope advisor
 
     expect(paramSets).toHaveLength(10);
     expect(provisions).toHaveLength(2);
-    expect(reads).toHaveLength(9);
+    expect(reads.map((r) => r.id).sort()).toEqual([
+      "residential.deck_takeoff",
+      "residential.energy_ua_audit",
+      "residential.envelope_takeoff",
+      "residential.interior_takeoff",
+      "residential.master_takeoff",
+      "residential.project_starters",
+      "residential.remodel_scope",
+      "residential.roofing_and_foundation_takeoff",
+      "residential.showcase_commands",
+      "residential.shower_configuration_preview",
+      "residential.shower_workshop_path_preview",
+    ]);
     expect(calcs).toHaveLength(7);
     expect(rules).toHaveLength(18);
 

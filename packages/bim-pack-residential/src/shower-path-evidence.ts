@@ -112,6 +112,10 @@ function sameBinding(a: ShowerPathBinding, b: ShowerPathBinding): boolean {
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && new Set(a).size === a.length && new Set(b).size === b.length && a.every((key) => b.includes(key));
 }
+function geometryList<T>(value: unknown, limit: number, valid: (item: unknown) => item is T): value is readonly T[] {
+  // Array.from visits sparse slots so a missing item fails validation.
+  return Array.isArray(value) && value.length <= limit && Array.from(value).every(valid);
+}
 function source(value: unknown): value is ShowerPathSource {
   return object(value) && id(value.id) && Array.isArray(value.originsMm) && value.originsMm.length > 0 && value.originsMm.length <= 5
     && Array.from(value.originsMm).every((p) => tuple(p))
@@ -156,9 +160,9 @@ export function traceShowerPaths(input: ShowerPathInput, expected: ShowerPathExp
   if (!object(c) || !binding(c.binding) || !sameBinding(input, c.binding) || !id(c.sourceId) || (c.kind !== "synthetic_fixture" && c.kind !== "verified_native_model_scope" && c.kind !== "unverified_native_read")
     || !ids(c.outletIds, MAX_OUTLETS) || !ids(c.blockerIds, MAX_BLOCKERS) || !ids(c.unresolvedBlockerIds, MAX_BLOCKERS)
     || c.unresolvedBlockerIds.some((key) => !c.blockerIds.includes(key))) return refuse("Missing, stale or malformed geometry coverage.");
-  if (!Array.isArray(input.sources) || input.sources.length > MAX_OUTLETS || !Array.from(input.sources).every(source) || !ids(input.sources.map((s) => s.id), MAX_OUTLETS)
+  if (!geometryList(input.sources, MAX_OUTLETS, source) || !ids(input.sources.map((s) => s.id), MAX_OUTLETS)
     || !sameIds(input.sources.map((s) => s.id), c.outletIds) || input.mode.outletIds.some((key) => !c.outletIds.includes(key))) return refuse("Unknown, duplicate, stale or missing outlet geometry.");
-  if (!Array.isArray(input.blockers) || input.blockers.length > MAX_BLOCKERS || !Array.from(input.blockers).every(blocker) || !ids(input.blockers.map((b) => b.id), MAX_BLOCKERS)
+  if (!geometryList(input.blockers, MAX_BLOCKERS, blocker) || !ids(input.blockers.map((b) => b.id), MAX_BLOCKERS)
     || !sameIds([...input.blockers.map((b) => b.id), ...c.unresolvedBlockerIds], c.blockerIds)) return refuse("Unknown, duplicate or unsupported blocker geometry.");
   if (!object(input.exteriorPlane) || !tuple(input.exteriorPlane.pointMm) || !unit(input.exteriorPlane.outward) || !Number.isFinite(input.maxDistanceMm)
     || input.maxDistanceMm <= DIST_EPS_MM || input.maxDistanceMm > MAX_DISTANCE_MM) return refuse("Unsupported boundary plane or ray limit.");

@@ -71,13 +71,16 @@ function validBinding(b: ShowerVisualBinding): boolean {
   return b !== null && typeof b === "object" &&
     [b.modelId, b.revisionId, b.geometryRevision, b.configurationId, b.modeId].every(identity) &&
     Array.isArray(b.outletIds) && b.outletIds.length > 0 && b.outletIds.length <= MAX_OUTLETS &&
-    [...b.outletIds].every(identity) && new Set(b.outletIds).size === b.outletIds.length;
+    Array.from<unknown>(b.outletIds).every(identity) && new Set(b.outletIds).size === b.outletIds.length;
 }
 function sameBinding(a: ShowerVisualBinding, b: ShowerVisualBinding): boolean {
   return validBinding(a) && validBinding(b) && a.modelId === b.modelId && a.revisionId === b.revisionId &&
     a.geometryRevision === b.geometryRevision && a.configurationId === b.configurationId &&
     a.modeId === b.modeId && a.outletIds.length === b.outletIds.length &&
     a.outletIds.every(id => b.outletIds.includes(id));
+}
+function withinPathBudget(paths: unknown): boolean {
+  return Array.isArray(paths) && paths.length <= MAX_INPUT_PATHS;
 }
 function validPoint(p: unknown): p is Vec3Tuple {
   return Array.isArray(p) && p.length === 3 &&
@@ -199,12 +202,13 @@ export class ShowerWorkshopSpray {
     };
     if (!receipt || !sameBinding(current, receipt.binding) || receipt.geometryComplete !== true)
       return refuse("Current complete trace binding required; visual evidence is unresolved.");
-    if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff || !Array.isArray(receipt.paths) ||
-        receipt.paths.length > MAX_INPUT_PATHS) return refuse("Invalid visual seed or path budget.");
+    const paths: readonly ShowerVisualPath[] = receipt.paths;
+    if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff || !withinPathBudget(paths))
+      return refuse("Invalid visual seed or path budget.");
     const seen = new Set<string>();
     const grouped = new Map<string, { id: string; value: Segment }[]>();
     let omitted = 0;
-    for (const p of receipt.paths) {
+    for (const p of paths) {
       if (!p || !identity(p.sampleId) || !current.outletIds.includes(p.outletId) || seen.has(p.sampleId))
         return refuse("Invalid, duplicate, or unselected path identity.");
       seen.add(p.sampleId);
