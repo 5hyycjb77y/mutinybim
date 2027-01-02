@@ -69,7 +69,7 @@ import { isLinkedAlias, linkedRefusal, type LinkedHosts } from "./linked-hosts";
 import { linkedScriptCheck } from "./linked-script-check";
 import { startToolCall } from "./loop-delay";
 import { OpenCalls } from "./open-calls";
-import { callsIn, SessionWork } from "./session-work";
+import { callsIn, SessionWork, sweepSessions } from "./session-work";
 import { isBearerExport, laterIssues, modelExportKind } from "./model-files";
 import type { SaveModelExportInput, SavedModelExport } from "./model-file-store";
 import type { HostedScripts } from "./script-sandbox";
@@ -553,14 +553,17 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     return { model: { ...found.model, name: `${found.model.name} · ${copy.name}` }, access: copy.canWrite ? "edit" : "view" };
   }
 
+  let sweeping = false;
   const sweep = setInterval(() => {
-    if (closing) return;
+    if (closing || sweeping) return;
+    sweeping = true;
     void track((async () => {
-      const cutoff = Date.now() - SESSION_IDLE_MS;
-      for (const [id, s] of sessions) {
-        if ((s.lastSeen < cutoff && !work.busy(s.server)) || !(await db.assistantGrantExists(s.grantId))) await closeSession(id);
+      try {
+        await sweepSessions(sessions, work, Date.now() - SESSION_IDLE_MS, db, closeSession);
+        if (!closing) await db.deleteAssistantSessionsBefore(Date.now() - SESSION_KEEP_MS);
+      } finally {
+        sweeping = false;
       }
-      await db.deleteAssistantSessionsBefore(Date.now() - SESSION_KEEP_MS);
     })().catch((err: unknown) => console.error("[mutinybim-web] assistant session sweep failed", { err })));
   }, 60_000);
   sweep.unref();
@@ -1487,6 +1490,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                     fileName: artifact.fileName,
                     mime: artifact.mime,
                     bytes: artifact.bytes,
+                    // The store checks the bytes against `digest` first (#3581); `sha256` stays for one transition release.
+                    digest: artifact.digest,
                     sha256: artifact.sha256,
                     revision: artifact.revision,
                     approvedWrite: context?.approvedWrite === true,
@@ -1771,6 +1776,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       }
       const ext = mime === "image/png" ? ".png" : ".pdf";
       const fileName = safeDrawingFileName(meta.fileName, ext);
+      const digest = `sha384:${createHash("sha384").update(bytes).digest("hex")}`;
       const sha256 = createHash("sha256").update(bytes).digest("hex");
       const saved = await options.saveExport({
         personId: person.id,
@@ -1780,6 +1786,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         fileName,
         mime,
         bytes,
+        digest,
         sha256,
         revision: meta.revision,
         approvedWrite: false,
