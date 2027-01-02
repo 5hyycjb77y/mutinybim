@@ -397,6 +397,46 @@ describe("mech.hydronic_pump_head", () => {
       expect(lines[headerIdx + 2]!.split(" | ").length).toBe(cols);
     });
 
+    it("prints the live block in model units without changing pump power or the NPSH decision", () => {
+      const tpl = calcSheetTemplate(HYDRONIC_PUMP_HEAD_SHEET_ID);
+      if (!tpl) throw new Error("No pump sheet");
+      for (const index of [0, 3]) {
+        const options = hydronicPumpHeadSheetOptions(HYDRONIC_PUMP_HEAD_REFERENCES[index]!.inputs as HydronicPumpHeadRawInput);
+        const evaluate = (unitSystem: "imperial" | "metric") => {
+          const model = { ...EMPTY_MODEL, settings: { ...DEFAULT_SETTINGS, unitSystem } };
+          const spec = tpl.build(model, { options });
+          if ("refused" in spec) throw new Error(spec.refused);
+          const ev = evaluateCalcSheet(model, spec, SHEET_CTX);
+          if ("refused" in ev) throw new Error(ev.refused);
+          expect(ev.missing).toEqual([]);
+          return { ...ev, text: renderCalcSheet(spec, ev).text };
+        };
+        const us = evaluate("imperial");
+        const si = evaluate("metric");
+        expect(si.text).toContain("Seg | L/s | ID mm / Mat | V (m/s)");
+        expect(si.text).not.toMatch(/\b(?:ft|ft_wc|gpm|fps|degF|hp)\b|\d"/i);
+        expect(us.text).toContain("Seg | GPM | Size / Mat | V (fps)");
+        expect(si.values.pump_flow).toBeCloseTo(Number(us.values.pump_flow) * 3.785411784 / 60, 8);
+        expect(si.values.tdh_design).toBeCloseTo(Number(us.values.tdh_design) * 0.3048, 8);
+        expect(si.values.whp).toBeCloseTo(Number(us.values.whp) * 0.7457, 8);
+        expect(si.values.bhp).toBeCloseTo(Number(us.values.bhp) * 0.7457, 8);
+        expect(si.values.motor_kw).toBeCloseTo(Number(us.values.motor_kw), 8);
+        expect(si.checks.map((c) => c.pass)).toEqual(us.checks.map((c) => c.pass));
+        if (index === 0) {
+          expect(si.text).toContain("Closed loop (0 m)");
+          expect(si.text).toContain("Peak V = 1.59 m/s");
+          expect(si.text).toContain("Peak S = 3.48 m/100 m");
+          expect(si.text).toContain("S1 | 7.57 | 77.9 Sch40");
+          expect(si.text).toContain("50.4 Cu-L");
+          expect(si.text).toContain("NEMA 1.491 kW");
+        } else {
+          expect(si.values.npsh_req).toBeCloseTo(28 * 0.3048, 6);
+          expect(si.checks.find((c) => c.key === "npsh_check")?.pass).toBe(false);
+        }
+        expect(evaluate("imperial").text).toBe(us.text);
+      }
+    });
+
     it("chunks large segment arrays across optionPieces and reports FAIL on NPSHa cavitation", () => {
       const ref4 = HYDRONIC_PUMP_HEAD_REFERENCES[3]!;
       const longInputs: HydronicPumpHeadRawInput = {

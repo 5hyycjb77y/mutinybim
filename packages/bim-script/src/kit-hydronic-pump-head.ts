@@ -311,6 +311,11 @@ export function placeHydronicPumpHeadBlock(
     "max_head_loss_ft_per_100ft",
   ] as const) {
     const val = raw[key];
+    // Only an omitted efficiency may become an assumed value on the sheet.
+    if ((key === "pump_efficiency" || key === "motor_efficiency") && val !== undefined && (typeof val !== "number" || !Number.isFinite(val))) {
+      const name = key === "pump_efficiency" ? "pumpEfficiency" : "motorEfficiency";
+      throw new ScriptRunError(`${helper}: ${name} must be a finite number.`);
+    }
     if (typeof val === "string" || typeof val === "number") flat[key] = val;
   }
 
