@@ -1015,10 +1015,12 @@ it("asks about a rating above 4 hours instead of passing it, at the lot line and
   const e = ENERGY_REMODEL_PARAM;
   const atLotLine = (values: Record<string, string | number>) =>
     findingsOf(ENERGY_REMODEL_LINT.propertyLineSeparation, [LV1, wall("lot", 0, 0, 10 * FT, 0, { values: { [e.fireSeparationDistanceMm]: 4 * FT, ...values } })]);
-  for (const values of [{ "arch.fire_resistance": "120 HR" }, { "arch.fire_resistance": 120 }, { "arch.fire_rating": "120 hr" }]) {
+  const over: readonly Record<string, string | number>[] = [{ "arch.fire_resistance": "120 HR" }, { "arch.fire_resistance": 120 }, { "arch.fire_rating": "120 hr" }];
+  const within: readonly Record<string, string | number>[] = [{ "arch.fire_resistance": "1 HR" }, { "arch.fire_resistance": 4 }, { "arch.fire_rating": "120 min" }];
+  for (const values of over) {
     expect(atLotLine(values).map((f) => f.message)).toEqual([expect.stringContaining("stated: 120 hr, more than the 4 hr this check reads")]);
   }
-  for (const values of [{ "arch.fire_resistance": "1 HR" }, { "arch.fire_resistance": 4 }, { "arch.fire_rating": "120 min" }]) expect(atLotLine(values)).toEqual([]);
+  for (const values of within) expect(atLotLine(values)).toEqual([]);
 
   const garage = room("gar", "Garage", 0, 0, 20, 20, { values: GARAGE });
   const hall = room("hall", "Hallway", 20, 0, 34, 20, { values: DWELLING });
