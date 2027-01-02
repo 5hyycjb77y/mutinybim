@@ -505,3 +505,19 @@ it("refuses what it can't answer, in words", () => {
   says({ tow: cart(), crossSlope: 0.1 }, /no cross slope only/);
   says({ tow: cart({ axlesAwayM: [3], downN: undefined }), crossSlope: 0.1 }, /track of the tow's axle/);
 });
+
+// A tow drags at the ground while the hitch shoves it from above, which presses its wheels down harder. Past drag x hitch height = axle distance, balance has no answer.
+describe("a tow whose own drag could dig it in", () => {
+  const dug = (upM: Range) => solved(rig({ grade: 0.5, tow: { weight: { forceN: same(20) }, center: { awayM: same(0.5), upM: same(0.5) }, axlesAwayM: [1], drag: same(0.5), hitch: { aheadM: same(-1), upM }, grip: firm } })).down;
+
+  it("isn't worked out when the declared hitch heights reach that point", () => {
+    expect(dug(same(1.8)).verdict).not.toBe("met");
+    for (const upM of [[1, 3], [1, 2], [1.9, 2.1], [2.5, 3]] as const) {
+      const down = dug(upM);
+      expect([down.verdict, down.stands]).toEqual(["not_proven", "maybe"]);
+      expect(down.reasons.join(" ")).toMatch(/drag/);
+    }
+  });
+
+  it("is still worked out short of it", () => expect(dug([1, 1.1]).reasons.join(" ")).not.toMatch(/dig in/));
+});

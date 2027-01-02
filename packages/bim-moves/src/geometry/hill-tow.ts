@@ -232,6 +232,10 @@ function cell(q: HillTowInput, [gentle, steep]: Interval, kind: Kind): Cell {
   let uphill: Interval | undefined;
   const box = [weightOf(q.weight), given(q.center.aheadM), given(q.center.upM),
     ...(tow ? [weightOf(tow.weight), given(tow.center.awayM), given(tow.center.upM), given(tow.hitch.upM), towDrag, tow.downN ? given(tow.downN) : ZERO, given(tow.hitch.aheadM)] : [])];
+  // Drag pulling a one-axle tow under its hitch presses its wheels down harder. Where drag x hitch height reaches the axle's
+  // distance, balance has no answer, and the corners say nothing of the cases between them.
+  const digsIn = !!tow && tow.axlesAwayM.length === 1 && towDownhill !== climbing
+    && sub(exactly(tow.axlesAwayM[0] ?? 0), mul(exactly(towDrag[1]), exactly(given(tow.hitch.upM)[1])))[0] <= 0;
   for (const at of corners(box)) {
     const [w = ZERO, x = ZERO, h = ZERO, tw = ZERO, b = ZERO, th = ZERO, z = ZERO, r = ZERO, push = ZERO, hx = ZERO] = at;
     const pulled = tow ? towed(tow.axlesAwayM, towDownhill, climbing, s, tw, b, th, z, r, push) : { loads: [], down: ZERO, pull: ZERO };
@@ -288,10 +292,11 @@ function cell(q: HillTowInput, [gentle, steep]: Interval, kind: Kind): Cell {
 
   const loads = [seen.front ?? ZERO, seen.rear ?? ZERO], why: string[] = [];
   const light = (surely: boolean) => [...loads.map((n, i) => [n, i ? rear.id : front.id] as const), ...towLoads.map((n, i) => [n, towLoads.length > 1 ? `tow axle ${i + 1}` : "the tow's axle"] as const)].flatMap(([n, name]) => ((surely ? n[1] <= 0 : n[0] <= 0) ? [name] : []));
-  const lifts = light(true), maybe = light(false);
+  const lifts = digsIn ? [] : light(true), maybe = digsIn ? [] : light(false);
+  if (digsIn) why.push("The tow's drag may dig its wheels in: times the hitch height, it reaches the distance from hitch to axle.");
   if (maybe.length) why.push(lifts.length ? `${listed(lifts)} can't stay down.` : `${listed(maybe)} may lift.`);
   const leaning = (surely: boolean) => [...rooms].find(([, room]) => (surely ? room[1] < 0 : room[0] <= 0))?.[0].split("|")[0];
-  const tips = leaning(true), mayTip = leaning(false);
+  const tips = digsIn ? undefined : leaning(true), mayTip = digsIn ? undefined : leaning(false);
   if (!maybe.length && mayTip) why.push(tips ? `${tips} tips over sideways.` : `${mayTip} may tip over sideways.`);
   const stands = lifts.length || !maybe.length && tips ? "no" : why.length ? "maybe" : "yes";
   const found = { stands, why, loads, towLoads, along: seen.along ?? ZERO, down: seen.down ?? ZERO, free: seen.free ?? ZERO } as const;
