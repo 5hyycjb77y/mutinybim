@@ -379,6 +379,9 @@ function elementMaterialShare(elements: Elements, el: BimElement, set: PackSet):
     };
   }
 
+  // A layer set of air gaps only holds no material to name.
+  if (layerSet && layerSet.layers.length > 0) return null;
+
   return {
     contributions: [
       {

@@ -2,6 +2,8 @@
 import {
   affectedTakeoffIds,
   elementValues,
+  isPhysicalElement,
+  isUnmeasuredBody,
   layerTakeoff,
   lengthText,
   materialBodies,
@@ -29,8 +31,9 @@ import { convert, unitCandidates, type UnitCode } from "@permitzip/bim-units";
  *   solid volumes, and `MaterialDef.densityKgPerM3` for mass-declared factors)
  *   and everything else made of a material: elements given one plain material,
  *   and ceiling layers (kernel `materialBodies`). Where a type, class or
- *   classification factor also matches one of those, that factor counts it and
- *   the material factor doesn't, so nothing is counted twice,
+ *   classification factor also matches one of those, in a unit it can be read
+ *   in, that factor counts the whole element and the material factors don't
+ *   count any of it, layers included, so nothing is counted twice,
  * - or QTO takeoff lines (`typeId`, `classId`, and/or `classification` with a
  *   `qto.*` `measure`, reading kernel `takeoffTotals`).
  *
@@ -332,7 +335,6 @@ interface CarbonSide {
   readonly factoredCounts: ReadonlyMap<string, number>;
   readonly scope: ReadonlyMap<string, string>;
   readonly geometryProblems: ReadonlyMap<string, string>;
-  readonly doubleCountedIds: readonly string[];
   /** Touched elements the source can't factor in full, and every element with unreadable layers. */
   readonly gapIds: ReadonlySet<string>;
 }
@@ -344,13 +346,19 @@ interface NewWork {
   readonly leftOut: ReadonlySet<string>;
 }
 
-/** The elements a type, class or classification factor matches. */
+/** Whether one of an element's own takeoff lines has a factor it can be read by. */
+function factorReads(factors: readonly DesignOptionCarbonFactor[], line: Omit<TakeoffTotal, "elementCount">): boolean {
+  const factor = bestTakeoffFactor(factors, { ...line, elementCount: 1 });
+  return factor !== null && tryConvert(line.value, line.measure.unit, factor.per) !== null;
+}
+
+/** The elements a type, class or classification factor counts: it matches them, and its unit applies. */
 function takeoffFactored(model: ModelState, elementIds: readonly string[], takeoffFactors: readonly DesignOptionCarbonFactor[]): ReadonlySet<string> {
   const hit = new Set<string>();
   for (const system of new Set(takeoffFactors.map((f) => f.classification?.system))) {
     const factors = takeoffFactors.filter((f) => f.classification?.system === system);
     for (const id of elementIds) {
-      if (takeoffElementLines(model.elements, id, system ? { system } : {}).some((l) => bestTakeoffFactor(factors, { ...l, elementCount: 1 }))) hit.add(id);
+      if (takeoffElementLines(model.elements, id, system ? { system } : {}).some((l) => factorReads(factors, l))) hit.add(id);
     }
   }
   return hit;
@@ -399,7 +407,15 @@ function evaluateCarbonSide(
   const scopeEntries = new Map<string, Set<string>>();
   const geometryProblems = new Map<string, string>();
   const layerFactoredElements = new Set<string>();
-  const takeoffFactoredElements = new Set<string>();
+  /** Elements some of whose material no material factor counts. */
+  const materialGaps = new Set<string>();
+  const scopeIds = (): readonly string[] => (only ? [...only] : elementValues(model.elements).map((el) => el.id));
+  const takeoffSystems = new Set(takeoffFactors.map((f) => f.classification?.system));
+  // Who counts what matters once two kinds of factor can reach one element. A type, class or classification
+  // factor counts the whole element, so the material factors read only the rest.
+  const mixed = layerFactors.length > 0 || takeoffSystems.size > 1;
+  const byTakeoff: ReadonlySet<string> = mixed && takeoffFactors.length > 0 ? takeoffFactored(model, scopeIds(), takeoffFactors) : new Set();
+  const materialIds = byTakeoff.size > 0 ? scopeIds().filter((id) => !byTakeoff.has(id)) : only ? [...only] : undefined;
 
   const addCount = (key: string, n: number) => factoredCounts.set(key, (factoredCounts.get(key) ?? 0) + n);
   const addScope = (id: string, token: string) => {
@@ -420,7 +436,7 @@ function evaluateCarbonSide(
       if (f.materialId) byMaterial.set(f.materialId, f);
     }
     const units = unitSystemOf(model);
-    const lt = layerTakeoff(model.elements, only ? { elementIds: [...only] } : {});
+    const lt = layerTakeoff(model.elements, materialIds ? { elementIds: materialIds } : {});
     for (const mm of lt.thicknessMismatch) {
       gapIds.add(mm.elementId);
       geometryProblems.set(
@@ -431,6 +447,7 @@ function evaluateCarbonSide(
     for (const nm of lt.notMeasured) {
       if (nm.reason === "unknown_layer_set" || nm.reason === "no_area" || nm.reason === "no_thickness") {
         gapIds.add(nm.elementId);
+        materialGaps.add(nm.elementId);
         const problem = `element ${nm.elementId}: unreadable layer geometry (${nm.reason})`;
         geometryProblems.set(`not_measured|${nm.elementId}|${nm.reason}`, problem);
         // A missing layer set is named below with what has no material, unless the element also has one plain material.
@@ -447,7 +464,10 @@ function evaluateCarbonSide(
           `layer|${line.materialId}|${line.kind}|${line.thicknessMm}|${line.elementIds.length}`,
           `${matLabel} (${line.kind}, ${line.elementIds.length}, no carbon factor)`,
         );
-        for (const id of line.elementIds) if (touched.has(id)) addGap(id, `layer:unfactored:${line.materialId}`);
+        for (const id of line.elementIds) {
+          materialGaps.add(id);
+          if (touched.has(id)) addGap(id, `layer:unfactored:${line.materialId}`);
+        }
         continue;
       }
 
@@ -480,7 +500,10 @@ function evaluateCarbonSide(
 
       if (quantity === null) {
         unfactored.set(`layer_err|${line.materialId}|${line.kind}|${problem}`, `${matLabel} (${line.kind}, ${problem})`);
-        for (const id of line.elementIds) if (touched.has(id)) addGap(id, `layer:err:${line.materialId}:${problem}`);
+        for (const id of line.elementIds) {
+          materialGaps.add(id);
+          if (touched.has(id)) addGap(id, `layer:err:${line.materialId}:${problem}`);
+        }
         continue;
       }
 
@@ -506,13 +529,7 @@ function evaluateCarbonSide(
     }
 
     // The rest of what is made of a material: one plain material, and ceiling layers.
-    let bodyIds = only ? [...only] : undefined;
-    if (takeoffFactors.length > 0) {
-      const all = bodyIds ?? elementValues(model.elements).map((el) => el.id);
-      const covered = takeoffFactored(model, all, takeoffFactors);
-      bodyIds = all.filter((id) => !covered.has(id));
-    }
-    const bodies = materialBodies(model.elements, bodyIds ? { elementIds: bodyIds } : {});
+    const bodies = materialBodies(model.elements, materialIds ? { elementIds: materialIds } : {});
     for (const { kind, elementIds: all } of bodies.noMaterial) {
       // With type, class or classification factors too, the takeoff below names every measured group nothing factors.
       const elementIds = takeoffFactors.length > 0 ? all.filter((id) => { const el = model.elements[id]; return el !== undefined && !measureElement(model.elements, el); }) : all;
@@ -527,7 +544,10 @@ function evaluateCarbonSide(
       if (!factor || "problem" in read) {
         const problem = "problem" in read ? read.problem : "no carbon factor";
         unfactored.set(`body|${line.materialId}|${line.kind}|${line.elementIds.length}|${problem}`, `${matLabel} (${line.kind}, ${line.elementIds.length}, ${problem})`);
-        for (const id of line.elementIds) if (touched.has(id)) addGap(id, `layer:unfactored:${line.materialId}:${problem}`);
+        for (const id of line.elementIds) {
+          materialGaps.add(id);
+          if (touched.has(id)) addGap(id, `layer:unfactored:${line.materialId}:${problem}`);
+        }
         continue;
       }
       lines.push({
@@ -554,32 +574,36 @@ function evaluateCarbonSide(
 
   // Track B: QTO takeoff lines via kernel `takeoffTotals` & `takeoffElementLines`.
   if (takeoffFactors.length > 0) {
-    const systems = new Set<string | undefined>();
-    for (const f of takeoffFactors) systems.add(f.classification?.system);
+    // Counted in full by one factor or another: nothing is missing where a different factor doesn't match.
+    const covered = new Set(byTakeoff);
+    for (const id of layerFactoredElements) if (!materialGaps.has(id)) covered.add(id);
     const seenLineKeys = new Set<string>();
     const groupFactored = new Set<string>();
-    const groupUnfactored = new Map<string, { readonly label: string; readonly count: number; readonly key: string }>();
+    const groupUnfactored = new Map<string, { readonly label: string; readonly count: number }>();
 
-    for (const system of systems) {
+    for (const system of takeoffSystems) {
       const systemFactors = takeoffFactors.filter((f) => (f.classification?.system ?? undefined) === system);
+      const coveredPerLine = new Map<string, number>();
+      for (const id of covered) for (const l of takeoffElementLines(model.elements, id, system ? { system } : {})) coveredPerLine.set(l.key, (coveredPerLine.get(l.key) ?? 0) + 1);
       const totals = takeoffTotals(model.elements, { ...(system ? { system } : {}), ...(only ? { only } : {}) });
       for (const line of totals) {
         const dedupeKey = `${system ?? ""}\u0000${line.key}`;
         if (seenLineKeys.has(dedupeKey)) continue;
         seenLineKeys.add(dedupeKey);
         const factor = bestTakeoffFactor(systemFactors, line);
+        const left = line.elementCount - (coveredPerLine.get(line.key) ?? 0);
         if (!factor) {
-          if (!isSpaceLine(line)) {
+          if (!isSpaceLine(line) && left > 0) {
             const gKey = `${system ?? ""}|${line.group.key}|${line.typeId ?? ""}|${line.elementCount}`;
             if (!groupUnfactored.has(gKey)) {
-              groupUnfactored.set(gKey, { label: line.group.label, count: line.elementCount, key: gKey });
+              groupUnfactored.set(gKey, { label: line.group.label, count: left });
             }
           }
           continue;
         }
         const quantity = tryConvert(line.value, line.measure.unit, factor.per);
         if (quantity === null) {
-          unfactored.set(
+          if (left > 0) unfactored.set(
             `unit|${line.key}|${factor.per}`,
             `${line.group.label} (factor unit "${factor.per}" doesn't convert from ${line.measure.unit})`,
           );
@@ -610,18 +634,15 @@ function evaluateCarbonSide(
         const matchedMeasures: string[] = [];
         const unmatchedTokens: string[] = [];
         for (const l of own) {
-          const asTotal: TakeoffTotal = { ...l, elementCount: 1 };
-          const factor = bestTakeoffFactor(systemFactors, asTotal);
-          if (factor && tryConvert(l.value, l.measure.unit, factor.per) !== null) {
+          if (factorReads(systemFactors, l)) {
             matchedMeasures.push(`takeoff:${l.measure.key}`);
-          } else if (!isSpaceLine(asTotal)) {
+          } else if (!isSpaceLine({ ...l, elementCount: 1 })) {
             unmatchedTokens.push(`takeoff:unfactored:${l.group.key}:${l.typeId ?? ""}`);
           }
         }
         if (matchedMeasures.length > 0) {
-          takeoffFactoredElements.add(id);
           for (const token of matchedMeasures) addScope(id, token);
-        } else {
+        } else if (!covered.has(id)) {
           for (const token of unmatchedTokens) addGap(id, token);
         }
       }
@@ -630,7 +651,23 @@ function evaluateCarbonSide(
     // Only report groups that had NO measure factored at all.
     for (const [gKey, info] of groupUnfactored) {
       if (!groupFactored.has(gKey)) {
-        unfactored.set(`takeoff|${gKey}`, `${info.label} (${info.count}, no carbon factor)`);
+        unfactored.set(`takeoff|${gKey}|${info.count}`, `${info.label} (${info.count}, no carbon factor)`);
+      }
+    }
+    // The takeoff has no line for a body no rule measures. With material factors it is named with the materials above.
+    if (layerFactors.length === 0) {
+      const unmeasured = new Map<string, string[]>();
+      for (const id of scopeIds()) {
+        const el = model.elements[id];
+        if (el && isPhysicalElement(el) && isUnmeasuredBody(el) && !measureElement(model.elements, el)) {
+          const ids = unmeasured.get(el.kind);
+          if (ids) ids.push(id);
+          else unmeasured.set(el.kind, [id]);
+        }
+      }
+      for (const [kind, ids] of unmeasured) {
+        unfactored.set(`not_measured|${kind}|${ids.length}`, `${kind.replace(/_/g, " ")} (${ids.length}, not measured)`);
+        for (const id of ids) if (touched.has(id)) addGap(id, "not_measured");
       }
     }
   }
@@ -648,7 +685,6 @@ function evaluateCarbonSide(
   const status: DesignOptionCarbonCoverageStatus = factoredCount === 0 ? "unfactored" : unfactoredCount === 0 ? "complete" : "partial";
   const scope = new Map<string, string>();
   for (const [id, tokens] of scopeEntries) scope.set(id, [...tokens].sort().join("|"));
-  const doubleCountedIds = [...takeoffFactoredElements].filter((id) => layerFactoredElements.has(id)).sort();
 
   return {
     lines,
@@ -658,7 +694,6 @@ function evaluateCarbonSide(
     factoredCounts,
     scope,
     geometryProblems,
-    doubleCountedIds,
     gapIds,
   };
 }
@@ -757,10 +792,6 @@ export function compareCarbonOptions(
     };
   };
 
-  if (base.doubleCountedIds.length > 0) {
-    warnings.push(`Embodied carbon: ${base.doubleCountedIds.length} element(s) matched both a material-layer factor and a takeoff factor; check for overlap.`);
-  }
-
   out.set(BASELINE_ID, toRow(base, baseWork.leftOut.size));
 
   for (const { a, only, existingCount, phaseMoved } of options) {
@@ -806,10 +837,6 @@ export function compareCarbonOptions(
     if (different.length > 0) {
       skip(a.scenario.id, `The option changes which elements are factored or changes unfactored work (${different.length} affected). Supply carbon factors for both sides.`);
       continue;
-    }
-
-    if (side.doubleCountedIds.length > 0 && base.doubleCountedIds.length === 0) {
-      warnings.push(`Option "${a.scenario.id}" embodied carbon: ${side.doubleCountedIds.length} element(s) matched both a material-layer factor and a takeoff factor.`);
     }
 
     out.set(a.scenario.id, toRow(side, existingCount));

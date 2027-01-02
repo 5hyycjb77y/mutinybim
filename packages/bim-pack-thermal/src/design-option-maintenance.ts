@@ -294,16 +294,16 @@ function evaluateMaintenanceSide(
 
   const unrated = new Map<string, string>();
   const ratedCounts = new Map<string, number>();
-  const scopeTokens = new Map<string, Set<string>>();
+  const scopeTokens = new Map<string, string[]>();
   const partsWithCare = new Set<string>();
   const partsWithoutCare = new Set<string>();
 
   const taskList = (tasks: readonly MaintenanceTask[]) => [...new Set(tasks.map((t) => `${t.task} every ${t.intervalMonths} ${t.intervalMonths === 1 ? "month" : "months"}`))].sort().join(", ");
   const addCount = (key: string) => ratedCounts.set(key, (ratedCounts.get(key) ?? 0) + 1);
   const addScope = (id: string, token: string) => {
-    let s = scopeTokens.get(id);
-    if (!s) scopeTokens.set(id, (s = new Set()));
-    s.add(token);
+    const s = scopeTokens.get(id);
+    if (s) s.push(token);
+    else scopeTokens.set(id, [token]);
   };
 
   /** Add one element's preventive maintenance, and name what the rates leave out. */
@@ -461,6 +461,24 @@ function countsDiffer(base: ReadonlyMap<string, number>, mine: ReadonlyMap<strin
   });
 }
 
+/** What an option changes: the elements it names, and those that use a type it changes. */
+function reachedIds(base: ModelState, { after, changedIds }: AppliedScenario): ReadonlySet<string> {
+  const reached = new Set<string>(changedIds);
+  const types = new Set<string>(changedIds.filter((id) => [base, after].some((m) => m.elements[id]?.kind === "element_type" || m.elements[id]?.kind === "part_type")));
+  if (types.size === 0) return reached;
+  for (const side of [base, after]) {
+    for (const el of elementValues(side.elements)) if ("typeId" in el && typeof el.typeId === "string" && types.has(el.typeId)) reached.add(el.id);
+  }
+  return reached;
+}
+
+const NAMED = 10;
+/** The first ids, in order, and how many more there are. */
+function named(ids: readonly string[]): string {
+  const sorted = [...ids].sort();
+  return sorted.length > NAMED ? `${sorted.slice(0, NAMED).join(", ")} and ${sorted.length - NAMED} more` : sorted.join(", ");
+}
+
 /** Compare baseline and each option on annual maintenance cost (when rates given) or handover maintenance schedule. */
 export function compareMaintenanceOptions(
   model: ModelState,
@@ -492,11 +510,11 @@ export function compareMaintenanceOptions(
     }
   }
 
-  const touched = new Set<string>();
-  for (const a of applied) for (const id of a.changedIds) touched.add(id);
+  const reach = applied.map((a) => reachedIds(model, a));
+  const touched = new Set(reach.flatMap((ids) => [...ids]));
 
   const base = evaluateMaintenanceSide(model, input?.filter, resolvedRates, touched);
-  const sides = applied.map((a) => ({ applied: a, side: evaluateMaintenanceSide(a.after, input?.filter, resolvedRates, touched) }));
+  const sides = applied.map((a, i) => ({ applied: a, reached: [...(reach[i] ?? a.changedIds)], side: evaluateMaintenanceSide(a.after, input?.filter, resolvedRates, touched) }));
 
   // Mode 1: Cost + schedule (caller supplied rates).
   if (resolvedRates !== undefined && input?.currency !== undefined) {
@@ -570,7 +588,7 @@ export function compareMaintenanceOptions(
 
       const different = [...new Set([...base.scope.keys(), ...side.scope.keys()])].filter((id) => base.scope.get(id) !== side.scope.get(id));
       if (different.length > 0) {
-        skip(a.scenario.id, `The option changes which elements are covered by maintenance rates or changes unrated work (${different.length} affected). Supply maintenance rates for both sides.`);
+        skip(a.scenario.id, `The option changes which elements are covered by maintenance rates or changes unrated work (${different.length} affected: ${named(different)}). Supply maintenance rates for both sides.`);
         continue;
       }
 
@@ -590,8 +608,8 @@ export function compareMaintenanceOptions(
   // When no explicit asset filter is given, require at least one option to touch a part with handover care
   // so unrelated parts elsewhere in a large model aren't reported as maintenance of an envelope-only option.
   if (input?.filter === undefined) {
-    const touchesCare = sides.some(({ applied: a, side }) =>
-      a.changedIds.some((id) => base.partsWithCare.has(id) || side.partsWithCare.has(id)),
+    const touchesCare = sides.some(({ reached, side }) =>
+      reached.some((id) => base.partsWithCare.has(id) || side.partsWithCare.has(id)),
     );
     if (!touchesCare) {
       skipAll(missingReason);
@@ -638,7 +656,7 @@ export function compareMaintenanceOptions(
 
   out.set(BASELINE_ID, toScheduleRow(base));
 
-  for (const { applied: a, side } of sides) {
+  for (const { applied: a, reached, side } of sides) {
     const newProblems = [...side.problems.entries()].filter(([k]) => !base.problems.has(k)).map(([, m]) => m);
     if (newProblems.length > 0) {
       skip(a.scenario.id, `The option produces unreadable asset handover data: ${newProblems.sort().join("; ")}.`);
@@ -655,11 +673,11 @@ export function compareMaintenanceOptions(
       continue;
     }
 
-    const lostCare = a.changedIds.filter((id) => base.scope.get(id) !== side.scope.get(id));
+    const lostCare = reached.filter((id) => base.scope.get(id) !== side.scope.get(id));
     if (lostCare.length > 0) {
       skip(
         a.scenario.id,
-        `The option changes handover maintenance or expected-life coverage on ${lostCare.length} part(s) (${lostCare.sort().join(", ")}). Set consistent asset care on both sides.`,
+        `The option changes handover maintenance or expected-life coverage on ${lostCare.length} part(s) (${named(lostCare)}). Set consistent asset care on both sides.`,
       );
       continue;
     }

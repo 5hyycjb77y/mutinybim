@@ -276,4 +276,123 @@ describe("one embodied carbon figure from every read", () => {
     expect(r.totals).toEqual(all(5_691.6));
     expect(r.complete).toEqual(all(true));
   });
+
+  it("is partial with a riser, which nothing measures, and with a fitting", () => {
+    const model = build().wall("solid", 200);
+    const profile = { shape: "round", diameter: 300 };
+    for (const extra of [{ id: "V", kind: "riser_segment", riserId: "r1", levelId: "L1", position: { x: 0, y: 0 }, profile }, { id: "V", kind: "run_fitting", levelId: "L1", position: { x: 0, y: 0, z: 0 }, values: {} }]) {
+      const r = reads({ ...model, elements: { ...model.elements, V: { version: 0, authoredRev: {}, ...extra } as unknown as ModelState["elements"][string] } }, { "project.conc": [1, "m2"] });
+      expect(r.totals).toEqual(all(30));
+      expect(r.complete).toEqual({ ...all(false), ledger: true }); // the ledger reads only the elements it is given
+      expect(r.live.state === "estimated" && r.live.notEstimated).toEqual([expect.objectContaining({ elementCount: 1 })]);
+    }
+  });
+
+  it("a layer set of air gaps only holds nothing to count, on a wall or a ceiling", () => {
+    const m = build();
+    m.run({ type: "save_catalog_entry", entry: { type: "material_layer_set", id: "project.gap", name: "gap", layers: [{ materialId: "project.air", thicknessMm: 124, function: "air_gap" }] } });
+    m.slab({ "material.layer_set": "project.solid" });
+    m.run({ type: "create_ceiling", ceilings: [{ ceilingId: "C", levelId: "L1", outline: [{ x: 0, y: 0 }, { x: 10_000, y: 0 }, { x: 10_000, y: 10_000 }, { x: 0, y: 10_000 }], heightMm: 2700, form: "flat" }] });
+    const model = m.wall("gap");
+    const gaps = { ...model, elements: { ...model.elements, C: { ...model.elements.C!, values: { "material.layer_set": "project.gap" } } as ModelState["elements"][string] } };
+    const r = reads(gaps, { "project.conc": [50, "m2"] });
+    expect(r.totals).toEqual(all(5_000));
+    expect(r.complete).toEqual(all(true));
+  });
+
+  it("a ceiling takes its material from its type, and follows an edit to the type", () => {
+    const m = build();
+    m.run({ type: "create_ceiling", ceilings: [{ ceilingId: "C", levelId: "L1", outline: [{ x: 0, y: 0 }, { x: 10_000, y: 0 }, { x: 10_000, y: 10_000 }, { x: 0, y: 10_000 }], heightMm: 2700, form: "flat" }] });
+    const model = m.run({ type: "create_element_type", typeId: "ct", name: "Ceiling type", forKinds: ["ceiling"], values: { "material.id": "project.board" } });
+    const typed = { ...model, elements: { ...model.elements, C: { ...model.elements.C!, typeId: "ct" } as ModelState["elements"][string] } };
+    const factors: Factors = { "project.board": [2, "m2"], "project.conc": [3, "m2"] };
+    const r = reads(typed, factors);
+    expect(r.totals).toEqual(all(200));
+    expect(r.complete).toEqual(all(true));
+    const edited = withUpgradePolicy(() => true, () => executeCommand(typed, { type: "set_element_values", elementIds: ["ct"], values: { "material.id": "project.conc" } } as unknown as Command));
+    if (!edited.ok) throw new Error(edited.error.message);
+    expect(reads(edited.model, factors).totals).toEqual(all(300));
+  });
+});
+
+describe("material factors beside type factors in an option comparison", () => {
+  const conc = { materialId: "project.conc", kgCo2ePerUnit: 100, per: "m3", source: "Made up" };
+  const each = { typeId: "wt", measure: "qto.count", kgCo2ePerUnit: 100, per: "ea", source: "Made up" };
+  const outline = [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 1000 }, { x: 0, y: 1000 }];
+
+  /** 5 x 1 m and 200 mm thick: 1 m3 of concrete. */
+  function body(kind: "wall" | "slab" | "architecture.roof") {
+    const m = build();
+    m.run({ type: "create_element_type", typeId: "wt", name: "Body type", forKinds: [kind], values: { "material.layer_set": "project.solid" } });
+    return {
+      m,
+      add: (id: string, typed: boolean) => m.run({
+        type: "create_element", elementId: id, kind, levelId: "L1", ...(typed ? { typeId: "wt" } : { values: { "material.layer_set": "project.solid" } }),
+        ...(kind === "wall"
+          ? { placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 5000, y: 0 } }, size: { heightMm: 1000, thicknessMm: 200 } }
+          : { placement: { kind: "area", outline }, size: { thicknessMm: 200 } }),
+      }),
+    };
+  }
+  const compare = (model: ModelState, factors: readonly Record<string, unknown>[], overrides: readonly Record<string, unknown>[] = []) =>
+    compareDesignOptions(model, { options: [{ scenario: { id: "o", label: "O", kind: "alternative" }, overrides: overrides as never }], metrics: ["carbon"], carbon: { source: { id: "made-up", factors: factors as never } } });
+
+  it.each(["wall", "slab", "architecture.roof"] as const)("counts a layered %s once, by its type's factor, touched or not", (kind) => {
+    const { add } = body(kind);
+    const model = add("A", true);
+    expect(compare(model, [conc]).baseline.carbon).toMatchObject({ totalKgCo2e: 100, coverage: { status: "complete" } });
+    expect(compare(model, [conc, each]).baseline.carbon).toMatchObject({ totalKgCo2e: 100, coverage: { status: "complete" }, lines: [{ basis: "takeoff" }] });
+    const touched = compare(model, [conc, each], [{ elementId: "A", values: { mark: "A1" } }]);
+    expect(touched.baseline.carbon).toMatchObject({ totalKgCo2e: 100 });
+    expect(touched.rows[0]?.carbon).toMatchObject({ totalKgCo2e: 100, deltaKgCo2e: 0 });
+  });
+
+  it("counts the layers where the type factor's unit doesn't apply", () => {
+    const model = body("wall").add("A", true);
+    const wrongUnit = { ...each, per: "m3" };
+    expect(compare(model, [conc, wrongUnit]).baseline.carbon).toMatchObject({ totalKgCo2e: 100, coverage: { status: "complete" }, lines: [{ basis: "layer" }] });
+    expect(compare(model, [{ ...conc, materialId: "project.board" }, { ...each, typeId: "wt" }, wrongUnit]).baseline.carbon).toMatchObject({ totalKgCo2e: 100 });
+  });
+
+  it("is complete when one wall has a material factor and another has a type factor, and partial when a third has neither", () => {
+    const { m, add } = body("wall");
+    add("A", true);
+    const model = add("B", false);
+    expect(compare(model, [conc, each]).baseline.carbon).toMatchObject({ totalKgCo2e: 200, coverage: { status: "complete" }, unfactored: [] });
+    const third = m.run({ type: "create_element", elementId: "N", kind: "wall", levelId: "L1", placement: { kind: "line", start: { x: 0, y: 9000 }, end: { x: 5000, y: 9000 } }, size: { heightMm: 1000, thicknessMm: 200 } });
+    const carbon = compare(third, [conc, each]).baseline.carbon;
+    expect(carbon).toMatchObject({ totalKgCo2e: 200, coverage: { status: "partial" } });
+    expect(carbon?.unfactored).toEqual([expect.stringMatching(/\(1, no carbon factor\)$/)]);
+  });
+
+  it("names a body nothing measures when only type factors are given", () => {
+    const model = body("wall").add("A", true);
+    expect(compare(model, [each]).baseline.carbon).toMatchObject({ coverage: { status: "complete" } });
+    const railing = { id: "R", kind: "architecture.railing", version: 0, authoredRev: {}, levelId: "L1", values: {} } as unknown as ModelState["elements"][string];
+    expect(compare({ ...model, elements: { ...model.elements, R: railing } }, [each]).baseline.carbon).toMatchObject({ totalKgCo2e: 100, coverage: { status: "partial" } });
+  });
+});
+
+describe("a maintenance change made through a type", () => {
+  it("is not compared when only the task nobody priced changes, and names the element it reaches", () => {
+    const m = build();
+    for (const [typeId, tasks] of [["wt", "Clean | 12"], ["wt2", ""]] as const) m.run({ type: "create_element_type", typeId, name: typeId, forKinds: ["wall"], values: tasks ? { maintenance_tasks: tasks } : {} });
+    const wall = (elementId: string, y: number, typeId: string, own?: string) => m.run({
+      type: "create_element", elementId, kind: "wall", levelId: "L1", typeId, placement: { kind: "line", start: { x: 0, y }, end: { x: 5000, y } }, size: { heightMm: 1000, thicknessMm: 200 }, ...(own ? { values: { maintenance_tasks: own } } : {}),
+    });
+    wall("P", 0, "wt");
+    wall("Q", 2000, "wt", "Clean | 12");
+    wall("R", 4000, "wt", "Clean | 1");
+    const model = wall("S", 6000, "wt2");
+    const type = model.elements.wt!;
+    const after: ModelState = { ...model, elements: { ...model.elements, wt: { ...type, values: { maintenance_tasks: "Clean | 1" } } as typeof type } };
+    const compare = (rates: readonly Record<string, unknown>[]) => compareDesignOptionModels(model, [{ id: "o", label: "O", model: after, changedIds: ["wt"] as never }], { metrics: ["maintenance"], maintenance: { currency: "USD", rates: rates as never } });
+    const yearly = { typeId: "wt2", annualCostMinor: 10_000, source: "Made up" };
+    const unpriced = compare([yearly]);
+    expect(unpriced.rows[0]?.maintenance).toBeUndefined();
+    expect(unpriced.ties).toEqual({});
+    expect(JSON.stringify(unpriced.rows[0])).toContain("1 affected: P");
+    // Priced, the same change is a real difference: P goes from 1 visit a year to 12.
+    expect(compare([yearly, { task: "Clean", costPerOccurrenceMinor: 100, source: "Made up" }]).rows[0]?.maintenance?.annualCost).toMatchObject({ deltaMinorPerYr: 1_100 });
+  });
 });

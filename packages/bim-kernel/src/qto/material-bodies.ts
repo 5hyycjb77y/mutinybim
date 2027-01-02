@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { convert, isUnitCode, type UnitCode } from "@permitzip/bim-units";
-import { isCoreElement } from "../elements/feature";
+import { hasElementTypeFields, isCoreElement } from "../elements/feature";
 import { layerSetOf } from "../elements/material-layers";
 import { elementTypeValue } from "../elements/types";
 import { IFC_IMPORT_KIND } from "../import/import-record";
 import { kindRowOf } from "../kinds/rows";
 import { MATERIAL_ID_KEY, materialIn } from "../materials";
+import { kindNatureOf } from "../registry/element-kind-point";
+import { isKernelElementKind } from "../registry/element-kinds";
 import { elementValues, isLiveElement } from "../store";
 import type { BimElement } from "../types";
 import { coveredAreaM2, elementLayers, isLayeredBody, newWorkReader } from "./layer-takeoff";
@@ -13,24 +15,35 @@ import { measureElement } from "./measure";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
-/** Kinds that hold air, not material, and the types elements are made from. */
-const NON_PHYSICAL_KINDS = new Set<string>(["room", "space", "element_type", "part_type"]);
+/** Kinds that hold air or only mark a place, and the types elements are made from. */
+const NON_PHYSICAL_KINDS = new Set<string>(["room", "space", "zone", "space_separator", "level", "grid", "load_point", "mounting_plane", "element_type", "part_type"]);
+
+/** The ground has a body, but is not something the job is made of. */
+const GROUND_KINDS = new Set<string>(["civil.grading_surface"]);
 
 /** Whether an element can be made of a material: not a room, a space, a type or an import record, and not deleted. */
 export function isPhysicalElement(el: BimElement): boolean {
   return isLiveElement(el) && String(el.kind) !== IFC_IMPORT_KIND && !NON_PHYSICAL_KINDS.has(el.kind);
 }
 
-/** Whether an element has a body though no rule measures it, like a stair. The ground is not something the job is made of. */
+/**
+ * Whether a physical element has a body though no rule measures it: a kind
+ * that declares a solid or a shape, like a stair, or one of the kernel's own
+ * physical kinds, like a riser. An add-on kind that declares neither is not
+ * known to have one.
+ */
 export function isUnmeasuredBody(el: BimElement): boolean {
-  return el.kind !== "civil.grading_surface" && kindRowOf(el.kind)?.solid !== undefined;
+  if (GROUND_KINDS.has(el.kind) || NON_PHYSICAL_KINDS.has(el.kind)) return false;
+  const row = kindRowOf(el.kind);
+  if (!row || kindNatureOf(row) !== "physical") return false;
+  return row.solid !== undefined || row.shape !== undefined || isKernelElementKind(el.kind);
 }
 
 /** An element's one material, on itself or its type, as an id. Null when it has none. Read it only where the element has no layers. */
 export function plainMaterialIdOf(elements: Elements, el: BimElement): string | null {
   const directValues = (el as { readonly values?: Readonly<Record<string, unknown>> }).values;
   let ref: unknown = directValues?.[MATERIAL_ID_KEY];
-  if (ref === undefined && isCoreElement(el)) {
+  if (ref === undefined && hasElementTypeFields(el)) {
     ref = elementTypeValue(elements, el, MATERIAL_ID_KEY);
     if (ref === undefined && el.typeId !== undefined) {
       const type = elements[el.typeId];

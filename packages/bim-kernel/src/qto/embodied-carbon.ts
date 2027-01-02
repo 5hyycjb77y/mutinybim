@@ -343,7 +343,7 @@ function evaluateSide(elements: Elements, changedIds: readonly string[], source:
           factoredCount += 1;
           factorsUsed.set(factor.id, factorRef(factor));
         }
-        if (bodies.length === 0) {
+        if (bodies.length === 0 && layerSet.layers.some((l) => l.function !== "air_gap")) {
           const why = lt.notMeasured[0]?.reason ?? "no measured layers";
           recordGap(id, `layer_set:${layerSet.id}`, `layers could not be measured (${why})`, `layer_set:${layerSet.id}|${why}`);
         }
