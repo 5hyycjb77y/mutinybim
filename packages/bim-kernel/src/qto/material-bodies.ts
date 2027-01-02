@@ -30,12 +30,12 @@ export function isPhysicalElement(el: BimElement): boolean {
  * Whether a physical element has a body though no rule measures it: a kind
  * that declares a solid or a shape, like a stair, or one of the kernel's own
  * physical kinds, like a riser. An add-on kind that declares neither is not
- * known to have one.
+ * known to have one, and neither is a record its kind says only marks a line.
  */
 export function isUnmeasuredBody(el: BimElement): boolean {
   if (GROUND_KINDS.has(el.kind) || NON_PHYSICAL_KINDS.has(el.kind)) return false;
   const row = kindRowOf(el.kind);
-  if (!row || kindNatureOf(row) !== "physical") return false;
+  if (!row || kindNatureOf(row) !== "physical" || row.hasBody?.(el) === false) return false;
   return row.solid !== undefined || row.shape !== undefined || isKernelElementKind(el.kind);
 }
 
