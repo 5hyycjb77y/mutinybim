@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { sheetProof, withUpgradePolicy } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, sceneToSvg, sheetProof, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { DWELLING_VENTILATION_SHEET, DWELLING_VENTILATION_TABLE, dwellingVentilationStudy } from "../src/seed/showcase-dwelling-ventilation";
 
@@ -26,5 +26,13 @@ describe("Showcase M-408 dwelling ventilation", () => {
     for (const text of ["U.S.: ft², cfm", "52.7", "Metric: m², L/s", "24.5", "28.5", "Not calculated", "Not supported"]) expect(table).toContain(text);
     expect(Object.keys(model.elements).filter((id) => id.startsWith("m408-"))).toEqual([]);
     expect(sheetProof(model, DWELLING_VENTILATION_SHEET).findings).toEqual([]);
+  });
+
+  it("prints one energy recovery COP, and none without fan power", () => {
+    const words = sceneToSvg(buildSheetSceneFor(model, DWELLING_VENTILATION_SHEET, { projectName: "Showcase" })).replace(/<[^>]+>/g, " ").replace(/[\u00a0\s]+/g, " ");
+    // The worked line and the table of the first block. The second block has no fan power and no worked line.
+    expect(words.match(/53\.06/g)).toHaveLength(2);
+    expect(words.match(/THERMAL RECOVERY TO FAN PENALTY COP/g)).toHaveLength(1);
+    expect(words).toMatch(/COP NOT APPLICABLE/);
   });
 });
