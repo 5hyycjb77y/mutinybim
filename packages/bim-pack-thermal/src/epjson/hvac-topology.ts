@@ -816,6 +816,17 @@ function readPartOrSectionNum(
   return undefined;
 }
 
+/** Text or a yes/no value stated where a number belongs, as a warning shows it. Looks in the order `readPartOrSectionNum` does and stops at the first number. Blank text states nothing. */
+function statedNonNumber(rp: ResolvedPart, name: string): string | undefined {
+  const reads: readonly (() => unknown)[] = [() => rp.part.values[name], () => paramValue(rp.def, rp.part.values, name), ...rp.sections.map((sec) => () => sec.params?.[name])];
+  for (const read of reads) {
+    const v = read();
+    if (readNum(v) !== undefined) return undefined;
+    if (typeof v === "boolean" || (typeof v === "string" && v.trim() !== "")) return JSON.stringify(v);
+  }
+  return undefined;
+}
+
 function findSectionByRole(sections: readonly PartSection[], pattern: RegExp): PartSection | undefined {
   return sections.find((s) => pattern.test(`${s.role} ${s.name}`.toLowerCase()));
 }
@@ -1745,15 +1756,22 @@ export function compileHvacTopologyToEpJson(
     const ASSUMED = 0.9;
     if (!pump) return { value: ASSUMED, from: "assumed, no pump found for this loop" };
     const mark = pump.part.mark || pump.part.id;
+    // One pump can match two loops.
+    const warnOnce = (text: string): void => {
+      if (!warnings.includes(text)) warnings.push(text);
+    };
     const motor = readPartOrSectionNum(pump, ["motor_efficiency"]);
     const stated = motor ?? readPartOrSectionNum(pump, ["efficiency"]);
-    if (stated === undefined) return { value: ASSUMED, from: `assumed, ${mark} states none` };
+    const notNumber = statedNonNumber(pump, "motor_efficiency");
+    if (notNumber !== undefined) {
+      const used = roundN((stated === undefined ? undefined : combustionEfficiencyFraction(stated)) ?? ASSUMED, 3);
+      warnOnce(`${mark}: motor_efficiency ${notNumber} isn't a number, so the simulation uses ${used}. Give a fraction from 0.01 to 1, or a percent above 10 and up to 100.`);
+    }
+    if (stated === undefined) return { value: ASSUMED, from: `assumed, ${mark} states ${notNumber ?? "none"}` };
     const value = roundN(statedEfficiency(pump, "pump motor", stated, ASSUMED), 3);
     if (combustionEfficiencyFraction(stated) === undefined) return { value, from: `assumed, ${mark} states ${stated}` };
     if (motor !== undefined) return { value, from: `${mark} motor_efficiency` };
-    // One pump can match two loops.
-    const plain = `${mark}: the simulation uses its efficiency, ${stated}, as the pump motor's. If that is the pump's own efficiency, give motor_efficiency too.`;
-    if (!warnings.includes(plain)) warnings.push(plain);
+    warnOnce(`${mark}: the simulation uses its efficiency, ${stated}, as the pump motor's. If that is the pump's own efficiency, give motor_efficiency too.`);
     return { value, from: `${mark} efficiency` };
   }
   const productDataCache = new Map<ElementId, HvacProductData>();
