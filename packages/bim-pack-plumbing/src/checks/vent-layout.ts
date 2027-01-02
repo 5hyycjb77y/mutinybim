@@ -31,7 +31,7 @@ import {
   type UnitSystem,
 } from "@permitzip/bim-kernel";
 import { firstOf, type FindingGroup, type LinkedGap } from "@permitzip/bim-lint";
-import { closedVentOf, fixtureHasOpenVent } from "./capped-vents";
+import { closedVentOf, fixtureHasOpenVent, type ClosedVent } from "./capped-vents";
 import { dist, lerp, ventPipeIndex, type P3, type SegInfo, type Tap } from "./vent-pipe-index";
 import { ventByTable } from "../calc/plumbing/vent-table";
 import { projectPlumbingSettings } from "../routing/pipe/plumbing-catalog";
