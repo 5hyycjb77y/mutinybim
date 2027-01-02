@@ -330,6 +330,21 @@ describe("mech.hydronic_pump_head", () => {
       expect(noMotor.notes).toEqual([["info", "No motor efficiency is given, so 0.90 is assumed. The kW depends on it. Enter the value from the product data."]]);
     });
 
+    it("reads a run saved by 1.0.0 as given when its defaults were filled in", () => {
+      // 1.0.0 wrote 0.75 and 0.90 into the saved inputs. A run isn't told which version saved them, and someone may have typed them.
+      const filledIn = run({ pump_efficiency: 0.75, motor_efficiency: 0.9 });
+      const replayed = run(filledIn.inputs as HydronicPumpHeadRawInput);
+      expect(replayed.detail).toMatchObject({ pumpEfficiencySource: "given", motorEfficiencySource: "given" });
+      expect(replayed.notes).toEqual([]);
+
+      // The raw request left both out, so its replay says they are assumed. So does the replay of a run saved now.
+      const raw = run({});
+      for (const again of [raw, run(raw.inputs as HydronicPumpHeadRawInput)]) {
+        expect(again.detail).toMatchObject({ pumpEfficiencySource: "assumed", motorEfficiencySource: "assumed" });
+        expect(again.values).toEqual(replayed.values);
+      }
+    });
+
     it("says so on the calculation sheet, with the same numbers", () => {
       const printed = (extra: Partial<HydronicPumpHeadRawInput>) => {
         const spec = hydronicPumpHeadSheetSpec({ options: hydronicPumpHeadSheetOptions({ ...loop, ...extra }) });
