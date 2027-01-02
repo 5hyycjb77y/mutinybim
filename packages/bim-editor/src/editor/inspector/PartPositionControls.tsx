@@ -19,6 +19,13 @@ interface Props {
   onCommand: (command: Command) => string | null
 }
 
+const leftOut = (answer: PartTravelContact): readonly string[] => 'linkedNotRead' in answer ? answer.linkedNotRead ?? [] : []
+/** Whether a second check says less than the first: no longer clear, clear only of this model, or past a linked model the first didn't leave out. */
+function weaker(before: PartTravelContact, now: PartTravelContact): boolean {
+  const order = ['clear', 'clear-in-this-model', 'contact-bracket', 'not-checked']
+  return order.indexOf(now.kind) > order.indexOf(before.kind) || leftOut(now).some(name => !leftOut(before).includes(name))
+}
+
 /** The Inspector remounts this control when the selected instance or its type changes. */
 export function PartPositionControls({ part, type, canEdit, onPreview, onShowTravel, getTravelModel, onCommand }: Props) {
   const [preview, setPreview] = useState<PartPositionPreview | null>(null)
@@ -28,7 +35,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
   const [checking, setChecking] = useState(false)
   const checkedTravel = checking && getTravelModel !== undefined
   const [status, setStatus] = useState('')
-  const request = useRef<{ id: string; target: number; revision: number } | null>(null)
+  const request = useRef<{ id: string; target: number; revision: number; answer: PartTravelContact } | null>(null)
   const fullTravel = useRef<{ model: ModelState; sweep: PartSweep; end: number; result: PartTravelContact } | null>(null)
   useEffect(() => () => { onShowTravel?.(false) }, [onShowTravel])
   useEffect(() => () => {
@@ -109,8 +116,8 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
       setStatus('Preview only · Switch to Main and check travel again before setting a position.')
       return null
     }
-    request.current = { id, target, revision: model.revision }
-    const left = result.kind === 'clear' ? [] : result.linkedNotRead ?? []
+    request.current = { id, target, revision: model.revision, answer: result }
+    const left = leftOut(result)
     setStatus((result.kind === 'clear' ? 'Clear over the requested travel' : result.kind === 'clear-in-this-model' ? 'Clear of this model over the requested travel' : 'Stopped before contact · ' + result.obstacleId)
       + (left.length ? ` · Linked models not checked: ${left.slice(0, 3).join(', ')}${left.length > 3 ? ` and ${left.length - 3} more` : ''}` : ''))
     return next
@@ -120,10 +127,15 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
     // The obstacle may have changed in another session since the last scrub.
     let verified = preview
     if (request.current) {
-      const next = checkedPose(request.current.id, request.current.target, true)
+      const { id, target, answer } = request.current
+      const next = checkedPose(id, target, true)
       if (!next) return
       if (Object.keys(next.values).some(name => next.values[name] !== preview.values[name])) {
         setStatus('Travel changed · Review the updated stop before setting it.')
+        return
+      }
+      if (request.current && weaker(answer, request.current.answer)) {
+        setStatus(found => `Travel changed · Look again before setting it · ${found}`)
         return
       }
       verified = next

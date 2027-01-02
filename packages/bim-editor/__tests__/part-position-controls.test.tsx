@@ -212,6 +212,34 @@ it('rechecks at Set and requires a second Set after the current model moves an o
     commands: [{ type: 'set_parameters', id: part.id, scope: 'instance', values: { fold_q: 0.2 } }] })
 })
 
+it('asks for another look at Set when a linked model nobody checked was added after a clear preview', () => {
+  const model = { revision: 7, elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
+  let live = model
+  const show = (linkedNotRead: readonly string[], revision: number) => {
+    live = { ...model, revision: revision as ModelState['revision'] }
+    mockedTravelContact.mockReturnValue(linkedNotRead.length ? { kind: 'clear-in-this-model', linkedNotRead } : { kind: 'clear' })
+  }
+  const onCommand = jest.fn()
+  render(<PartPositionControls part={part} type={type} canEdit onPreview={() => null} onCommand={onCommand}
+    onShowTravel={() => null} getTravelModel={() => live} />)
+  fireEvent.click(button('Show travel'))
+  show([], 7)
+  change('0.8')
+  expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Clear over the requested travel')
+  // Same target and same kind of answer the second time, but one more model left out.
+  for (const [names, revision] of [[['Architect'], 8], [['Architect', 'Structure'], 9]] as const) {
+    show(names, revision)
+    fireEvent.click(button('Set'))
+    expect(onCommand).not.toHaveBeenCalled()
+    expect(screen.getByTestId('part-contact-status')).toHaveTextContent(`Look again before setting it · Clear of this model over the requested travel · Linked models not checked: ${names.join(', ')}`)
+  }
+  // A link that has gone makes the answer no weaker.
+  show(['Architect'], 10)
+  fireEvent.click(button('Set'))
+  expect(onCommand).toHaveBeenCalledWith({ type: 'batch_edits', label: 'Set position', expectedHeadRevision: 10,
+    commands: [{ type: 'set_parameters', id: part.id, scope: 'instance', values: { fold_q: 0.8 } }] })
+})
+
 it('does not preview or save unsupported travel', () => {
   const model = { revision: 7, elements: { fd1: part, folding: { kind: 'part_type', definition: type } } } as unknown as ModelState
   mockedTravelContact.mockReturnValue({ kind: 'not-checked', reason: 'hinge geometry unsupported' })
