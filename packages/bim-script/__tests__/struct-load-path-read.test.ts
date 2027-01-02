@@ -169,8 +169,12 @@ describe("struct.load_path: the load path read from a script (#79)", () => {
     await expect(readLoadPath(cut, { kinds: KINDS }, packs)).rejects.toThrow('Add "zz.shaft" to reads.kinds (or read all).');
     // A cutter in a phase of its own can't be placed in time without the phase list.
     const later = { ...cut, elements: { ...cut.elements, shaft: { ...shaft, phaseDemolished: "phase-new" } as BimElement } };
-    const unordered = KINDS.filter((kind) => kind !== "organization");
-    await expect(readLoadPath(later, { kinds: [...unordered, "zz.shaft"] }, packs)).rejects.toThrow('"organization"');
+    const unordered = { holdsAll: (kind: string) => kind !== "organization" };
+    const read = STRUCTURAL_READS.find((row) => row.id === "struct.load_path")!;
+    withPackSet(packs, () => {
+      expect(read.run(later, {}, unordered)).toMatchObject({ refused: expect.stringContaining('"organization"') });
+      expect(read.run(cut, {}, unordered)).toEqual(structuralLoadPath(cut));
+    });
 
     // The same path through ctx.calc: asking for the calc brings the cutter, and naming kinds alone isn't enough.
     const calc = async (reads: Record<string, unknown>) => {

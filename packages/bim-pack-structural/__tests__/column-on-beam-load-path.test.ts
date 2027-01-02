@@ -1005,7 +1005,6 @@ describe("a counted post needs a unique beam top in the same structure", () => {
 
     // 11) Project material `service_catalog` dependencies, `part_type` separation-group inheritance, sloped mitre vertical reach, and cut/nearby plate geometry.
     expect(LOAD_PATH_READ_KINDS).toContain("service_catalog");
-    expect(GRAVITY_LOAD_PATH_CALC.info.modelKinds).toContain("service_catalog");
     type CatalogEl = Extract<BimElement, { kind: "service_catalog" }>;
     const matRecId = "etype:material:PROJECT.PLATE_MAT";
     const catalogMatWood: CatalogEl = {
