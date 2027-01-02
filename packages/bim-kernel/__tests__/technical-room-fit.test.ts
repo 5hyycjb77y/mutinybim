@@ -294,6 +294,14 @@ describe("the way out for the equipment", () => {
       expect(wayOut(at({ beside: wall("beside", pt(2600, 3200), pt(2600, 4400)) }))).toMatchObject({ status: "clear", blockedBy: [] });
     });
 
+    it("passes equipment that stands on a pad it is hosted on, and still meets a wall past the pad", () => {
+      const ring = box(1500, 900, 2500, 3100);
+      const pad = { ...meta("pad"), kind: "slab", levelId: id("L1"), outline: ring, thickness: 200, placement: { kind: "area", levelId: id("L1"), outline: ring, offsetMm: 200, holes: [] } };
+      const raised = { ...part, offsetMm: 200, host: { kind: "slab", elementId: id("pad") } };
+      expect(wayOut(at({ pad, part: raised }))).toMatchObject({ status: "clear", blockedBy: [] });
+      expect(wayOut(at({ pad, part: raised, across: wall("across", pt(1000, 3800), pt(3000, 3800)) }))).toMatchObject({ status: "blocked", blockedBy: ["across"] });
+    });
+
     it("blocks over a hole in the floor", () => {
       expect(wayOut(at({ deck: slab([box(1700, 3400, 2300, 4000)]) }))).toMatchObject({ status: "blocked", blockedBy: [], floorHoles: ["deck"] });
       expect(wayOut(at({ deck: slab([box(3000, 3400, 3600, 4000)]) }))).toMatchObject({ status: "clear", floorHoles: [] });

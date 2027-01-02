@@ -185,8 +185,24 @@ export function turningSpace(model: ModelState, query: TurningSpaceQuery, reads:
     const most = outer.length > 0 ? largestClearCircle(outline, exact, tolerance / 2) : circle;
     atMost = Math.max(atMost, most?.atMostMm ?? 0);
   }
-  const diameterMm = { found: down(2 * (found?.radiusMm ?? 0)), atMost: outlines.length > 1 ? null : up(2 * atMost) };
-  const linkedNear = found ? links.near(levelId, [found.at], Math.min(found.radiusMm, query.diameterMm / 2), query.band) : [];
+  const half = query.diameterMm / 2;
+  const linkedNear = found ? links.near(levelId, [found.at], Math.min(found.radiusMm, half), query.band) : [];
+  // The circle asked for is clear of linked bodies, but a larger one can still reach one. Report no more than is clear.
+  let linkedLimits: readonly string[] = [];
+  const largest = found;
+  if (largest && largest.radiusMm > half && linkedNear.length === 0) {
+    const reached = (radiusMm: number) => links.near(levelId, [largest.at], radiusMm, query.band);
+    linkedLimits = reached(largest.radiusMm);
+    if (linkedLimits.length > 0) {
+      let clear = half, over = largest.radiusMm;
+      while (over - clear > 0.05) {
+        const radiusMm = (clear + over) / 2, met = reached(radiusMm);
+        if (met.length > 0) { over = radiusMm; linkedLimits = met; } else clear = radiusMm;
+      }
+      found = { ...largest, radiusMm: clear };
+    }
+  }
+  const diameterMm = { found: linkedLimits.length > 0 ? Math.max(query.diameterMm, down(2 * (found?.radiusMm ?? 0))) : down(2 * (found?.radiusMm ?? 0)), atMost: outlines.length > 1 ? null : up(2 * atMost) };
   const allRead = unread.length === 0 && linkedNear.length === 0 && links.unread.length === 0;
   return {
     ...about,
@@ -194,7 +210,7 @@ export function turningSpace(model: ModelState, query: TurningSpaceQuery, reads:
     result: diameterMm.atMost !== null && diameterMm.atMost < query.diameterMm ? "too_small" : diameterMm.found >= query.diameterMm && allRead ? "fits" : "uncertain",
     centre: found ? { x: Math.round(found.at.x * 1000) / 1000, y: Math.round(found.at.y * 1000) / 1000 } : null,
     diameterMm,
-    limitedBy: found ? limitsOf(found, found.outline, read.obstacles, floor.holes, tolerance) : [],
+    limitedBy: [...linkedLimits.map((elementId): TurningSpaceLimit => ({ elementId, side: null, leftMm: 0 })), ...(found ? limitsOf(found, found.outline, read.obstacles, floor.holes, tolerance) : [])],
     outerOnly: 2 * (atMost - (found?.radiusMm ?? 0)) > tolerance ? [...outerOnly].sort() : [],
   };
 }

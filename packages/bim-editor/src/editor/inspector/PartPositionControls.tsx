@@ -99,7 +99,9 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
         fullTravel.current = proof
       }
       const whole = proof.result
-      if (whole.kind !== 'contact-bracket' || target === end) result = whole
+      if (target === end || whole.kind === 'clear' || whole.kind === 'clear-in-this-model') result = whole
+      // What stops the whole path being checked can lie past this target.
+      else if (whole.kind === 'not-checked') result = partTravelContact(model, current, sweep, target)
       else if (forward ? target <= whole.clearValue : target >= whole.clearValue) result = whole.linkedNotRead ? { kind: 'clear-in-this-model', linkedNotRead: whole.linkedNotRead } : { kind: 'clear' }
       else if (forward ? target >= whole.contactValue : target <= whole.contactValue) result = whole
       else result = partTravelContact(model, current, sweep, target)

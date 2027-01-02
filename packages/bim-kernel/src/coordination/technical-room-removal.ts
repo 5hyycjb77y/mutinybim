@@ -7,7 +7,6 @@ import { floorHolesOnLevel } from "../circulation/floor-holes";
 import { linkedDoubts, linkedTravel, type LinkedTravelReads } from "../circulation/linked-travel";
 import { measureRouteOfTravel, pointOutlineDistance, segmentOutlineDistance } from "../circulation/path-of-travel";
 import { planObstaclesInBand, type PlanObstacle } from "../circulation/plan-obstacles";
-import { partBaseMm, partFloorMm } from "../spatial";
 import { partFootprint, resolveDim } from "../parts";
 import { resolvePartModel } from "../part-model/resolve";
 import { isPlaced } from "../placement/types";
@@ -119,7 +118,8 @@ function standingBesideParts(model: ModelState, equipment: PartInstance, footpri
   const bodies = read.obstacles.filter((o) => model.elements[o.id]?.kind !== "part" && !joined.has(o.id));
   const centre = footprint.reduce((sum, p) => add(sum, p, 1 / footprint.length), { x: 0, y: 0 });
   const under = new Set(bodies.filter((o) => pointOutlineDistance(centre, o.outline) === 0).map((o) => o.id));
-  const baseMm = partBaseMm(model, equipment) - partFloorMm(model, equipment);
+  // Above the level's floor, as the band is: a pad under the equipment raises its base.
+  const baseMm = equipment.offsetMm;
   if (under.size && baseMm > AISLE_BAND_MM.bottomMm && baseMm < AISLE_BAND_MM.topMm) {
     for (const o of planObstaclesInBand(model, equipment.levelId, { bottomMm: baseMm + 1, topMm: AISLE_BAND_MM.topMm }).obstacles) under.delete(o.id);
   } else under.clear();

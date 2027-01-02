@@ -264,6 +264,21 @@ it('asks for another look at Set when a linked model nobody checked was added af
   expect(onCommand).toHaveBeenCalledWith(set(15))
 })
 
+it('checks a shorter move when the whole travel cannot be checked', () => {
+  const model = { revision: 7, elements: { fd1: part, folding: { id: 'folding', kind: 'part_type', definition: type } } } as unknown as ModelState
+  mockedTravelContact.mockImplementation((_model, _part, _sweep, target) => target > 0.5 ? { kind: 'not-checked', reason: 'a body near the end was not read' } : { kind: 'clear' })
+  const onPreview = jest.fn()
+  render(<PartPositionControls part={part} type={type} canEdit onPreview={onPreview} onCommand={jest.fn()}
+    onShowTravel={() => null} getTravelModel={() => model} />)
+  fireEvent.click(button('Show travel'))
+  change('0.3')
+  expect(onPreview).toHaveBeenLastCalledWith({ values: { fold_q: 0.3 } })
+  expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Clear over the requested travel')
+  change('0.8')
+  expect(onPreview).toHaveBeenLastCalledWith(null)
+  expect(screen.getByTestId('part-contact-status')).toHaveTextContent('Not checked')
+})
+
 it('does not preview or save unsupported travel', () => {
   const model = { revision: 7, elements: { fd1: part, folding: { id: 'folding', kind: 'part_type', definition: type } } } as unknown as ModelState
   mockedTravelContact.mockReturnValue({ kind: 'not-checked', reason: 'hinge geometry unsupported' })

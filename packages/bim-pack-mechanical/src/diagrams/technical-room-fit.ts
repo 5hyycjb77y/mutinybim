@@ -82,5 +82,5 @@ function draw(ctx: ViewGraphicsContext, raw: unknown): void {
 
 export const ROOM_FIT_GRAPHICS: ViewGraphicsRow = {
   id: "mechanical.technical_room_fit", label: "Technical room fit and removal", hintsKey: "technicalRoomFit",
-  order: 43, hintsSchema, draw,
+  order: 43, readsEveryDiscipline: true, hintsSchema, draw,
 };
