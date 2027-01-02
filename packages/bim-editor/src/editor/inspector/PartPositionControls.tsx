@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { currentPosition, formatParam, parseBranchModelId, paramNamed, paramValue, partTravelContact, positionValuesMatch, type Command, type ModelState, type ParamValue, type PartInstance, type PartTravelContact, type PartSweep, type PartTypeDefinition } from '@permitzip/bim-kernel'
+import { currentPosition, formatParam, parseBranchModelId, paramNamed, paramValue, partTravelContact, positionValuesMatch, summarizeLinkedModels, type Command, type ModelState, type ParamValue, type PartInstance, type PartTravelContact, type PartSweep, type PartTypeDefinition } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, Button, Field, Input, Label } from '@permitzip/bim-ui'
 
 export interface PartPositionPreview {
@@ -20,10 +20,13 @@ interface Props {
 }
 
 const leftOut = (answer: PartTravelContact): readonly string[] => 'linkedNotRead' in answer ? answer.linkedNotRead ?? [] : []
-/** Whether a second check says less than the first: no longer clear, clear only of this model, or past a linked model the first didn't leave out. */
-function weaker(before: PartTravelContact, now: PartTravelContact): boolean {
+interface CheckedTravel { readonly model: ModelState; readonly answer: PartTravelContact }
+/** Whether a second check says less than the first: no longer clear, clear only of this model, or past a linked model the first didn't have. Links are told apart by id, since two can share a name. */
+function weaker(before: CheckedTravel, now: CheckedTravel): boolean {
   const order = ['clear', 'clear-in-this-model', 'contact-bracket', 'not-checked']
-  return order.indexOf(now.kind) > order.indexOf(before.kind) || leftOut(now).some(name => !leftOut(before).includes(name))
+  if (order.indexOf(now.answer.kind) > order.indexOf(before.answer.kind)) return true
+  const had = new Set(summarizeLinkedModels([], before.model.elements).map(link => link.id))
+  return summarizeLinkedModels([], now.model.elements).some(link => !had.has(link.id))
 }
 
 /** The Inspector remounts this control when the selected instance or its type changes. */
@@ -35,7 +38,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
   const [checking, setChecking] = useState(false)
   const checkedTravel = checking && getTravelModel !== undefined
   const [status, setStatus] = useState('')
-  const request = useRef<{ id: string; target: number; revision: number; answer: PartTravelContact } | null>(null)
+  const request = useRef<(CheckedTravel & { id: string; target: number }) | null>(null)
   const fullTravel = useRef<{ model: ModelState; sweep: PartSweep; end: number; result: PartTravelContact } | null>(null)
   useEffect(() => () => { onShowTravel?.(false) }, [onShowTravel])
   useEffect(() => () => {
@@ -116,7 +119,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
       setStatus('Preview only · Switch to Main and check travel again before setting a position.')
       return null
     }
-    request.current = { id, target, revision: model.revision, answer: result }
+    request.current = { id, target, model, answer: result }
     const left = leftOut(result)
     setStatus((result.kind === 'clear' ? 'Clear over the requested travel' : result.kind === 'clear-in-this-model' ? 'Clear of this model over the requested travel' : 'Stopped before contact · ' + result.obstacleId)
       + (left.length ? ` · Linked models not checked: ${left.slice(0, 3).join(', ')}${left.length > 3 ? ` and ${left.length - 3} more` : ''}` : ''))
@@ -127,14 +130,14 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
     // The obstacle may have changed in another session since the last scrub.
     let verified = preview
     if (request.current) {
-      const { id, target, answer } = request.current
-      const next = checkedPose(id, target, true)
+      const before = request.current
+      const next = checkedPose(before.id, before.target, true)
       if (!next) return
       if (Object.keys(next.values).some(name => next.values[name] !== preview.values[name])) {
         setStatus('Travel changed · Review the updated stop before setting it.')
         return
       }
-      if (request.current && weaker(answer, request.current.answer)) {
+      if (request.current && weaker(before, request.current)) {
         setStatus(found => `Travel changed · Look again before setting it · ${found}`)
         return
       }
@@ -145,7 +148,7 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onShowTra
       : { type: 'set_parameters', id: part.id, scope: 'instance', values: verified.values }
     // A stop checked for contact holds only on the model it was checked on: the
     // server refuses it if any edit lands first, and the stop is checked again.
-    const checkedOn = request.current?.revision
+    const checkedOn = request.current?.model.revision
     const refusal = onCommand(checkedOn === undefined ? step : { type: 'batch_edits', label: 'Set position', commands: [step], expectedHeadRevision: checkedOn })
     if (refusal) setError(refusal)
     else show(null)
