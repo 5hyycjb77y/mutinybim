@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { SHOWCASE_LIFT } from "@permitzip/bim-first-party/seed";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import example from "../examples/check-lift-duty";
 import { building, checks, defineScript, equipment, kitDeclarations, kitExample, lintScript, parts, runScript, searchReference, sliceModel, thermal, units, type LiftDutySpec, type ScriptContext } from "../src";
@@ -33,7 +32,7 @@ async function withBlock(ask: (ctx: ScriptContext, spec: LiftDutySpec) => Promis
   expect(out.report?.[0]?.value).toBe(true);
 }
 
-it("runs the example: what the sheet shows, every watt once, and nothing under a beam or going down", async () => {
+it("runs the example: the watts worked by hand, every watt once, and nothing under a beam or going down", async () => {
   for (const ask of ["how big a motor to lift", "hoist power"]) expect(searchReference(ask, 3).map((entry) => entry.name)).toContain("checks.liftDuty");
   const { source = "" } = kitExample("check-lift-duty") ?? {};
   expect(lintScript(source)).toEqual([]);
@@ -41,7 +40,10 @@ it("runs the example: what the sheet shows, every watt once, and nothing under a
   const answers = async (complete: boolean) => ((await runScript(example, { slice: slice(complete), values: {}, scriptHash: "sha256:lift-example" })).report ?? []).map((row) => row.value as Record<string, unknown>);
   const [single, range, blocked, lowered] = await answers(true);
   const at = (answer: Record<string, unknown> | undefined, key: string) => answer?.[key] as number[];
-  const { byHand, ranges, leftOut } = SHOWCASE_LIFT;
+  // By hand, first column: 525 x 9.80665 x 1.2 = 6,178 J, / 20 = 308.9 W, / (0.99 x 0.90) = 346.7 W, / 0.75 = 462.3 W, and 462.3 x 20 - 6,178 = 3,067 J. Ranges are rounded outward.
+  const byHand = { shaftW: [347, 347], driveLossW: [38, 38], electricalW: [462, 462], motorLossW: [116, 116], storedJ: [6178, 6178], heatJ: [3067, 3067] };
+  const ranges = { shaftW: [328, 368], driveLossW: [19, 59], electricalW: [386, 525], motorLossW: [57, 158], storedJ: [6178, 6178], heatJ: [1550, 4311] };
+  const leftOut = expect.arrayContaining(["resistance from guides, rollers and air", "acceleration", "the brake coil"]);
   const whole = ([low = NaN, high = NaN]: number[]) => high - low < 1e-6 ? [Math.round(low), Math.round(high)] : [Math.floor(low), Math.ceil(high)];
   for (const [answer, want] of [[single, byHand], [range, ranges]] as const) {
     expect(answer).toMatchObject({ way: "clear", leftOut });
@@ -74,7 +76,7 @@ it("says how to start from a floor the load stands on", async () => {
   await withBlock(async (ctx, spec) => {
     const from = (up: number) => checks.liftDuty(ctx, { ...spec, lift: { ...spec.lift, from: mm(up) } });
     expect(await from(0)).toMatchObject({ state: "blocked", duty: null, reason: expect.stringContaining("start the lift 1 mm up") });
-    expect(await from(1)).toMatchObject({ state: "clear", reason: null, duty: { riseMm: 1199 } });
+    expect(await from(1)).toMatchObject({ state: "clear", reason: null, duty: { riseMm: expect.closeTo(1199, 6) } });
   }, true);
 });
 

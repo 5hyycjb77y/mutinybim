@@ -111,7 +111,7 @@ import { wheelLoads } from "./kit-wheel-loads";
 export type { MeasureRange, PlaceRange, WheelLoadInfo, WheelLoadReport, WheelLoadSpec } from "./kit-wheel-loads";
 import { liftDuty } from "./kit-lift-duty";
 export type { LiftDutyAnswer, LiftDutySpec } from "./kit-lift-duty";
-export type { DutyRange, LiftDuty } from "@permitzip/bim-moves";
+export type { DutyRange, LiftDuty } from "@permitzip/bim-pack-structural";
 import { placedPartFit } from "./kit-placed-fit";
 export type { PlacedPartFitSpec } from "./kit-placed-fit";
 export type { PartPlacementAnswer } from "@permitzip/bim-moves";

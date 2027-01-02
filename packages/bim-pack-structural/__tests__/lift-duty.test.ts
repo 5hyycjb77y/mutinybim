@@ -1,5 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
+import { qty, type Quantity } from "@permitzip/bim-units";
 import { liftDuty, type LiftLoad } from "../src";
 
 /**
@@ -9,7 +10,10 @@ import { liftDuty, type LiftLoad } from "../src";
  * Shaft 312.0 / 0.90 = 346.7 W, of which 346.7 - 308.9 = 37.8 W is lost on the way.
  */
 const drive = (1.98 / 2) * 0.9;
-const load: LiftLoad = { massKg: [525, 525], riseMm: 1200, travelMm: 1200, seconds: 20, driveEfficiency: [drive, drive] };
+// Plain casts, so a test can also give what qty refuses, such as Infinity.
+const kg = (low: number, high = low) => [low as Quantity<"mass">, high as Quantity<"mass">] as const;
+const m = (value: number) => value as Quantity<"length">, s = (value: number) => value as Quantity<"time">;
+const load: LiftLoad = { mass: kg(525), rise: m(1.2), travel: m(1.2), time: s(20), driveEfficiency: [drive, drive] };
 const near = (range: readonly [number, number] | null, low: number, high = low) => { expect(range?.[0]).toBeCloseTo(low, 1); expect(range?.[1]).toBeCloseTo(high, 1); };
 
 it("matches the hand calculations", () => {
@@ -17,7 +21,7 @@ it("matches the hand calculations", () => {
   near(duty.forceN, 5148.5); near(duty.storedJ, 6178.2); near(duty.loadW, 308.9); near(duty.shaftW, 346.7); near(duty.driveLossW, 37.8);
   near(duty.shaftW, (5148.49 / 1.98) * 2 * 0.06 / 0.9);
   // 500 x 9.80665 x 1.2 = 5,883.99 J, / 20 s = 294.2 W with nothing lost.
-  const plain = liftDuty({ ...load, massKg: [500, 500], driveEfficiency: [1, 1] });
+  const plain = liftDuty({ ...load, mass: kg(500, 500), driveEfficiency: [1, 1] });
   expect(plain.storedJ[0]).toBeCloseTo(5883.99, 2);
   near(plain.shaftW, 294.2); expect(plain.driveLossW).toEqual([0, 0]);
 });
@@ -26,13 +30,13 @@ it("gives a range for a range, the most where the least gets through", () => {
   const duty = liftDuty({ ...load, driveEfficiency: [0.99 * 0.85, 0.99 * 0.95] });
   // Best 308.9 / 0.9405 = 328.5 W. Worst 308.9 / 0.8415 = 367.1 W.
   near(duty.loadW, 308.9); near(duty.shaftW, 328.5, 367.1); near(duty.driveLossW, 19.5, 58.2);
-  near(liftDuty({ ...load, massKg: [500, 550] }).shaftW, 330.2, 363.2);
+  near(liftDuty({ ...load, mass: kg(500, 550) }).shaftW, 330.2, 363.2);
 });
 
 it("holds every value the given ranges allow", () => {
-  const wide = liftDuty({ ...load, massKg: [400, 525], driveEfficiency: [0.5, 0.95] });
-  for (const m of [400, 433.3, 525]) for (const d of [0.5, 0.7, 0.9499, 0.95]) {
-    const one = liftDuty({ ...load, massKg: [m, m], driveEfficiency: [d, d] });
+  const wide = liftDuty({ ...load, mass: kg(400, 525), driveEfficiency: [0.5, 0.95] });
+  for (const mass of [400, 433.3, 525]) for (const d of [0.5, 0.7, 0.9499, 0.95]) {
+    const one = liftDuty({ ...load, mass: kg(mass), driveEfficiency: [d, d] });
     for (const key of ["forceN", "storedJ", "loadW", "shaftW", "driveLossW"] as const) {
       expect(one[key]?.[0]).toBeGreaterThanOrEqual(wide[key]?.[0] ?? NaN);
       expect(one[key]?.[1]).toBeLessThanOrEqual(wide[key]?.[1] ?? NaN);
@@ -46,7 +50,7 @@ it.each([0.05, 0.5, 0.891, 0.999999, 1])("splits the shaft's work between the lo
 });
 
 it("gives no power without a time, and no shaft power without a drive efficiency", () => {
-  const untimed = liftDuty({ ...load, seconds: null });
+  const untimed = liftDuty({ ...load, time: null });
   expect(untimed).toMatchObject({ loadW: null, shaftW: null, driveLossW: null, notes: ["No time was given, so no power is known."] });
   near(untimed.storedJ, 6178.2);
 
@@ -64,15 +68,25 @@ it("names what it leaves out, and leaves the motor to the motor heat balance", (
 });
 
 it("pulls less, over further, up a slope", () => {
-  const duty = liftDuty({ ...load, travelMm: 2400 });
+  const duty = liftDuty({ ...load, travel: m(2.4) });
   near(duty.forceN, 2574.2); near(duty.storedJ, 6178.2);
   expect(duty.forceN[0] * 2.4).toBeCloseTo(duty.storedJ[0], 6);
 });
 
 it.each<Partial<LiftLoad>>([
-  { massKg: [0, 500] }, { massKg: [600, 500] }, { massKg: [500, Infinity] }, { riseMm: 0 }, { riseMm: -5 }, { riseMm: NaN }, { riseMm: 1300 },
-  { seconds: 0 }, { seconds: NaN }, { driveEfficiency: [0.9, 1.1] }, { driveEfficiency: [0, 0.9] }, { driveEfficiency: [0.9, 0.5] },
-  { driveEfficiency: [Number.MIN_VALUE, 1] }, { seconds: Number.MIN_VALUE },
+  { mass: kg(0, 500) }, { mass: kg(600, 500) }, { mass: kg(500, Infinity) }, { rise: m(0) }, { rise: m(-0.005) }, { rise: m(NaN) }, { rise: m(1.3) },
+  { time: s(0) }, { time: s(NaN) }, { driveEfficiency: [0.9, 1.1] }, { driveEfficiency: [0, 0.9] }, { driveEfficiency: [0.9, 0.5] },
+  { driveEfficiency: [Number.MIN_VALUE, 1] }, { time: s(Number.MIN_VALUE) },
   // Too small for a double: the power would come out as zero.
-  { massKg: [Number.MIN_VALUE, Number.MIN_VALUE] }, { massKg: [Number.MIN_VALUE, 500] }, { massKg: [1e-300, 1e-300], seconds: 1e300 },
+  { mass: kg(Number.MIN_VALUE, Number.MIN_VALUE) }, { mass: kg(Number.MIN_VALUE, 500) }, { mass: kg(1e-300, 1e-300), time: s(1e300) },
 ])("refuses %j", (bad) => { expect(() => liftDuty({ ...load, ...bad })).toThrow(RangeError); });
+
+it("takes only lengths, masses and times, so metres can't pass as millimetres", () => {
+  const metres = liftDuty({ ...load, rise: qty("length", 1.2, "m"), travel: qty("length", 1200, "mm") });
+  expect(metres.storedJ[0]).toBeCloseTo(6178.19, 2);
+  expect(metres.riseMm).toBeCloseTo(1200, 9);
+  // @ts-expect-error A bare number has no unit.
+  liftDuty({ ...load, rise: 1.2 });
+  // @ts-expect-error A time isn't a length.
+  liftDuty({ ...load, rise: qty("time", 1.2, "s") });
+});

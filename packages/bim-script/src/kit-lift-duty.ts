@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { copyPlainData } from "@permitzip/bim-kernel";
-import type { DutyRange, LiftDuty, MoveAnswer } from "@permitzip/bim-moves";
-import { measureIn, type Measure } from "@permitzip/bim-units";
+import type { MoveAnswer } from "@permitzip/bim-moves";
+import { liftDuty as dutyOf, type DutyRange, type LiftDuty } from "@permitzip/bim-pack-structural";
+import { measureIn, qty, type Measure, type Quantity } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { slideAnd, type SlideCheckSpec } from "./kit-move";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -31,14 +32,15 @@ const LIFT_OPTIONS = knownOptionKeys<SlideCheckSpec>({ partId: true, kind: true,
 const MEASURE_KEYS = knownOptionKeys<Measure>({ kind: true, value: true });
 const invalid = (): never => { throw new ScriptBuildError("Give checks.liftDuty plain data: a slide as lift, a mass, and a time and drive efficiency if you have them. Leave out what you don't have instead of passing undefined."); };
 
-function measured(value: Measure, kind: "mass" | "time", unit: "kg" | "s"): number {
+function measured<K extends "mass" | "time">(value: Measure, kind: K): Quantity<K> {
   if (value?.kind !== kind || !Number.isFinite(value.value) || value.value <= 0) throw new ScriptBuildError(`Give checks.liftDuty a ${kind} above zero, such as units.of("${kind}", ${kind === "mass" ? "500, \"kg\"" : "20, \"s\""}).`);
   // A measure is already in SI. A unit beside it would be ignored, and 500 lb read as 500 kg.
   assertKnownOptions(value, MEASURE_KEYS, `checks.liftDuty ${kind}`);
-  return measureIn(value, unit);
+  // Above, this was found to be that kind, and a measure is held in SI as a quantity is.
+  return value.value as Quantity<K>;
 }
 const isPair = <T>(value: T | readonly [T, T]): value is readonly [T, T] => Array.isArray(value);
-function rangeOf<T>(given: T | readonly [T, T], name: string, read: (value: T) => number): DutyRange {
+function rangeOf<T, N extends number>(given: T | readonly [T, T], name: string, read: (value: T) => N): DutyRange<N> {
   const pair = isPair(given) ? given : [given, given] as const;
   if (pair.length !== 2) throw new ScriptBuildError(`Give ${name} in checks.liftDuty as one value, or as the lowest and highest.`);
   const range = [read(pair[0]), read(pair[1])] as const;
@@ -56,12 +58,11 @@ export async function liftDuty(ctx: ScriptContext, request: LiftDutySpec): Promi
   assertKnownOptions(spec, OPTIONS, "checks.liftDuty");
   if (spec.lift?.kind !== "slide") throw new ScriptBuildError("Give checks.liftDuty a slide as lift: { partId, kind: \"slide\", localAxis, from, to }.");
   assertKnownOptions(spec.lift, LIFT_OPTIONS, "checks.liftDuty lift");
-  const massKg = rangeOf(spec.mass, "mass", (value) => measured(value, "mass", "kg"));
-  const seconds = spec.time === undefined ? null : measured(spec.time, "time", "s");
+  const mass = rangeOf(spec.mass, "mass", (value) => measured(value, "mass"));
+  const time = spec.time === undefined ? null : measured(spec.time, "time");
   const driveEfficiency = spec.driveEfficiency === undefined ? undefined : rangeOf(spec.driveEfficiency, "driveEfficiency", efficiency);
   const { lift } = spec;
-  const [answer, { share, dutyOf }] = await slideAnd(ctx, "checks.liftDuty", lift, (model, engine) =>
-    ({ share: engine.riseShare(model, lift.partId, lift.localAxis), dutyOf: engine.liftDuty }));
+  const [answer, share] = await slideAnd(ctx, "checks.liftDuty", lift, (model, engine) => engine.riseShare(model, lift.partId, lift.localAxis));
   const none = (reason: string): LiftDutyAnswer => ({ state: answer.state, move: answer, duty: null, reason });
   const byMm = measureIn(lift.to, "mm") - measureIn(lift.from, "mm");
   const riseMm = share === null ? NaN : share * byMm;
@@ -73,5 +74,5 @@ export async function liftDuty(ctx: ScriptContext, request: LiftDutySpec): Promi
   if (answer.firstContactMm === 0) return none("The load touches something where the lift starts, so no power is given. If it only rests there, as on a floor, start the lift 1 mm up.");
   if (answer.state === "blocked") return none("Something is in the way of this lift, so no power is given.");
   if (answer.state !== "clear") return none("The way up isn't proven clear, so no power is given. `move` says what couldn't be checked.");
-  return { state: answer.state, move: answer, reason: null, duty: dutyOf({ massKg, riseMm, travelMm: Math.abs(byMm), seconds, ...(driveEfficiency ? { driveEfficiency } : {}) }) };
+  return { state: answer.state, move: answer, reason: null, duty: dutyOf({ mass, rise: qty("length", riseMm, "mm"), travel: qty("length", Math.abs(byMm), "mm"), time, ...(driveEfficiency ? { driveEfficiency } : {}) }) };
 }
