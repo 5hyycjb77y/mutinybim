@@ -167,6 +167,23 @@ describe("struct.load_path: the load path read from a script (#79)", () => {
       expect(reported(await readLoadPath(cut, reads, packs))?.problems).toEqual(whole.problems);
     }
     await expect(readLoadPath(cut, { kinds: KINDS }, packs)).rejects.toThrow('Add "zz.shaft" to reads.kinds (or read all).');
+    // A cutter in a phase of its own can't be placed in time without the phase list.
+    const later = { ...cut, elements: { ...cut.elements, shaft: { ...shaft, phaseDemolished: "phase-new" } as BimElement } };
+    const unordered = KINDS.filter((kind) => kind !== "organization");
+    await expect(readLoadPath(later, { kinds: [...unordered, "zz.shaft"] }, packs)).rejects.toThrow('"organization"');
+
+    // The same path through ctx.calc: asking for the calc brings the cutter, and naming kinds alone isn't enough.
+    const calc = async (reads: Record<string, unknown>) => {
+      const script = defineScript({ kind: "check", reads: reads as never, parameters: {}, run(ctx) {
+        const answer = ctx.calc({ calc: "struct.gravity_load_path", inputs: {} });
+        if (!answer.ok) throw new Error(answer.reason);
+        ctx.report("load path", answer.run.detail);
+      } });
+      const slice = withPackSet(packs, () => sliceModel(cut, script.manifest.reads, [], SERVER_FEATURES));
+      return (await runScript(script, { slice, values: {}, packs, scriptHash: "sha256:load-path-calc" })) as ScriptOutput;
+    };
+    expect(reported(await calc({ calc: ["struct.gravity_load_path"] }))?.problems).toEqual(whole.problems);
+    await expect(calc({ kinds: KINDS })).rejects.toThrow('Add "struct.gravity_load_path" to reads.calc.');
   });
 
   it("leaves an unconnected footing reaction blank while preserving a real zero component", async () => {

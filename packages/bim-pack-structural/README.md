@@ -341,6 +341,8 @@ Scripts can read the same network with the registered
 service load totals. The runnable `secondary-beam-girder-load-path` example
 creates two supported secondary beams, a girder, a one-way office deck and
 their columns and footings, then reports the transferred point reactions.
+A script that runs it names it in `reads.calc`, which brings the whole model:
+add-ons can cut openings in floors, so no fixed list of kinds is complete.
 This calc is a read of the existing Structural load path; it does not apply
 load combinations or perform a design check.
 
@@ -680,7 +682,8 @@ and criteria records.
   and a superimposed dead load heavy enough to hold concrete stay quiet. So does
   a deck covered by other floors that state that much and lie on it: within 50 mm
   of its top and parallel to it, on any level. Openings and laps are taken off, 1%
-  of the net deck may stay bare. Cover has to hold in every phase the deck stands in.
+  of the net deck may stay bare. Cover has to hold in every phase the deck stands in,
+  and an add-on's opening counts only in the phases it stands in.
   A topping without a carrying beam gets its own warning. For a scoped load path
   or serviceability read, include each active slab cutter in `reads.kinds` so
   openings in the deck or its topping are visible. Floors

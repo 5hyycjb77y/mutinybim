@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-import { planHostHoles, pointSegmentDistanceMm, signedPolygonArea, slabTop, slabTopRange, tiltedZ } from "@permitzip/bim-kernel";
-import type { ModelState, Vec2 } from "@permitzip/bim-kernel/types";
+import { hostVoidsOf, planHostHoles, pointSegmentDistanceMm, signedPolygonArea, slabTop, slabTopRange, tiltedZ, type PhaseStanding } from "@permitzip/bim-kernel";
+import type { ModelState, Slab, Vec2 } from "@permitzip/bim-kernel/types";
 import { psfText } from "./deck-check";
 import { coversAll, floorsOverDecks, seatOf, SLIVER, type FloorOver, type LaidFloor } from "./floors-over-deck";
 import type { Frame, FrameDeck, UnspannedFloor } from "./frame";
 import { liveLoadRate } from "./live-loads";
 import { deckStrips } from "./tributary-zone";
 import { STEEL_DECK_SDI_CATALOG, STEEL_DECK_SDI_PROFILES, type SteelDeckProfile } from "./steel-deck-sdi";
-import { extendChain, momentsOf, type SupportChain } from "./support-chain";
+import { extendChain, extendPhaseOnlyChain, momentsOf, type SupportChain } from "./support-chain";
 
 /**
  * Floor weight the load path leaves out, or may count twice, said in words. Nothing here changes a load or works a
@@ -74,7 +74,19 @@ type Topping = FrameDeck | UnspannedFloor;
 const toppingPsf = (floor: Topping): number => ("spanDirectionDeg" in floor ? statedDeadPsf(floor) : floor.selfWeightPsf);
 
 /** A floor with its heights and openings, as far as its slab can be read. */
-interface Laid<F extends Topping> extends LaidFloor { readonly of: F }
+interface Laid<F extends Topping> extends LaidFloor {
+  readonly of: F;
+  readonly slab: Slab;
+  /** What is hosted in it and cuts it, in any phase. */
+  readonly cutters: readonly string[];
+}
+
+/** The floor with only these cutters' openings in it, and those drawn in its own outline. */
+function openedBy<F extends Topping>(model: ModelState, floor: Laid<F>, cutting: ReadonlySet<string>): Laid<F> {
+  if (floor.cutters.every((id) => cutting.has(id))) return floor;
+  const standing: PhaseStanding = { key: "", of: () => "existing", meets: () => true, cuts: (_host, hosted) => cutting.has(hosted.id) };
+  return { ...floor, holes: planHostHoles(model.elements, floor.slab, standing) };
+}
 
 function laid<F extends Topping>(model: ModelState, floors: readonly F[]): Laid<F>[] {
   return floors.flatMap((of) => {
@@ -85,7 +97,7 @@ function laid<F extends Topping>(model: ModelState, floors: readonly F[]): Laid<
     const { topMm, tilt } = slabTop(slab);
     const z = level.elevationMm;
     if (![z + lowMm, z + highMm, slab.thickness].every(Number.isFinite)) return [];
-    return [{ of, outline: of.outline, holes: planHostHoles(model.elements, slab), thicknessMm: slab.thickness, topAt: (p: Vec2) => z + tiltedZ(topMm, tilt, p), topRange: { lowMm: z + lowMm, highMm: z + highMm } }];
+    return [{ of, slab, cutters: hostVoidsOf(model.elements, slab.id).map((v) => v.elementId), outline: of.outline, holes: planHostHoles(model.elements, slab), thicknessMm: slab.thickness, topAt: (p: Vec2) => z + tiltedZ(topMm, tilt, p), topRange: { lowMm: z + lowMm, highMm: z + highMm } }];
   });
 }
 
@@ -111,14 +123,19 @@ function leftBare(model: ModelState, deck: Laid<FrameDeck>, over: readonly Floor
   const root = extendChain(model, deck.of.id);
   if (!root) return { unknown: false, phases: [] };
   const chained = over.flatMap((o) => { const chain = extendChain(model, o.floor.of.id, root); return chain ? [{ o, chain }] : []; });
-  // Most phases change nothing here, so each set of floors is measured once.
+  // An opening cut or filled later leaves the floor whole in the other phases. One that never stands with the deck is left out.
+  const cutters = [...new Set([deck, ...chained.map(({ o }) => o.floor)].flatMap((floor) => floor.cutters))]
+    .flatMap((id) => { const chain = extendPhaseOnlyChain(model, id, root); return chain ? [{ id, chain }] : []; });
+  // Most phases change nothing here, so each set of floors and openings is measured once.
   const measured = new Map<string, boolean | null>();
-  const moments = momentsOf(model, root, chained.map(({ chain }) => chain)).map(({ phase, stands }) => {
+  const moments = momentsOf(model, root, [...chained, ...cutters].map(({ chain }) => chain)).map(({ phase, stands }) => {
     const here = chained.filter(({ chain }) => stands(chain));
-    if (phase === null) return { phase, covered: coveredBy(deck, here) };
-    const key = JSON.stringify(here.map(({ o }) => o.floor.of.id));
+    const cutting = new Set(cutters.filter(({ chain }) => stands(chain)).map(({ id }) => id));
+    const measure = () => coveredBy(openedBy(model, deck, cutting), here.map(({ o, chain }) => ({ o: { ...o, floor: openedBy(model, o.floor, cutting) }, chain })));
+    if (phase === null) return { phase, covered: measure() };
+    const key = JSON.stringify([here.map(({ o }) => o.floor.of.id), [...cutting]]);
     const known = measured.get(key);
-    const covered = known === undefined ? coveredBy(deck, here) : known;
+    const covered = known === undefined ? measure() : known;
     measured.set(key, covered);
     return { phase, covered };
   });

@@ -14,6 +14,7 @@ import { asElementId, type ElementId, type ElementTypeElement, type ModelState, 
 import { leastConcretePsf } from "../src/floor-weight-gaps";
 import { METAL_DECK_CLASS, steelDeckSdi, steelDeckSdiInputSchema, structuralLoadPath } from "../src";
 import { STEEL_DECK_SDI_PROFILES } from "../src/steel-deck-sdi";
+import { withShafts } from "./fixtures/floor-shaft-pack";
 import { FT, GROUND, twoBayFrame } from "./two-bay-frame";
 
 const WEIGHT = "struct.deck_self_weight";
@@ -229,6 +230,26 @@ describe("concrete entered as a floor of its own", () => {
         expect(said({ ...DECK, phases: NEW }, { ...whole, phases: OLD })).toEqual([]);
         expect(said(DECK, { ...whole, phases: NEW })).toEqual([]);
         expect(said(deck, { ...whole, phases: GONE }, { ...whole, id: "AGAIN", phases: NEW })).toEqual([]);
+      });
+
+      it("has an add-on's opening only while the opening stands", () => {
+        const holes = [rect(2, 2, 8, 8)];
+        const shaft = (hostId: string, phases: object) => ({ id: asElementId(`SHAFT-${hostId}`), kind: "zz.shaft", version: 1, authoredRev: {}, hostId, position: { x: 5 * M, y: 5 * M }, size: { x: 6 * M, y: 6 * M }, ...phases }) as unknown as ModelState["elements"][string];
+        const cut = (list: readonly Floor[], ...shafts: readonly ModelState["elements"][string][]) => withShafts(() => {
+          const model = floors(...list);
+          return composite(read({ ...model, elements: { ...model.elements, ...Object.fromEntries(shafts.map((s) => [s.id, s])) } }).problems);
+        });
+        const top = { ...whole, phases: OLD };
+        // The topping always has the hole. The deck gets its own only later, so 36 m² of it is bare until then.
+        expect(cut([deck, { ...top, holes }], shaft("DECK-1", NEW))).toEqual(bareIn("Existing"));
+        expect(cut([deck, { ...top, holes }], shaft("DECK-1", GONE))).toEqual(bareIn("New construction"));
+        expect(cut([deck, { ...top, holes }], shaft("DECK-1", OLD))).toEqual([]);
+        // An opening in the topping alone.
+        expect(cut([deck, top], shaft("T1", NEW))).toEqual(bareIn("New construction"));
+        expect(cut([deck, top], shaft("T1", OLD))).toEqual(PARTLY);
+        // Both cut together, and a shaft that was filled before this deck was built.
+        expect(cut([deck, top], shaft("DECK-1", NEW), shaft("T1", NEW))).toEqual([]);
+        expect(cut([{ ...deck, phases: NEW }, top], shaft("T1", GONE))).toEqual([]);
       });
 
       it("isn't covered by two halves that never stand together", () => {

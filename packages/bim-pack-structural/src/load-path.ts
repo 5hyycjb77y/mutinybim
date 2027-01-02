@@ -4,7 +4,7 @@ import { plateShares, type ColumnShare, type PlateShares } from "./plate-shares"
 import { containsPoint, toLocal } from "./footing-outline";
 import { activePackSet, elementPlacementOf, serviceNetworkTotals, type NetworkAdapter, type NetworkAdapterItem, type NetworkAggregation, type NetworkQuantities } from "@permitzip/bim-pack/runtime";
 import { derivedZoneRule, derivedZonesOfHost } from "@permitzip/bim-kernel/spaces";
-import { beamPlanOutline, clipPolygonToConvex, convexHullCcw, elementsOfKind, len3, lengthText, signedPolygonArea, slabCutKinds, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
+import { beamPlanOutline, clipPolygonToConvex, convexHullCcw, elementsOfKind, len3, lengthText, recordsOfKinds, signedPolygonArea, slabCutKinds, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { fromCanonical, qty, to, type Quantity } from "@permitzip/bim-units";
 import { GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID, METAL_DECK_CLASS } from "./catalog";
@@ -27,14 +27,12 @@ export const LOAD_PATH_READ_KINDS = ["level", "beam", "column", "slab", "compone
 const PHASABLE_FRAME_KINDS = ["beam", "column", "component", "slab", "part"] as const;
 
 /** Whether `elements` contains demolitions or multiple creation phases across `kinds`, requiring `organization` for phase ordering. */
-export function needsPhaseOrganization(elements: ModelState["elements"], kinds: readonly (typeof PHASABLE_FRAME_KINDS)[number][]): boolean {
+export function needsPhaseOrganization(elements: ModelState["elements"], kinds: readonly string[]): boolean {
   const created = new Set<string>();
-  for (const k of kinds) {
-    for (const el of elementsOfKind(elements, k)) {
-      if (el.phaseDemolished !== undefined) return true;
-      created.add(el.phaseCreated ?? "");
-      if (created.size > 1) return true;
-    }
+  for (const el of recordsOfKinds(elements, kinds)) {
+    if (el.phaseDemolished !== undefined) return true;
+    created.add(el.phaseCreated ?? "");
+    if (created.size > 1) return true;
   }
   return false;
 }
@@ -49,7 +47,7 @@ export function missingLoadPathReadKinds(
   scope: { readonly holdsAll: (kind: string) => boolean },
   requiredKinds: readonly string[] = LOAD_PATH_READ_KINDS,
 ): string[] {
-  const needsOrg = needsPhaseOrganization(elements, PHASABLE_FRAME_KINDS);
+  const needsOrg = needsPhaseOrganization(elements, [...PHASABLE_FRAME_KINDS, ...slabCutKinds()]);
   const hasProjectMat = elementsOfKind(elements, "beam").some((el) => referencesProjectMaterial(elements, el));
   // Coverage uses planHostHoles. A missing cutter would turn an opening into concrete.
   const missing = requiredKinds.filter(
