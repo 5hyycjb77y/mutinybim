@@ -217,6 +217,18 @@ describe("one embodied carbon figure from every read", () => {
     expect(reads({ ...model, elements: { ...model.elements, G: ground, X: grid } }, { "project.conc": [1, "m2"] }).complete).toEqual(all(true));
   });
 
+  it.each([
+    ["parcel_boundary", true], ["setback_line", true], ["easement_line", true], ["swept_path", true], ["breakline", true], ["daylight", true],
+    ["site_fence", false], ["curb_top", false], ["parking_striping", false],
+  ] as const)("a site line drawn as %s leaves the total complete: %s", (role, complete) => {
+    const m = build();
+    m.wall("solid", 200);
+    const model = m.run({ type: "civil.create_feature_line", id: "FL", name: "Line", role, levelId: "L1", vertices: [{ xMm: 0, yMm: -5000, elevationMm: 0 }, { xMm: 10_000, yMm: -5000, elevationMm: 0 }] });
+    const r = reads(model, { "project.conc": [1, "m2"] });
+    expect(r.totals).toEqual(all(30));
+    expect(r.complete).toMatchObject({ live: complete, options: complete, site: complete });
+  });
+
   it("names the one element of a material that gives no area, beside one that does", () => {
     const m = build();
     m.slab({ "material.id": "project.conc" });
