@@ -124,6 +124,8 @@ describe("linked models", () => {
       [{ linkedIncomplete: true }, "some not named"],
       [{ linkedSources: [source(50_000, { partlyRead: true })] }, "Architect"],
       [{ linkedSources: [source(null)] }, "Architect"],
+      // Called empty by a host that doesn't say it listed every link.
+      [{ linkedSources: [source(null, { verifiedEmpty: true })] }, "Architect"],
     ] as const) {
       const a = await answers({}, links);
       expect(a).toMatchObject({
@@ -131,6 +133,14 @@ describe("linked models", () => {
         phase: { verdict: "not_proven" }, straight: { status: "not_checked", linkedUnread: [name] }, turn: { result: "uncertain", linkedUnread: [name] },
       });
     }
+  });
+
+  it("passes an empty linked model when the host listed every link", async () => {
+    const a = await answers({}, { linkedSources: [source(null, { verifiedEmpty: true })], moveLinkInventoryComplete: true });
+    expect(a).toMatchObject({
+      egress: { status: "continuous" }, found: { linkedUnread: [], routes: [{ clear: true }] },
+      phase: { verdict: "clear" }, straight: { status: "clear" }, turn: { result: "fits" },
+    });
   });
 
   it("passes a linked body off the way, and keeps a proven no", async () => {

@@ -154,9 +154,12 @@ export function onCompleteWorking<T>(
 }
 
 /** What the host read of the linked models, for a check that must not call a way clear past one it didn't read. */
-export function linkedReadsOf(ctx: ScriptContext): LinkedTravelReads {
-  const slice = sliceOf(ctx);
-  return { linked: slice?.linkedSources ?? [], linkedUnread: slice?.linkedUnread ?? [], linkedIncomplete: !!slice?.linkedIncomplete };
+export const linkedReadsOf = (ctx: ScriptContext): LinkedTravelReads => linkedReadsIn(sliceOf(ctx));
+export function linkedReadsIn(slice: ModelSlice | undefined): LinkedTravelReads {
+  return {
+    linked: slice?.linkedSources ?? [], linkedUnread: slice?.linkedUnread ?? [], linkedIncomplete: !!slice?.linkedIncomplete,
+    linkedInventoryComplete: !!slice?.moveLinkInventoryComplete,
+  };
 }
 
 /** Like `onWorking`, also supplying the unedited initial model snapshot and the element IDs created/edited so far. */

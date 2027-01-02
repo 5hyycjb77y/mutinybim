@@ -20,6 +20,8 @@ export interface LinkedTravelReads {
   readonly linkedUnread?: readonly string[];
   /** The host could not supply every linked body, even if it named no unread links. */
   readonly linkedIncomplete?: boolean;
+  /** The host listed every linked model. Without it, a link marked `verifiedEmpty` still counts as unread. */
+  readonly linkedInventoryComplete?: boolean;
   /** Ids of elements and linked bodies that a person checked and found out of the way. */
   readonly setAside?: readonly string[];
 }
@@ -73,13 +75,17 @@ function linkedBodies(source: LinkedSurfaceSource): LinkedRead {
   return read;
 }
 
+/** Whether the host read this link and knows nothing is in it. */
+const knownEmpty = (source: LinkedSurfaceSource, reads: LinkedTravelReads): boolean =>
+  source.verifiedEmpty === true && reads.linkedInventoryComplete === true && !source.partlyRead && !source.elements.length;
+
 /** The linked models a check that reads `reads` can't answer for: unread, partly read, or named in the model and not supplied. */
 export function unreadLinkedModels(model: Pick<ModelState, "elements">, reads: LinkedTravelReads = {}): string[] {
   const unread = new Set(reads.linkedUnread), supplied = new Set<string>();
   for (const source of reads.linked ?? []) {
     supplied.add(source.modelId);
     if (source.linkId) supplied.add(source.linkId);
-    if (source.partlyRead || (!source.elements.length && !source.verifiedEmpty)) unread.add(source.label || source.linkId || source.modelId);
+    if (source.partlyRead || (!source.elements.length && !knownEmpty(source, reads))) unread.add(source.label || source.linkId || source.modelId);
   }
   if (reads.linkedIncomplete && !unread.size) unread.add("some not named");
   for (const ref of summarizeLinkedModels([], model.elements)) if (!supplied.has(ref.id)) unread.add(ref.name);
@@ -88,7 +94,7 @@ export function unreadLinkedModels(model: Pick<ModelState, "elements">, reads: L
 
 /** Every linked model a check that looks at this model's own solids leaves out: those it names, and those the host read that aren't empty. */
 export function linkedModelsLeftOut(model: Pick<ModelState, "elements">, reads: LinkedTravelReads = {}): string[] {
-  const supplied = (reads.linked ?? []).filter((source) => !source.verifiedEmpty).map((source) => source.label || source.linkId || source.modelId);
+  const supplied = (reads.linked ?? []).filter((source) => !knownEmpty(source, reads)).map((source) => source.label || source.linkId || source.modelId);
   return [...new Set([...unreadLinkedModels(model, reads), ...supplied])].sort();
 }
 

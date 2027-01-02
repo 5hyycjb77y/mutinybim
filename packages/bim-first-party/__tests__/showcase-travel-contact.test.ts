@@ -165,11 +165,12 @@ it("names the linked models it left out, and never calls them clear", () => {
   // The model names a linked file nobody read.
   const named: ModelState = { ...alone, elements: { ...alone.elements, [level.id]: { ...own, linkedStoreys: { architect: "Ground" } } } };
   expect(partTravelContact(named, door, sweep, 1)).toEqual({ kind: "clear-in-this-model", linkedNotRead: ["architect"] });
-  // A file the host read still isn't checked here, unless it is known to be empty.
+  // A file the host read still isn't checked here, unless it is known to be empty and the host listed every link.
   const source = { modelId: "architect", label: "Architect", elements: [] };
   const body = { globalId: "w", name: "w", ifcClass: "IfcWall", kind: "wall", box: [0, 0, 0, 1, 1, 1] } as const;
   expect(partTravelContact(named, door, sweep, 1, { linked: [{ ...source, elements: [body] }] })).toEqual({ kind: "clear-in-this-model", linkedNotRead: ["Architect"] });
-  expect(partTravelContact(named, door, sweep, 1, { linked: [{ ...source, verifiedEmpty: true }] })).toEqual({ kind: "clear" });
+  expect(partTravelContact(named, door, sweep, 1, { linked: [{ ...source, verifiedEmpty: true }] })).toEqual({ kind: "clear-in-this-model", linkedNotRead: ["Architect"] });
+  expect(partTravelContact(named, door, sweep, 1, { linked: [{ ...source, verifiedEmpty: true }], linkedInventoryComplete: true })).toEqual({ kind: "clear" });
   expect(partTravelContact(alone, door, sweep, 1, { linkedIncomplete: true })).toEqual({ kind: "clear-in-this-model", linkedNotRead: ["some not named"] });
   expect(partTravelContact({ ...named, elements: { ...named.elements, [stop.id]: stop, [stop.typeId]: model.elements[stop.typeId]! } }, door, sweep, 1))
     .toMatchObject({ kind: "contact-bracket", obstacleId: stop.id, linkedNotRead: ["architect"] });
