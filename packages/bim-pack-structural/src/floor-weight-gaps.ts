@@ -115,7 +115,7 @@ function leftBare(model: ModelState, deck: Laid<FrameDeck>, over: readonly Floor
   const moments = momentsOf(model, root, chained.map(({ chain }) => chain)).map(({ phase, stands }) => {
     const here = chained.filter(({ chain }) => stands(chain));
     if (phase === null) return { phase, covered: coveredBy(deck, here) };
-    const key = here.map(({ o }) => o.floor.of.id).join("|");
+    const key = JSON.stringify(here.map(({ o }) => o.floor.of.id));
     const known = measured.get(key);
     const covered = known === undefined ? coveredBy(deck, here) : known;
     measured.set(key, covered);

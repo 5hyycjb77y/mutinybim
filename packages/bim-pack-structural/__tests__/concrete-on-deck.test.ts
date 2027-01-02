@@ -220,6 +220,15 @@ describe("concrete entered as a floor of its own", () => {
       it("isn't covered by two halves that never stand together", () => {
         expect(said(deck, { ...left, phases: GONE }, { ...right, phases: NEW })).toEqual(PARTLY);
       });
+
+      it("measures each phase's own floors, whatever their ids", () => {
+        const [a, b] = tops(rect(0, 0, 3, 10), rect(3, 0, 6, 10)) as [Floor, Floor];
+        // One floor named like the two that replace it, which leave part of the deck bare.
+        for (const id of ["A|B", "A+B", 'A","B']) {
+          expect(said(deck, { ...whole, id, phases: GONE }, { ...a, id: "A", phases: NEW }, { ...b, id: "B", phases: NEW }))
+            .toEqual([expect.stringContaining("don't cover all of it in New construction.")]);
+        }
+      });
     });
 
     it("isn't covered by a floor with another slope, wherever they touch", () => {
