@@ -83816,7 +83816,7 @@ export default defineScript({
 
 ## Check a 3D scan overlay
 
-Reports the Showcase room's synthetic point count, sample bounds and first XYZ point in model millimetres for comparison with the 3D overlay and the bounds printed on G-928. Leaves the model unchanged.
+Reports the Showcase room's synthetic point count, sample bounds and first XYZ point in model millimetres with its RGB color for comparison with the 3D overlay and the bounds printed on G-928. Leaves the model unchanged.
 
 Run it: `npm run example -- scan-overlay`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/scan-overlay.ts`](../../packages/bim-script/examples/scan-overlay.ts).
 
@@ -83841,6 +83841,7 @@ export default defineScript({
       link: overlay.link, synthetic: overlay.synthetic, sourceUnits: overlay.units,
       sourcePoints: overlay.pointCount, samplePoints: overlay.samplePoints,
       boundsMm: overlay.boundsMm, firstPointMm: overlay.pointsMm.slice(0, 3),
+      firstColorRgb: overlay.colorsRgb?.slice(0, 3) ?? null,
     });
   },
 });

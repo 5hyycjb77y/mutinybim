@@ -5045,7 +5045,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "scan-overlay",
     title: "Check a 3D scan overlay",
-    builds: "Reports the Showcase room's synthetic point count, sample bounds and first XYZ point in model millimetres for comparison with the 3D overlay and the bounds printed on G-928. Leaves the model unchanged.",
+    builds: "Reports the Showcase room's synthetic point count, sample bounds and first XYZ point in model millimetres with its RGB color for comparison with the 3D overlay and the bounds printed on G-928. Leaves the model unchanged.",
     topics: ["scan overlay", "3D point cloud", "XYZ", "LAS", "building.scanOverlay", "survey", "existing conditions"],
   },
   {

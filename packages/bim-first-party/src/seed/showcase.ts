@@ -11271,7 +11271,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseLinkedTradesSheet());
   // Sheet G-923: a linked element with no properties; the panel's advice names the program the file says wrote it.
   m = runCmds(m, showcaseLinkedPropertiesAdviceSheet());
-  // Sheet G-928: a made-up point cloud linked as a reference, cut at 1.2 m, with the straight wall candidates fitted to the
+  // Sheet G-928: a synthetic RGB point cloud linked as a reference, cut at 1.2 m, with the straight wall candidates fitted to the
   // cut and how far each would sit from the scan. Nothing is placed.
   m = runCmds(m, showcaseScanToWallsSheet());
   // Sheet G-924 (#1933): a linked stair's code check at each stage: linked, brought in, and the link updated after that.

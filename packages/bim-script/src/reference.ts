@@ -8389,6 +8389,8 @@ export interface ScanLinkRead {
 /** The linked sample after placement. Each x, y, z triple is in model millimetres. */
 export interface ScanOverlay extends ScanLinkRead {
   readonly pointsMm: readonly number[];
+  /** Optional sRGB bytes, one red, green, blue triple per point in sample order. */
+  readonly colorsRgb?: readonly number[];
 }
 /** A horizontal cut through a linked point cloud. Pass it to building.fitWalls. */
 export interface ScanSlice {
