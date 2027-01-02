@@ -38,6 +38,7 @@ const LIST: readonly KindDefinition[] = [
   kind("linear_stiffness", "Linear stiffness", dim({ M: 1, T: -2 }), optional, ALL_TRADES),
   kind("line_load", "Line load", dim({ M: 1, T: -2 }), optional, ["structural"]),
   kind("density", "Density", dim({ M: 1, L: -3 }), intensive, ["structural", "civil", "mechanical"]),
+  kind("acceleration", "Acceleration", dim({ L: 1, T: -2 }), intensive, ALL_TRADES),
   kind("velocity", "Velocity", dim({ L: 1, T: -1 }), intensive, ["mechanical", "plumbing", "civil", "fire_protection"]),
   kind("flow_air", "Airflow", dim({ L: 3, T: -1 }), additive(), ["mechanical"]),
   kind("flow_liquid", "Liquid flow", dim({ L: 3, T: -1 }), additive(), ["plumbing", "mechanical", "fire_protection", "civil"]),

@@ -11,6 +11,7 @@ const COMMON: Partial<Record<Kind, KindDisplay>> = {
   slope: show("%", 2),
   count: show("ea", 0),
   occupants: show("occ", 0),
+  acceleration: show("m/s2", 5),
   time: show("h", 2),
   angle: show("deg", 1),
   power_apparent: show("VA", 0),

@@ -187,6 +187,8 @@ const LIST: readonly UnitDefinition[] = [
   unit("ft/min", "Feet per minute", VELOCITY, FT / 60, "fpm", { ucum: "[ft_i]/min", aliases: ["fpm", "FPM"] }),
   unit("mph", "Miles per hour", VELOCITY, 1609.344 / 3600, "mph", { ucum: "[mi_i]/h", aliases: ["MPH", "mi/h"] }),
 
+  unit("m/s2", "Metres per second squared", dim({ L: 1, T: -2 }), 1, "m/s²", { ucum: "m/s2", aliases: ["m/s^2", "m/s²"] }),
+
   unit("m3/s", "Cubic metres per second", FLOW, 1, "m³/s", { ucum: "m3/s", ifc: ["VOLUMETRICFLOWRATEUNIT", "CUBIC_METRE PER SECOND"], aliases: ["m^3/s", "m³/s"] }),
   unit("m3/h", "Cubic metres per hour", FLOW, 1 / 3600, "m³/h", { ucum: "m3/h", aliases: ["m^3/h", "m³/h", "cmh"] }),
   unit("L/s", "Litres per second", FLOW, 1e-3, "L/s", { ucum: "L/s", aliases: ["l/s", "lps"] }),

@@ -31,6 +31,7 @@ export const KIND_IDS = [
   "angular_stiffness",
   "density",
   "velocity",
+  "acceleration",
   "flow_air",
   "flow_liquid",
   "flow_gas_volume",
@@ -172,6 +173,8 @@ export const UNIT_CODES = [
   "ft/s",
   "ft/min",
   "mph",
+  // acceleration
+  "m/s2",
   // flows
   "m3/s",
   "m3/h",
@@ -324,6 +327,7 @@ export const KIND_UNITS = {
   angular_stiffness: ["N.m/rad", "lbf.ft/rad"],
   linear_stiffness: ["N/m", "kN/m", "N/mm", "lbf/in"],
   density: ["kg/m3", "lb/ft3"],
+  acceleration: ["m/s2"],
   velocity: ["m/s", "mm/s", "km/h", "ft/s", "ft/min", "mph"],
   flow_air: ["m3/s", "m3/h", "L/s", "cfm"],
   flow_liquid: ["m3/s", "m3/h", "L/s", "L/min", "gpm", "gph", "gpd", "mgd", "cfs"],

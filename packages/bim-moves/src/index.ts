@@ -71,3 +71,6 @@ export { checkPartPlacement, type PartPlacementSpec, type PartPlacementAnswer } 
 // How hard each wheel of a placed vehicle presses: balance over declared ranges. No tire, strength or stability rating.
 export { checkWheelLoads, type ModeledWheel, type PartWheelLoadAsk, type PartWheelLoads } from "./wheels-of-part";
 export { wheelLoads, type WheelContact, type WheelLoadAnswer, type WheelLoadInput, type WheelLoadLimit, type WheelLoadRow, type WheelLoadTip, type WheelLoadVerdict } from "./geometry/wheel-load";
+
+// Normal reaction required over one prescribed vertical stroke.
+export { checkVerticalContact, checkMeasuredVerticalContact, type VerticalContactInput, type VerticalContactAnswer } from "./geometry/vertical-contact";
