@@ -29,7 +29,7 @@ it("redraws Q-211 when another trade's pipe crosses the way out, though the plan
   if (wall?.kind !== "wall") throw Error("no wall");
   const y = wall.start.y - 850;
   const piped = apply(model, {
-    type: "route_run", idPrefix: "cw", levelId: "L2", domain: "pipe", size: { shape: "round", diameter: 50 }, elevationMm: 1000,
+    type: "route_run", idPrefix: "cw", levelId: "L2", domain: "pipe", size: { shape: "pipe", nominalMm: 50, material: "copper" }, elevationMm: 1000,
     system: { id: "sys-cw", kind: "domestic_cold_water", name: "CW" }, points: [{ x: wall.start.x + 300, y }, { x: wall.end.x - 300, y }],
   } as Command);
   const pipe = Object.values(piped.elements).find((el) => el.kind === "run_segment");
