@@ -6,6 +6,8 @@
  */
 import { runPackLint, withPackSet } from "@permitzip/bim-pack";
 import type { BimElement, ModelState } from "@permitzip/bim-kernel";
+import { contribute, definePack, PackSet, PACK_CONTRACT_VERSION } from "@permitzip/bim-kernel/packs";
+import { RATING_KIND_POINT, type RatingKindRow } from "@permitzip/bim-kernel/rated-routes";
 import { RULE_IDS, openings, openingsShowcaseCommands, ratingState } from "../src";
 import { ratingAnnotationSource } from "../src/ratings";
 import { saveTable } from "./fixtures/rating-table";
@@ -154,5 +156,30 @@ describe("door handover records rating evidence and the supplied reading method 
     expect(report(m, [{ elementId: "D-1" }])).toMatchObject({ doors: [{ status: "held", rating: null, annotation: { raw: "90 mn" } }] });
     expect(report(m, [{ elementId: "D-1" }, { elementId: "MISSING" }])).toMatchObject({ refused: expect.stringContaining("MISSING") });
     expect(report(m, [{ elementId: "D-1" }, { elementId: "D-1", readBy: "visual" }])).toMatchObject({ refused: expect.stringContaining("more than once") });
+  });
+
+  it.each([
+    [2, { s: "rated", hours: 2 }],
+    [5, { s: "implausible", key: "custom.fire", raw: "5", hours: 5 }],
+  ])("keeps the value and the place a rating kind says it read, when it reads only the type's %d", (typeHours, state) => {
+    const typeValue = (el: BimElement, elements: ModelState["elements"]) => {
+      const type = "typeId" in el && el.typeId ? elements[el.typeId] : undefined;
+      const value = type?.kind === "element_type" ? type.values?.["custom.fire"] : undefined;
+      return typeof value === "number" ? value : null;
+    };
+    const row: RatingKindRow = {
+      id: "fire_resistance", label: "Fire resistance", unit: "hour", levels: [1, 2, 4], parameterKeys: ["custom.fire", "custom.alt"],
+      read: typeValue,
+      source: (el, elements) => { const value = typeValue(el, elements); return value === null ? null : { key: "custom.fire", raw: String(value), from: "type" }; },
+    };
+    const custom = PackSet.create([definePack({ id: "architecture", name: "Test ratings", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}`, firstParty: true }, [contribute(RATING_KIND_POINT, [row])])]);
+    const type = { id: "T", kind: "element_type", version: 1, authoredRev: {}, name: "Type", values: { "custom.fire": typeHours } } as unknown as BimElement;
+    const el = { id: "D", kind: "opening", version: 1, authoredRev: {}, typeId: "T", values: { "custom.fire": "NR" } } as unknown as BimElement;
+    const elements = { T: type, D: el };
+    withPackSet(custom, () => {
+      const read = ratingState(elements, el);
+      expect(read).toEqual(state);
+      expect(ratingAnnotationSource(elements, el, read)).toEqual({ key: "custom.fire", raw: String(typeHours), from: "type" });
+    });
   });
 });

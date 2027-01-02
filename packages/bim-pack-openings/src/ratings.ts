@@ -38,21 +38,20 @@ export function fireResistanceRow(): RatingKindRow | null {
   return ratingKindRow(FIRE_RESISTANCE_KIND);
 }
 
+interface RatingAnnotation { readonly key: string; readonly raw: string; readonly from: "instance" | "type" }
+
 /**
- * The parameter that supplied `hours`. The kind says which one it read. For a kind that doesn't say, it is the first key
+ * The parameter that supplied `hours`. The kind says which one it read, what it says and where it is. For a kind that doesn't say, it is the first key
  * whose value, read alone, gives the same hours.
  */
-function sourceOf(elements: Elements, el: BimElement, row: RatingKindRow, hours: number): { readonly key: string; readonly raw: string } | null {
-  if (row.source) {
-    const source = row.source(el, elements);
-    return source && { key: source.key, raw: String(elementTypeValue(elements, el, source.key) ?? source.raw) };
-  }
+function sourceOf(elements: Elements, el: BimElement, row: RatingKindRow, hours: number): RatingAnnotation | null {
+  if (row.source) return row.source(el, elements);
   for (const key of row.parameterKeys) {
-    const v = elementTypeValue(elements, el, key);
-    if (v === undefined || isUnratedLike(v)) continue;
+    const { value: v, from } = elementValueSource(elements, el, key);
+    if (!from || isUnratedLike(v)) continue;
     const alone = { ...el, typeId: undefined, values: { [key]: v } } as BimElement;
     const h = ratingOf(elements, alone, FIRE_RESISTANCE_KIND);
-    if (h !== null && Math.abs(h - hours) <= 1e-9) return { key, raw: String(v) };
+    if (h !== null && Math.abs(h - hours) <= 1e-9) return { key, raw: String(v), from };
   }
   return null;
 }
@@ -91,10 +90,11 @@ export function ratingState(elements: Elements, el: BimElement): RatingState {
 }
 
 /** Handover provenance for the parameter used by the existing rating classifier. */
-export function ratingAnnotationSource(elements: Elements, el: BimElement, state: RatingState) {
+export function ratingAnnotationSource(elements: Elements, el: BimElement, state: RatingState): RatingAnnotation | null {
   const row = fireResistanceRow();
-  const annotation = state.s === "rated" ? row && sourceOf(elements, el, row, state.hours)
-    : state.s === "unrated" ? state.marked : state.s === "missing" ? null : state;
+  const read = row && (state.s === "rated" || state.s === "implausible") ? sourceOf(elements, el, row, state.hours) : null;
+  if (read || state.s === "rated") return read;
+  const annotation = state.s === "unrated" ? state.marked : state.s === "missing" ? null : state;
   if (!annotation?.key) return null;
   const from = elementValueSource(elements, el, annotation.key).from;
   return from ? { key: annotation.key, raw: annotation.raw, from } : null;
