@@ -679,10 +679,12 @@ and criteria records.
   can't know whether a deck holds concrete: other profile names, `struct.roof_deck`
   and a superimposed dead load heavy enough to hold concrete stay quiet. So does
   a deck covered by other floors that state that much and lie on it: within 50 mm
-  of its top, on any level. Openings and laps are taken off, 1% may stay bare, and
-  the floors must all stand in one phase. If they cover only part of it, the
-  message names them. If their outlines can't be measured (more than 512 corners
-  together), it says so. (2) A
+  of its top and parallel to it, on any level. Openings and laps are taken off, 1%
+  may stay bare, and the cover has to hold in every phase the deck stands in. Floors
+  in two separation groups don't add up. If they cover only part of it, the message
+  names them, and the phase if it is covered in others. If the cover can't be
+  measured (more than 512 corners together, or a floor with another slope), it says
+  so. (2) A
   slab that states a weight but no span direction, on a level with beams, unless
   it is stated to be on grade. (3) Two floors on one level with the same outline
   that both state a use. Floors that only partly overlap aren't compared for this.

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import { planHostHoles, pointSegmentDistanceMm, signedPolygonArea, slabTopAt, slabTopRange } from "@permitzip/bim-kernel";
+import { planHostHoles, pointSegmentDistanceMm, signedPolygonArea, slabTop, slabTopRange, tiltedZ } from "@permitzip/bim-kernel";
 import type { ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { psfText } from "./deck-check";
 import { coversAll, floorsOverDecks, SLIVER, type FloorOver, type LaidFloor } from "./floors-over-deck";
 import type { Frame, FrameDeck, UnspannedFloor } from "./frame";
 import { liveLoadRate } from "./live-loads";
 import { STEEL_DECK_SDI_CATALOG, STEEL_DECK_SDI_PROFILES, type SteelDeckProfile } from "./steel-deck-sdi";
-import { extendChain, momentsOf } from "./support-chain";
+import { extendChain, momentsOf, type SupportChain } from "./support-chain";
 
 /**
  * Floor weight the load path leaves out, or may count twice, said in words. Nothing here changes a load or works a
@@ -81,24 +81,49 @@ function laid<F extends Topping>(model: ModelState, floors: readonly F[]): Laid<
     const level = model.elements[of.levelId];
     if (slab?.kind !== "slab" || level?.kind !== "level") return [];
     const { lowMm, highMm } = slabTopRange(slab);
+    const { topMm, tilt } = slabTop(slab);
     const z = level.elevationMm;
     if (![z + lowMm, z + highMm, slab.thickness].every(Number.isFinite)) return [];
-    return [{ of, outline: of.outline, holes: planHostHoles(model.elements, slab), thicknessMm: slab.thickness, topAt: (p: Vec2) => z + slabTopAt(slab, p), topRange: { lowMm: z + lowMm, highMm: z + highMm } }];
+    return [{ of, outline: of.outline, holes: planHostHoles(model.elements, slab), thicknessMm: slab.thickness, topAt: (p: Vec2) => z + tiltedZ(topMm, tilt, p), topRange: { lowMm: z + lowMm, highMm: z + highMm } }];
   });
 }
 
-/** Whether floors cover a deck in some phase it stands in: two that never stand together can't cover it between them. Null where that can't be measured. */
-function coveredAtOnce(model: ModelState, deck: Laid<FrameDeck>, over: readonly FloorOver<Laid<Topping>>[]): boolean | null {
+/** Where floors leave a deck bare. */
+interface Bare {
+  /** Whether how much they cover couldn't be measured. */
+  readonly unknown: boolean;
+  /** The phases it is bare in, where there are others it is covered in. */
+  readonly phases: readonly string[];
+}
+
+/** Whether these floors, standing together, cover a deck. One deck is in one structure, so floors of two separate ones can't cover it between them. */
+function coveredBy(deck: Laid<FrameDeck>, here: readonly { readonly o: FloorOver<Laid<Topping>>; readonly chain: SupportChain }[]): boolean | null {
+  const group = here.find(({ chain }) => chain.group)?.chain.group;
+  if (here.every(({ chain }) => !chain.group || chain.group === group)) return coversAll(deck, here.map(({ o }) => o));
+  const groups = new Set(here.flatMap(({ chain }) => chain.group || []));
+  const each = [...groups].map((group) => coversAll(deck, here.filter(({ chain }) => !chain.group || chain.group === group).map(({ o }) => o)));
+  return each.includes(true) || (each.includes(null) ? null : false);
+}
+
+/** What floors leave bare of a deck in the phases it stands in: the load path reads a member's whole life, so cover has to hold for all of it. Null where they cover it in every one. */
+function leftBare(model: ModelState, deck: Laid<FrameDeck>, over: readonly FloorOver<Laid<Topping>>[]): Bare | null {
   const root = extendChain(model, deck.of.id);
-  if (!root) return false;
+  if (!root) return { unknown: false, phases: [] };
   const chained = over.flatMap((o) => { const chain = extendChain(model, o.floor.of.id, root); return chain ? [{ o, chain }] : []; });
-  let covered: boolean | null = false;
-  for (const { stands } of momentsOf(model, root, chained.map(({ chain }) => chain))) {
-    const now = coversAll(deck, chained.filter(({ chain }) => stands(chain)).map(({ o }) => o));
-    if (now) return true;
-    if (now === null) covered = null;
-  }
-  return covered;
+  // Most phases change nothing here, so each set of floors is measured once.
+  const measured = new Map<string, boolean | null>();
+  const moments = momentsOf(model, root, chained.map(({ chain }) => chain)).map(({ phase, stands }) => {
+    const here = chained.filter(({ chain }) => stands(chain));
+    if (phase === null) return { phase, covered: coveredBy(deck, here) };
+    const key = here.map(({ o }) => o.floor.of.id).join("|");
+    const known = measured.get(key);
+    const covered = known === undefined ? coveredBy(deck, here) : known;
+    measured.set(key, covered);
+    return { phase, covered };
+  });
+  const bare = moments.filter(({ covered }) => !covered);
+  if (moments.length > 0 && bare.length === 0) return null;
+  return { unknown: bare.some(({ covered }) => covered === null), phases: bare.length < moments.length ? bare.flatMap(({ phase }) => phase ?? []) : [] };
 }
 
 /** The composite decks whose stated dead load is too little to include concrete, each with the least that could. */
@@ -117,8 +142,8 @@ function bareCompositeDecks(frame: Frame): Map<FrameDeck, { readonly profile: St
 function concreteLeftOut(model: ModelState, laidDeck: Laid<FrameDeck>, profile: SteelDeckProfile, over: readonly FloorOver<Laid<Topping>>[]): string | null {
   const deck = laidDeck.of;
   // The concrete may be a floor of its own, lying over one deck or many, or poured in parts.
-  const covered = coveredAtOnce(model, laidDeck, over);
-  if (covered) return null;
+  const bare = leftBare(model, laidDeck, over);
+  if (!bare) return null;
   const counted = `${psfText(deck.selfWeightPsf ?? 0)} self-weight${deck.superimposedDeadPsf === null ? "" : ` and ${psfText(deck.superimposedDeadPsf)} superimposed dead load`}`;
   const short = `${deck.label} is on ${profile} composite deck and counts ${counted}, too little to include concrete.`;
   if (over.reduce((sum, { share }) => sum + share, 0) > SLIVER) {
@@ -128,10 +153,15 @@ function concreteLeftOut(model: ModelState, laidDeck: Laid<FrameDeck>, profile: 
     const named = all.slice(0, 3).join(", ");
     const names = all.length > 3 ? `${named} and ${all.length - 3} more` : named;
     const many = all.length > 1;
-    const where = covered === null
-      ? `${names} ${many ? "lie" : "lies"} on it and ${many ? "state" : "states"} enough weight to be its concrete, but how much of it ${many ? "they cover" : "it covers"} couldn't be worked out.`
-      : `Part of it is covered by ${names}, which ${many ? "state" : "states"} enough weight to be its concrete.`;
-    return `${short} ${where} Any other concrete on it isn't in the beam, column or footing loads. Check what ${names} ${many ? "include" : "includes"} before adding weight here, or concrete may count twice.`;
+    const state = many ? "state" : "states";
+    const [phase, ...more] = bare.phases;
+    const when = phase === undefined ? "" : ` in ${phase}${more.length > 0 ? ` and ${more.length} more phase${more.length > 1 ? "s" : ""}` : ""}`;
+    const where = bare.unknown
+      ? `${names} ${many ? "lie" : "lies"} on it and ${state} enough weight to be its concrete, but how much of it ${many ? "they cover" : "it covers"}${when} couldn't be worked out.`
+      : when
+        ? `${names} ${state} enough weight to be its concrete, but ${many ? "don't" : "doesn't"} cover all of it${when}.`
+        : `Part of it is covered by ${names}, which ${state} enough weight to be its concrete.`;
+    return `${short} ${where} Any other concrete on it${when && " then"} isn't in the beam, column or footing loads. Check what ${names} ${many ? "include" : "includes"} before adding weight here, or concrete may count twice.`;
   }
   const missing = `${short} Any concrete on it isn't in the beam, column or footing loads.`;
   return deck.slabOnDeck

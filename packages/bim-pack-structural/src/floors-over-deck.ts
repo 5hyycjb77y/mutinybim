@@ -2,6 +2,7 @@
 import { planAreaCoverage, signedPolygonArea, simplePolygonOverlapAreaMm2 } from "@permitzip/bim-kernel";
 import type { Vec2 } from "@permitzip/bim-kernel/types";
 import { measureIn } from "@permitzip/bim-units";
+import { CONTACT_MM } from "./support-chain";
 
 /** A floor as it lies in the building, mm. */
 export interface LaidFloor {
@@ -18,6 +19,8 @@ export interface FloorOver<F> {
   readonly floor: F;
   /** The part of the deck inside its outline, 0 to 1, openings or not. */
   readonly share: number;
+  /** Whether it lies on the deck all over. False where it only touches it, as a floor with another slope does at one end: how much it covers isn't known. */
+  readonly flush: boolean;
 }
 interface Box { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }
 
@@ -40,25 +43,37 @@ const ringAreaMm2 = (ring: readonly Vec2[]): number => Math.abs(signedPolygonAre
 
 /**
  * Whether these floors, alone or together, cover the deck, less the deck's own openings. What they leave bare is measured
- * as one shape, so laps and openings count once. Null where the outlines can't be measured (crossed, or past 512 corners).
+ * as one shape, so laps and openings count once. Null where that can't be measured: outlines that cross or pass 512 corners,
+ * or a floor that isn't flush and could make the difference.
  */
 export function coversAll(deck: LaidFloor, over: readonly FloorOver<LaidFloor>[]): boolean | null {
-  if (over.some(({ floor, share }) => share >= 1 - SLIVER && floor.holes.length === 0)) return true;
+  if (over.some(({ floor, share, flush }) => flush && share >= 1 - SLIVER && floor.holes.length === 0)) return true;
   // Together they can't cover more than the sum of their shares.
   const gross = ringAreaMm2(deck.outline);
   const net = gross - deck.holes.reduce((sum, hole) => sum + ringAreaMm2(hole), 0);
   if (over.reduce((sum, o) => sum + o.share, 0) * gross < (1 - SLIVER) * net - NOISE * gross) return false;
-  const cover = planAreaCoverage(deck, [], over.map(({ floor }) => floor));
+  const flush = over.filter((o) => o.flush);
+  const cover = planAreaCoverage(deck, [], flush.map(({ floor }) => floor));
   if (typeof cover === "string") return null;
-  return measureIn(cover.uncoveredArea, "mm2") <= (SLIVER + NOISE) * measureIn(cover.expectedArea, "mm2");
+  if (measureIn(cover.uncoveredArea, "mm2") <= (SLIVER + NOISE) * measureIn(cover.expectedArea, "mm2")) return true;
+  return flush.length === over.length ? false : null;
 }
 
-/** Whether a floor lies on a deck: somewhere over the deck's corners its underside is no higher than the deck's top, and its own top no lower. */
-function liesOn(floor: LaidFloor, deck: LaidFloor): boolean {
-  return deck.outline.some((p) => {
-    const rise = floor.topAt(p) - deck.topAt(p);
-    return rise >= -SEAT_MM && rise - floor.thicknessMm <= SEAT_MM;
-  });
+/**
+ * How a floor lies on a deck. It is seated at a point where its underside is no higher than the deck's top, and its own top
+ * no lower. Flush: parallel to the deck and seated at every corner of the deck, or of the floor, so wherever they overlap.
+ * Touching: seated at some corner of the deck only. Null: neither.
+ */
+function seatOf(floor: LaidFloor, deck: LaidFloor): "flush" | "touching" | null {
+  const seated = (rise: number): boolean => rise >= -SEAT_MM && rise - floor.thicknessMm <= SEAT_MM;
+  const [over, under] = [floor.topRange, deck.topRange];
+  // Two level floors are as far apart everywhere.
+  if (over.lowMm === over.highMm && under.lowMm === under.highMm) return seated(over.highMm - under.highMm) ? "flush" : null;
+  const riseAt = (p: Vec2): number => floor.topAt(p) - deck.topAt(p);
+  const flushAt = (rises: readonly number[]): boolean => rises.every(seated) && Math.max(...rises) - Math.min(...rises) <= CONTACT_MM;
+  const rises = deck.outline.map(riseAt);
+  if (flushAt(rises) || flushAt(floor.outline.map(riseAt))) return "flush";
+  return rises.some(seated) ? "touching" : null;
 }
 
 interface Square<D> { readonly x: number; readonly y: number; readonly decks: D[] }
@@ -120,13 +135,15 @@ export function floorsOverDecks<D extends LaidFloor, F extends LaidFloor>(decks:
     const near = new Set<D>();
     for (let band = first; band <= last; band++) for (const deck of nearIn.get(band)?.(box) ?? []) near.add(deck);
     for (const deck of near) {
-      if (!liesOn(floor, deck)) continue;
+      const seat = seatOf(floor, deck);
+      if (!seat) continue;
       const shared = simplePolygonOverlapAreaMm2(deck.outline, floor.outline);
       const share = shared > 0 ? shared / ringAreaMm2(deck.outline) : 0;
       if (share <= NOISE) continue;
       const list = out.get(deck);
-      if (list) list.push({ floor, share });
-      else out.set(deck, [{ floor, share }]);
+      const lying = { floor, share, flush: seat === "flush" };
+      if (list) list.push(lying);
+      else out.set(deck, [lying]);
     }
   }
   return out;

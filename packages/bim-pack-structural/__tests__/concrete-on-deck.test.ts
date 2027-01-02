@@ -22,7 +22,7 @@ const PROFILE = "struct.deck_profile";
 const CONCRETE = (145 * 5) / 12;
 const N_PER_M_PER_PLF = 4.4482216152605 / 0.3048;
 type Values = Readonly<Record<string, ParamValue>>;
-interface Floor { readonly id?: string; readonly classId?: string; readonly values: Values; readonly span?: boolean; readonly type?: Values; readonly levelId?: ElementId; readonly shiftMm?: number; readonly offsetMm?: number; readonly holes?: readonly (readonly Vec2[])[]; readonly outline?: readonly Vec2[]; readonly phases?: Partial<Pick<Slab, "phaseCreated" | "phaseDemolished">> }
+interface Floor { readonly id?: string; readonly classId?: string; readonly values: Values; readonly span?: boolean; readonly type?: Values; readonly levelId?: ElementId; readonly shiftMm?: number; readonly offsetMm?: number; readonly slope?: { readonly rise: number; readonly directionDeg: number }; readonly holes?: readonly (readonly Vec2[])[]; readonly outline?: readonly Vec2[]; readonly phases?: Partial<Pick<Slab, "phaseCreated" | "phaseDemolished">> }
 
 /** The two-bay frame with these floors in place of its roof deck. */
 function floors(...list: readonly Floor[]): ModelState {
@@ -30,14 +30,14 @@ function floors(...list: readonly Floor[]): ModelState {
   const { "DECK-1": deck, ...rest } = model.elements as Record<string, ModelState["elements"][string]>;
   if (deck?.kind !== "slab" || deck.placement?.kind !== "area") throw new Error("DECK-1 is not a slab");
   const elements: Record<string, ModelState["elements"][string]> = { ...rest };
-  for (const { id = "DECK-1", classId = METAL_DECK_CLASS, values, span = true, type, levelId, shiftMm = 0, offsetMm = 0, holes, outline: drawn = deck.outline, phases } of list) {
+  for (const { id = "DECK-1", classId = METAL_DECK_CLASS, values, span = true, type, levelId, shiftMm = 0, offsetMm = 0, slope, holes, outline: drawn = deck.outline, phases } of list) {
     const outline = drawn.map((p) => ({ x: p.x + shiftMm, y: p.y }));
     const { spanDirectionDeg, ...flat } = deck.placement;
     const typeId = asElementId(`type-${id}`);
     if (type) elements[typeId] = { id: typeId, version: 1, authoredRev: {}, kind: "element_type", name: id, classId, values: type, forKinds: ["slab"] } satisfies ElementTypeElement;
     elements[id] = {
       ...deck, id: asElementId(id), classId, outline, values: { mark: id, ...values }, ...(type ? { typeId } : {}), ...phases,
-      placement: { ...flat, outline, offsetMm, ...(holes ? { holes } : {}), ...(levelId ? { levelId } : {}), ...(span && spanDirectionDeg !== undefined ? { spanDirectionDeg } : {}) },
+      placement: { ...flat, outline, offsetMm, ...(slope ? { slope } : {}), ...(holes ? { holes } : {}), ...(levelId ? { levelId } : {}), ...(span && spanDirectionDeg !== undefined ? { spanDirectionDeg } : {}) },
     };
   }
   return { ...model, elements };
@@ -197,12 +197,67 @@ describe("concrete entered as a floor of its own", () => {
       expect(said(DECK, { ...top, holes }, { ...top, id: "PLUG", outline: rect(2, 2, 8, 8) })).toEqual([]);
     });
 
-    it("must all stand in one phase", () => {
-      const [left, right] = tops(rect(0, 0, 5, 10), rect(5, 0, 10, 10)) as [Floor, Floor];
+    describe("in phases", () => {
       const P1 = asElementId("phase-existing"), P2 = asElementId("phase-new");
-      const deck = { ...DECK, phases: { phaseCreated: P1 } };
-      expect(said(deck, { ...left, phases: { phaseCreated: P1, phaseDemolished: P2 } }, { ...right, phases: { phaseCreated: P2 } })).toEqual(PARTLY);
-      expect(said(deck, { ...left, phases: { phaseCreated: P1 } }, { ...right, phases: { phaseCreated: P2 } })).toEqual([]);
+      const [whole, left, right] = tops(rect(0, 0, 10, 10), rect(0, 0, 5, 10), rect(5, 0, 10, 10)) as [Floor, Floor, Floor];
+      const OLD = { phaseCreated: P1 }, NEW = { phaseCreated: P2 }, GONE = { phaseCreated: P1, phaseDemolished: P2 };
+      const deck = { ...DECK, phases: OLD };
+      const bareIn = (phase: string) => [expect.stringContaining(`enough weight to be its concrete, but doesn't cover all of it in ${phase}. Any other concrete on it then isn't in the beam`)];
+
+      it("must cover it in every phase the deck stands in, and names the one it doesn't", () => {
+        expect(said(deck, { ...whole, phases: NEW })).toEqual(bareIn("Existing"));
+        expect(said(deck, { ...whole, phases: GONE })).toEqual(bareIn("New construction"));
+        expect(said(deck, { ...left, phases: OLD }, { ...right, phases: NEW })).toEqual([expect.stringContaining("T2, T3 state enough weight to be its concrete, but don't cover all of it in Existing.")]);
+      });
+
+      it("is quiet when it lasts as long as the deck, or is poured again", () => {
+        for (const phases of [undefined, OLD, NEW, GONE]) expect(said({ ...DECK, phases }, { ...whole, phases })).toEqual([]);
+        expect(said({ ...DECK, phases: NEW }, { ...whole, phases: OLD })).toEqual([]);
+        expect(said(DECK, { ...whole, phases: NEW })).toEqual([]);
+        expect(said(deck, { ...whole, phases: GONE }, { ...whole, id: "AGAIN", phases: NEW })).toEqual([]);
+      });
+
+      it("isn't covered by two halves that never stand together", () => {
+        expect(said(deck, { ...left, phases: GONE }, { ...right, phases: NEW })).toEqual(PARTLY);
+      });
+    });
+
+    it("isn't covered by a floor with another slope, wherever they touch", () => {
+      const UNKNOWN = [expect.stringContaining("T1 lies on it and states enough weight to be its concrete, but how much of it it covers couldn't be worked out.")];
+      const [top] = tops(rect(0, 0, 10, 10)) as [Floor];
+      const slope = { rise: 0.1, directionDeg: 0 };
+      // It meets the deck along one edge, and is 1 m above it at the other.
+      expect(said(DECK, { ...top, offsetMm: 38, slope })).toEqual(UNKNOWN);
+      // Within 50 mm of it all over, but not parallel.
+      expect(said(DECK, { ...top, offsetMm: 38, slope: { ...slope, rise: 0.004 } })).toEqual(UNKNOWN);
+      expect(said({ ...DECK, slope }, { ...top, offsetMm: 38, slope: { ...slope, directionDeg: 90 } })).toEqual(UNKNOWN);
+      // Another floor that is flush answers for the deck.
+      expect(said(DECK, { ...top, offsetMm: 38, slope }, { ...top, id: "FLAT", offsetMm: 38 })).toEqual([]);
+    });
+
+    it("is covered by floors with the deck's own slope", () => {
+      const slope = { rise: 0.1, directionDeg: 0 };
+      const [whole, low, high] = tops(rect(0, 0, 10, 10), rect(0, 0, 5, 10), rect(5, 0, 10, 10)) as [Floor, Floor, Floor];
+      expect(said({ ...DECK, slope }, { ...whole, offsetMm: 38, slope })).toEqual([]);
+      // Each pour is set from its own low edge. A slope rounded to 1 in 10,000 is the same slope.
+      expect(said({ ...DECK, slope }, { ...low, offsetMm: 38, slope }, { ...high, offsetMm: 538, slope: { ...slope, rise: 0.1001 } })).toEqual([]);
+      expect(said({ ...DECK, slope }, { ...whole, offsetMm: 138, slope })).toEqual(NONE);
+    });
+
+    it("keeps its 50 mm limits on a flat deck", () => {
+      const [top] = tops(rect(0, 0, 10, 10)) as [Floor];
+      for (const offsetMm of [-50, 88]) expect(said(DECK, { ...top, offsetMm })).toEqual([]);
+      for (const offsetMm of [-50.001, 88.001]) expect(said(DECK, { ...top, offsetMm })).toEqual(NONE);
+    });
+
+    it("isn't covered by halves in two separate structures", () => {
+      const [left, right] = tops(rect(0, 0, 5, 10), rect(5, 0, 10, 10)) as [Floor, Floor];
+      const grouped = (floor: Floor, group: string): Floor => ({ ...floor, values: { ...floor.values, "struct.separation_group": group } });
+      // The beams under both can't be added up either, so only the messages are read.
+      const named = (...list: readonly Floor[]) => composite(structuralLoadPath(floors(DECK, ...list)).problems);
+      expect(named(grouped(left, "A"), grouped(right, "B"))).toEqual(PARTLY);
+      expect(named(grouped(left, "A"), grouped(right, "A"))).toEqual([]);
+      expect(named(grouped(left, "A"), right)).toEqual([]);
     });
   });
 
