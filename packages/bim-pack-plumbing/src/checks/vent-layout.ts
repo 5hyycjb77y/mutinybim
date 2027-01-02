@@ -391,18 +391,18 @@ const listed = (names: readonly string[]): string => (names.length <= 3 ? names.
 class Dwv {
   readonly pipes: ReturnType<typeof ventPipeIndex>;
   readonly segs: ReadonlyMap<string, SegInfo>;
-  readonly parent = new Map<string, string | null>();
-  readonly children = new Map<string, string[]>();
+  readonly parent: Map<string, string | null>;
+  readonly children: Map<string, string[]>;
   /** Where flow leaves each drain pipe, as a distance from its start. */
-  readonly exitS = new Map<string, number>();
+  readonly exitS: Map<string, number>;
   readonly tapsOnDrain: ReadonlyMap<string, readonly Tap[]>;
   readonly tapOfVentEnd: ReadonlyMap<string, Tap>;
-  readonly fixtures: Fixture[] = [];
+  readonly fixtures: Fixture[];
   /** Fixtures on a drain whose place or size has no answer, by its node. */
-  private readonly unmeasured = new Map<string, PartInstance>();
-  readonly fixtureByDrainNode = new Map<string, Fixture>();
-  readonly fixtureById = new Map<string, Fixture>();
-  readonly drainComponentOf = new Map<string, number>();
+  private readonly unmeasured: Map<string, PartInstance>;
+  readonly fixtureByDrainNode: Map<string, Fixture>;
+  readonly fixtureById: Map<string, Fixture>;
+  readonly drainComponentOf: Map<string, number>;
   private readonly branchMemo = new Map<string, BranchInfo>();
   private readonly upstreamVentMemo = new Map<string, boolean>();
   private readonly takeoffMemo = new Map<string, string | null>();
@@ -414,11 +414,22 @@ class Dwv {
     readonly units: UnitSystem,
     /** Vent pipes to read as if they weren't there: the capped ones, where only a vent with air counts. */
     private readonly ignored: ((ventId: string) => boolean) | null = null,
+    /** A reader of the same model whose drains and fixtures this one shares: they don't depend on which vents are read. */
+    drains: Dwv | null = null,
   ) {
     this.pipes = ventPipeIndex(els);
     this.segs = this.pipes.segs;
     this.tapsOnDrain = ignored ? new Map([...this.pipes.tapsOnDrain].map(([id, taps]) => [id, taps.filter((t) => !ignored(t.ventSegId))])) : this.pipes.tapsOnDrain;
     this.tapOfVentEnd = this.pipes.tapOfVentEnd;
+    this.parent = drains?.parent ?? new Map<string, string | null>();
+    this.children = drains?.children ?? new Map<string, string[]>();
+    this.exitS = drains?.exitS ?? new Map<string, number>();
+    this.fixtures = drains?.fixtures ?? [];
+    this.unmeasured = drains?.unmeasured ?? new Map<string, PartInstance>();
+    this.fixtureByDrainNode = drains?.fixtureByDrainNode ?? new Map<string, Fixture>();
+    this.fixtureById = drains?.fixtureById ?? new Map<string, Fixture>();
+    this.drainComponentOf = drains?.drainComponentOf ?? new Map<string, number>();
+    if (drains) return;
     this.orientDrains();
     this.indexFixtures();
   }
@@ -2525,9 +2536,14 @@ const drainVentsCache = new WeakMap<object, ReadonlyMap<string, readonly string[
  * A capped vent brings no air and is left out. Worked out once per model.
  */
 export function individualDrainVents(els: Elements): ReadonlyMap<string, readonly string[]> {
-  const hit = drainVentsCache.get(els);
-  if (hit) return hit;
-  const net = new Dwv(els, resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(els)), unitSystemOf(null), (id) => closedVentOf(els, id) !== null);
+  return drainVentsCache.get(els) ?? drainVentsIn(els, openVentReader(els));
+}
+
+/** The model's drains with its capped vents taken away. */
+const openVentReader = (els: Elements): Dwv =>
+  new Dwv(els, resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(els)), unitSystemOf(null), (id) => closedVentOf(els, id) !== null);
+
+function drainVentsIn(els: Elements, net: Dwv): ReadonlyMap<string, readonly string[]> {
   const out = new Map<string, readonly string[]>();
   for (const f of net.fixtures) {
     const vents = ventsOnOwnDrain(net, f);
@@ -2547,25 +2563,31 @@ const cappedDrainVentsCache = new WeakMap<object, ReadonlyMap<string, ClosedVent
 export function cappedDrainVents(els: Elements): ReadonlyMap<string, ClosedVent> {
   const hit = cappedDrainVentsCache.get(els);
   if (hit) return hit;
-  const rules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(els));
+  const net = openVentReader(els);
+  const drawn = new Dwv(els, net.rules, net.units, null, net);
+  const open = drainVentsCache.get(els) ?? drainVentsIn(els, net);
   const capped = new Map<string, ClosedVent>();
-  const drawn = new Dwv(els, rules, unitSystemOf(null));
-  const open = individualDrainVents(els);
   for (const f of drawn.fixtures) {
     if (open.has(f.part.id)) continue;
     const vent = ventsOnOwnDrain(drawn, f).map((id) => closedVentOf(els, id)).find((v) => v !== null);
     if (vent) capped.set(f.part.id, vent);
   }
-  const net = new Dwv(els, rules, unitSystemOf(null), (id) => closedVentOf(els, id) !== null);
+  // From here on the two readers' shared fixtures hold what is found with the capped vents taken away.
   for (const f of net.fixtures) f.ownVent = fixtureHasOpenVent(els, f.part);
   for (const f of net.fixtures) if (!f.ownVent) walkFixture(net, f);
   const wrong: VentLayoutFinding[] = [];
   checkWetVents(net, wrong);
   const notAllowed = new Set(wrong.flatMap((w) => w.group?.ids ?? w.elementIds));
+  // `checkWetVents` reads what drains into a wet-vented pipe. Drains that meet at a fitting of their own are on no pipe there, so read what drains through the fitting.
+  const wetAllowed = (f: Fixture, at: VentPoint): boolean =>
+    !notAllowed.has(f.part.id) && (at.hostSegId !== null || net.branch(at.elementId).fixtures.every((id) => {
+      const other = net.fixtureById.get(id);
+      return !other || (BATHROOM_GROUP.has(other.cls) && other.part.levelId === f.part.levelId);
+    }));
   const out = new Map<string, ClosedVent>();
   for (const f of net.fixtures) {
     const vent = capped.get(f.part.id);
-    if (vent && !f.ownVent && (f.vent === null || (f.vent.kind === "wet" && notAllowed.has(f.part.id)))) out.set(f.part.id, vent);
+    if (vent && !f.ownVent && (f.vent === null || (f.vent.kind === "wet" && !wetAllowed(f, f.vent)))) out.set(f.part.id, vent);
   }
   cappedDrainVentsCache.set(els, out);
   return out;

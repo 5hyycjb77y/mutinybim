@@ -5,7 +5,7 @@
  * vent on the fixture's own vent connector, so three such fixtures on one drain read as a circuit-vented
  * battery, with an error on every vent.
  */
-import { elementsOfKind, type ModelState, type PartTypeDefinition, type RunSegment } from "@permitzip/bim-kernel";
+import { asElementId, elementsOfKind, type ModelState, type PartTypeDefinition, type PortRef, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { analyzeVentLayout, checkCircuitVenting, plumbingRules } from "../src";
 import { checkTrapVenting } from "../src/checks/trap-venting";
@@ -228,5 +228,70 @@ describe("trap check: a capped vent on a trap arm beside open ones", () => {
   it("is not reported where a neighbour's drain wet vents it, or a vent on the shared drain serves it", () => {
     for (const capped of [[], [1], [2, 3]]) expect(unvented({ lavs: lavs(3, "arm"), capped })).toEqual([]);
     expect(unvented({ lavs: lavs(3, "arm"), sinks: true, capped: [1, 2], sharedAfter: 2, sharedIn: 2 })).toEqual([]);
+  });
+});
+
+describe("trap check: a capped vent on an arm that meets its neighbours at a fitting of its own", () => {
+  type Joint = "tee" | "wye" | "cross";
+  const ARMS = { tee: ["A", "B"], wye: ["A", "B"], cross: ["A", "B", "C"] } as const;
+  const FROM = { A: { x: -1, y: 0 }, B: { x: 0, y: -1 }, C: { x: 0, y: 1 } } as const;
+
+  /** Fixtures on 4 ft arms, each with a vent on a tee halfway along, that meet at one tee, wye or cross and drain on towards +x. No fitting here is hosted on a pipe. */
+  function meeting(joint: Joint, kinds: Partial<Record<"A" | "B" | "C", PartTypeDefinition>>, other: PartTypeDefinition, capped: readonly string[]): ModelState {
+    const b = new VentBuilding();
+    const run = (idPrefix: string, system: typeof SAN | typeof VENT, inches: number, elevationMm: number, points: object[], more: object = {}) =>
+      b.ok({ type: "route_run", idPrefix, levelId: "lvl-1", domain: "pipe", size: PVC(inches), system, elevationMm, points, ...more } as Parameters<VentBuilding["ok"]>[0]);
+    const z = (ft: number) => (-12 + ft * 0.25) * IN;
+    const point = (arm: "A" | "B" | "C", ft: number) => ({ x: FROM[arm].x * ft * FT, y: FROM[arm].y * ft * FT });
+    for (const arm of ARMS[joint]) {
+      const type = kinds[arm] ?? other;
+      b.place(arm, type === SINK ? "pt-sink" : "pt-lav", type, point(arm, 4), 0);
+      run(`${arm}-up`, SAN, 1.5, z(4), [point(arm, 4), point(arm, 2)], { slopeInPerFt: 0.25, from: { kind: "part", partId: arm, connectorId: "waste" } });
+      run(`${arm}-vent`, VENT, 1.5, z(2), [point(arm, 2), { ...point(arm, 2), elevationMm: 12 * FT }], capped.includes(arm) ? { capEnd: true } : {});
+      run(`${arm}-down`, SAN, 1.5, z(2), [point(arm, 2), { x: 0, y: 0 }], { slopeInPerFt: 0.25 });
+    }
+    run("out", SAN, 2, z(0), [{ x: 0, y: 0 }, { x: 10 * FT, y: 0 }], { slopeInPerFt: 0.25 });
+
+    const elements: Record<string, ModelState["elements"][string]> = { ...b.head.elements };
+    const last = (prefix: string) => pipes(b.head, SAN.id).filter((s) => s.id.startsWith(`${prefix}-s`)).at(-1)?.id ?? prefix;
+    const join = (id: string, fittingType: RunFitting["fittingType"], ends: readonly (readonly [string, "start" | "end", { x: number; y: number; z: number }])[]) => {
+      const model = Object.values(elements).find((el): el is RunFitting => el.kind === "run_fitting" && el.systemId === SAN.id);
+      const at = elements[ends[0]?.[0] ?? ""];
+      if (!model || at?.kind !== "run_segment") throw new Error(`nothing to join at ${id}`);
+      const { family: _family, ...rest } = model;
+      const ports = ends.map(([segId, end, direction], i) => {
+        const seg = elements[segId] as RunSegment;
+        elements[segId] = { ...seg, links: { ...seg.links, [end]: { elementId: asElementId(id), port: `p${i}` } satisfies PortRef } };
+        return { id: `p${i}`, position: seg[end], direction, size: seg.size, link: { elementId: seg.id, port: end } };
+      });
+      elements[id] = { ...rest, id: asElementId(id), fittingType, label: id, position: at[ends[0]?.[1] ?? "end"], ports };
+    };
+    const outward = (arm: "A" | "B" | "C", sign: 1 | -1) => ({ x: FROM[arm].x * sign + 0, y: FROM[arm].y * sign + 0, z: 0 });
+    for (const arm of ARMS[joint]) join(`${arm}-tee`, "tee", [[last(`${arm}-up`), "end", outward(arm, 1)], [`${arm}-down-s1`, "start", outward(arm, -1)], [`${arm}-vent-s1`, "start", { x: 0, y: 0, z: 1 }]]);
+    join("meet", joint === "wye" ? "wye" : "tee", [...ARMS[joint].map((arm) => [`${arm}-down-s1`, "end", outward(arm, 1)] as const), ["out-s1", "start", { x: 1, y: 0, z: 0 }]]);
+    return { ...b.head, elements };
+  }
+  const said = (joint: Joint, type: PartTypeDefinition, capped: readonly string[], kinds = {}): string[] => checkTrapVenting(meeting(joint, kinds, type, capped)).map((f) => `${f.code} ${f.elementIds.filter((id) => id.length === 1).join()}`);
+  const JOINTS: readonly Joint[] = ["tee", "wye", "cross"];
+
+  it.each(JOINTS)("is reported for a kitchen sink, which no wet vent may serve: %s", (joint) => {
+    for (const arm of joint === "cross" ? ARMS.cross : (["A"] as const)) expect(said(joint, SINK, [arm])).toEqual([`fixture_vent_capped ${arm}`]);
+  });
+
+  it("is not reported where the neighbour's vent sits on the run it joins, as a circuit vent does", () => {
+    // A's drain runs straight on through the tee or wye, and B's joins it below A's vent (IPC 914).
+    for (const joint of ["tee", "wye"] as const) expect(said(joint, SINK, ["B"])).toEqual([]);
+  });
+
+  it.each(JOINTS)("is not reported for a lavatory that its neighbours wet vent: %s", (joint) => {
+    for (const arm of ARMS[joint]) expect(said(joint, LAV, [arm])).toEqual([]);
+  });
+
+  it.each(JOINTS)("is not reported where every vent is open: %s", (joint) => {
+    for (const type of [SINK, LAV]) expect(said(joint, type, [])).toEqual([]);
+  });
+
+  it("is reported for a lavatory where a kitchen sink drains into the same joint", () => {
+    for (const joint of JOINTS) expect(said(joint, LAV, ["A"], { B: SINK })).toEqual(["fixture_vent_capped A"]);
   });
 });
