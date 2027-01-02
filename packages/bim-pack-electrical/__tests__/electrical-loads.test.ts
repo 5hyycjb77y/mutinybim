@@ -352,8 +352,8 @@ describe("a typed load beside horsepower", () => {
 
   it("names the horsepower alone when no table gives its load", () => {
     const plain = read("electrical.loads", pumps({ motor_hp: 5, load_w: 3154 }), null) as Read;
-    expect(setAside(plain)).toEqual(["P-1 counts its typed load, 3,154 VA, not its 5 hp."]);
-    expect(setAside(loads({ motor_hp: 4.9, load_w: 3154 }))).toEqual(["P-1 counts its typed load, 3,154 VA, not its 4.9 hp."]);
+    expect(setAside(plain)).toEqual(["P-1 counts its typed load, 3,154 VA, not its 5 hp, which gives no load here."]);
+    expect(setAside(loads({ motor_hp: 4.9, load_w: 3154 }))).toEqual(["P-1 counts its typed load, 3,154 VA, not its 4.9 hp, which gives no load here."]);
   });
 
   it("names the connection type's horsepower when no table gives its load", () => {
@@ -366,6 +366,39 @@ describe("a typed load beside horsepower", () => {
     expect(load(6016)).toMatchObject({ va: 6016, from: "motor_table" });
     expect(load(6016).motorSetAside).toBeUndefined();
     expect(load(null)).toMatchObject({ va: 3154, from: "parameter", motorSetAside: { hp: 5 } });
+  });
+
+  it("names the horsepower that would have been used without the typed load", () => {
+    const type = { ...PUMP, connectors: PUMP.connectors.map((c) => ({ ...c, voltage: 208, poles: 3 as const, motorHp: 5 })) };
+    const b = new Building();
+    b.place("PP1", "panel208");
+    b.ok({ type: "place_part", partId: "p1", typeId: "type-pump", partType: type, levelId: "lvl-1", position: { x: 2000, y: 4000 }, mark: "P-1", values: { voltage: 208, motor_hp: 10, load_w: 3154, connection_type: "M.10" } });
+    const entry = { type: "connection_type", designator: "M.10", description: "Pump", connection: "Hardwired", comments: "", continuous: false, loadVa: 0, motorHp: 4.9, voltage: 208, poles: 3, loadClass: "motor" };
+    const catalog = { id: "etype:connection:M.10", kind: "service_catalog", version: 1, authoredRev: {}, partition: GLOBAL_PARTITION, trade: "electrical", entry } as BimElement;
+    const part = b.head.elements["p1"] as PartInstance;
+    const { load_w: _typed, ...untyped } = part.values;
+    // The table has 5 hp and 10 hp, not the connection type's 4.9.
+    const table: Record<number, number> = { 5: 6016, 10: 11096 };
+    const rules = { motorLoad: (hp: number) => (table[hp] === undefined ? null : { va: table[hp], text: "table", cite: [] }) };
+    const load = (values: PartInstance["values"], r: typeof rules | { motorLoad: () => null } = rules) =>
+      electricalLoadOf({ ...b.head.elements, p1: { ...part, values }, [catalog.id]: catalog }, {}, { elementId: "p1", connector: "power" }, "P-1", r);
+    expect(load(untyped)).toMatchObject({ va: 6016, from: "motor_table" });
+    expect(load(part.values)).toMatchObject({ va: 3154, from: "parameter", motorSetAside: { hp: 5, va: 6016 } });
+    // With no table at all, both name the same horsepower and no VA.
+    const none = { motorLoad: () => null };
+    expect(load(untyped, none)).toMatchObject({ va: 0, from: "none", unresolvedMotorHp: 4.9 });
+    expect(load(part.values, none).motorSetAside).toEqual({ hp: 4.9 });
+  });
+
+  it("gives no VA when a stated zero horsepower hides another one", () => {
+    const withHp = { ...PUMP, instanceParams: [...PUMP.instanceParams, number("hp", "hp")] };
+    const b = new Building();
+    b.place("PP1", "panel208");
+    b.ok({ type: "place_part", partId: "p1", typeId: "type-pump", partType: withHp, levelId: "lvl-1", position: { x: 2000, y: 4000 }, mark: "P-1", values: { voltage: 208, motor_hp: 0, hp: 5, load_w: 3154 } });
+    b.ok({ type: "create_service_link", linkId: "c1", sourceId: "PP1", members: [{ elementId: "p1", connector: "power" }] });
+    const typed = read("electrical.loads", b.head) as Read;
+    expect(typed.connectedVa).toBe(3154);
+    expect(setAside(typed)).toEqual(["P-1 counts its typed load, 3,154 VA, not its 5 hp, which gives no load here."]);
   });
 
   it("stays quiet when nothing is set aside", () => {

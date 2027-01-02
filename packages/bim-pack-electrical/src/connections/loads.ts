@@ -31,7 +31,7 @@ export interface MemberLoad {
   readonly from: "connection_type" | "connector" | "parameter" | "motor_table" | "mca" | "fla" | "none";
   /** A motor rating with no VA source or applicable table. It is not evidence of zero VA. */
   readonly unresolvedMotorHp?: number;
-  /** Horsepower the part also gives, set aside for its typed load, and its VA in the motor tables (absent: they give none). Absent: nothing set aside. */
+  /** Horsepower the part also gives, set aside for its typed load, and its VA in the motor tables (absent: it gives no load here). Absent: nothing set aside. */
   readonly motorSetAside?: { readonly hp: number; readonly va?: number };
   /** The connection type the load came from ("E.05"), when it did. */
   readonly connectionType?: string;
@@ -148,12 +148,16 @@ export function electricalLoadOf(elements: Elements, link: ServiceLink | Pick<Se
   // A load or horsepower the connector states but can't work out is unknown: no other parameter stands in for it.
   if (connector && unlessFormulaFails(() => [connector.flow, connector.motorHp]) === null) return { ...base, ...cls, va: 0, from: "none" };
   if (connector?.flow !== undefined && connector.flow > 0) return { ...base, ...cls, va: connector.flow, from: "connector" };
-  // A typed load wins over horsepower, even one a formula can't work out. Keep the first horsepower stated, so a panel can say what it left out.
+  // The connection type's horsepower was tried above. The connector's comes next, then the part's; a stated zero counts as stated.
+  const listedHp = () => connector?.motorHp ?? num(type, part, "motor_hp", "hp");
+  // A typed load wins over horsepower, even one a formula can't work out. Keep the horsepower it replaced, so a panel can say what it left out.
+  // When that gives no load, keep the first one stated, without a VA.
   const typed = (typedVa: number): MemberLoad => {
-    const motorHp = [() => ct?.motorHp, () => connector?.motorHp, () => num(type, part, "motor_hp"), () => num(type, part, "hp")]
+    const listed = unlessFormulaFails(listedHp);
+    const unused = motor(listed);
+    const motorHp = unused ? listed : [() => ct?.motorHp, () => connector?.motorHp, () => num(type, part, "motor_hp"), () => num(type, part, "hp")]
       .map((read) => unlessFormulaFails(read)).find((hp): hp is number => typeof hp === "number" && hp > 0);
-    const unused = motor(motorHp);
-    const aside = motorHp === undefined || (unused && Math.round(unused.va) === Math.round(typedVa)) ? null : { hp: motorHp, ...(unused ? { va: unused.va } : {}) };
+    const aside = typeof motorHp !== "number" || (unused && Math.round(unused.va) === Math.round(typedVa)) ? null : { hp: motorHp, ...(unused ? { va: unused.va } : {}) };
     return { ...base, ...cls, va: typedVa, from: "parameter", ...(aside ? { motorSetAside: aside } : {}) };
   };
   const va = num(type, part, "load_va", "va", "load");
@@ -163,7 +167,7 @@ export function electricalLoadOf(elements: Elements, link: ServiceLink | Pick<Se
     const pf = num(type, part, "power_factor");
     return typed(w / (pf !== null && pf > 0 && pf <= 1 ? pf : 1));
   }
-  const fromHp = motor(connector?.motorHp ?? num(type, part, "motor_hp", "hp"));
+  const fromHp = motor(listedHp());
   if (fromHp) return fromHp;
   const perAmp = volts !== null ? volts * (poles >= 3 ? Math.sqrt(3) : 1) : null;
   const mca = num(type, part, "mca");
@@ -188,7 +192,7 @@ export function motorsSetAsideNotes(links: readonly { readonly members: readonly
   const motors = links.flatMap((l) => l.members).filter((m) => m.motorSetAside && !m.demolished);
   const more = motors.length - MOTORS_NAMED;
   return [
-    ...motors.slice(0, MOTORS_NAMED).flatMap(({ name, va, motorSetAside: m }) => (m ? [`${name} counts its typed load, ${whole(va)} VA, not ${m.va === undefined ? `its ${m.hp} hp` : `the ${whole(m.va)} VA its ${m.hp} hp gives`}.`] : [])),
+    ...motors.slice(0, MOTORS_NAMED).flatMap(({ name, va, motorSetAside: m }) => (m ? [`${name} counts its typed load, ${whole(va)} VA, not ${m.va === undefined ? `its ${m.hp} hp, which gives no load here` : `the ${whole(m.va)} VA its ${m.hp} hp gives`}.`] : [])),
     ...(more > 0 ? [`${more} more ${more === 1 ? "motor on this panel counts a typed load, not its" : "motors on this panel count a typed load, not their"} horsepower.`] : []),
   ];
 }
