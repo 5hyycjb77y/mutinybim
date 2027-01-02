@@ -88,5 +88,7 @@ export const saidLoadsSchema = z.array(z.object({
   at: rigidSchema,
   /** When it was moved, by the clock of whoever moved it, and always later than any move of it they had heard of. Of two words about a load the later one stands, whichever arrives first. */
   when: z.number().int().nonnegative(),
+  /** A mark of the load's shape as the sender drew it. A page that draws another shape doesn't use this place. Older pages never say it. */
+  shape: z.string().max(16).optional(),
 })).max(MAX_SAID_LOADS);
 export type SaidLoads = z.infer<typeof saidLoadsSchema>;
