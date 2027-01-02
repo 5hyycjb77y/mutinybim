@@ -8,9 +8,9 @@
  * Synthetic two-beam frame (no client data): two W16x26 beams span 20 ft on lines y = 0 and y = 14 ft, on four
  * W10x33 columns on 5 ft pad footings, carrying a 14 × 20 ft office floor deck that spans between them.
  */
-import { DEFAULT_SETTINGS, ELEMENTS_CREATE_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE, executeCommand, measureElement, withUpgradePolicy, type BimElement, type ModelState, type Revision } from "@permitzip/bim-kernel";
-import { WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
-import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { asElementId, HOST_VOID_POINT, DEFAULT_SETTINGS, ELEMENTS_CREATE_FEATURE, WALLS_TOP_CONSTRAINT_FEATURE, executeCommand, measureElement, withUpgradePolicy, type BimElement, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet, WHOLE_MODEL_READ_SCOPE } from "@permitzip/bim-kernel/packs";
+import { FIRST_PARTY_ADDONS, installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { LOAD_PATH_READ_KINDS, STEEL_BEAM_PLAN_GRAPHICS, STRUCTURAL_FIELD_PROVIDER, STRUCTURAL_READS, structuralLoadPath, type LoadPathResult } from "@permitzip/bim-pack-structural";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { to } from "@permitzip/bim-units";
@@ -98,7 +98,7 @@ async function typedFrame(): Promise<ModelState> {
   return { ...model, elements };
 }
 
-async function readLoadPath(model: ModelState, reads: Record<string, unknown>): Promise<ScriptOutput> {
+async function readLoadPath(model: ModelState, reads: Record<string, unknown>, packs?: PackSet): Promise<ScriptOutput> {
   const script = defineScript({
     kind: "check",
     reads: reads as never,
@@ -107,7 +107,7 @@ async function readLoadPath(model: ModelState, reads: Record<string, unknown>): 
       ctx.report("load path", ctx.read("struct.load_path"));
     },
   });
-  return (await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: "sha256:load-path-read" })) as ScriptOutput;
+  return (await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], SERVER_FEATURES), values: {}, ...(packs ? { packs } : {}), scriptHash: "sha256:load-path-read" })) as ScriptOutput;
 }
 
 const reported = (out: ScriptOutput): LoadPathResult | undefined =>
@@ -139,6 +139,34 @@ describe("struct.load_path: the load path read from a script (#79)", () => {
     expect(read.run(phased, {}, oldScope)).toMatchObject({ refused: expect.stringContaining('"organization"') });
     expect(structuralLoadPath(phased).beams.find((beam) => beam.id === "b-1")?.startColumnId).toBeNull();
     expect(read.run(model, {}, WHOLE_MODEL_READ_SCOPE)).toEqual(structuralLoadPath(model));
+  });
+
+  it("requires the active slab cutter before accepting concrete coverage from a scoped read", async () => {
+    const deck = model.elements["deck"];
+    if (deck?.kind !== "slab") throw new Error("missing deck");
+    const shaftPack = definePack({ id: "zz", name: "Shaft fixture", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [
+      contribute(HOST_VOID_POINT, [{
+        kind: "zz.shaft", label: "Shaft", hostKinds: ["slab"],
+        voidOf: (element, host) => ({
+          elementId: element.id, hostId: host.id, role: "open",
+          profile: [{ x: 500, y: 500 }, { x: 1500, y: 500 }, { x: 1500, y: 1500 }, { x: 500, y: 1500 }],
+        }),
+      }]),
+    ]);
+    const packs = PackSet.create([...FIRST_PARTY_ADDONS, shaftPack]);
+    const bare = { ...deck, values: { ...deck.values, "struct.deck_profile": "3VL", "struct.deck_self_weight": 2.2 } };
+    const top = { ...deck, id: asElementId("top"), classId: "arch.slab", values: { "struct.deck_self_weight": 60 } };
+    const shaft = { id: asElementId("shaft"), kind: "zz.shaft", version: 1, authoredRev: {}, hostId: top.id } as unknown as BimElement;
+    const covered = { ...model, elements: { ...model.elements, deck: bare, top } };
+    const cut = { ...covered, elements: { ...covered.elements, shaft } };
+    const whole = withPackSet(packs, () => structuralLoadPath(cut));
+    // One square metre out of 26 m² exceeds the 1% tolerance.
+    expect(whole.problems).toContainEqual(expect.stringContaining("Part of it is covered by"));
+    expect(withPackSet(packs, () => structuralLoadPath(covered)).problems).not.toContainEqual(expect.stringContaining("composite deck"));
+    for (const reads of [{ all: true }, { kinds: [...KINDS, "zz.shaft"] }]) {
+      expect(reported(await readLoadPath(cut, reads, packs))?.problems).toEqual(whole.problems);
+    }
+    await expect(readLoadPath(cut, { kinds: KINDS }, packs)).rejects.toThrow('Add "zz.shaft" to reads.kinds (or read all).');
   });
 
   it("leaves an unconnected footing reaction blank while preserving a real zero component", async () => {

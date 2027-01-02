@@ -680,14 +680,19 @@ and criteria records.
   and a superimposed dead load heavy enough to hold concrete stay quiet. So does
   a deck covered by other floors that state that much and lie on it: within 50 mm
   of its top and parallel to it, on any level. Openings and laps are taken off, 1%
-  may stay bare, and the cover has to hold in every phase the deck stands in. Floors
+  of the net deck may stay bare. Cover has to hold in every phase the deck stands in.
+  A topping without a carrying beam gets its own warning. For a scoped load path
+  or serviceability read, include each active slab cutter in `reads.kinds` so
+  openings in the deck or its topping are visible. Floors
   in two separation groups don't add up. If they cover only part of it, the message
   names them, and the phase if it is covered in others. If the cover can't be
   measured (more than 512 corners together, or a floor with another slope), it says
   so. (2) A
   slab that states a weight but no span direction, on a level with beams, unless
   it is stated to be on grade. (3) Two floors on one level with the same outline
-  that both state a use. Floors that only partly overlap aren't compared for this.
+  that both state a use. At different heights the advice is to check the beams
+  because tributary areas follow the level and plan. Floors that only partly
+  overlap aren't compared for this.
 - A post standing on a beam: when a column's base meets a single measured beam's
   top face (centre within 50 mm and never past the post's edge, outlines
   overlapping in plan, base within 1 in. above or 1/2 in. below the beam top),

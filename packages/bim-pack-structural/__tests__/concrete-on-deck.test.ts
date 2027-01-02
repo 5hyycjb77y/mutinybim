@@ -197,6 +197,20 @@ describe("concrete entered as a floor of its own", () => {
       expect(said(DECK, { ...top, holes }, { ...top, id: "PLUG", outline: rect(2, 2, 8, 8) })).toEqual([]);
     });
 
+    it("measures the uncovered strip against the deck remaining after openings", () => {
+      const deck = { ...DECK, holes: [rect(1, 1, 9, 9)] };
+      // 0.8 m² out of 36 m² remains bare, though only 0.8% of the gross outline.
+      expect(said(deck, ...tops(rect(0, 0, 9.92, 10)))).toEqual(PARTLY);
+      expect(said(deck, ...tops(rect(0, 0, 9.97, 10)))).toEqual([]);
+    });
+
+    it("identifies a crossing slope even when none of its corners meets the deck", () => {
+      const slope = { rise: 0.1, directionDeg: 0 };
+      const [top] = tops(rect(0, 0, 10, 10)) as [Floor];
+      expect(said(DECK, { ...top, slope, offsetMm: -500 })).toEqual([expect.stringContaining("couldn't be worked out")]);
+      expect(said(DECK, { ...top, slope, offsetMm: -1500 })).toEqual(NONE);
+    });
+
     describe("in phases", () => {
       const P1 = asElementId("phase-existing"), P2 = asElementId("phase-new");
       const [whole, left, right] = tops(rect(0, 0, 10, 10), rect(0, 0, 5, 10), rect(5, 0, 10, 10)) as [Floor, Floor, Floor];
@@ -270,6 +284,23 @@ describe("concrete entered as a floor of its own", () => {
     });
   });
 
+  it("distinguishes physical cover from a topping with no beam to carry it", () => {
+    // Roof is 15 ft above Ground. The topping lies on the deck, but Ground has no beams.
+    const m = floors({ values: BARE }, { ...TOPPING, levelId: GROUND, offsetMm: 15 * FT + 38 });
+    const { dead, problems } = read(m);
+    expect(dead).toBeCloseTo(26 + 17.2 * 25, 6);
+    expect(composite(problems)).toEqual([]);
+    expect(problems).toContain("TOP lies on DECK-1 but no beam receives its weight. Check its level and span direction.");
+  });
+
+  it("leaves the reactions of unrelated members unchanged", () => {
+    const base = structuralLoadPath(floors({ values: BARE }));
+    const more = structuralLoadPath(floors({ values: BARE }, { ...TOPPING, shiftMm: 1000 * FT }));
+    expect(more.beams).toEqual(base.beams);
+    expect(more.columns).toEqual(base.columns);
+    expect(more.footings).toEqual(base.footings);
+  });
+
   it("gets one cure, not two, when the topping has no span direction", () => {
     const { problems } = read(floors({ values: BARE }, { ...TOPPING, span: false }));
     expect(problems).toEqual([expect.stringMatching(/^TOP states a self-weight.*Set its span direction/)]);
@@ -312,6 +343,14 @@ describe("two floors on one spot", () => {
     expect(problems).toEqual([TWICE]);
     expect(dead).toBeCloseTo(26 + (17.2 + CONCRETE) * 25, 6);
     expect(live).toBeCloseTo(2500, 6);
+  });
+
+  it("distinguishes separate elevations that still load the same beams by level", () => {
+    const { live, problems } = read(floors({ values: BARE }, { ...used, offsetMm: 5000 }));
+    expect(live).toBeCloseTo(2500, 6);
+    expect(problems).not.toContain(TWICE);
+    expect(problems).toContain("DECK-1 and TOP share a plan outline at different heights on one level. Check which beams receive both live loads. Use separate levels for separate storeys.");
+    expect(read(floors({ values: BARE }, { ...used, offsetMm: 38 })).problems).toEqual([TWICE]);
   });
 
   it("are named when one outline has a point along a straight side", () => {

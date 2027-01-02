@@ -2,9 +2,10 @@
 import { planHostHoles, pointSegmentDistanceMm, signedPolygonArea, slabTop, slabTopRange, tiltedZ } from "@permitzip/bim-kernel";
 import type { ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { psfText } from "./deck-check";
-import { coversAll, floorsOverDecks, SLIVER, type FloorOver, type LaidFloor } from "./floors-over-deck";
+import { coversAll, floorsOverDecks, seatOf, SLIVER, type FloorOver, type LaidFloor } from "./floors-over-deck";
 import type { Frame, FrameDeck, UnspannedFloor } from "./frame";
 import { liveLoadRate } from "./live-loads";
+import { deckStrips } from "./tributary-zone";
 import { STEEL_DECK_SDI_CATALOG, STEEL_DECK_SDI_PROFILES, type SteelDeckProfile } from "./steel-deck-sdi";
 import { extendChain, momentsOf, type SupportChain } from "./support-chain";
 
@@ -180,18 +181,38 @@ export function floorWeightGaps(model: ModelState, frame: Frame): string[] {
     const toppings: Topping[] = [...frame.decks, ...unspanned].filter((floor) => toppingPsf(floor) >= lightest);
     const decks = new Map(laid(model, [...bare.keys()]).map((deck) => [deck.of, deck] as const));
     const over = floorsOverDecks([...decks.values()], laid(model, toppings));
+    const uncarried = new Set<string>();
     for (const [deck, { profile, least }] of bare) {
       const at = decks.get(deck);
       if (!at) continue;
-      const gap = concreteLeftOut(model, at, profile, (over.get(at) ?? []).filter(({ floor: { of } }) => of.id !== deck.id && toppingPsf(of) >= least && standTogether(model, deck, of)));
+      const here = (over.get(at) ?? []).filter(({ floor: { of } }) => of.id !== deck.id && toppingPsf(of) >= least && standTogether(model, deck, of));
+      // A pour entered on a different level can physically cover a deck without
+      // reaching its beams. Read the same cached tributary areas as the load walk.
+      for (const { floor: { of }, flush } of here) {
+        if (!flush || !("spanDirectionDeg" in of) || uncarried.has(of.id) || deckStrips(frame, of).size) continue;
+        uncarried.add(of.id);
+        out.push(`${of.label} lies on ${deck.label} but no beam receives its weight. Check its level and span direction.`);
+      }
+      const gap = concreteLeftOut(model, at, profile, here);
       if (gap) out.push(gap);
     }
   }
   for (const here of floorsBySpot(frame.decks).values()) {
     if (here.length < 2) continue;
-    const used = here.filter((d) => d.useId !== null && liveLoadRate(d.useId) !== null);
-    used.forEach((deck, i) => {
-      const first = used.slice(0, i).find((d) => standTogether(model, d, deck));
+    const used = laid(model, here.filter((d) => d.useId !== null && liveLoadRate(d.useId) !== null));
+    used.forEach((current, i) => {
+      const deck = current.of;
+      let first: FrameDeck | undefined, separate: FrameDeck | undefined;
+      for (let j = 0; j < i; j++) {
+        const other = used[j];
+        if (!other || !standTogether(model, other.of, deck)) continue;
+        if (seatOf(current, other) === "flush" || seatOf(other, current) === "flush") {
+          first = other.of;
+          break;
+        }
+        separate ??= other.of;
+      }
+      if (!first && separate) out.push(`${separate.label} and ${deck.label} share a plan outline at different heights on one level. Check which beams receive both live loads. Use separate levels for separate storeys.`);
       if (first) out.push(`${first.label} and ${deck.label} cover the same area on one level and both state a use, so live load there may be counted twice. If they are one floor, enter it as one element.`);
     });
   }

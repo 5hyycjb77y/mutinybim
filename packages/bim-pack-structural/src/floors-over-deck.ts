@@ -47,7 +47,8 @@ const ringAreaMm2 = (ring: readonly Vec2[]): number => Math.abs(signedPolygonAre
  * or a floor that isn't flush and could make the difference.
  */
 export function coversAll(deck: LaidFloor, over: readonly FloorOver<LaidFloor>[]): boolean | null {
-  if (over.some(({ floor, share, flush }) => flush && share >= 1 - SLIVER && floor.holes.length === 0)) return true;
+  // A sliver of gross area may exceed 1% of the deck left around a large opening.
+  if (!deck.holes.length && over.some(({ floor, share, flush }) => flush && share >= 1 - SLIVER && floor.holes.length === 0)) return true;
   // Together they can't cover more than the sum of their shares.
   const gross = ringAreaMm2(deck.outline);
   const net = gross - deck.holes.reduce((sum, hole) => sum + ringAreaMm2(hole), 0);
@@ -62,18 +63,30 @@ export function coversAll(deck: LaidFloor, over: readonly FloorOver<LaidFloor>[]
 /**
  * How a floor lies on a deck. It is seated at a point where its underside is no higher than the deck's top, and its own top
  * no lower. Flush: parallel to the deck and seated at every corner of the deck, or of the floor, so wherever they overlap.
- * Touching: seated at some corner of the deck only. Null: neither.
+ * Touching: the planes can meet, including between corners. Null: neither.
  */
-function seatOf(floor: LaidFloor, deck: LaidFloor): "flush" | "touching" | null {
+export function seatOf(floor: LaidFloor, deck: LaidFloor): "flush" | "touching" | null {
   const seated = (rise: number): boolean => rise >= -SEAT_MM && rise - floor.thicknessMm <= SEAT_MM;
   const [over, under] = [floor.topRange, deck.topRange];
   // Two level floors are as far apart everywhere.
   if (over.lowMm === over.highMm && under.lowMm === under.highMm) return seated(over.highMm - under.highMm) ? "flush" : null;
   const riseAt = (p: Vec2): number => floor.topAt(p) - deck.topAt(p);
-  const flushAt = (rises: readonly number[]): boolean => rises.every(seated) && Math.max(...rises) - Math.min(...rises) <= CONTACT_MM;
-  const rises = deck.outline.map(riseAt);
-  if (flushAt(rises) || flushAt(floor.outline.map(riseAt))) return "flush";
-  return rises.some(seated) ? "touching" : null;
+  const range = (points: readonly Vec2[]) => {
+    let low = Infinity, high = -Infinity;
+    for (const point of points) {
+      const rise = riseAt(point);
+      low = Math.min(low, rise);
+      high = Math.max(high, rise);
+    }
+    return { low, high };
+  };
+  const a = range(deck.outline), b = range(floor.outline);
+  // The difference between planes is linear. Its range over their overlap is
+  // inside both ranges, even when the intersection passes between corners.
+  const low = Math.max(a.low, b.low), high = Math.min(a.high, b.high);
+  if (high < -SEAT_MM || low > floor.thicknessMm + SEAT_MM) return null;
+  if ([a, b].some((r) => seated(r.low) && seated(r.high) && r.high - r.low <= CONTACT_MM)) return "flush";
+  return "touching";
 }
 
 interface Square<D> { readonly x: number; readonly y: number; readonly decks: D[] }

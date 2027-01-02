@@ -4,7 +4,7 @@ import { plateShares, type ColumnShare, type PlateShares } from "./plate-shares"
 import { containsPoint, toLocal } from "./footing-outline";
 import { activePackSet, elementPlacementOf, serviceNetworkTotals, type NetworkAdapter, type NetworkAdapterItem, type NetworkAggregation, type NetworkQuantities } from "@permitzip/bim-pack/runtime";
 import { derivedZoneRule, derivedZonesOfHost } from "@permitzip/bim-kernel/spaces";
-import { beamPlanOutline, clipPolygonToConvex, convexHullCcw, elementsOfKind, len3, lengthText, signedPolygonArea, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
+import { beamPlanOutline, clipPolygonToConvex, convexHullCcw, elementsOfKind, len3, lengthText, signedPolygonArea, slabCutKinds, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { fromCanonical, qty, to, type Quantity } from "@permitzip/bim-units";
 import { GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID, METAL_DECK_CLASS } from "./catalog";
@@ -51,9 +51,14 @@ export function missingLoadPathReadKinds(
 ): string[] {
   const needsOrg = needsPhaseOrganization(elements, PHASABLE_FRAME_KINDS);
   const hasProjectMat = elementsOfKind(elements, "beam").some((el) => referencesProjectMaterial(elements, el));
-  return requiredKinds.filter(
+  // Coverage uses planHostHoles. A missing cutter would turn an opening into concrete.
+  const missing = requiredKinds.filter(
     (kind) => !scope.holdsAll(kind) && (kind !== "organization" || needsOrg) && (kind !== "service_catalog" || hasProjectMat),
   );
+  for (const kind of slabCutKinds()) {
+    if (!scope.holdsAll(kind) && !missing.includes(kind)) missing.push(kind);
+  }
+  return missing;
 }
 
 /**
@@ -1458,7 +1463,7 @@ function readBeams(model: ModelState, frame: Frame, problems: string[], units: U
     if (deck.selfWeightPsf === null) problems.push(`${deck.label} has no stated self-weight, so its own weight isn't counted`);
   }
   if (tributaryOn) {
-    problems.push(...floorWeightGaps(model, frame));
+    for (const warning of floorWeightGaps(model, frame)) problems.push(warning);
     const carriedDecks = new Set<string>();
     const conflictedDecks = new Set<string>();
     for (const deck of frame.decks) {
