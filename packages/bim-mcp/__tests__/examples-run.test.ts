@@ -353,6 +353,49 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.preview?.apply_with).toBeUndefined();
   });
 
+  it.each([
+    ["reading", "S-180", 1800],
+    ["hosting", "S-240", 2400],
+  ] as const)("catalog-room-study: %s keeps the selected fits and their catalogue evidence", async (scheme, sofaSku, sofaWidth) => {
+    const result = await runScriptThroughCoreTools(starterModel("catalogue-study"), KIT_EXAMPLE_SOURCES["catalog-room-study"] ?? "", {
+      repoRoot: REPO_ROOT, apply: true, values: { scheme },
+    });
+    expect(result.ok).toBe(true);
+    const report = Object.fromEntries(((result.preview?.report ?? []) as { label: string; value: unknown }[]).map(r => [r.label, r.value]));
+    expect(report["Refused MISSING-WIDTH"]).toMatch(/Missing or invalid width/);
+    expect(report["Refused MISSING-DEPTH"]).toMatch(/Missing or invalid depth/);
+    expect(report["Refused MISSING-UNIT"]).toMatch(/Missing or unsupported dimension unit/);
+    expect(report["Doorway candidate"]).toEqual([{ status: "clash", against: ["door_swing", "door_path"] }]);
+    expect(report.reading).toMatchObject({ status: "found", clear: 3, price: "unknown" });
+    expect(report.hosting).toMatchObject({ status: "found", clear: 3, price: "unknown" });
+    expect(report.Selected).toMatchObject({ scheme, price: "unknown", pieces: Array.from({ length: 3 }, () => expect.objectContaining({ status: "clear" })) });
+    const components = ofKind(result.model, "component");
+    expect(components).toHaveLength(3);
+    const sofa = components.find(e => e.kind === "component" && e.id.includes("sofa"));
+    expect(sofa).toMatchObject({ kind: "component", size: { x: sofaWidth } });
+    const chair = result.model.elements[`${scheme}-chair-1`];
+    expect(chair).toMatchObject({ kind: "component", size: { x: 762, y: 762 }, height: 863.6, typeId: "catalogue-chair" });
+    expect(result.model.elements["catalogue-chair"]).toMatchObject({ values: {
+      "architecture.ffe_vendor_width_mm": 762, "architecture.ffe_vendor_depth_mm": 762,
+      "architecture.ffe_vendor_height_mm": 863.6, "architecture.ffe_item_code": "C-30", "architecture.ffe_source_revision": "B",
+    } });
+    expect(report["Catalogue receipt"]).toEqual(expect.arrayContaining([expect.objectContaining({ item: sofaSku, price: "unknown" })]));
+    const [sheet] = ofKind(result.model, "sheet");
+    if (sheet?.kind !== "sheet" || sheet.number !== "A-9000") throw new Error("Missing catalogue sheet");
+    const { min, max } = sheetDrawingArea(sheet);
+    const ports = ofKind(result.model, "viewport");
+    expect(ports).toHaveLength(2);
+    for (const port of ports) {
+      if (port.kind !== "viewport" || port.sheetId !== sheet.id) throw new Error("Unlinked catalogue view");
+      for (const axis of ["x", "y"] as const) {
+        expect(port.center[axis] - port.size[axis] / 2).toBeGreaterThanOrEqual(min[axis]);
+        expect(port.center[axis] + port.size[axis] / 2).toBeLessThanOrEqual(max[axis]);
+      }
+    }
+    const printed = sceneToSvg(buildSheetSceneFor(result.model, sheet.id, { projectName: "Study" }));
+    for (const code of [sofaSku, "C-30", "T-100"]) expect(printed).toContain(code);
+  }, 120_000);
+
   // A new model starts with "Level 1" (starterModel, as the tool server and the hosted app make it).
   // Each example makes a "Level 1" at the same height: it uses the one there rather than making a second,
   // which the kernel refuses ("There is already a level named Level 1").
