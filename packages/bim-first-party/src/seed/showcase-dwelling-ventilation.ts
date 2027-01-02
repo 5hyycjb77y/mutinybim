@@ -101,7 +101,7 @@ export function showcaseDwellingVentilationSheet(model: ModelState): readonly Co
     ervBlock("calc-m408-erv", 45, "ERV-2A: ENERGY RECOVERY AT 60 CFM (LIVE)", SHOWCASE_ERV),
     ervBlock("calc-m408-erv-no-drop", 335, "THE SAME UNIT, CORE PRESSURE DROP SET TO 0 (LIVE)", { ...SHOWCASE_ERV, oa_pd_inwg: 0, ea_pd_inwg: 0 }),
     {
-      type: "create_text_note", itemId: "note-m408-erv", ownerId: DWELLING_VENTILATION_SHEET, at: { x: 45, y: 415 }, width: 560, textSize: 3.2,
+      type: "create_text_note", itemId: "note-m408-erv", ownerId: DWELLING_VENTILATION_SHEET, at: { x: 45, y: 485 }, width: 560, textSize: 3.2,
       paragraphs: [
         { runs: [{ text: "ONE RECOVERY COP ON EACH SHEET", bold: true }] },
         { runs: [{ text: "COP is the heat recovered over the fan power the core costs. The worked line and the last table print the same calculated value. With no fan power there is nothing to divide by, so the COP is not applicable." }] },
