@@ -2514,8 +2514,9 @@ function ventsOnOwnDrain(net: Dwv, f: Fixture, until: string | null = null): rea
         const into = port(prev);
         const out = port(net.parent.get(node) ?? null);
         const straight = into !== undefined && out !== undefined && into.x * out.x + into.y * out.y + into.z * out.z < -0.99;
-        if (!straight || others.length > 1) return keep();
-        if (since.length === 0 || !isVentedAlone(others[0] as string)) return own;
+        if (!straight) return keep();
+        // At a cross two drains join. One that has no vent of its own is enough to make the vents above a shared one.
+        if (since.length === 0 || !others.every(isVentedAlone)) return own;
         joined = true;
       }
       const vent = el.host || joined ? null : net.ventTakeoffAt(node, new Set([prev]));
@@ -2582,7 +2583,7 @@ export function cappedDrainVents(els: Elements): ReadonlyMap<string, ClosedVent>
   const wetAllowed = (f: Fixture, at: VentPoint): boolean =>
     !notAllowed.has(f.part.id) && (at.hostSegId !== null || net.branch(at.elementId).fixtures.every((id) => {
       const other = net.fixtureById.get(id);
-      return !other || (BATHROOM_GROUP.has(other.cls) && other.part.levelId === f.part.levelId);
+      return !other || (BATHROOM_GROUP.has(wetVentClassOf(els, other.part)) && other.part.levelId === f.part.levelId);
     }));
   const out = new Map<string, ClosedVent>();
   for (const f of net.fixtures) {
