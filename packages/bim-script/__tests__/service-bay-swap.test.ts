@@ -144,7 +144,7 @@ describe("service-bay-swap", () => {
   }, 120_000);
 
   it("finds a box in front of the door with pump A, apart from the pump's own access", async () => {
-    const { a } = await run("A", after((ctx) => {
+    const { a, out } = await run("A", after((ctx) => {
       const b = parts.part("Box", { type: "Box", category: "mechanical_equipment" });
       b.box({ length: units.mm(500), width: units.mm(500), height: units.mm(1000) });
       ctx.edit({ type: "save_part_types", label: "Box", types: [{ typeId: "box", definition: b.build() }] });
@@ -152,6 +152,22 @@ describe("service-bay-swap", () => {
     }));
     expect(a["Door approach"]).toMatchObject({ status: "finding", says: expect.stringContaining("BOX-1") });
     expect(a["Pump access"]?.status).toBe("clear");
+    // Pump A is narrower than the door: the box is what stops it, and the picture says so.
+    expect(a.Replacement).toMatchObject({ status: "finding", says: expect.stringMatching(/^Blocked by .*BOX-1/) });
+    expect(headings(out)).toContain("The way out is blocked");
+    expect(headings(out)).not.toContain("Won't fit the door");
+  }, 120_000);
+
+  it("leaves a feeder type the model already has as it is", async () => {
+    const { out, a } = await run("A", after((ctx) => {
+      ctx.edit({ type: "save_catalog_entry", entry: {
+        type: "feeder_type", mark: "F100", ratingA: 100, poles: 3, insulation: "XHHW", description: "The model's own", comments: "",
+        conductors: { sets: 1, phaseSize: "1", neutralSize: "1", groundSize: "6", material: "cu", groundRole: "egc" },
+        conduit: { type: "EMT", tradeSize: "2" }, conduitBelowGrade: { type: "PVC", tradeSize: "2" },
+      } });
+    }));
+    expect(JSON.stringify(out.batches).match(/"mark":"F100"/g)).toHaveLength(1);
+    expect(a["Power: breaker"]?.status).toBe("clear");
   }, 120_000);
 
   it("finds a soffit through the pump's service space", async () => {

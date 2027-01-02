@@ -79,6 +79,8 @@ const X = 6096;
 const Y = 4267;
 const DOOR_WIDTH = 1000;
 const PUMP_AT = { x: 3000, y: 2200 };
+/** The bay's own feeder type. Saving one under a mark the model already uses would change every feeder that has it. */
+const FEEDER = "SERVICE-BAY-F100";
 /** A column on a footing stands at each. */
 const CORNERS = [["A1", 0, 0], ["B1", X, 0], ["A2", 0, Y], ["B2", X, Y]] as const;
 // Clear of anything else in the model.
@@ -147,12 +149,12 @@ function buildBay(ctx: ScriptContext): Bay {
   ctx.edit({
     type: "save_catalog_entry",
     entry: {
-      type: "feeder_type", mark: "F100", ratingA: 100, poles: 3, insulation: "THHN", description: "Service bay feeder", comments: "",
+      type: "feeder_type", mark: FEEDER, ratingA: 100, poles: 3, insulation: "THHN", description: "Service bay feeder", comments: "",
       conductors: { sets: 1, phaseSize: "2", neutralSize: "2", groundSize: "8", material: "cu", groundRole: "egc" },
       conduit: { type: "EMT", tradeSize: "1-1/4" }, conduitBelowGrade: { type: "PVC", tradeSize: "1-1/4" },
     },
   });
-  ctx.edit({ type: "create_service_link", linkId: "service-bay-feeder", sourceId: mdp.id, members: [{ elementId: pp1.id }], electrical: { ratingA: 100, feederType: "F100" } });
+  ctx.edit({ type: "create_service_link", linkId: "service-bay-feeder", sourceId: mdp.id, members: [{ elementId: pp1.id }], electrical: { ratingA: 100, feederType: FEEDER } });
   // No breaker is given, so the circuit takes pump A's largest allowed breaker: 35 A.
   ctx.edit({ type: "create_service_link", linkId: "service-bay-pump", sourceId: pp1.id, members: [{ elementId: pump.id, connector: "power" }] });
 
@@ -303,7 +305,7 @@ function replacement(bay: Bay): Answer {
   return {
     question,
     ...verdict(
-      way?.status === "blocked" ? [`Blocked by ${way.blockers.map((b) => wallName(bay, b.elementId)).join(" and ")}.`] : [],
+      way?.status === "blocked" ? [`Blocked by ${way.blockers.map((b) => (b.elementId && bay.ctx.model.find(b.elementId)?.kind === "wall" ? wallName(bay, b.elementId) : b.name)).join(" and ")}.`] : [],
       [...(way?.uncheckedReasons ?? ["No way out is saved."]), ...unreadLinks(bay)],
       "The way out is clear with the door leaf off.",
     ),
@@ -449,7 +451,7 @@ function drawBay(bay: Bay, name: "A" | "B", answers: Answers): string {
   const tell = (answer: Answer | undefined, clear: string, finding: string) =>
     answer?.status === "clear" ? [clear, "#1b7a3d"] as const : answer?.status === "finding" ? [finding, "#b3261e"] as const : ["Not known", "#5f6368"] as const;
 
-  const [door, doorColor] = tell(answers.Replacement, "Fits the door", "Won't fit the door");
+  const [door, doorColor] = tell(answers.Replacement, "Fits the door", pump.width > DOOR_WIDTH ? "Won't fit the door" : "The way out is blocked");
   write({ x: 3000, y: 100, z: 1900 }, { right: 83, up: -112, width: 136 }, door, `${pump.width} mm wide, door is ${DOOR_WIDTH}`, doorColor);
   const gap = Y - 200 - PUMP_AT.y - pump.length / 2;
   const [seal, sealColor] = tell(answers["Pump access"], "Room to service it", pump.sealAccess > gap ? "No room to service it" : "Check the service space");
