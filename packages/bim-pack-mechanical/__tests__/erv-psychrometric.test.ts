@@ -281,6 +281,7 @@ describe("mech.erv_psychrometric_sizing CALC_SHEET_POINT block", () => {
     const { text, unresolved } = renderCalcSheet(spec, evaluation);
     return {
       step: evaluation.values.cop_th,
+      fanStep: evaluation.values.fan_kw,
       stepText: text.split("\n").find((l) => l.startsWith("Thermal recovery to fan penalty COP"))?.split(" | ")[1],
       tableText: /COP (?:= )?([\d.,]+|not applicable)/.exec(text.split("\n").find((l) => l.startsWith("Core Fan Penalty")) ?? "")?.[1],
       tableKw: [...(text.split("\n").find((l) => l.startsWith("Core Fan Penalty")) ?? "").matchAll(/([\d.,]+) kW(?!_)/g)].map((m) => Number(m[1])),
@@ -301,6 +302,37 @@ describe("mech.erv_psychrometric_sizing CALC_SHEET_POINT block", () => {
     expect(sheet.step! / cop).toBeCloseTo(1, 10);
     expect(sheet.tableText).toBe(sheet.stepText);
     expect(Number(sheet.tableText)).toBeCloseTo(cop, 2);
+  });
+
+  /** The double `steps` places away from a positive one. */
+  const beside = (v: number, steps: number) => {
+    const view = new DataView(new ArrayBuffer(8));
+    view.setFloat64(0, v);
+    view.setBigInt64(0, view.getBigInt64(0) + BigInt(steps));
+    return view.getFloat64(0);
+  };
+
+  it.each([
+    ["8.045, unequal pressure drops", 5.851276930594658, 4.787408397759266, 8.045],
+    ["14.005, equal pressure drops", null, null, 14.005],
+  ] as const)("prints one COP where the third decimal is a 5, and on the next numbers each side: %s", (_label, oaPd, eaPd, target) => {
+    const at = (oa_pd_inwg: number, ea_pd_inwg = oa_pd_inwg) => ({ ...BASE_WHEEL, oa_pd_inwg, ea_pd_inwg });
+    // COP goes as one over the pressure drop.
+    const tuned = oaPd ?? copOf(at(1)).detail.fan_balance.recovery_cop / target;
+    const cops = Array.from({ length: 17 }, (_, i) => {
+      const input = at(beside(tuned, i - 8), eaPd ?? undefined);
+      const run = copOf(input);
+      const { recovery_cop: cop, fan_penalty_kw: fan } = run.detail.fan_balance;
+      const sheet = drawn(input);
+      expect([sheet.step, sheet.fanStep]).toEqual([cop, fan]);
+      expect(sheet.tableText).toBe(sheet.stepText);
+      expect(run.values.find((v) => v.key === "recovery_cop")?.value).toBe(Number(sheet.stepText));
+      expect(run.steps.at(-1)?.detail).toContain(`COP = ${sheet.stepText}.`);
+      return cop;
+    });
+    expect(Math.min(...cops)).toBeLessThan(target);
+    expect(Math.max(...cops)).toBeGreaterThanOrEqual(target);
+    expect(cops[8]).toBeCloseTo(target, 12);
   });
 
   it.each([["none", 0], ["next to none", 1e-7]] as const)("says a COP is not applicable when the fan power is %s", (_label, pd) => {

@@ -29,7 +29,8 @@
  *   thermal demand (kW_th / tons) and thermal-to-fan recovery COP.
  */
 
-import { defineCalc, methodCite, round, type CalcIssue, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
+import { defineCalc, methodCite, type CalcIssue, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
+import { roundAsPrinted as round } from "./erv-round";
 import { convert } from "@permitzip/bim-units";
 import { z } from "zod";
 import {
