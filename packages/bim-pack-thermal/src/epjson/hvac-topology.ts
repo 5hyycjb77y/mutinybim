@@ -53,7 +53,7 @@ import {
   dxFlowRatioOk,
   fanPowerW,
   heatingCopFromRatings,
-  combustionEfficiencyFraction,
+  efficiencyFraction,
   readHvacProductData,
   heatingSectionType,
   type HvacHeatingType,
@@ -842,6 +842,40 @@ function isHeatingWater(label: string, context?: "plant" | "heating_coil"): bool
   if (/(?:^|[^a-z0-9])(?:(?:h|[lmh]t)?hw(?:[src]?p|s|r|t|coil|pump|tank)?|(?:heating|hot)[ _-]*water)(?:$|[^a-z])/.test(text)) return true;
   if (context === "plant") return /\bheating\b|\bhot[ _-]+(?:pump|tank)\b/.test(text);
   return context === "heating_coil" && !/chilled|chw/.test(text) && /water|hydronic/.test(text);
+}
+
+/** A pipe service outranks a connector id, which outranks a label or mark.
+ * One pump cannot donate its motor and head to two unrelated plant loops. */
+function pumpService(pump: ResolvedPart, warnings: string[]): { kind: PlantLoopKind; weight: number } | undefined {
+  const services = new Set<PlantLoopKind | "other">();
+  function identify(raw: string): void {
+    const text = raw.trim().toLowerCase();
+    if (/(?:^|[^a-z0-9])(?:dhw|domestic|potable|service[ _-]+hot[ _-]*water)/.test(text)) services.add("other");
+    else {
+      if (isHeatingWater(text, "plant")) services.add("hw");
+      if (/(?:^|[^a-z0-9])(?:chw|chilled)/.test(text)) services.add("chw");
+      if (/(?:^|[^a-z0-9])(?:cw|condenser|process[ _-]*water|process$)/.test(text)) services.add("cw");
+    }
+  }
+  const pipes = pump.def.connectors.filter((c) => c.domain === "pipe");
+  for (const c of pipes) identify(String(c.systemKind ?? ""));
+  let weight = 3;
+  if (!services.size) {
+    weight = 2;
+    for (const c of pipes) {
+      if (/^(?:hydronic(?:_supply|_return)?)?$/.test(String(c.systemKind ?? "").trim().toLowerCase())) identify(c.id);
+    }
+  }
+  if (!services.size) {
+    weight = 1;
+    identify(pump.textKey);
+  }
+  if (services.size > 1) {
+    warnings.push(`${pump.part.mark || pump.part.id}: conflicting water services. Check the pump connections. Its motor efficiency and head were not used.`);
+    return undefined;
+  }
+  const [kind] = services;
+  return kind && kind !== "other" ? { kind, weight } : undefined;
 }
 
 function hasHeatingWaterConnector(def: PartTypeDefinition): boolean {
@@ -1765,7 +1799,7 @@ export function compileHvacTopologyToEpJson(
 
   function statedEfficiency(rp: ResolvedPart, label: string, stated: number | undefined, fallback: number): number {
     if (stated === undefined) return fallback;
-    const fraction = combustionEfficiencyFraction(stated);
+    const fraction = efficiencyFraction(stated);
     if (fraction !== undefined) return fraction;
     warnings.push(`${rp.part.mark || rp.part.id}: ${label} efficiency ${stated} can't be used, so the simulation assumes ${fallback}. Give a fraction from 0.01 to 1, or a percent above 10 and up to 100.`);
     return fallback;
@@ -1775,20 +1809,20 @@ export function compileHvacTopologyToEpJson(
     const ASSUMED = 0.9;
     if (!pump) return { value: ASSUMED, from: "assumed, no pump found for this loop" };
     const mark = pump.part.mark || pump.part.id;
-    // One pump can match two loops.
     const warnOnce = (text: string): void => {
       if (!warnings.includes(text)) warnings.push(text);
     };
     const motor = readPartOrSectionNum(pump, ["motor_efficiency"]);
     const stated = motor ?? readPartOrSectionNum(pump, ["efficiency"]);
-    const notNumber = statedNonNumber(pump, "motor_efficiency");
+    const invalidMotor = statedNonNumber(pump, "motor_efficiency");
+    const notNumber = invalidMotor ?? (motor === undefined ? statedNonNumber(pump, "efficiency") : undefined);
     if (notNumber !== undefined) {
-      const used = roundN((stated === undefined ? undefined : combustionEfficiencyFraction(stated)) ?? ASSUMED, 3);
-      warnOnce(`${mark}: motor_efficiency ${notNumber} isn't a number, so the simulation uses ${used}. Give a fraction from 0.01 to 1, or a percent above 10 and up to 100.`);
+      const used = roundN((stated === undefined ? undefined : efficiencyFraction(stated)) ?? ASSUMED, 3);
+      warnOnce(`${mark}: ${invalidMotor !== undefined ? "motor_efficiency" : "efficiency"} ${notNumber} isn't a number, so the simulation uses ${used}. Give a fraction from 0.01 to 1, or a percent above 10 and up to 100.`);
     }
     if (stated === undefined) return { value: ASSUMED, from: `assumed, ${mark} states ${notNumber ?? "none"}` };
     const value = roundN(statedEfficiency(pump, "pump motor", stated, ASSUMED), 3);
-    if (combustionEfficiencyFraction(stated) === undefined) return { value, from: `assumed, ${mark} states ${stated}` };
+    if (efficiencyFraction(stated) === undefined) return { value, from: `assumed, ${mark} states ${stated}` };
     if (motor !== undefined) return { value, from: `${mark} motor_efficiency` };
     warnOnce(`${mark}: the simulation uses its efficiency, ${stated}, as the pump motor's. If that is the pump's own efficiency, give motor_efficiency too.`);
     return { value, from: `${mark} efficiency` };
@@ -3993,6 +4027,14 @@ export function compileHvacTopologyToEpJson(
   // 6. Emit PlantLoops (CHW, HW, CW)
   const plantLoopSummaries: HvacTopologyPlantLoopSummary[] = [];
 
+  const loopPumps = new Map<PlantLoopKind, { pump: ResolvedPart; weight: number }>();
+  for (const pump of pumps) {
+    const service = pumpService(pump, warnings);
+    if (service && service.weight > (loopPumps.get(service.kind)?.weight ?? 0)) {
+      loopPumps.set(service.kind, { pump, weight: service.weight });
+    }
+  }
+
   const emitPlantLoop = (
     loopKind: PlantLoopKind,
     loopName: string,
@@ -4016,11 +4058,7 @@ export function compileHvacTopologyToEpJson(
     const pumpName = `${loopName}_Pump`;
 
     // Find matching modeled pump if any
-    const loopPump = pumps.find((p) => {
-      if (loopKind === "chw") return /chw|chilled/.test(p.textKey) || hasAnyConnectorSystem(p.def, /chilled/);
-      if (loopKind === "hw") return isHeatingWater(p.textKey, "plant") || hasHeatingWaterConnector(p.def);
-      return /cw|condenser/.test(p.textKey) || hasAnyConnectorSystem(p.def, /condenser|process/);
-    });
+    const loopPump = loopPumps.get(loopKind)?.pump;
     const pumpHeadPa = loopPump ? (readPartOrSectionNum(loopPump, ["head_pa", "pump_head_pa"]) ?? 179_352) : 179_352;
     const pumpMotor = pumpMotorEfficiency(loopPump);
 

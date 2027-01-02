@@ -293,10 +293,13 @@ export function readHeatingType(input: HvacProductDataInput): Sourced<HvacHeatin
 
 /** Accept a fraction or a percent label for a combustion or motor efficiency, never a heat-pump COP.
  * Shift decimal percent text before rounding so 95.35 and 0.9535 have the same binary value. */
-export function combustionEfficiencyFraction(value: number): number | undefined {
+export function efficiencyFraction(value: number): number | undefined {
   if (value >= 0.01 && value <= 1) return value;
   return value > 10 && value <= 100 ? Number(`${value}e-2`) : undefined;
 }
+
+/** Retained for existing callers. Pump motors and combustion equipment share the same conversion. */
+export { efficiencyFraction as combustionEfficiencyFraction };
 
 /** Everything the energy export takes from a unit's product data. */
 export function readHvacProductData(input: HvacProductDataInput): HvacProductData {
@@ -335,7 +338,7 @@ export function readHvacProductData(input: HvacProductDataInput): HvacProductDat
   const afue = readParam(input, HVAC_RATING_PARAMS.afue);
   const burnerFraction = first(input, [["burner_efficiency", 1], ["heating_efficiency", 1], ["thermal_efficiency", 1]]);
   const stated = afue ?? burnerFraction;
-  const fraction = stated && combustionEfficiencyFraction(stated.value);
+  const fraction = stated && efficiencyFraction(stated.value);
   const burnerEfficiency: Sourced<number> | undefined = stated
     ? fraction !== undefined ? { value: fraction, from: stated.from } : undefined
     : heatingCapacityW && heatingInputW && heatingType?.value === "gas"

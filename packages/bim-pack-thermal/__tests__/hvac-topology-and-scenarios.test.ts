@@ -494,6 +494,8 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
     for (const [motor, shown] of [["89.5%", '"89.5%"'], ["0.895", '"0.895"'], [false, "false"], [true, "true"]] as const) {
       const notNumber = [0.9, `assumed, P-9 states ${shown}`, ["not a number"]];
       expect(pump({ motor_efficiency: motor })).toEqual(notNumber);
+      expect(pump({ efficiency: motor })).toEqual(notNumber);
+      expect(pump({ motor_efficiency: 0.91, efficiency: motor })).toEqual([0.91, "P-9 motor_efficiency", []]);
       expect(pump({}, motor)).toEqual(notNumber);
       expect(pump({ efficiency: 0.71, motor_efficiency: motor })).toEqual([0.71, "P-9 efficiency", ["not a number", "plain"]]);
       expect(pump({ motor_efficiency: motor }, 93)).toEqual([0.93, "P-9 motor_efficiency", ["not a number"]]);
@@ -534,6 +536,10 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
       ["Photovoltaic", "P-8", inlet("dhw_in", "hydronic"), false],
       ["Circulator", "P-8", inlet("hw_in", "chilled_water_supply"), false],
       ["Circulator", "HWP-2", [], true],
+      ["HW pump", "HWP-2", inlet("hw_in", "chilled_water_supply"), false],
+      ["Hot water", "HWP-2", inlet("hw_in", "domestic_hot_water"), false],
+      ["CHW pump", "CHWP-3", inlet("chw_in", "heating_water_return"), true],
+      ["HW pump", "HWP-2", [...inlet("supply", "heating_water_supply"), ...inlet("return", "chilled_water_return")], false],
       ["Circulator", "HHWP3", [], true],
       ["Circulator", "HWRP-1", [], true],
       ["Hot Water", "P-8", [], true],
@@ -545,7 +551,13 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
         sections: [{ id: "motor", name: "Motor", role: "pump", order: 0 }],
       });
       const part = makePart("eq-test-pump", "pt-test-pump", levelId, mark, { x: -3000, y: 2200 }, { motor_efficiency: 91 });
-      const { summary } = compileHvacTopologyToEpJson(withAddedElements(model, [type, part]), zones);
+      // A connector-backed rating must also win over a label-only pump read first.
+      const other = mark === "CHWP-3" ? heating("eq-a-hwp") : [];
+      const { summary, warnings } = compileHvacTopologyToEpJson(withAddedElements(model, [...other, type, part]), zones);
+      if (connectors.length === 2) expect(warnings.some((w) => w.includes("conflicting water services"))).toBe(true);
+      const sources = summary.plantLoops.filter((l) => l.pumpMotorEfficiency.from === mark + " motor_efficiency");
+      const chilledSupply = connectors.length === 1 && connectors[0]?.systemKind === "chilled_water_supply";
+      expect(sources.map((l) => l.loopKind)).toEqual(hw ? ["hw"] : chilledSupply ? ["chw"] : []);
       expect(summary.plantLoops.find((l) => l.loopKind === "hw")?.pumpMotorEfficiency).toEqual(
         hw ? { value: 0.91, from: mark + " motor_efficiency" } : { value: 0.9, from: "assumed, no pump found for this loop" },
       );
