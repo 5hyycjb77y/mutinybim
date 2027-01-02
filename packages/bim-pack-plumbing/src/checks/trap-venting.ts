@@ -1,6 +1,6 @@
 import { elementsOfKind, resolveConnectors, type BimElement, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
 import { closedVentOf, fullSizeStackVent, ownVentState, type ClosedVent } from "./capped-vents";
-import { checkCircuitVenting } from "./circuit-venting";
+import { checkCircuitVenting, circuitCheckedVents } from "./circuit-venting";
 import { canBeWetVented, canSupplyWetVent, cappedDrainVents, individualDrainVents, wetVentClassOf, wetVentedFixtures, type FixtureClass } from "./vent-layout";
 import {
   checkIslandVenting,
@@ -68,19 +68,30 @@ function wetVentOf(els: Elements, part: PartInstance, branchFixtures: readonly P
   return capped;
 }
 
-/** The capped vent on this fixture's own drain, where the open vents on its branch are all on other fixtures' own drains and don't serve it. */
+/**
+ * The capped vent on this fixture's own drain, where no open vent on its branch is known to serve it. One on another
+ * fixture's own drain doesn't. A shared one could, as a circuit vent, but counts only where the circuit vent check reads
+ * this fixture with it: otherwise nothing checks its size.
+ */
 function cappedOwnDrainVent(els: Elements, part: PartInstance, openVentIds: readonly string[]): ClosedVent | null {
   const capped = cappedDrainVents(els).get(part.id);
   if (!capped) return null;
-  const individual = individualVentIds(els);
-  return openVentIds.every((id) => individual.has(id)) ? capped : null;
+  const { individual, circuit } = ventRolesOf(els);
+  const checked = circuit.get(part.id);
+  return openVentIds.some((id) => !individual.has(id) && checked?.has(id)) ? null : capped;
 }
 
-const individualIdsCache = new WeakMap<object, ReadonlySet<string>>();
-function individualVentIds(els: Elements): ReadonlySet<string> {
-  let ids = individualIdsCache.get(els);
-  if (!ids) individualIdsCache.set(els, (ids = new Set([...individualDrainVents(els).values()].flat())));
-  return ids;
+interface VentRoles {
+  /** Vents on one fixture's own drain. */
+  readonly individual: ReadonlySet<string>;
+  /** By fixture: the vents the circuit vent check sizes for it. */
+  readonly circuit: ReadonlyMap<string, ReadonlySet<string>>;
+}
+const ventRolesCache = new WeakMap<object, VentRoles>();
+function ventRolesOf(els: Elements): VentRoles {
+  let roles = ventRolesCache.get(els);
+  if (!roles) ventRolesCache.set(els, (roles = { individual: new Set([...individualDrainVents(els).values()].flat()), circuit: circuitCheckedVents(els) }));
+  return roles;
 }
 
 /** The most elements a capped vent's finding lists; the rest stay in its `group`. */

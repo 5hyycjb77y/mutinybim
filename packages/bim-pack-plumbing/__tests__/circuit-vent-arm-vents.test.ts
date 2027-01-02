@@ -229,6 +229,17 @@ describe("trap check: a capped vent on a trap arm beside open ones", () => {
     for (const capped of [[], [1], [2, 3]]) expect(unvented({ lavs: lavs(3, "arm"), capped })).toEqual([]);
     expect(unvented({ lavs: lavs(3, "arm"), sinks: true, capped: [1, 2], sharedAfter: 2, sharedIn: 2 })).toEqual([]);
   });
+
+  it("is reported below a shared vent only where no circuit vent check reads the sink with it", () => {
+    const below = (n: number, more: Partial<Scene> = {}) => ({ lavs: ["none", ...lavs(n - 1, "arm")] as How[], sinks: true, capped: Array.from({ length: n - 1 }, (_, i) => i + 2), sharedAfter: 1, sharedIn: 2, ...more });
+    const sized = ["lav-2", "lav-3"].map((id) => `circuit_vent_undersized ${id}-v`);
+    // Two sinks are no battery, so nothing sizes the vent they share. Three are: every vent there is sized, the capped 1-1/2 in. ones too.
+    expect([unvented(below(2)), found(below(2))]).toEqual([["fixture_vent_capped lav-2"], []]);
+    expect([unvented(below(3)), found(below(3))]).toEqual([[], sized]);
+    expect([unvented(below(3, { sharedIn: 1.5 })), found(below(3, { sharedIn: 1.5 }))]).toEqual([[], [SHARED, ...sized]]);
+    // A bathroom group may be wet vented there.
+    expect(unvented(below(2, { sinks: false }))).toEqual([]);
+  });
 });
 
 describe("trap check: a capped vent on an arm that meets its neighbours at a fitting of its own", () => {
@@ -237,7 +248,7 @@ describe("trap check: a capped vent on an arm that meets its neighbours at a fit
   const FROM = { A: { x: -1, y: 0 }, B: { x: 0, y: -1 }, C: { x: 0, y: 1 } } as const;
 
   /** Fixtures on 4 ft arms, each with a vent on a tee halfway along, that meet at one tee, wye or cross and drain on towards +x. No fitting here is hosted on a pipe. */
-  function meeting(joint: Joint, kinds: Partial<Record<"A" | "B" | "C", PartTypeDefinition>>, other: PartTypeDefinition, capped: readonly string[]): ModelState {
+  function meeting(joint: Joint, kinds: Partial<Record<"A" | "B" | "C", PartTypeDefinition>>, other: PartTypeDefinition, capped: readonly string[], open: { readonly ventIn?: number; readonly label?: string } = {}): ModelState {
     const b = new VentBuilding();
     const run = (idPrefix: string, system: typeof SAN | typeof VENT, inches: number, elevationMm: number, points: object[], more: object = {}) =>
       b.ok({ type: "route_run", idPrefix, levelId: "lvl-1", domain: "pipe", size: PVC(inches), system, elevationMm, points, ...more } as Parameters<VentBuilding["ok"]>[0]);
@@ -247,7 +258,7 @@ describe("trap check: a capped vent on an arm that meets its neighbours at a fit
       const type = kinds[arm] ?? other;
       b.place(arm, type === SINK ? "pt-sink" : "pt-lav", type, point(arm, 4), 0);
       run(`${arm}-up`, SAN, 1.5, z(4), [point(arm, 4), point(arm, 2)], { slopeInPerFt: 0.25, from: { kind: "part", partId: arm, connectorId: "waste" } });
-      run(`${arm}-vent`, VENT, 1.5, z(2), [point(arm, 2), { ...point(arm, 2), elevationMm: 12 * FT }], capped.includes(arm) ? { capEnd: true } : {});
+      run(`${arm}-vent`, VENT, capped.includes(arm) ? 1.5 : (open.ventIn ?? 1.5), z(2), [point(arm, 2), { ...point(arm, 2), elevationMm: 12 * FT }], capped.includes(arm) ? { capEnd: true } : {});
       run(`${arm}-down`, SAN, 1.5, z(2), [point(arm, 2), { x: 0, y: 0 }], { slopeInPerFt: 0.25 });
     }
     run("out", SAN, 2, z(0), [{ x: 0, y: 0 }, { x: 10 * FT, y: 0 }], { slopeInPerFt: 0.25 });
@@ -269,6 +280,7 @@ describe("trap check: a capped vent on an arm that meets its neighbours at a fit
     const outward = (arm: "A" | "B" | "C", sign: 1 | -1) => ({ x: FROM[arm].x * sign + 0, y: FROM[arm].y * sign + 0, z: 0 });
     for (const arm of ARMS[joint]) join(`${arm}-tee`, "tee", [[last(`${arm}-up`), "end", outward(arm, 1)], [`${arm}-down-s1`, "start", outward(arm, -1)], [`${arm}-vent-s1`, "start", { x: 0, y: 0, z: 1 }]]);
     join("meet", joint === "wye" ? "wye" : "tee", [...ARMS[joint].map((arm) => [`${arm}-down-s1`, "end", outward(arm, 1)] as const), ["out-s1", "start", { x: 1, y: 0, z: 0 }]]);
+    if (open.label) for (const arm of ARMS[joint]) if (!capped.includes(arm)) elements[`${arm}-vent-s1`] = { ...(elements[`${arm}-vent-s1`] as RunSegment), label: open.label } as RunSegment;
     return { ...b.head, elements };
   }
   const said = (joint: Joint, type: PartTypeDefinition, capped: readonly string[], kinds = {}): string[] => checkTrapVenting(meeting(joint, kinds, type, capped)).map((f) => `${f.code} ${f.elementIds.filter((id) => id.length === 1).join()}`);
@@ -278,9 +290,24 @@ describe("trap check: a capped vent on an arm that meets its neighbours at a fit
     for (const arm of joint === "cross" ? ARMS.cross : (["A"] as const)) expect(said(joint, SINK, [arm])).toEqual([`fixture_vent_capped ${arm}`]);
   });
 
-  it("is not reported where the neighbour's vent sits on the run it joins, as a circuit vent does", () => {
-    // A's drain runs straight on through the tee or wye, and B's joins it below A's vent (IPC 914).
-    for (const joint of ["tee", "wye"] as const) expect(said(joint, SINK, ["B"])).toEqual([]);
+  describe.each(["tee", "wye"] as const)("a sink that joins its neighbour's drain below that neighbour's vent, at a %s", (joint) => {
+    // A's drain runs straight on and B's joins it below A's vent, so A's vent could only serve B as a circuit vent.
+    const both = (ventIn: number, label?: string) => {
+      const m = meeting(joint, {}, SINK, ["B"], { ventIn, label });
+      return { trap: checkTrapVenting(m).map((f) => `${f.code} ${f.anchorId}`), circuit: checkCircuitVenting(m).map((f) => `${f.code} ${f.anchorId}`) };
+    };
+
+    it.each([1.25, 1.5, 2])("is reported when no circuit vent check reads the two, whatever size the open vent is: %s in.", (ventIn) => {
+      expect(both(ventIn)).toEqual({ trap: ["fixture_vent_capped B"], circuit: [] });
+      // A label that doesn't say circuit vent changes nothing.
+      expect(both(ventIn, "Vent V-1")).toEqual(both(ventIn));
+    });
+
+    it("is left to the circuit vent check when the open vent is labelled as one", () => {
+      for (const ventIn of [1.25, 1.5]) expect(both(ventIn, "Circuit Vent CV-1")).toEqual({ trap: [], circuit: ["circuit_vent_undersized A-vent-s1", "circuit_vent_undersized B-vent-s1"] });
+      // The capped vent is 1-1/2 in., so it is still sized. The open 2 in. vent passes.
+      expect(both(2, "Circuit Vent CV-1")).toEqual({ trap: [], circuit: ["circuit_vent_undersized B-vent-s1"] });
+    });
   });
 
   it.each(JOINTS)("is not reported for a lavatory that its neighbours wet vent: %s", (joint) => {
@@ -293,5 +320,6 @@ describe("trap check: a capped vent on an arm that meets its neighbours at a fit
 
   it("is reported for a lavatory where a kitchen sink drains into the same joint", () => {
     for (const joint of JOINTS) expect(said(joint, LAV, ["A"], { B: SINK })).toEqual(["fixture_vent_capped A"]);
+    for (const joint of ["tee", "wye"] as const) expect(said(joint, LAV, ["B"], { A: SINK })).toEqual(["fixture_vent_capped B"]);
   });
 });

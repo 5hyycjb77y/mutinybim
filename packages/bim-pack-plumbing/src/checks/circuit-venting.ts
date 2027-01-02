@@ -19,23 +19,25 @@ import {
   type VentingFinding,
 } from "./venting";
 
-/**
- * Checks circuit-vented horizontal branches (IPC 914):
- *  - Detects branches tagged with `vent_method: "circuit"` / `circuit_vent: true` / system name
- *    matching `circuit vent`, OR horizontal sanitary branches serving a battery of >= 3 fixtures
- *    where fixtures share branch-level vent(s) instead of individual fixture vents. Without a tag, a
- *    fixture with a vent of its own (on its vent connector, or on its drain before that meets another
- *    fixture's) is no part of the battery, and its vent is not sized as the battery's.
- *  - Verifies fixture count <= `venting.circuitVentMaxFixtures` (default 8),
- *    circuit vent pipe size >= `venting.circuitVentMinSizeIn` (default 2") and >= half the branch drain,
- *    and relief vent presence when discharging into a multi-story stack (`venting.circuitVentRequireReliefVent`).
- */
-export function checkCircuitVenting(model: Pick<ModelState, "elements">, rulesOverride?: ResolvedPlumbingCodeRules): readonly VentingFinding[] {
-  const els = model.elements;
-  const rules = codeRulesFor(els, rulesOverride);
-  const vr = rules.venting;
-  const code = rules.codeBasis;
-  const findings: VentingFinding[] = [];
+/** One horizontal branch that the circuit vent check reads, tagged as circuit vented or found to be a battery. */
+interface CircuitBranch {
+  readonly anchor: RunSegment;
+  readonly branchSegs: readonly RunSegment[];
+  /** The fixtures that count towards the limit. */
+  readonly fixtures: readonly PartInstance[];
+  readonly ventSegs: ReadonlyMap<string, RunSegment>;
+  /** The vents whose size is checked. */
+  readonly sizedVents: readonly RunSegment[];
+  readonly connectedStacks: ReadonlyMap<ElementId, RunSegment>;
+}
+
+const circuitBranchesCache = new WeakMap<object, readonly CircuitBranch[]>();
+
+/** Every branch the circuit vent check reads. Worked out once per model. */
+function circuitBranches(els: ModelState["elements"]): readonly CircuitBranch[] {
+  const hit = circuitBranchesCache.get(els);
+  if (hit) return hit;
+  const out: CircuitBranch[] = [];
 
   // Group horizontal sanitary segments into connected horizontal branches (stop at vertical stacks).
   const horizDrains = elementsOfKind(els, "run_segment").filter((s) => isDrainSegment(els, s) && !isVertical(s));
@@ -146,8 +148,46 @@ export function checkCircuitVenting(model: Pick<ModelState, "elements">, rulesOv
       if (shared.length > 0) sizedVents = shared;
     }
 
+    out.push({ anchor, branchSegs, fixtures: taggedCircuit ? fixtures : unventedFixtures, ventSegs, sizedVents, connectedStacks });
+  }
+  circuitBranchesCache.set(els, out);
+  return out;
+}
+
+/** By fixture: the vents the circuit vent check sizes on its branch. A fixture that isn't here is on no branch that check reads. */
+export function circuitCheckedVents(els: ModelState["elements"]): ReadonlyMap<string, ReadonlySet<string>> {
+  const out = new Map<string, ReadonlySet<string>>();
+  for (const { fixtures, sizedVents } of circuitBranches(els)) {
+    const vents = new Set<string>(sizedVents.map((v) => v.id));
+    for (const { id } of fixtures) {
+      const other = out.get(id);
+      out.set(id, other ? new Set([...other, ...vents]) : vents);
+    }
+  }
+  return out;
+}
+
+/**
+ * Checks circuit-vented horizontal branches (IPC 914):
+ *  - Detects branches tagged with `vent_method: "circuit"` / `circuit_vent: true` / system name
+ *    matching `circuit vent`, OR horizontal sanitary branches serving a battery of >= 3 fixtures
+ *    where fixtures share branch-level vent(s) instead of individual fixture vents. Without a tag, a
+ *    fixture with a vent of its own (on its vent connector, or on its drain before that meets another
+ *    fixture's) is no part of the battery, and its vent is not sized as the battery's.
+ *  - Verifies fixture count <= `venting.circuitVentMaxFixtures` (default 8),
+ *    circuit vent pipe size >= `venting.circuitVentMinSizeIn` (default 2") and >= half the branch drain,
+ *    and relief vent presence when discharging into a multi-story stack (`venting.circuitVentRequireReliefVent`).
+ */
+export function checkCircuitVenting(model: Pick<ModelState, "elements">, rulesOverride?: ResolvedPlumbingCodeRules): readonly VentingFinding[] {
+  const els = model.elements;
+  const rules = codeRulesFor(els, rulesOverride);
+  const vr = rules.venting;
+  const code = rules.codeBasis;
+  const findings: VentingFinding[] = [];
+
+  for (const { anchor, branchSegs, fixtures, ventSegs, sizedVents, connectedStacks } of circuitBranches(els)) {
     const branchMaxIn = Math.max(...branchSegs.map((s) => nominalInOf(s.size)));
-    const fixtureCount = taggedCircuit ? Math.max(fixtures.length, unventedFixtures.length) : unventedFixtures.length;
+    const fixtureCount = fixtures.length;
 
     // 1. Max fixtures on a circuit-vented branch (IPC 914.1: default 8)
     if (fixtureCount > vr.circuitVentMaxFixtures) {
@@ -155,7 +195,7 @@ export function checkCircuitVenting(model: Pick<ModelState, "elements">, rulesOv
         kind: "circuit_vent",
         code: "circuit_vent_too_many_fixtures",
         severity: "error",
-        elementIds: [anchor.id, ...(taggedCircuit ? fixtures : unventedFixtures).map((f) => f.id)],
+        elementIds: [anchor.id, ...fixtures.map((f) => f.id)],
         anchorId: anchor.id,
         message: `Circuit-vented branch ${runLabel(els, anchor)} serves ${fixtureCount} fixtures, exceeding the ${vr.circuitVentMaxFixtures}-fixture limit (${code} / IPC 914.1)`,
         cite: `${code} / IPC 914.1`,
