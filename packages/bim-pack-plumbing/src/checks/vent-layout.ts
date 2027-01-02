@@ -2434,6 +2434,143 @@ export function wetVentedFixtures(els: Elements, vents: "open" | "drawn"): Reado
   return wet;
 }
 
+/**
+ * The vent pipes on one fixture's own drain: joined to it before it meets a drain from another fixture.
+ * Where other fixtures tee into this fixture's pipe, that pipe is already the shared drain. A vent on it above
+ * them is this fixture's alone only when each of them has a vent of its own: otherwise it is where a circuit
+ * vent sits (IPC 914), and it serves them too. With `until`, the walk ends below that node.
+ */
+function ventsOnOwnDrain(net: Dwv, f: Fixture, until: string | null = null): readonly string[] {
+  const own: string[] = [];
+  // Found since this drain last teed into another pipe, above the first fixture that joins it there.
+  let since: string[] = [];
+  let joined = false;
+  const keep = (): readonly string[] => {
+    own.push(...since);
+    since = [];
+    joined = false;
+    return own;
+  };
+  const carriesFixture = (node: string): boolean => net.branch(node).fixtures.length > 0;
+  /** What joins here is one fixture's drain, and that fixture has a vent of its own above this point. Nothing else drains into that piping, so this goes no deeper. */
+  const isVentedAlone = (node: string): boolean => {
+    const { fixtures } = net.branch(node);
+    const next = fixtures.length === 1 ? net.fixtureById.get(fixtures[0] as string) : undefined;
+    return next !== undefined && (fixtureHasOwnVent(net.els, next.part) || ventsOnOwnDrain(net, next, node).length > 0);
+  };
+  let prev = f.drainNode;
+  let node = net.parent.get(prev) ?? null;
+  while (node !== null) {
+    if (prev === until) return keep();
+    const info = net.segs.get(node);
+    const el = net.els[node];
+    if (info) {
+      const exit = net.exitS.get(node) ?? 0;
+      const entry = info.hosted.find((h) => h.id === prev);
+      if (entry) keep();
+      const sIn = entry?.s ?? (refNode(net.els, info.seg.links.start) === prev ? 0 : info.len);
+      const along = (s: number): number => (exit >= sIn ? s - sIn : sIn - s);
+      // What joins this pipe from where the drain comes onto it, in flow order.
+      const joins: { readonly d: number; readonly drain?: string; readonly vent?: string }[] = [];
+      for (const h of info.hosted) {
+        if (h.id === prev) continue;
+        if (net.parent.get(h.id) === node) {
+          if (carriesFixture(h.id)) joins.push({ d: along(h.s), drain: h.id });
+        } else if (!net.parent.has(h.id)) {
+          const vent = net.ventTakeoffAt(h.id, new Set());
+          if (vent !== null && net.segs.has(vent)) joins.push({ d: along(h.s), vent });
+        }
+      }
+      for (const end of ["start", "end"] as const) {
+        const other = refNode(net.els, info.seg.links[end]);
+        if (other && other !== prev && net.parent.get(other) === node && carriesFixture(other)) joins.push({ d: along(end === "start" ? 0 : info.len), drain: other });
+      }
+      for (const tap of net.tapsOnDrain.get(node) ?? []) joins.push({ d: along(tap.s), vent: tap.ventSegId });
+      // Another fixture already drains down this pipe, or joins it at the same point.
+      if (joins.some((j) => j.drain !== undefined && j.d <= 1e-6)) return own;
+      joins.sort((x, y) => x.d - y.d || (x.drain ? -1 : 1));
+      for (const j of joins) {
+        if (j.drain !== undefined) {
+          if (since.length === 0 || !isVentedAlone(j.drain)) return own;
+          joined = true;
+        } else if (j.vent !== undefined && !joined && j.d >= -1e-6) since.push(j.vent);
+      }
+    } else if (el?.kind === "run_fitting") {
+      const others = (net.children.get(node) ?? []).filter((k) => k !== prev && carriesFixture(k));
+      if (others.length > 0) {
+        // This drain is the run of the fitting when it goes straight through, and a branch into it when it turns.
+        const port = (id: string | null) => el.ports.find((p) => id !== null && refNode(net.els, p.link) === id)?.direction;
+        const into = port(prev);
+        const out = port(net.parent.get(node) ?? null);
+        const straight = into !== undefined && out !== undefined && into.x * out.x + into.y * out.y + into.z * out.z < -0.99;
+        if (!straight || others.length > 1) return keep();
+        if (since.length === 0 || !isVentedAlone(others[0] as string)) return own;
+        joined = true;
+      }
+      const vent = el.host || joined ? null : net.ventTakeoffAt(node, new Set([prev]));
+      if (vent !== null && net.segs.has(vent)) since.push(vent);
+    }
+    prev = node;
+    node = net.parent.get(node) ?? null;
+  }
+  // Nothing but fixtures with vents of their own joined it, all the way down.
+  return joined ? keep() : own;
+}
+
+const drainVentsCache = new WeakMap<object, ReadonlyMap<string, readonly string[]>>();
+
+/**
+ * The fixtures vented one by one on their own drains (IPC 910), and each one's vent pipes. `ventedBy: "dry"`
+ * does not say this: the first fixture on a circuit vent is the nearest to that vent and reads dry too.
+ * A capped vent brings no air and is left out. Worked out once per model.
+ */
+export function individualDrainVents(els: Elements): ReadonlyMap<string, readonly string[]> {
+  const hit = drainVentsCache.get(els);
+  if (hit) return hit;
+  const net = new Dwv(els, resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(els)), unitSystemOf(null), (id) => closedVentOf(els, id) !== null);
+  const out = new Map<string, readonly string[]>();
+  for (const f of net.fixtures) {
+    const vents = ventsOnOwnDrain(net, f);
+    if (vents.length > 0) out.set(f.part.id, vents);
+  }
+  drainVentsCache.set(els, out);
+  return out;
+}
+
+const cappedDrainVentsCache = new WeakMap<object, ReadonlyMap<string, ClosedVent>>();
+
+/**
+ * The fixtures left without air by a capped vent on their own drain, and that vent: with the capped vents taken
+ * away, no vent is on their way down, or the wet vent that is there is not allowed for them (IPC 912).
+ * Worked out once per model, and only asked for where a branch has a capped vent.
+ */
+export function cappedDrainVents(els: Elements): ReadonlyMap<string, ClosedVent> {
+  const hit = cappedDrainVentsCache.get(els);
+  if (hit) return hit;
+  const rules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(els));
+  const capped = new Map<string, ClosedVent>();
+  const drawn = new Dwv(els, rules, unitSystemOf(null));
+  const open = individualDrainVents(els);
+  for (const f of drawn.fixtures) {
+    if (open.has(f.part.id)) continue;
+    const vent = ventsOnOwnDrain(drawn, f).map((id) => closedVentOf(els, id)).find((v) => v !== null);
+    if (vent) capped.set(f.part.id, vent);
+  }
+  const net = new Dwv(els, rules, unitSystemOf(null), (id) => closedVentOf(els, id) !== null);
+  for (const f of net.fixtures) f.ownVent = fixtureHasOpenVent(els, f.part);
+  for (const f of net.fixtures) if (!f.ownVent) walkFixture(net, f);
+  const wrong: VentLayoutFinding[] = [];
+  checkWetVents(net, wrong);
+  const notAllowed = new Set(wrong.flatMap((w) => w.group?.ids ?? w.elementIds));
+  const out = new Map<string, ClosedVent>();
+  for (const f of net.fixtures) {
+    const vent = capped.get(f.part.id);
+    if (vent && !f.ownVent && (f.vent === null || (f.vent.kind === "wet" && notAllowed.has(f.part.id)))) out.set(f.part.id, vent);
+  }
+  cappedDrainVentsCache.set(els, out);
+  return out;
+}
+
 /** Every venting layout check, from one walk of the model's drainage and vent piping. */
 export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readonly settings?: ModelState["settings"] }, rulesOverride?: ResolvedPlumbingCodeRules, linked: readonly LinkedSurfaceSource[] = [], linkedGap: LinkedGap = null, linkedUnread: readonly string[] = []): VentLayoutAnalysis {
   const els = model.elements;

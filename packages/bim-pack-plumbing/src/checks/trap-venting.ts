@@ -1,8 +1,8 @@
 import { elementsOfKind, resolveConnectors, type BimElement, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
 import { closedVentOf, fullSizeStackVent, ownVentState, type ClosedVent } from "./capped-vents";
-import { canBeWetVented, canSupplyWetVent, wetVentClassOf, wetVentedFixtures, type FixtureClass } from "./vent-layout";
+import { checkCircuitVenting } from "./circuit-venting";
+import { canBeWetVented, canSupplyWetVent, cappedDrainVents, individualDrainVents, wetVentClassOf, wetVentedFixtures, type FixtureClass } from "./vent-layout";
 import {
-  checkCircuitVenting,
   checkIslandVenting,
   checkStackVenting,
   checkVentConnections,
@@ -68,6 +68,21 @@ function wetVentOf(els: Elements, part: PartInstance, branchFixtures: readonly P
   return capped;
 }
 
+/** The capped vent on this fixture's own drain, where the open vents on its branch are all on other fixtures' own drains and don't serve it. */
+function cappedOwnDrainVent(els: Elements, part: PartInstance, openVentIds: readonly string[]): ClosedVent | null {
+  const capped = cappedDrainVents(els).get(part.id);
+  if (!capped) return null;
+  const individual = individualVentIds(els);
+  return openVentIds.every((id) => individual.has(id)) ? capped : null;
+}
+
+const individualIdsCache = new WeakMap<object, ReadonlySet<string>>();
+function individualVentIds(els: Elements): ReadonlySet<string> {
+  let ids = individualIdsCache.get(els);
+  if (!ids) individualIdsCache.set(els, (ids = new Set([...individualDrainVents(els).values()].flat())));
+  return ids;
+}
+
 /** The most elements a capped vent's finding lists; the rest stay in its `group`. */
 const CAPPED_LIST_MAX = 8;
 
@@ -118,6 +133,11 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
   // Per vertical drain segment: the above-foot fixtures when the stack continues full-size as a vent.
   const stackVentFixtures = new Map<string, { readonly fixtures: ReadonlyMap<string, string>; readonly vent: "open" | ClosedVent } | null>();
   const onCapped = new Map<ClosedVent, PartInstance[]>();
+  const addCapped = (vent: ClosedVent, part: PartInstance): void => {
+    const parts = onCapped.get(vent);
+    if (parts) parts.push(part);
+    else onCapped.set(vent, [part]);
+  };
 
   for (const part of elementsOfKind(els, "part")) {
     if (part.planned !== undefined) continue;
@@ -143,7 +163,7 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
     const seen = new Set<string>([part.id, ...drainSeeds]);
     const queue: string[] = [...drainSeeds];
     const sameBranchFixtures: PartInstance[] = [];
-    let hasBranchVent = false;
+    const openBranchVents: string[] = [];
     let joinedMultiStoryStack = false;
     let hasSingleStoryStackVent = false;
     let cappedBranchVent: ClosedVent | null = null;
@@ -174,7 +194,7 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
         if (ventFlag) {
           const capped = closedVentOf(els, el.id);
           if (capped) cappedBranchVent ??= capped;
-          else hasBranchVent = true;
+          else openBranchVents.push(el.id);
           continue;
         }
         const drainFlag: boolean = isDrainSegment(els, el);
@@ -226,7 +246,11 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
     }
 
     // Direct branch / circuit vent tapping this horizontal branch
-    if (hasBranchVent) continue;
+    if (openBranchVents.length > 0) {
+      const ownCapped = cappedBranchVent ? cappedOwnDrainVent(els, part, openBranchVents) : null;
+      if (ownCapped) addCapped(ownCapped, part);
+      continue;
+    }
 
     // IPC 912 horizontal wet venting: a bathroom group fixture sharing the SAME horizontal
     // branch on the SAME floor with a bathroom fixture that has its own dry vent.
@@ -239,9 +263,7 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
     // The vent it would have had is capped: reported once for that vent, with every fixture that relies on it.
     const capped = ownVent ?? cappedBranchVent ?? cappedStackVent ?? wetVent;
     if (capped) {
-      const parts = onCapped.get(capped);
-      if (parts) parts.push(part);
-      else onCapped.set(capped, [part]);
+      addCapped(capped, part);
       continue;
     }
 
