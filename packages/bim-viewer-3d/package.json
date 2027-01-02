@@ -28,7 +28,9 @@
     "./visual-assets": "./src/visual-assets.ts",
     "./game-runtime": "./src/game-runtime.ts",
     "./render-style-point": "./src/render-style-point.ts",
-    "./walk-mover-point": "./src/walk-mover-point.ts"
+    "./walk-mover-point": "./src/walk-mover-point.ts",
+    "./shower-workshop-spray": "./src/shower-workshop-spray.ts",
+    "./shower-workshop-spray-adapter": "./src/shower-workshop-spray-adapter.ts"
   },
   "scripts": {
     "type-check": "tsc -p ../tsconfig.bim.json"

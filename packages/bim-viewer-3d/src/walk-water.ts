@@ -75,6 +75,14 @@ function streamGeometry(rings: number, drops: number): THREE.BufferGeometry {
   return geometry;
 }
 
+/** Same native optical material for walk-only water visuals. Callers own it. */
+export function createWalkWaterMaterial(): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    vertexColors: true, roughness: 0.12, ior: 1.333, transparent: true, opacity: 0.8,
+    emissive: 0x0b1926, depthWrite: false,
+  });
+}
+
 /** One bounded draw call per open outlet. Never added to collision or picking. */
 export class RunningWater {
   private readonly water: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
@@ -97,8 +105,7 @@ export class RunningWater {
       speed: kick * (0.42 + 0.18 * Math.sin(i * 1.7)),
     }));
     this.water = new THREE.Mesh(streamGeometry(rings.length, this.spray.length),
-      new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.12, ior: 1.333, transparent: true, opacity: 0.8,
-        emissive: 0x0b1926, depthWrite: false }));
+      createWalkWaterMaterial());
     this.water.name = "walk-running-water";
     this.water.matrixAutoUpdate = false;
     this.water.matrix.copy(mount);
