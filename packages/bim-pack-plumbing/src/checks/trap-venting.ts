@@ -73,8 +73,8 @@ function wetVentOf(els: Elements, part: PartInstance, branchFixtures: readonly P
  * fixture's own drain doesn't. A shared one could, as a circuit vent, but counts only where the circuit vent check reads
  * this fixture with it: otherwise nothing checks its size.
  */
-function cappedOwnDrainVent(els: Elements, part: PartInstance, openVentIds: readonly string[]): ClosedVent | null {
-  const capped = cappedDrainVents(els).get(part.id);
+function cappedOwnDrainVent(els: Elements, part: PartInstance, openVentIds: readonly string[], rulesOverride: ResolvedPlumbingCodeRules | undefined): ClosedVent | null {
+  const capped = cappedDrainVents(els, rulesOverride).get(part.id);
   if (!capped) return null;
   const { individual, circuit } = ventRolesOf(els);
   const checked = circuit.get(part.id);
@@ -258,7 +258,7 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
 
     // Direct branch / circuit vent tapping this horizontal branch
     if (openBranchVents.length > 0) {
-      const ownCapped = cappedBranchVent ? cappedOwnDrainVent(els, part, openBranchVents) : null;
+      const ownCapped = cappedBranchVent ? cappedOwnDrainVent(els, part, openBranchVents, rulesOverride) : null;
       if (ownCapped) addCapped(ownCapped, part);
       continue;
     }

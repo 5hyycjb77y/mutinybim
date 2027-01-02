@@ -9,6 +9,7 @@ import { asElementId, elementsOfKind, type ModelState, type PartTypeDefinition, 
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { analyzeVentLayout, checkCircuitVenting, plumbingRules } from "../src";
 import { checkTrapVenting } from "../src/checks/trap-venting";
+import { codeRulesFor } from "../src/checks/venting";
 import { FT, IN, PVC, SAN, VENT, VentBuilding, fixtureType } from "./issue-1128-fixtures";
 
 /** How a lavatory on the drain is vented: off its trap arm, at its own vent connector, or not by a vent of its own. */
@@ -216,7 +217,45 @@ describe("circuit vent check: fixtures vented on their own trap arms", () => {
   });
 });
 
+/** Two sinks with no vent on the main. Two more on a side branch: one at its end, and one that tees in below the 1-1/2 in. vent there and has a vent at its own connector. */
+function sideBranch(ownVent: "open" | "capped"): ModelState {
+  const b = scene({ lavs: lavs(2, "none"), sinks: true });
+  const x = 12.5 * FT;
+  const z = (yFt: number) => (-12 - 12.5 * 0.25 + yFt * 0.25) * IN;
+  const on = (test: (s: RunSegment) => boolean): string => {
+    const hit = pipes(b.head, SAN.id).find(test);
+    if (!hit) throw new Error("no drain there");
+    return hit.id;
+  };
+  const side = (y: number) => on((s) => sloped(s) && Math.abs(s.start.x - x) < 1 && Math.abs(s.end.x - x) < 1 && between(y, s.start.y, s.end.y));
+  const main = on((s) => Math.abs(s.start.y) < 1 && Math.abs(s.end.y) < 1 && between(x, s.start.x, s.end.x));
+  b.place("end", "pt-sink", SINK, { x, y: 12 * FT }, 0);
+  b.ok({ type: "route_run", idPrefix: "side", levelId: "lvl-1", domain: "pipe", size: PVC(2), slopeInPerFt: 0.25, system: SAN, elevationMm: z(12), from: { kind: "part", partId: "end", connectorId: "waste" }, points: [{ x, y: 12 * FT }, { x, y: 0 }], to: { kind: "run_branch", segmentId: main } });
+  b.place("teed", "pt-sink-vent", fixtureType("Kitchen sink", { dfu: 1, wasteIn: 1.25, rimMm: 150, vent: true, ventZMm: 0 }), { x: x + 4 * FT, y: 4 * FT }, 0);
+  b.ok({ type: "route_run", idPrefix: "teed-d", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), slopeInPerFt: 0.25, system: SAN, elevationMm: z(4) + IN, from: { kind: "part", partId: "teed", connectorId: "waste" }, points: [{ x: x + 4 * FT, y: 4 * FT }, { x, y: 4 * FT }], to: { kind: "run_branch", segmentId: side(4 * FT) } });
+  b.ok({ type: "route_run", idPrefix: "side-v", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 12 * FT, system: VENT, from: { kind: "run_branch", segmentId: side(8 * FT), face: "top" }, points: [{ x, y: 8 * FT }] });
+  b.ok({ type: "route_run", idPrefix: "teed-v", levelId: "lvl-1", domain: "pipe", size: PVC(1.5), elevationMm: 12 * FT, system: VENT, from: { kind: "part", partId: "teed", connectorId: "v" }, points: [{ x: x + 4 * FT, y: 4 * FT }], ...(ownVent === "capped" ? { capEnd: true } : {}) });
+  return b.head;
+}
+
+it("a capped vent at a sink's own connector doesn't make the vent above it another sink's alone", () => {
+  const sized = (model: ModelState) => checkCircuitVenting(model).map((f) => f.anchorId.replace(/-s\d+$/, ""));
+  expect(sized(sideBranch("open"))).toEqual([]);
+  expect(sized(sideBranch("capped"))).toContain("side-v");
+});
+
 describe("trap check: a capped vent on a trap arm beside open ones", () => {
+  it("goes by the rules it is given, whichever were asked for first", () => {
+    const { head } = scene({ lavs: lavs(3, "arm"), capped: [1, 2] });
+    const own = codeRulesFor(head.elements);
+    const allowsTwo = { ...own, venting: { ...own.venting, wetVentMaxUpstreamFixtures: 2 } };
+    const codes = (rules?: typeof own) => checkTrapVenting(head, rules).map((f) => `${f.code} ${f.anchorId}`);
+    const both = ["fixture_vent_capped lav-1", "fixture_vent_capped lav-2"];
+    expect(codes()).toEqual(both);
+    expect(codes(allowsTwo)).toEqual([]);
+    expect(codes(own)).toEqual(both);
+  });
+
   it("is reported where no neighbour may wet vent the fixture", () => {
     for (const capped of [[1], [1, 2], [2, 3]]) {
       expect(unvented({ lavs: lavs(3, "arm"), sinks: true, capped })).toEqual(capped.map((n) => `fixture_vent_capped lav-${n}`));
