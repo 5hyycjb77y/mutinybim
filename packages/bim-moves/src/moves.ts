@@ -4,7 +4,7 @@ import { modelNamesLink } from "./model-names-link";
 import {
   copyPlainData, isPlainData, copyPoint, copyVector, typicalOf, virtualCopyId, componentBaseMm, componentPlanOutline, keepsOwnHeight, storedComponentHeightMm, PART_MOUNTS, resolvedColumnSpan, resolvedModelPrisms, type TypicalCopy, type TypicalSpec,
   memberSectionOutline, readSlabEdgeThickenings, statedBeamDimensions, activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountedGeometry, mountPoint,
-  partBaseMm, partToWorld, runOuterSize, sha256HexOf, slabEdgeBodies, wallBodyProfile, type BimElement, type Component, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
+  partBaseMm, partToWorld, runOuterSize, sha256HexOf, slabEdgeBodies, slabTop, wallBodyProfile, type BimElement, type Component, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, boxConvex, growAabb, loftConvex, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { moveCeilingEnvelope, moveClassEnvelope, movePassageLining, moveStairOuter, moveWallAroundOpenings, moveWallBinding, moveWallEnvelope } from "./move-building-envelope";
@@ -380,12 +380,28 @@ function levelOf(body: Body, piece: Convex, i: number, end: "low" | "top", offMm
     sizeMm: Math.max(Math.abs(own.lowMm), Math.abs(own.topMm), acrossMm) };
 }
 
+/** The level and the offset an element's height is added up from, as its solid reads them. A wall needs neither: its solid starts
+ * at its level, so its size shows both. */
+function heightTerms(els: ModelState["elements"], e: BimElement): readonly number[] {
+  const levelMm = (id: string) => { const level = els[id]; return level?.kind === "level" ? level.elevationMm : 0; };
+  if (e.kind === "part") return [levelMm(e.levelId), e.offsetMm];
+  if (e.kind === "run_segment") return [levelMm(e.levelId), e.start.z];
+  const p = "placement" in e ? e.placement : undefined;
+  if (e.kind === "slab" && p?.kind === "area") {
+    // Placed by its underside or middle, its top is added up first, and that sum is rounded too.
+    const { topMm } = slabTop(e);
+    return [levelMm(p.levelId), p.offsetMm, ...(topMm === p.offsetMm ? [] : [topMm])];
+  }
+  if (e.kind === "beam" && p?.kind === "line") return [levelMm(p.levelId), p.startOffsetMm];
+  if (e.kind === "column" && (p?.kind === "point" || p?.kind === "line")) return [levelMm(p.levelId), p.kind === "point" ? p.offsetMm : Math.min(p.startOffsetMm, p.endOffsetMm)];
+  return e.kind === "component" && p?.kind === "point" ? [levelMm(p.levelId), componentBaseMm(e)] : [];
+}
+
 /** How far off an element's height can be because its level and its offset are written down in doubles. Near height zero, a
  * deep level and a tall offset leave more than the height shows. Whole millimetres are exact. */
 function heightWrittenOff(model: ModelState, id: string): number {
-  const e = model.elements[id], level = e && "levelId" in e && typeof e.levelId === "string" ? model.elements[e.levelId] : undefined;
-  const written = [level?.kind === "level" ? level.elevationMm : 0, e && "offsetMm" in e && typeof e.offsetMm === "number" ? e.offsetMm : 0];
-  return written.reduce((sum, mm) => sum + (Number.isSafeInteger(mm) ? 0 : Number.EPSILON * Math.abs(mm)), 0);
+  const e = model.elements[id];
+  return (e ? heightTerms(model.elements, e) : []).reduce((sum, mm) => sum + (Number.isSafeInteger(mm) ? 0 : Number.EPSILON * Math.abs(mm)), 0);
 }
 
 /** Sorted, with spans that meet joined. */

@@ -230,4 +230,30 @@ describe("seated: clear all the way, touching only its support at the very end",
     expect(onItsSide(1e8 + 0.3)).toBe("not-proven");
     for (const y of [1e8, 1e8 + 0.3]) expect(onItsSide(y, 1e-8)).toBe("not-proven");
   });
+
+  describe("on a support whose height is in its placement, on a level far from height zero", () => {
+    const R = [[-300, -300], [300, -300], [300, 300], [-300, 300]].map(([x, y]) => ({ x, y })), at = { x: 0, y: 0 };
+    const start = { x: -1000, y: 0 }, end = { x: 1000, y: 0 };
+    const area = (vertical: string, offsetMm: number, thickness = 300) => ["slab", { outline: R, thickness, placement: { kind: "area", levelId: "deep", offsetMm, vertical, outline: R } }] as const;
+    const beam = (vertical: string, offsetMm: number) => ["beam", { start, end, widthMm: 300, depthMm: 300.1, placement: { kind: "line", levelId: "deep", start, end, startOffsetMm: offsetMm, endOffsetMm: offsetMm, lateral: "center", vertical } }] as const;
+    const point = (offsetMm: number) => ({ kind: "point", levelId: "deep", position: at, offsetMm, rotationDeg: 0 });
+    it.each<[string, number, number, readonly [string, object]]>([
+      ["a slab by its top", -50000.3, 800.4, area("top", 50000.7)],
+      ["a deeper slab", -1000000.1, 800.1, area("top", 1000000.2)],
+      ["a slab by its underside", -50000.3, 800.4, area("bottom", 49700.6, 300.1)],
+      ["a slab by its middle", -50000.3, 800.4, area("center", 49850.7)],
+      ["a tall wall", -50000.3, 800.4, ["wall", { start, end, height: 50000.7, thickness: 300, placement: { kind: "line", levelId: "deep", start, end, startOffsetMm: 0, endOffsetMm: 0, lateral: "center", vertical: "bottom" } }]],
+      ["a wall on the level its partition names", -50000.3, 800.4, ["wall", { start, end, height: 50000.7, thickness: 300, partition: { level: "deep" } }]],
+      ["a column", -50000.3, 800.4, ["column", { material: "concrete", position: at, size: { x: 600, y: 600 }, height: 1000.1, placement: point(49000.6) }]],
+      ["a beam by its top", -50000.3, 800.4, beam("top", 50000.7)],
+      ["a beam by its underside", -50000.3, 800.4, beam("bottom", 49700.6)],
+      ["furniture", -50000.3, 800.4, ["component", { category: "furniture", typeName: "Plinth", position: at, size: { x: 600, y: 600 }, rotationDeg: 0, height: 1000.1, placement: point(49000.6) }]],
+    ])("sees a landing on %s, and no landing a hair short of it", (_, elevationMm, offsetMm, [kind, data]) => {
+      const m = model([rec("deep", "level", { name: "deep", elevationMm }), rec("plinth", kind, data)], part("cart", CUBE, { offsetMm }));
+      const after = (byMm: number) => run(m, slide("cart", EAST, 1500), slide("cart", EAST, -1500), slide("cart", DOWN, byMm, { restsOn: ["plinth"] })).state;
+      expect(after(800)).toBe("seated");
+      for (const gap of [2e-9, 1e-7]) expect(["clear", "not-proven"]).toContain(after(800 - gap));
+      expect(after(800.001)).toBe("blocked");
+    });
+  });
 });
