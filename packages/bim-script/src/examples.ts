@@ -2599,7 +2599,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "service-bay-swap",
     title: "One swap, four trades: change a pump and read each trade's answer again",
     builds: "A made-up 20 ft by 14 ft service bay: a deck on beams, columns and footings, a pump in a piped loop, a door and a fed panel. It swaps the pump in one edit (equipment.changeType) and reads access (checks.clashReport), replacement (checks.checkOperations), power (electrical.check, nec.motor_circuit) and structure (struct.load_path) before and after. Pump B is too big on purpose. A pump with moved connections is refused, and going back to pump A brings every answer back. What no call answers is listed as not known, with the reason. The chosen pump stays, with three answers written on a locked 3D view.",
-    topics: ["swap equipment", "pump swap", "replace a pump", "change impact", "multidisciplinary", "service bay", "mechanical room", "seal access", "service clearance", "door", "roll out", "breaker too small", "motor circuit", "equipment weight", "footing load", "before and after", "not known", "equipment.changeType", "checks.clashReport", "checks.checkOperations", "electrical.check", "struct.load_path"],
+    topics: ["swap equipment", "pump swap", "replace a pump", "change impact", "multidisciplinary", "service bay", "mechanical room", "seal access", "service clearance", "door", "roll out", "breaker too small", "motor circuit", "equipment weight", "footing load", "before and after", "not known", "equipment.changeType", "checks.clashReport", "checks.checkOperations"],
   },
   {
     name: "change-equipment-type",
