@@ -16182,12 +16182,12 @@ export default defineScript({
 
 ## Effective device load
 
-Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override.
+Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override. Then list the motors on LP-U1 (E-205) whose typed load is counted instead of their horsepower, with both figures.
 
 Run it: `npm run example -- effective-device-load --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/effective-device-load.ts`](../../packages/bim-script/examples/effective-device-load.ts).
 
 ```ts
-/** Read the load shown under Needs after choosing a connection type on Showcase R-01. */
+/** Read the load shown under Needs after choosing a connection type on Showcase R-01, and the motor loads panel LP-U1 set aside. */
 import { defineScript, electrical, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -16209,6 +16209,12 @@ export default defineScript({
       needsVa: load === null ? null : units.in_(load, "VA"),
       circuitId: circuit?.linkId ?? null,
       memberVa: member?.va ?? null,
+    });
+    // BP-U1 on E-205 gives 1/2 hp and a typed 500 W. The panel counts the 500 W and keeps the other figure beside it.
+    const unit = ctx.read<{ links: { members: { name: string; va: number; motorSetAside?: { hp: number; va?: number } }[] }[]; demand: { notes: string[] } }>("electrical.loads", { panel: "lp-u1", nec_edition: "2023" });
+    ctx.report("Motor loads set aside on LP-U1", {
+      motors: unit.links.flatMap((l) => l.members).filter((m) => m.motorSetAside).map((m) => ({ name: m.name, countedVa: m.va, setAside: m.motorSetAside })),
+      notes: unit.demand.notes.filter((n) => n.includes("typed load")),
     });
   },
 });
